@@ -73,7 +73,7 @@ Inductive eval_simple_lvalue: expr -> block -> ptrofs -> bitfield -> Prop :=
       eval_simple_lvalue (Evar x ty) b Ptrofs.zero Full
   | esl_var_global: forall x ty b,
       e!x = None ->
-      Genv.find_symbol ge x = Some b ->
+      Genv.find_symbol ge (QualIdent.root x) = Some b ->
       eval_simple_lvalue (Evar x ty) b Ptrofs.zero Full
   | esl_deref: forall r ty b ofs,
       eval_simple_rvalue r (Vptr b ofs) ->
@@ -323,7 +323,7 @@ Qed.
   [Vptr b ofs] where [Genv.find_symbol ge id = Some b]. *)
 
 Definition inj (b: block) :=
-  match Genv.find_symbol ge b with
+  match Genv.find_symbol ge (QualIdent.root b) with
   | Some b' => Some (b', 0)
   | None => None
   end.
@@ -458,7 +458,7 @@ Proof.
   (* var local *)
   split; auto. unfold empty_env in H. rewrite PTree.gempty in H. congruence.
   (* var_global *)
-  split; auto. econstructor. unfold inj. rewrite H0. eauto. auto.
+  split; auto. econstructor. unfold inj. setoid_rewrite H0. eauto. auto.
   (* deref *)
   split; eauto.
   (* field struct *)
@@ -668,7 +668,7 @@ Proof.
   intros; destruct i; simpl in H; try apply (Mem.loadbytes_store_same _ _ _ _ _ _ H).
 - contradiction.
 - rewrite Genv.init_data_size_addrof. simpl.
-  destruct (Genv.find_symbol ge i) as [b'|]; try discriminate.
+  destruct (Genv.find_symbol ge q) as [b'|]; try discriminate.
   rewrite (Mem.loadbytes_store_same _ _ _ _ _ _ H).
   unfold encode_val, Mptr; destruct Archi.ptr64; reflexivity.
 Qed.
@@ -748,7 +748,7 @@ Lemma init_data_size_boid: forall i,
 Proof.
   intros. destruct i; simpl; rewrite ?length_inj_bytes, ?encode_int_length; auto.
 - rewrite repeat_length. rewrite Z_to_nat_max; auto.
-- destruct (Genv.find_symbol ge i), Archi.ptr64; reflexivity.
+- destruct (Genv.find_symbol ge q), Archi.ptr64; reflexivity.
 Qed.
 
 Lemma init_data_list_size_boidl: forall il,
@@ -964,7 +964,7 @@ Proof.
   intros until m'; intros MS ST SI NOSPACE.
   exploit Genv.store_init_data_aligned; eauto. intros ALIGN.
   assert (VALID: idvalid i).
-  { destruct i; simpl; auto. simpl in SI. destruct (Genv.find_symbol ge i); try discriminate. exists b0; auto. }
+  { destruct i; simpl; auto. simpl in SI. destruct (Genv.find_symbol ge q); try discriminate. exists b0; auto. }
   unfold store_data in ST.
   set (sz := init_data_size i) in *.
   assert (sz >= 0) by (apply init_data_size_pos).
@@ -1172,14 +1172,14 @@ Proof.
   destruct f1; inv EQ0; simpl in A; inv A; auto.
 - (* pointer *)
   unfold inj in H.
-  assert (X: data = Init_addrof b1 ofs1 /\ chunk = Mptr).
+  assert (X: data = Init_addrof (QualIdent.root b1) ofs1 /\ chunk = Mptr).
   { remember Archi.ptr64 as ptr64.
     destruct ty; inversion EQ0.
     - destruct i; monadInv H2. unfold Mptr. rewrite <- Heqptr64. inv A; auto.
     - monadInv H2. unfold Mptr. rewrite <- Heqptr64. inv A; auto.
     - inv A; auto.
   }
-  destruct X; subst. destruct (Genv.find_symbol ge b1); inv H.
+  destruct X; subst. destruct (Genv.find_symbol ge (QualIdent.root b1)); inv H.
   rewrite Ptrofs.add_zero in H0. auto.
 - (* undef *)
   discriminate.

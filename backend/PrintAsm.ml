@@ -68,7 +68,7 @@ module Printer(Target:TARGET) =
 
     let print_function oc name fn =
       Hashtbl.clear current_function_labels;
-      Debug.symbol_printed (extern_atom name);
+      Debug.symbol_printed (PrintAST.name_of_qualident name);
       let (text, lit, jmptbl) = get_section_names name in
       Target.section oc text;
       let alignment =
@@ -128,7 +128,7 @@ module Printer(Target:TARGET) =
 
 
     let print_init_data oc name id =
-      if Str.string_match PrintCsyntax.re_string_literal (extern_atom name) 0
+      if Str.string_match PrintCsyntax.re_string_literal (PrintAST.name_of_qualident name) 0
           && List.for_all (function Init_int8 _ -> true | _ -> false) id
       then
         fprintf oc "	.ascii	\"%s\"\n" (PrintCsyntax.string_of_init id)
@@ -139,7 +139,7 @@ module Printer(Target:TARGET) =
       match v.gvar_init with
       | [] -> ()
       | _  ->
-          Debug.symbol_printed (extern_atom name);
+          Debug.symbol_printed (PrintAST.name_of_qualident name);
           let sec =
             match C2C.atom_sections name with
             | [s] -> s

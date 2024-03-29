@@ -970,6 +970,20 @@ Qed.
 
 (** Folding a function over a list *)
 
+Lemma fold_left_ext : forall A B (f g : A -> B -> A) xs b,
+    (forall a b, f a b = g a b) ->
+    fold_left f xs b = fold_left g xs b.
+Proof.
+  induction xs; intros * EQ; simpl; auto.
+  rewrite EQ, IHxs; auto.
+Qed.
+
+Lemma fold_left_map : forall A B C (f: A -> B) (g : C -> B -> C) xs c,
+    fold_left g (List.map f xs) c = fold_left (fun c a => g c (f a)) xs c.
+Proof.
+  induction xs; intros; simpl; auto.
+Qed.
+
 Section LIST_FOLD.
 
 Variables A B: Type.
@@ -1366,6 +1380,21 @@ Proof.
   revert v; induction u as [|x xs IH]; intros [|]; try solve [split; inversion 1]; simpl.
   - split; constructor.
   - rewrite !list_forall2_cons_iff, IH; reflexivity.
+Qed.
+
+Lemma list_forall2_map2 [A B0 B1] (f : B0 -> B1) (P : A -> B1 -> Prop) (u : list A) (v : list B0):
+  list_forall2 P u (map f v) <-> list_forall2 (fun x y => P x (f y)) u v.
+Proof.
+  revert v; induction u as [|x xs IH]; intros [|]; try solve [split; inversion 1]; simpl.
+  - split; constructor.
+  - rewrite !list_forall2_cons_iff, IH; reflexivity.
+Qed.
+
+Lemma list_forall2_map : forall A1 A2 B1 B2 (f1: A1 -> B1) (f2: A2 -> B2) P l1 l2,
+    list_forall2 (fun x1 x2 => P (f1 x1) (f2 x2)) l1 l2 ->
+    list_forall2 P (List.map f1 l1) (List.map f2 l2).
+Proof.
+  intros * F2; induction F2; simpl; constructor; auto.
 Qed.
 
 Lemma list_forall2_swap [A B] (P : A -> B -> Prop) u v:

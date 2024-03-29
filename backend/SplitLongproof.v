@@ -46,7 +46,7 @@ Lemma eval_helper:
   helper_declared prog id name sg  ->
   lookup_builtin_function name sg = Some bf ->
   builtin_function_sem bf vargs = Some vres ->
-  eval_expr ge sp e m le (Eexternal id sg args) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg args) vres.
 Proof.
   intros.
   red in H0. apply Genv.find_def_symbol in H0. destruct H0 as (b & P & Q).
@@ -61,7 +61,7 @@ Corollary eval_helper_1:
   helper_declared prog id name sg  ->
   lookup_builtin_function name sg = Some bf ->
   builtin_function_sem bf (varg1 :: nil) = Some vres ->
-  eval_expr ge sp e m le (Eexternal id sg (arg1 ::: Enil)) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg (arg1 ::: Enil)) vres.
 Proof.
   intros. eapply eval_helper; eauto. constructor; auto. constructor.
 Qed.
@@ -73,7 +73,7 @@ Corollary eval_helper_2:
   helper_declared prog id name sg  ->
   lookup_builtin_function name sg = Some bf ->
   builtin_function_sem bf (varg1 :: varg2 :: nil) = Some vres ->
-  eval_expr ge sp e m le (Eexternal id sg (arg1 ::: arg2 ::: Enil)) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg (arg1 ::: arg2 ::: Enil)) vres.
 Proof.
   intros. eapply eval_helper; eauto. constructor; auto. constructor; auto. constructor.
 Qed.

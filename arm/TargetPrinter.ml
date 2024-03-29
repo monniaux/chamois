@@ -149,7 +149,7 @@ struct
   let name_of_section = function
     | Section_text -> ".text"
     | Section_data(i, true) ->
-         failwith "_Thread_local unsupported on this platform"
+      failwith "_Thread_local unsupported on this platform"
     | Section_data(i, false) | Section_small_data(i) ->
         variable_section ~sec:".data" ~bss:".bss" i
     | Section_const i | Section_small_const i ->

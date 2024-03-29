@@ -1432,10 +1432,10 @@ Proof.
       apply exec_Icall with (sig:=(funsig fd)) (ros:=ros).
       3: apply sig_preserved.
       TRANSF.
-      destruct ros; cbn in *.
+      destruct ros; simpl in *.
       * apply functions_translated.
         assert (REG_OK : (r <= max_reg_function f)%positive).
-        { eapply max_reg_function_use. eassumption. cbn.
+        { eapply max_reg_function_use. eassumption. simpl.
           left. reflexivity. }
         destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
         destruct REGS as (REGS1 & REGS2).
@@ -1443,7 +1443,7 @@ Proof.
         rewrite PTR in LESSDEF. rewrite PTR in H0.
         inv LESSDEF. assumption.
       * rewrite symbols_preserved.
-        destruct (Genv.find_symbol ge i). 2: discriminate.
+        destruct (Genv.find_symbol ge q). 2: discriminate.
         apply function_ptr_translated. exact H0.
     + apply match_callstates; trivial.
       constructor; trivial.
@@ -1467,10 +1467,10 @@ Proof.
       apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros) (args:=args).
       3: apply sig_preserved.
       * congruence.
-      * destruct ros; cbn in *.
+      * destruct ros; simpl in *.
         -- apply functions_translated.
            assert (REG_OK : (r <= max_reg_function f)%positive).
-           { eapply max_reg_function_use. eassumption. cbn.
+           { eapply max_reg_function_use. eassumption. simpl.
              left. reflexivity. }
            destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
            destruct REGS' as (REGS1 & REGS2).
@@ -1478,7 +1478,7 @@ Proof.
            rewrite PTR in LESSDEF. rewrite PTR in H0.
            inv LESSDEF. assumption.
         -- rewrite symbols_preserved.
-           destruct (Genv.find_symbol ge i). 2: discriminate.
+           destruct (Genv.find_symbol ge q). 2: discriminate.
            apply function_ptr_translated. exact H0.
       * eassumption.
     + constructor; trivial.

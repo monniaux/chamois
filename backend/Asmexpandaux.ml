@@ -110,7 +110,7 @@ let rec lbl_follows = function
   | Plabel _ :: _ -> true
   | _ -> false
 
-let expand_debug id sp preg simple l =
+let expand_debug (id: qualident) sp preg simple l =
   let get_lbl = function
     | None ->
         let lbl = new_label () in

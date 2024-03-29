@@ -54,13 +54,13 @@ Inductive instruction: Type :=
           [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers, then branches to [succ]. *)
-  | Icall: signature -> reg + ident -> list reg -> reg -> node -> instruction
+  | Icall: signature -> reg + qualident -> list reg -> reg -> node -> instruction
       (** [Icall sig fn args dest succ] invokes the function determined by
           [fn] (either a function pointer found in a register or a
           function name), giving it the values of registers [args]
           as arguments.  It stores the return value in [dest] and branches
           to [succ]. *)
-  | Itailcall: signature -> reg + ident -> list reg -> instruction
+  | Itailcall: signature -> reg + qualident -> list reg -> instruction
       (** [Itailcall sig fn args] performs a function invocation
           in tail-call position.  *)
   | Ibuiltin: external_function -> list (builtin_arg reg) -> builtin_res reg -> node -> instruction
@@ -82,12 +82,10 @@ Inductive instruction: Type :=
           (it has no successor).  It returns the value of the given
           register, or [Vundef] if none is given. *)
 
-Definition eq_ros : forall ros1 ros2 : reg+ident,
+Definition eq_ros : forall ros1 ros2 : reg+qualident,
     { ros1 = ros2 } + { ros1 <> ros2 }.
 Proof.
-  generalize ident_eq.
-  generalize peq.
-  decide equality.
+  repeat decide equality. apply QualIdent.eq.
 Defined.
 
 Definition eq_builtin_res : forall br1 br2 : (builtin_res reg),
@@ -107,7 +105,8 @@ Proof.
   generalize Floats.float_eq.
   generalize Floats.float32_eq.
   generalize chunk_eq.
-  induction ba1; decide equality.
+  generalize QualIdent.eq.
+  induction ba1; repeat decide equality.
 Defined.
 
 Definition bool_eq_dec: forall a b: bool, {a=b}+{a<>b}.
@@ -294,7 +293,7 @@ Section RELSEM.
 Variable ge: genv.
 
 Definition find_function
-      (ros: reg + ident) (rs: regset) : option fundef :=
+      (ros: reg + qualident) (rs: regset) : option fundef :=
   match ros with
   | inl r => Genv.find_funct ge rs#r
   | inr symb =>

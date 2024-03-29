@@ -260,7 +260,7 @@ Definition type_conditional (ty1 ty2: type) : res type :=
 
 (** Type environments map identifiers to their types. *)
 
-Definition typenv := PTree.t type.
+Definition typenv := QITree.t type.
 
 Definition wt_cast (from to: type) : Prop :=
   classify_cast from to <> cast_case_default.
@@ -414,7 +414,7 @@ with wt_lvalue : expr -> Prop :=
   | wt_Eloc: forall b ofs bf ty,
       wt_lvalue (Eloc b ofs bf ty)
   | wt_Evar: forall x ty,
-      e!x = Some ty ->
+      e!.(QualIdent.root x) = Some ty ->
       wt_lvalue (Evar x ty)
   | wt_Ederef: forall r ty,
       wt_rvalue r ->
@@ -508,7 +508,7 @@ End WT_EXPR_STMT.
 Fixpoint bind_vars (e: typenv) (l: list (ident * type)) : typenv :=
   match l with
   | nil => e
-  | (id, ty) :: l => bind_vars (PTree.set id ty e) l
+  | (id, ty) :: l => bind_vars (QITree.set (QualIdent.root id) ty e) l
   end.
 
 Inductive wt_function (ce: composite_env) (e: typenv) : function -> Prop :=
@@ -516,11 +516,11 @@ Inductive wt_function (ce: composite_env) (e: typenv) : function -> Prop :=
       wt_stmt ce (bind_vars (bind_vars e f.(fn_params)) f.(fn_vars)) f.(fn_return) f.(fn_body) ->
       wt_function ce e f.
 
-Fixpoint bind_globdef (e: typenv) (l: list (ident * globdef fundef type)) : typenv :=
+Fixpoint bind_globdef (e: typenv) (l: list (qualident * globdef fundef type)) : typenv :=
   match l with
   | nil => e
-  | (id, Gfun fd) :: l => bind_globdef (PTree.set id (type_of_fundef fd) e) l
-  | (id, Gvar v) :: l => bind_globdef (PTree.set id v.(gvar_info) e) l
+  | (id, Gfun fd) :: l => bind_globdef (QITree.set id (type_of_fundef fd) e) l
+  | (id, Gvar v) :: l => bind_globdef (QITree.set id v.(gvar_info) e) l
   end.
 
 Inductive wt_fundef (ce: composite_env) (e: typenv) : fundef -> Prop :=
@@ -533,7 +533,7 @@ Inductive wt_fundef (ce: composite_env) (e: typenv) : fundef -> Prop :=
 
 Inductive wt_program : program -> Prop :=
   | wt_program_intro: forall p,
-      let e := bind_globdef (PTree.empty _) p.(prog_defs) in
+      let e := bind_globdef QITree.empty p.(prog_defs) in
       (forall id fd,
          In (id, Gfun fd) p.(prog_defs) ->
          wt_fundef p.(prog_comp_env) e fd) ->
@@ -622,7 +622,7 @@ Fixpoint check_rvals (el: exprlist) : res unit :=
   type annotation. *)
 
 Definition evar (e: typenv) (x: ident) : res expr :=
-  match e!x with
+  match e!.(QualIdent.root x) with
   | Some ty => OK (Evar x ty)
   | None => Error (MSG "unbound variable " :: CTX x :: nil)
   end.
@@ -1095,7 +1095,7 @@ Hint Extern 1 (wt_expr _ _ _) => (unfold wt_expr; simpl): ty.
 Lemma evar_sound:
   forall x a, evar e x = OK a -> wt_expr ce e a.
 Proof.
-  unfold evar; intros. destruct (e!x) as [ty|] eqn:E; inv H. eauto with ty.
+  unfold evar; intros. destruct (e!.(QualIdent.root x)) as [ty|] eqn:E; inv H. eauto with ty.
 Qed.
 
 Lemma ederef_sound:
@@ -1401,13 +1401,13 @@ Proof.
   rename x into tp.
   constructor; simpl.
   set (ce := prog_comp_env p) in *.
-  set (e := bind_globdef (PTree.empty type) (prog_defs p)) in *.
-  set (e' := bind_globdef (PTree.empty type) (AST.prog_defs tp)) in *.
+  set (e := bind_globdef QITree.empty (prog_defs p)) in *.
+  set (e' := bind_globdef QITree.empty (AST.prog_defs tp)) in *.
   assert (M: match_program (fun ctx f tf => retype_fundef ce e f = OK tf) eq p tp)
   by (eapply match_transform_partial_program; eauto).
   destruct M as (MATCH & _). simpl in MATCH.
   assert (ENVS: e' = e).
-  { unfold e, e'. revert MATCH; generalize (prog_defs p) (AST.prog_defs tp) (PTree.empty type).
+  { unfold e, e'. revert MATCH; generalize (prog_defs p) (AST.prog_defs tp) (@QITree.empty type).
     induction l as [ | [id gd] l ]; intros l' t M; inv M.
     auto.
     destruct b1 as [id' gd']; destruct H1; simpl in *. inv H0; simpl.

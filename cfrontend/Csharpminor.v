@@ -302,7 +302,7 @@ Inductive eval_var_addr: env -> ident -> block -> Prop :=
   | eval_var_addr_global:
       forall e id b,
       PTree.get id e = None ->
-      Genv.find_symbol ge id = Some b ->
+      Genv.find_symbol ge (QualIdent.root id) = Some b ->
       eval_var_addr e id b.
 
 (** Evaluation of an expression: [eval_expr prg e m a v] states

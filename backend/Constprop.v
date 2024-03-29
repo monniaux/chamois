@@ -52,7 +52,7 @@ Require Import ConstpropOp.
 >>
 *)
 
-Definition transf_ros (ae: AE.t) (ros: reg + ident) : reg + ident :=
+Definition transf_ros (ae: AE.t) (ros: reg + qualident) : reg + qualident :=
   match ros with
   | inl r =>
       match areg ae r with

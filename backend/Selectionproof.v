@@ -35,45 +35,48 @@ Definition match_prog (p: Cminor.program) (tp: CminorSel.program) :=
 (** Processing of helper functions *)
 
 Lemma record_globdefs_sound:
-  forall dm id gd, (record_globdefs dm)!id = Some gd -> dm!id = Some gd.
+  forall dm id gd, (record_globdefs dm)!.id = Some gd -> dm!.id = Some gd.
 Proof.
   intros.
-  set (f := fun m id gd => if globdef_of_interest gd then PTree.set id gd m else m) in *.
-  set (P := fun m m' => m'!id = Some gd -> m!id = Some gd).
-  assert (X: P dm (PTree.fold f dm (PTree.empty _))).
-  { apply PTree_Properties.fold_rec.
+  set (f := fun m id gd => if globdef_of_interest gd then QITree.set id gd m else m) in *.
+  set (P := fun m m' => m'!.id = Some gd -> m!.id = Some gd).
+  assert (X: P dm (QITree.fold f dm (QITree.empty))).
+  { apply QITree_Properties.fold_rec.
   - unfold P; intros. rewrite <- H0; auto.
-  - red. rewrite ! PTree.gempty. auto.
-  - unfold P; intros. rewrite PTree.gsspec. unfold f in H3.
+  - red. rewrite ! QITree.gempty. auto.
+  - unfold P; intros. rewrite QITree.gsspec. unfold f in H3.
     destruct (globdef_of_interest v).
-    + rewrite PTree.gsspec in H3. destruct (peq id k); auto.
-    + apply H2 in H3. destruct (peq id k). congruence. auto. }
+    + rewrite QITree.gsspec in H3. destruct (QITree.elt_eq id k); auto.
+    + apply H2 in H3. destruct (QITree.elt_eq id k). congruence. auto. }
   apply X. auto.
 Qed.
 
 Lemma lookup_helper_correct_1:
   forall globs name sg id,
   lookup_helper globs name sg = OK id ->
-  globs!id = Some (Gfun (External (EF_runtime name sg))).
+  globs!.(QualIdent.root id) = Some (Gfun (External (EF_runtime name sg))).
 Proof.
   intros.
-  set (P := fun (m: PTree.t globdef) res => res = Some id -> m!id = Some(Gfun(External (EF_runtime name sg)))).
-  assert (P globs (PTree.fold (lookup_helper_aux name sg) globs None)).
-  { apply PTree_Properties.fold_rec; red; intros.
+  set (P := fun (m: QITree.t globdef) res => res = Some id -> m!.(QualIdent.root id) = Some(Gfun(External (EF_runtime name sg)))).
+  assert (P globs (QITree.fold (lookup_helper_aux name sg) globs None)).
+  { apply QITree_Properties.fold_rec; red; intros.
   - rewrite <- H0. apply H1; auto.
   - discriminate.
-  - assert (EITHER: k = id /\ v = Gfun (External (EF_runtime name sg))
+  - assert (EITHER: k = (QualIdent.root id) /\ v = Gfun (External (EF_runtime name sg))
                 \/  a = Some id).
-    { unfold lookup_helper_aux in H3. destruct v; auto. destruct f; auto. destruct e; auto.
+    { unfold lookup_helper_aux in H3. destruct k, v; auto.
+      destruct x as [|? [|]]; auto.
+      2:{ right. clear - H3. repeat (destruct x; auto). }
+      destruct f; auto. destruct e; auto.
       destruct (String.string_dec name name0); auto.
-      destruct (signature_eq sg sg0); auto.
-      inversion H3. left; split; auto. repeat f_equal; auto. }
+      destruct (signature_eq sg sg0); simpl in *; auto. inv H3.
+      left; split; auto. unfold QualIdent.root. repeat f_equal; auto using QualIdent.bounded_length_proofs_unicity. }
     destruct EITHER as [[X Y] | X].
-    subst k v. apply PTree.gss.
-    apply H2 in X. rewrite PTree.gso by congruence. auto.
+    subst k v. apply QITree.gss.
+    apply H2 in X. rewrite QITree.gso by congruence. auto.
   }
   red in H0. unfold lookup_helper in H.
-  destruct (PTree.fold (lookup_helper_aux name sg) globs None); inv H. auto.
+  destruct (QITree.fold (lookup_helper_aux name sg) globs None); inv H. auto.
 Qed.
 
 Lemma lookup_helper_correct:
@@ -132,7 +135,7 @@ Proof.
 Qed.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSF).
 
 Lemma senv_preserved:
@@ -173,7 +176,7 @@ Lemma helper_functions_preserved:
 Proof.
   assert (X: forall id name sg, helper_declared prog id name sg -> helper_declared tprog id name sg).
   { unfold helper_declared; intros.
-    generalize (match_program_defmap _ _ _ _ _ TRANSF id).
+    generalize (match_program_defmap _ _ _ _ _ TRANSF (QualIdent.root id)).
     unfold Cminor.fundef; rewrite H; intros R; inv R. inv H2.
     destruct H4 as (cu & A & B). monadInv B. auto. }
   unfold helper_functions_declared; intros. decompose [Logic.and] H; clear H. auto 22.
@@ -527,7 +530,7 @@ Proof.
   intros e id. unfold expr_is_addrof_ident.
   destruct e; try congruence.
   destruct c; try congruence.
-  predSpec Ptrofs.eq Ptrofs.eq_spec i0 Ptrofs.zero; congruence.
+  predSpec Ptrofs.eq Ptrofs.eq_spec i Ptrofs.zero; congruence.
 Qed.
 
 Lemma classify_call_correct:
@@ -548,7 +551,7 @@ Proof.
   destruct (Genv.find_symbol ge id) as [b|] eqn:FS; try discriminate.
   rewrite Genv.find_funct_find_funct_ptr in H1.
   assert (DFL: exists b1, Genv.find_symbol ge id = Some b1 /\ Vptr b Ptrofs.zero = Vptr b1 Ptrofs.zero) by (exists b; auto).
-  unfold globdef; destruct (prog_defmap unit)!id as [[[f|ef] |gv] |] eqn:G; auto.
+  unfold globdef; destruct (prog_defmap unit)!.id as [[[f|ef] |gv] |] eqn:G; auto.
   destruct (ef_inline ef) eqn:INLINE; auto.
   destruct (prog_defmap_linkorder _ _ _ _ H G) as (gd & P & Q).
   inv Q. inv H2.
@@ -855,7 +858,7 @@ Proof.
   exists (Vfloat f); split; auto. econstructor. constructor. auto.
   exists (Vsingle f); split; auto. econstructor. constructor. auto.
   exists (Vlong i); split; auto. apply eval_longconst.
-  unfold Genv.symbol_address; rewrite <- symbols_preserved; fold (Genv.symbol_address tge i i0). apply eval_addrsymbol.
+  unfold Genv.symbol_address; rewrite <- symbols_preserved; fold (Genv.symbol_address tge q i). apply eval_addrsymbol.
   apply eval_addrstack.
   (* Eunop *)
   exploit IHeval_expr; eauto. intros [v1' [A B]].

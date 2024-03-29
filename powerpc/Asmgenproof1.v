@@ -1366,8 +1366,8 @@ Opaque Int.eq.
   destruct (loadimm_correct x i k rs m) as [rs' [A [B C]]].
   exists rs'. rewrite B. auto with asmgen.
 - (* Oaddrsymbol *)
-  set (v' := Genv.symbol_address ge i i0).
-  destruct (symbol_is_small_data i i0) eqn:SD; [ | destruct (symbol_is_rel_data i i0) ].
+  set (v' := Genv.symbol_address ge q i).
+  destruct (symbol_is_small_data q i) eqn:SD; [ | destruct (symbol_is_rel_data q i) ].
 + (* small data *)
 Opaque Val.add.
   econstructor; split. apply exec_straight_one; simpl; reflexivity.
@@ -1394,7 +1394,7 @@ Opaque Val.add.
   destruct (addimm_correct x0 x i k rs m) as [rs' [A [B C]]]; eauto with asmgen.
   exists rs'; auto with asmgen.
 - (* Oaddsymbol *)
-  destruct (symbol_is_small_data i i0) eqn:SD; [ | destruct (symbol_is_rel_data i i0) ].
+  destruct (symbol_is_small_data q i) eqn:SD; [ | destruct (symbol_is_rel_data q i) ].
 + (* small data *)
   econstructor; split. eapply exec_straight_two; simpl; reflexivity.
   split. apply SAME. Simpl. rewrite (Val.add_commut (rs x)). f_equal.
@@ -1608,13 +1608,13 @@ Proof.
     apply MK2. rewrite gpr_or_zero_not_zero; eauto with asmgen. auto.
   - (* Aglobal *)
     unfold aglobal in *.
-    destruct (symbol_is_small_data i i0) eqn:SISD; [ | destruct (symbol_is_rel_data i i0) ]; inv TR.
+    destruct (symbol_is_small_data q i) eqn:SISD; [ | destruct (symbol_is_rel_data q i) ]; inv TR.
     + (* Aglobal from small data 4 aligned *)
-      case (unaligned || symbol_ofs_word_aligned i i0).
+      case (unaligned || symbol_ofs_word_aligned q i).
       apply MK1. unfold const_low. rewrite small_data_area_addressing by auto.
       rewrite add_zero_symbol_address. auto. auto.
       (* Aglobal from small data not aligned *)
-      set (rs1 := nextinstr (rs#temp <- (Val.add (gpr_or_zero rs GPR0) (const_low ge (Csymbol_sda i i0))))).
+      set (rs1 := nextinstr (rs#temp <- (Val.add (gpr_or_zero rs GPR0) (const_low ge (Csymbol_sda q i))))).
       exploit (MK1 (Cint Int.zero) temp rs1). rewrite gpr_or_zero_not_zero; auto.
       unfold const_low. unfold rs1. Simpl.
       rewrite gpr_or_zero_zero. unfold const_low.
@@ -1626,8 +1626,8 @@ Proof.
       exists rs2. split. eapply exec_straight_step. reflexivity.
       reflexivity. eexact A. apply B.
     + (* relative data *)
-        set (rs1 := nextinstr (rs#temp <- (Val.add Vzero (high_half ge i i0)))).
-        set (rs2 := nextinstr (rs1#temp <- (Genv.symbol_address ge i i0))).
+        set (rs1 := nextinstr (rs#temp <- (Val.add Vzero (high_half ge q i)))).
+        set (rs2 := nextinstr (rs1#temp <- (Genv.symbol_address ge q i))).
         exploit (MK1 (Cint Int.zero) temp rs2).
         simpl. rewrite gpr_or_zero_not_zero by eauto with asmgen.
         unfold rs2. Simpl. rewrite Val.add_commut. rewrite add_zero_symbol_address. auto.
@@ -1639,10 +1639,10 @@ Proof.
         unfold rs1; Simpl. apply low_high_half_zero.
         eexact EX'. auto.
     + (* Aglobal from absolute data *)
-      destruct (unaligned || symbol_ofs_word_aligned i i0).
+      destruct (unaligned || symbol_ofs_word_aligned q i).
       (* Aglobal 4 aligned *)
-      set (rs1 := nextinstr (rs#temp <- (Val.add Vzero (high_half ge i i0)))).
-      exploit (MK1 (Csymbol_low i i0) temp rs1).
+      set (rs1 := nextinstr (rs#temp <- (Val.add Vzero (high_half ge q i)))).
+      exploit (MK1 (Csymbol_low q i) temp rs1).
       simpl. rewrite gpr_or_zero_not_zero by eauto with asmgen.
       unfold rs1. Simpl. rewrite low_high_half_zero. auto.
       intros; unfold rs1; Simpl.
@@ -1650,8 +1650,8 @@ Proof.
       exists rs'; split. apply exec_straight_step with rs1 m; auto.
       eexact EX'. auto.
       (* Aglobal non aligned *)
-      set (rs1 := nextinstr (rs#temp <- (Val.add Vzero (high_half ge i i0)))).
-      set (rs2 := nextinstr (rs1#temp <- (Genv.symbol_address ge i i0))).
+      set (rs1 := nextinstr (rs#temp <- (Val.add Vzero (high_half ge q i)))).
+      set (rs2 := nextinstr (rs1#temp <- (Genv.symbol_address ge q i))).
       exploit (MK1 (Cint Int.zero) temp rs2).
       simpl. rewrite gpr_or_zero_not_zero by eauto with asmgen.
       unfold rs2. Simpl. rewrite Val.add_commut. rewrite add_zero_symbol_address.
@@ -1663,9 +1663,9 @@ Proof.
       unfold rs1; Simpl. apply low_high_half_zero. eexact EX'. auto.
   - (* Abased *)
   unfold abased in *.
-  destruct (symbol_is_small_data i i0) eqn:SISD; [ | destruct (symbol_is_rel_data i i0) ].
+  destruct (symbol_is_small_data q i) eqn:SISD; [ | destruct (symbol_is_rel_data q i) ].
   + (* Abased from small data *)
-    set (rs1 := nextinstr (rs#GPR0 <- (Genv.symbol_address ge i i0))).
+    set (rs1 := nextinstr (rs#GPR0 <- (Genv.symbol_address ge q i))).
     exploit (MK2 x GPR0 rs1 k).
     simpl. rewrite gpr_or_zero_not_zero by eauto with asmgen.
     unfold rs1; Simpl. rewrite Val.add_commut. auto.
@@ -1679,8 +1679,8 @@ Proof.
     assumption. assumption.
   + (* Abased from relative data *)
     set (rs1 := nextinstr (rs#GPR0 <- (rs#x))).
-    set (rs2 := nextinstr (rs1#temp <- (Val.add Vzero (high_half ge i i0)))).
-    set (rs3 := nextinstr (rs2#temp <- (Genv.symbol_address ge i i0))).
+    set (rs2 := nextinstr (rs1#temp <- (Val.add Vzero (high_half ge q i)))).
+    set (rs3 := nextinstr (rs2#temp <- (Genv.symbol_address ge q i))).
     exploit (MK2 temp GPR0 rs3).
     rewrite gpr_or_zero_not_zero by eauto with asmgen.
     f_equal. unfold rs3; Simpl. unfold rs3, rs2, rs1; Simpl.
@@ -1692,10 +1692,10 @@ Proof.
     unfold rs2; Simpl. apply low_high_half_zero.
     eexact EX'. auto.
   + (* Abased absolute *)
-    destruct (unaligned || symbol_ofs_word_aligned i i0).
+    destruct (unaligned || symbol_ofs_word_aligned q i).
     (* Abased absolute 4 aligned *)
-    set (rs1 := nextinstr (rs#temp <- (Val.add (rs x) (high_half ge i i0)))).
-    exploit (MK1 (Csymbol_low i i0) temp rs1 k).
+    set (rs1 := nextinstr (rs#temp <- (Val.add (rs x) (high_half ge q i)))).
+    exploit (MK1 (Csymbol_low q i) temp rs1 k).
     simpl. rewrite gpr_or_zero_not_zero; eauto with asmgen.
     unfold rs1. Simpl.
     rewrite Val.add_assoc. rewrite low_high_half. rewrite Val.add_commut. auto.
@@ -1706,8 +1706,8 @@ Proof.
     assumption. assumption.
     (* Abased absolute non aligned *)
     set (rs1 := nextinstr (rs#GPR0 <- (rs#x))).
-    set (rs2 := nextinstr (rs1#temp <- (Val.add Vzero (high_half ge i i0)))).
-    set (rs3 := nextinstr (rs2#temp <- (Genv.symbol_address ge i i0))).
+    set (rs2 := nextinstr (rs1#temp <- (Val.add Vzero (high_half ge q i)))).
+    set (rs3 := nextinstr (rs2#temp <- (Genv.symbol_address ge q i))).
     exploit (MK2 temp GPR0 rs3).
     rewrite gpr_or_zero_not_zero by eauto with asmgen.
     f_equal. unfold rs3; Simpl. unfold rs3, rs2, rs1; Simpl.

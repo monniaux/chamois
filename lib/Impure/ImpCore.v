@@ -45,6 +45,13 @@ Proof.
   apply refl_equal.
 Qed.
 
+(* mayRet tactics *)
+
+Ltac mayRet_decompose :=
+  match goal with
+  | H:mayRet (ret _) _ |- _ => apply mayRet_ret in H; subst
+  | H:mayRet (bind _ _) _ |- _ => apply mayRet_bind in H as (?&?EQ&?EQ); subst
+  end.
 
 (* wlp lemmas for tactics *)
 

@@ -21,12 +21,12 @@ Require Import Lia.
 
 Inductive block_class : Type :=
   | BCinvalid
-  | BCglob (id: ident)
+  | BCglob (id: qualident)
   | BCstack
   | BCother.
 
 Definition block_class_eq: forall (x y: block_class), {x=y} + {x<>y}.
-Proof. decide equality. apply peq. Defined.
+Proof. repeat decide equality. apply QualIdent.eq. Defined.
 
 Record block_classification : Type := BC {
   bc_img :> block -> block_class;
@@ -119,8 +119,8 @@ Qed.
 
 Inductive aptr : Type :=
   | Pbot                         (**r bottom (empty set of pointers) *)
-  | Gl (id: ident) (ofs: ptrofs) (**r pointer into the block for global variable [id] at offset [ofs] *)
-  | Glo (id: ident)              (**r pointer anywhere into the block for global [id] *)
+  | Gl (id: qualident) (ofs: ptrofs) (**r pointer into the block for global variable [id] at offset [ofs] *)
+  | Glo (id: qualident)              (**r pointer anywhere into the block for global [id] *)
   | Glob                         (**r pointer into any global variable *)
   | Stk (ofs: ptrofs)            (**r pointer into the current stack frame at offset [ofs] *)
   | Stack                        (**r pointer anywhere into the current stack frame *)
@@ -129,7 +129,7 @@ Inductive aptr : Type :=
 
 Definition eq_aptr: forall (p1 p2: aptr), {p1=p2} + {p1<>p2}.
 Proof.
-  intros. generalize ident_eq, Ptrofs.eq_dec; intros. decide equality.
+  intros. generalize ident_eq, Ptrofs.eq_dec, QualIdent.eq; intros. repeat decide equality.
 Defined.
 
 Inductive pmatch (b: block) (ofs: ptrofs): aptr -> Prop :=
@@ -193,13 +193,13 @@ Definition plub (p q: aptr) : aptr :=
   | Pbot, _ => q
   | _, Pbot => p
   | Gl id1 ofs1, Gl id2 ofs2 =>
-      if ident_eq id1 id2 then if Ptrofs.eq_dec ofs1 ofs2 then p else Glo id1 else Glob
+      if QualIdent.eq id1 id2 then if Ptrofs.eq_dec ofs1 ofs2 then p else Glo id1 else Glob
   | Gl id1 ofs1, Glo id2 =>
-      if ident_eq id1 id2 then q else Glob
+      if QualIdent.eq id1 id2 then q else Glob
   | Glo id1, Gl id2 ofs2 =>
-      if ident_eq id1 id2 then p else Glob
+      if QualIdent.eq id1 id2 then p else Glob
   | Glo id1, Glo id2 =>
-      if ident_eq id1 id2 then p else Glob
+      if QualIdent.eq id1 id2 then p else Glob
   | (Gl _ _ | Glo _ | Glob), Glob => Glob
   | Glob, (Gl _ _ | Glo _) => Glob
   | (Gl _ _ | Glo _ | Glob | Nonstack), Nonstack =>
@@ -219,18 +219,18 @@ Lemma plub_comm:
   forall p q, plub p q = plub q p.
 Proof.
   intros; unfold plub; destruct p; destruct q; auto.
-  destruct (ident_eq id id0). subst id0.
+  destruct (QualIdent.eq id id0). subst id0.
   rewrite dec_eq_true.
   destruct (Ptrofs.eq_dec ofs ofs0). subst ofs0. rewrite dec_eq_true. auto.
   rewrite dec_eq_false by auto. auto.
   rewrite dec_eq_false by auto. auto.
-  destruct (ident_eq id id0). subst id0.
+  destruct (QualIdent.eq id id0). subst id0.
   rewrite dec_eq_true; auto.
   rewrite dec_eq_false; auto.
-  destruct (ident_eq id id0). subst id0.
+  destruct (QualIdent.eq id id0). subst id0.
   rewrite dec_eq_true; auto.
   rewrite dec_eq_false; auto.
-  destruct (ident_eq id id0). subst id0.
+  destruct (QualIdent.eq id id0). subst id0.
   rewrite dec_eq_true; auto.
   rewrite dec_eq_false; auto.
   destruct (Ptrofs.eq_dec ofs ofs0). subst ofs0. rewrite dec_eq_true; auto.
@@ -241,12 +241,12 @@ Lemma pge_lub_l:
   forall p q, pge (plub p q) p.
 Proof.
   unfold plub; destruct p, q; auto with va.
-- destruct (ident_eq id id0).
+- destruct (QualIdent.eq id id0).
   destruct (Ptrofs.eq_dec ofs ofs0); subst; constructor.
   constructor.
-- destruct (ident_eq id id0); subst; constructor.
-- destruct (ident_eq id id0); subst; constructor.
-- destruct (ident_eq id id0); subst; constructor.
+- destruct (QualIdent.eq id id0); subst; constructor.
+- destruct (QualIdent.eq id id0); subst; constructor.
+- destruct (QualIdent.eq id id0); subst; constructor.
 - destruct (Ptrofs.eq_dec ofs ofs0); subst; constructor.
 Qed.
 
@@ -277,14 +277,14 @@ Proof.
 - rewrite dec_eq_true; constructor.
 - rewrite dec_eq_true; constructor.
 - rewrite dec_eq_true. destruct (Ptrofs.eq_dec ofs ofs0); constructor.
-- destruct (ident_eq id id0). destruct (Ptrofs.eq_dec ofs ofs0); constructor. constructor.
-- destruct (ident_eq id id0); constructor.
-- destruct (ident_eq id id0); constructor.
-- destruct (ident_eq id id0); constructor.
-- destruct (ident_eq id id0). destruct (Ptrofs.eq_dec ofs ofs0); constructor. constructor.
-- destruct (ident_eq id id0); constructor.
-- destruct (ident_eq id id0); constructor.
-- destruct (ident_eq id id0); constructor.
+- destruct (QualIdent.eq id id0). destruct (Ptrofs.eq_dec ofs ofs0); constructor. constructor.
+- destruct (QualIdent.eq id id0); constructor.
+- destruct (QualIdent.eq id id0); constructor.
+- destruct (QualIdent.eq id id0); constructor.
+- destruct (QualIdent.eq id id0). destruct (Ptrofs.eq_dec ofs ofs0); constructor. constructor.
+- destruct (QualIdent.eq id id0); constructor.
+- destruct (QualIdent.eq id id0); constructor.
+- destruct (QualIdent.eq id id0); constructor.
 - destruct (Ptrofs.eq_dec ofs ofs0); constructor.
 Qed.
 
@@ -293,15 +293,15 @@ Definition pglb (p q: aptr) : aptr :=
   | Ptop, _ => q
   | _, Ptop => p
   | Gl id1 ofs1, Gl id2 ofs2 =>
-      if ident_eq id1 id2 && Ptrofs.eq_dec ofs1 ofs2
+      if QualIdent.eq id1 id2 && Ptrofs.eq_dec ofs1 ofs2
       then p
       else Pbot
   | Gl id1 _, Glo id2 =>
-      if ident_eq id1 id2 then p else Pbot
+      if QualIdent.eq id1 id2 then p else Pbot
   | Glo id1, Gl id2 _ =>
-      if ident_eq id1 id2 then q else Pbot
+      if QualIdent.eq id1 id2 then q else Pbot
   | Glo id1, Glo id2 =>
-      if ident_eq id1 id2 then p else Pbot
+      if QualIdent.eq id1 id2 then p else Pbot
   | (Gl _ _ | Glo _ | Glob), Glob => p
   | Glob, (Gl _ _ | Glo _) => q 
   | (Gl _ _ | Glo _ | Glob | Nonstack), Nonstack => p
@@ -317,14 +317,14 @@ Lemma pge_glb_l :
   forall p q, pge p (pglb p q).
 Proof.
   destruct p; destruct q; cbn; try constructor.
-  - destruct ident_eq; cbn.
+  - destruct QualIdent.eq; cbn.
     + destruct Ptrofs.eq_dec; cbn; constructor.
     + constructor.
-  - destruct ident_eq; cbn; constructor.
-  - destruct ident_eq; cbn.
+  - destruct QualIdent.eq; cbn; constructor.
+  - destruct QualIdent.eq; cbn.
     + subst id. constructor.
     + constructor.
-  - destruct ident_eq; cbn; constructor.
+  - destruct QualIdent.eq; cbn; constructor.
   - destruct Ptrofs.eq_dec; cbn; constructor.
 Qed.
 
@@ -332,13 +332,13 @@ Lemma pge_glb_r :
   forall p q, pge q (pglb p q).
 Proof.
   destruct p; destruct q; cbn; try constructor.
-  - destruct ident_eq; cbn.
+  - destruct QualIdent.eq; cbn.
     + subst.
       destruct Ptrofs.eq_dec; cbn; subst; constructor.
     + constructor.
-  - destruct ident_eq; cbn; subst; constructor.
-  - destruct ident_eq; cbn; subst; constructor.
-  - destruct ident_eq; cbn; subst; constructor.
+  - destruct QualIdent.eq; cbn; subst; constructor.
+  - destruct QualIdent.eq; cbn; subst; constructor.
+  - destruct QualIdent.eq; cbn; subst; constructor.
   - destruct Ptrofs.eq_dec; cbn; subst; constructor.
 Qed.
 
@@ -348,12 +348,12 @@ Proof.
   intros. inv H; inv H0; simpl; try constructor.
   - destruct r; constructor.
   - destruct r; cbn; try constructor.
-    + destruct ident_eq; destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
-    + destruct ident_eq; subst; cbn; try congruence; constructor.
+    + destruct QualIdent.eq; destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
+    + destruct QualIdent.eq; subst; cbn; try congruence; constructor.
     + destruct Ptrofs.eq_dec; subst; cbn; try congruence; constructor.
-  - destruct ident_eq; subst; cbn; try congruence; constructor.
-  - destruct ident_eq; subst; cbn; try congruence; constructor.
-  - destruct ident_eq; subst; cbn; try congruence; constructor.
+  - destruct QualIdent.eq; subst; cbn; try congruence; constructor.
+  - destruct QualIdent.eq; subst; cbn; try congruence; constructor.
+  - destruct QualIdent.eq; subst; cbn; try congruence; constructor.
 Qed.
 
 Lemma pmatch_glb:
@@ -364,16 +364,16 @@ Lemma pmatch_glb:
 Proof.
   intros.
   inv MATCH1; inv MATCH2; cbn.
-  all: try (try destruct ident_eq ; try destruct Ptrofs.eq_dec; cbn; subst; try congruence; constructor; auto).
+  all: try (try destruct QualIdent.eq ; try destruct Ptrofs.eq_dec; cbn; subst; try congruence; constructor; auto).
   all: econstructor; eassumption.
 Qed.
 
 Definition pincl (p q: aptr) : bool :=
   match p, q with
   | Pbot, _ => true
-  | Gl id1 ofs1, Gl id2 ofs2 => peq id1 id2 && Ptrofs.eq_dec ofs1 ofs2
-  | Gl id1 ofs1, Glo id2 => peq id1 id2
-  | Glo id1, Glo id2 => peq id1 id2
+  | Gl id1 ofs1, Gl id2 ofs2 => QualIdent.eq id1 id2 && Ptrofs.eq_dec ofs1 ofs2
+  | Gl id1 ofs1, Glo id2 => QualIdent.eq id1 id2
+  | Glo id1, Glo id2 => QualIdent.eq id1 id2
   | (Gl _ _ | Glo _ | Glob), Glob => true
   | (Gl _ _ | Glo _ | Glob | Nonstack), Nonstack => true
   | Stk ofs1, Stk ofs2 => Ptrofs.eq_dec ofs1 ofs2
@@ -472,14 +472,14 @@ Definition pcmp (c: comparison) (p1 p2: aptr) : abool :=
   match p1, p2 with
   | Pbot, _ | _, Pbot => Bnone
   | Gl id1 ofs1, Gl id2 ofs2 =>
-      if peq id1 id2 then Maybe (Ptrofs.cmpu c ofs1 ofs2)
+      if QualIdent.eq id1 id2 then Maybe (Ptrofs.cmpu c ofs1 ofs2)
       else cmp_different_blocks c
   | Gl id1 ofs1, Glo id2 =>
-      if peq id1 id2 then Btop else cmp_different_blocks c
+      if QualIdent.eq id1 id2 then Btop else cmp_different_blocks c
   | Glo id1, Gl id2 ofs2 =>
-      if peq id1 id2 then Btop else cmp_different_blocks c
+      if QualIdent.eq id1 id2 then Btop else cmp_different_blocks c
   | Glo id1, Glo id2 =>
-      if peq id1 id2 then Btop else cmp_different_blocks c
+      if QualIdent.eq id1 id2 then Btop else cmp_different_blocks c
   | Stk ofs1, Stk ofs2 => Maybe (Ptrofs.cmpu c ofs1 ofs2)
   | (Gl _ _ | Glo _ | Glob | Nonstack), (Stk _ | Stack) => cmp_different_blocks c
   | (Stk _ | Stack), (Gl _ _ | Glo _ | Glob | Nonstack) => cmp_different_blocks c
@@ -516,11 +516,11 @@ Proof.
     constructor.
   }
   unfold pcmp; inv H; inv H0; (apply cmatch_top || (apply DIFF; congruence) || idtac).
-  - destruct (peq id id0). subst id0. apply SAME. eapply bc_glob; eauto.
+  - destruct (QualIdent.eq id id0). subst id0. apply SAME. eapply bc_glob; eauto.
     auto with va.
-  - destruct (peq id id0); auto with va.
-  - destruct (peq id id0); auto with va.
-  - destruct (peq id id0); auto with va.
+  - destruct (QualIdent.eq id id0); auto with va.
+  - destruct (QualIdent.eq id id0); auto with va.
+  - destruct (QualIdent.eq id id0); auto with va.
   - apply SAME. eapply bc_stack; eauto.
 Qed.
 
@@ -554,11 +554,11 @@ Proof.
     constructor.
   }
   unfold pcmp; inv H; inv H0; (apply cmatch_top || (apply DIFF; congruence) || idtac).
-  - destruct (peq id id0). subst id0. apply SAME. eapply bc_glob; eauto.
+  - destruct (QualIdent.eq id id0). subst id0. apply SAME. eapply bc_glob; eauto.
     auto with va.
-  - destruct (peq id id0); auto with va.
-  - destruct (peq id id0); auto with va.
-  - destruct (peq id id0); auto with va.
+  - destruct (QualIdent.eq id id0); auto with va.
+  - destruct (QualIdent.eq id id0); auto with va.
+  - destruct (QualIdent.eq id id0); auto with va.
   - apply SAME. eapply bc_stack; eauto.
 Qed.
 
@@ -567,7 +567,7 @@ Lemma pcmp_none:
 Proof.
   intros.
   unfold pcmp; destruct p1; try constructor; destruct p2;
-  try (destruct (peq id id0));  try constructor; try (apply cmp_different_blocks_none).
+  try (destruct (QualIdent.eq id id0));  try constructor; try (apply cmp_different_blocks_none).
 Qed.
 
 Definition pdisjoint (p1: aptr) (sz1: Z) (p2: aptr) (sz2: Z) : bool :=
@@ -575,13 +575,13 @@ Definition pdisjoint (p1: aptr) (sz1: Z) (p2: aptr) (sz2: Z) : bool :=
   | Pbot, _ => true
   | _, Pbot => true
   | Gl id1 ofs1, Gl id2 ofs2 =>
-      if peq id1 id2
+      if QualIdent.eq id1 id2
       then zle (Ptrofs.unsigned ofs1 + sz1) (Ptrofs.unsigned ofs2)
            || zle (Ptrofs.unsigned ofs2 + sz2) (Ptrofs.unsigned ofs1)
       else true
-  | Gl id1 ofs1, Glo id2 => negb(peq id1 id2)
-  | Glo id1, Gl id2 ofs2 => negb(peq id1 id2)
-  | Glo id1, Glo id2 => negb(peq id1 id2)
+  | Gl id1 ofs1, Glo id2 => negb(QualIdent.eq id1 id2)
+  | Glo id1, Gl id2 ofs2 => negb(QualIdent.eq id1 id2)
+  | Glo id1, Glo id2 => negb(QualIdent.eq id1 id2)
   | Stk ofs1, Stk ofs2 =>
       zle (Ptrofs.unsigned ofs1 + sz1) (Ptrofs.unsigned ofs2)
       || zle (Ptrofs.unsigned ofs2 + sz2) (Ptrofs.unsigned ofs1)
@@ -597,11 +597,11 @@ Lemma pdisjoint_sound:
   b1 <> b2 \/ Ptrofs.unsigned ofs1 + sz1 <= Ptrofs.unsigned ofs2 \/ Ptrofs.unsigned ofs2 + sz2 <= Ptrofs.unsigned ofs1.
 Proof.
   intros. inv H0; inv H1; simpl in H; try discriminate; try (left; congruence).
-- destruct (peq id id0). subst id0. destruct (orb_true_elim _ _ H); InvBooleans; auto.
+- destruct (QualIdent.eq id id0). subst id0. destruct (orb_true_elim _ _ H); InvBooleans; auto.
   left; congruence.
-- destruct (peq id id0); try discriminate. left; congruence.
-- destruct (peq id id0); try discriminate. left; congruence.
-- destruct (peq id id0); try discriminate. left; congruence.
+- destruct (QualIdent.eq id id0); try discriminate. left; congruence.
+- destruct (QualIdent.eq id id0); try discriminate. left; congruence.
+- destruct (QualIdent.eq id id0); try discriminate. left; congruence.
 - destruct (orb_true_elim _ _ H); InvBooleans; auto.
 Qed.
 
@@ -4079,7 +4079,7 @@ Remark plub_idem: forall p, plub p p = p.
 Proof.
   destruct p; cbn; try reflexivity.
   all: try destruct Ptrofs.eq_dec.
-  all: try destruct ident_eq.
+  all: try destruct QualIdent.eq.
   all: try contradiction.
   all: reflexivity.
 Qed.
@@ -4803,7 +4803,7 @@ Given a [rm] of type [romem] below,
 
 *)
 
-Definition romem := PTree.t (option ablock).
+Definition romem := QITree.t (option ablock).
 
 Definition robmatch (m: mem) (b:block) (oab: option ablock): Prop :=
  forall ab, oab = Some ab -> pge Glob ab.(ab_summary) /\ bmatch m b ab.
@@ -4812,7 +4812,7 @@ Definition robmatch (m: mem) (b:block) (oab: option ablock): Prop :=
 Definition romatch  (m: mem) (rm: romem) : Prop :=
   forall b id oab,
   bc b = BCglob id ->
-  rm!id = Some oab ->
+  rm!.id = Some oab ->
      robmatch m b oab
   /\ forall ofs, ~Mem.perm m b ofs Max Writable.
 
@@ -4890,7 +4890,7 @@ Qed.
 
 Record amem : Type := AMem {
   am_stack: ablock;
-  am_glob: PTree.t ablock;
+  am_glob: QITree.t ablock;
   am_nonstack: aptr;
   am_top: aptr
 }.
@@ -4901,7 +4901,7 @@ Record mmatch (m: mem) (am: amem) : Prop := mk_mem_match {
     bmatch m b am.(am_stack);
   mmatch_glob: forall id ab b,
     bc b = BCglob id ->
-    am.(am_glob)!id = Some ab ->
+    am.(am_glob)!.id = Some ab ->
     bmatch m b ab;
   mmatch_nonstack: forall b,
     bc b <> BCstack -> bc b <> BCinvalid ->
@@ -4915,7 +4915,7 @@ Record mmatch (m: mem) (am: amem) : Prop := mk_mem_match {
 
 Definition minit (p: aptr) :=
   {| am_stack := ablock_init p;
-     am_glob := PTree.empty _;
+     am_glob := QITree.empty;
      am_nonstack := p;
      am_top := p |}.
 
@@ -4925,12 +4925,12 @@ Definition mtop := minit Ptop.
 Definition is_ro_ptr (rm: romem) (p: aptr): bool :=
   match p with
   | Gl id _ =>
-      match rm!id with
+      match rm!.id with
       | Some _ => true
       | None => false
       end
   | Glo id =>
-      match rm!id with
+      match rm!.id with
       | Some _ => true
       | None => false
       end
@@ -4942,19 +4942,19 @@ Definition load (chunk: memory_chunk) (rm: romem) (m: amem) (p: aptr) : aval :=
   match p with
   | Pbot => if va_strict tt then Vbot else Vtop
   | Gl id ofs =>
-      match rm!id with
+      match rm!.id with
       | Some (Some ab) => ablock_load chunk ab (Ptrofs.unsigned ofs)
       | _ =>
-          match m.(am_glob)!id with
+          match m.(am_glob)!.id with
           | Some ab => ablock_load chunk ab (Ptrofs.unsigned ofs)
           | None => vnormalize chunk (Ifptr m.(am_nonstack))
           end
       end
   | Glo id =>
-      match rm!id with
+      match rm!.id with
       | Some (Some ab) => ablock_load_anywhere chunk ab
       | _ =>
-          match m.(am_glob)!id with
+          match m.(am_glob)!.id with
           | Some ab => ablock_load_anywhere chunk ab
           | None => vnormalize chunk (Ifptr m.(am_nonstack))
           end
@@ -4978,11 +4978,11 @@ Definition store (chunk: memory_chunk) (m: amem) (p: aptr) (av: aval) : amem :=
      am_glob :=
        match p with
        | Gl id ofs =>
-           let ab := match m.(am_glob)!id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
-           PTree.set id (ablock_store chunk ab (Ptrofs.unsigned ofs) av) m.(am_glob)
+           let ab := match m.(am_glob)!.id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
+           QITree.set id (ablock_store chunk ab (Ptrofs.unsigned ofs) av) m.(am_glob)
        | Glo id =>
-           let ab := match m.(am_glob)!id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
-           PTree.set id (ablock_store_anywhere chunk ab av) m.(am_glob)
+           let ab := match m.(am_glob)!.id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
+           QITree.set id (ablock_store_anywhere chunk ab av) m.(am_glob)
        | Glob | Nonstack | Ptop => PTree.empty _
        | _ => m.(am_glob)
        end;
@@ -5001,10 +5001,10 @@ Definition loadbytes (m: amem) (rm: romem) (p: aptr) : aptr :=
   match p with
   | Pbot => if va_strict tt then Pbot else Ptop
   | Gl id _ | Glo id =>
-      match rm!id with
+      match rm!.id with
       | Some (Some ab) => ablock_loadbytes ab
       | _ =>
-          match m.(am_glob)!id with
+          match m.(am_glob)!.id with
           | Some ab => ablock_loadbytes ab
           | None => m.(am_nonstack)
           end
@@ -5024,11 +5024,11 @@ Definition storebytes (m: amem) (dst: aptr) (sz: Z) (p: aptr) : amem :=
      am_glob :=
        match dst with
        | Gl id ofs =>
-           let ab := match m.(am_glob)!id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
-           PTree.set id (ablock_storebytes ab p (Ptrofs.unsigned ofs) sz) m.(am_glob)
+           let ab := match m.(am_glob)!.id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
+           QITree.set id (ablock_storebytes ab p (Ptrofs.unsigned ofs) sz) m.(am_glob)
        | Glo id =>
-           let ab := match m.(am_glob)!id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
-           PTree.set id (ablock_storebytes_anywhere ab p) m.(am_glob)
+           let ab := match m.(am_glob)!.id with Some ab => ab | None => ablock_init m.(am_nonstack) end in
+           QITree.set id (ablock_storebytes_anywhere ab p) m.(am_glob)
        | Glob | Nonstack | Ptop => PTree.empty _
        | _ => m.(am_glob)
        end;
@@ -5047,7 +5047,7 @@ Lemma is_ro_ptr_sound rm m p b ofs0
   (forall ofs : Z, ~ Mem.perm m b ofs Max Writable).
 Proof.
   unfold is_ro_ptr; destruct 1; simpl; try discriminate;
-  destruct (rm!id) eqn: A1; try discriminate; exploit ROHYP; intuition eauto.
+  destruct (rm!.id) eqn: A1; try discriminate; exploit ROHYP; intuition eauto.
 Qed.
 
 Theorem load_sound:
@@ -5060,21 +5060,21 @@ Theorem load_sound:
 Proof.
   intros. unfold load. inv H2.
 - (* Gl id ofs *)
-  destruct (rm!id) as [[ab|]|] eqn:RM.
+  destruct (rm!.id) as [[ab|]|] eqn:RM.
   + eapply ablock_load_sound; eauto. eapply H0; eauto.
-  + destruct (am_glob am)!id as [ab|] eqn:AM.
+  + destruct (am_glob am)!.id as [ab|] eqn:AM.
     eapply ablock_load_sound; eauto. eapply mmatch_glob; eauto.
     eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
-  + destruct (am_glob am)!id as [ab|] eqn:AM.
+  + destruct (am_glob am)!.id as [ab|] eqn:AM.
     eapply ablock_load_sound; eauto. eapply mmatch_glob; eauto.
     eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
 - (* Glo id *)
-  destruct (rm!id) as [[ab|]|] eqn:RM.
+  destruct (rm!.id) as [[ab|]|] eqn:RM.
   + eapply ablock_load_anywhere_sound; eauto. eapply H0; eauto.
-  + destruct (am_glob am)!id as [ab|] eqn:AM.
+  + destruct (am_glob am)!.id as [ab|] eqn:AM.
     eapply ablock_load_anywhere_sound; eauto. eapply mmatch_glob; eauto.
     eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
-  + destruct (am_glob am)!id as [ab|] eqn:AM.
+  + destruct (am_glob am)!.id as [ab|] eqn:AM.
     eapply ablock_load_anywhere_sound; eauto. eapply mmatch_glob; eauto.
     eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
 - (* Glob *)
@@ -5124,32 +5124,32 @@ Proof.
 
 - (* Globals *)
   rename b0 into b'.
-  assert (DFL: bc b <> BCglob id -> (am_glob am)!id = Some ab ->
+  assert (DFL: bc b <> BCglob id -> (am_glob am)!.id = Some ab ->
                bmatch m' b' ab).
   { intros. apply bmatch_inv with m. eapply mmatch_glob; eauto.
     intros. eapply Mem.loadbytes_store_other; eauto. left; congruence. }
   inv PM.
-  + rewrite PTree.gsspec in H0. destruct (peq id id0).
+  + rewrite QITree.gsspec in H0. destruct (QITree.elt_eq id id0).
     subst id0; inv H0.
     assert (b' = b) by (eapply bc_glob; eauto). subst b'.
     eapply ablock_store_sound; eauto.
-    destruct (am_glob am)!id as [ab0|] eqn:GL.
+    destruct (am_glob am)!.id as [ab0|] eqn:GL.
     eapply mmatch_glob; eauto.
     apply ablock_init_sound. eapply mmatch_nonstack; eauto; congruence.
     eapply DFL; eauto. congruence.
-  + rewrite PTree.gsspec in H0. destruct (peq id id0).
+  + rewrite QITree.gsspec in H0. destruct (QITree.elt_eq id id0).
     subst id0; inv H0.
     assert (b' = b) by (eapply bc_glob; eauto). subst b'.
     eapply ablock_store_anywhere_sound; eauto.
-    destruct (am_glob am)!id as [ab0|] eqn:GL.
+    destruct (am_glob am)!.id as [ab0|] eqn:GL.
     eapply mmatch_glob; eauto.
     apply ablock_init_sound. eapply mmatch_nonstack; eauto; congruence.
     eapply DFL; eauto. congruence.
-  + rewrite PTree.gempty in H0; congruence.
+  + rewrite QITree.gempty in H0; congruence.
   + eapply DFL; eauto. congruence.
   + eapply DFL; eauto. congruence.
-  + rewrite PTree.gempty in H0; congruence.
-  + rewrite PTree.gempty in H0; congruence.
+  + rewrite QITree.gempty in H0; congruence.
+  + rewrite QITree.gempty in H0; congruence.
 
 - (* Nonstack *)
   assert (DFL: smatch m' b0 (vplub av (am_nonstack am))).
@@ -5189,26 +5189,21 @@ Theorem loadbytes_sound:
 Proof.
   intros. unfold loadbytes; inv H2.
 - (* Gl id ofs *)
-  destruct (rm!id) as [[ab|]|] eqn:RM.
-  + exploit H0; eauto. intros (A & B). (* intros ((A&B) & C); eauto. *)
-    destruct (A ab eq_refl).
-    eapply ablock_loadbytes_sound; eauto.
-  + destruct (am_glob am)!id as [ab|] eqn:GL.
+  destruct (rm!.id) as [[ab|]|] eqn:RM.
+  + exploit H0; eauto. eintros ((A&B) & C); eauto. eapply ablock_loadbytes_sound; eauto.
+  + destruct (am_glob am)!.id as [ab|] eqn:GL.
     eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
-  + destruct (am_glob am)!id as [ab|] eqn:GL.
+  + destruct (am_glob am)!.id as [ab|] eqn:GL.
     eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
 - (* Glo id *)
-  destruct (rm!id) as [[ab|]|] eqn:RM.
-  + exploit H0; eauto.
-    intros (A & B).
-    destruct (A ab eq_refl).
-    eapply ablock_loadbytes_sound; eauto.
-  + destruct (am_glob am)!id as [ab|] eqn:GL.
+  destruct (rm!.id) as [[ab|]|] eqn:RM.
+  + exploit H0; eauto. eintros ((A & B) & C); eauto. eapply ablock_loadbytes_sound; eauto.
+  + destruct (am_glob am)!.id as [ab|] eqn:GL.
     eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
-  + destruct (am_glob am)!id as [ab|] eqn:GL.
+  + destruct (am_glob am)!.id as [ab|] eqn:GL.
     eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
 - (* Glob *)
@@ -5247,32 +5242,32 @@ Proof.
 
 - (* Globals *)
   rename b0 into b'.
-  assert (DFL: bc b <> BCglob id -> (am_glob am)!id = Some ab ->
+  assert (DFL: bc b <> BCglob id -> (am_glob am)!.id = Some ab ->
                bmatch m' b' ab).
   { intros. apply bmatch_inv with m. eapply mmatch_glob; eauto.
     intros. eapply Mem.loadbytes_storebytes_other; eauto. left; congruence. }
   inv PM.
-  + rewrite PTree.gsspec in H0. destruct (peq id id0).
+  + rewrite QITree.gsspec in H0. destruct (QITree.elt_eq id id0).
     subst id0; inv H0.
     assert (b' = b) by (eapply bc_glob; eauto). subst b'.
     eapply ablock_storebytes_sound; eauto.
-    destruct (am_glob am)!id as [ab0|] eqn:GL.
+    destruct (am_glob am)!.id as [ab0|] eqn:GL.
     eapply mmatch_glob; eauto.
     apply ablock_init_sound. eapply mmatch_nonstack; eauto; congruence.
     eapply DFL; eauto. congruence.
-  + rewrite PTree.gsspec in H0. destruct (peq id id0).
+  + rewrite QITree.gsspec in H0. destruct (QITree.elt_eq id id0).
     subst id0; inv H0.
     assert (b' = b) by (eapply bc_glob; eauto). subst b'.
     eapply ablock_storebytes_anywhere_sound; eauto.
-    destruct (am_glob am)!id as [ab0|] eqn:GL.
+    destruct (am_glob am)!.id as [ab0|] eqn:GL.
     eapply mmatch_glob; eauto.
     apply ablock_init_sound. eapply mmatch_nonstack; eauto; congruence.
     eapply DFL; eauto. congruence.
-  + rewrite PTree.gempty in H0; congruence.
+  + rewrite QITree.gempty in H0; congruence.
   + eapply DFL; eauto. congruence.
   + eapply DFL; eauto. congruence.
-  + rewrite PTree.gempty in H0; congruence.
-  + rewrite PTree.gempty in H0; congruence.
+  + rewrite QITree.gempty in H0; congruence.
+  + rewrite QITree.gempty in H0; congruence.
 
 - (* Nonstack *)
   assert (DFL: smatch m' b0 (plub q (am_nonstack am))).
@@ -5322,7 +5317,7 @@ Proof.
   intros. constructor; simpl; intros.
 - apply ablock_init_sound. apply smatch_ge with (ab_summary (am_stack am)).
   eapply mmatch_stack; eauto. constructor.
-- rewrite PTree.gempty in H1; discriminate.
+- rewrite QITree.gempty in H1; discriminate.
 - eapply smatch_ge. eapply mmatch_nonstack; eauto. constructor.
 - eapply smatch_ge. eapply mmatch_top; eauto. constructor.
 - eapply mmatch_below; eauto.
@@ -5334,21 +5329,21 @@ Definition mbeq (m1 m2: amem) : bool :=
   eq_aptr m1.(am_top) m2.(am_top)
   && eq_aptr m1.(am_nonstack) m2.(am_nonstack)
   && bbeq m1.(am_stack) m2.(am_stack)
-  && PTree.beq bbeq m1.(am_glob) m2.(am_glob).
+  && QITree.beq bbeq m1.(am_glob) m2.(am_glob).
 
 Lemma mbeq_sound:
   forall m1 m2, mbeq m1 m2 = true -> forall m, mmatch m m1 <-> mmatch m m2.
 Proof.
-  unfold mbeq; intros. InvBooleans. rewrite PTree.beq_correct in H1.
+  unfold mbeq; intros. InvBooleans. rewrite QITree.beq_correct in H1.
   split; intros M; inv M; constructor; intros.
 - erewrite <- bbeq_sound; eauto.
-- specialize (H1 id). rewrite H4 in H1. destruct (am_glob m1)!id eqn:G; try contradiction.
+- specialize (H1 id). rewrite H4 in H1. destruct (am_glob m1)!.id eqn:G; try contradiction.
   erewrite <- bbeq_sound; eauto.
 - rewrite <- H; eauto.
 - rewrite <- H0; eauto.
 - auto.
 - erewrite bbeq_sound; eauto.
-- specialize (H1 id). rewrite H4 in H1. destruct (am_glob m2)!id eqn:G; try contradiction.
+- specialize (H1 id). rewrite H4 in H1. destruct (am_glob m2)!.id eqn:G; try contradiction.
   erewrite bbeq_sound; eauto.
 - rewrite H; eauto.
 - rewrite H0; eauto.
@@ -5365,7 +5360,7 @@ Definition combine_ablock (ob1 ob2: option ablock) : option ablock :=
 
 Definition mlub (m1 m2: amem) : amem :=
 {| am_stack := blub m1.(am_stack) m2.(am_stack);
-   am_glob  := PTree.combine combine_ablock m1.(am_glob) m2.(am_glob);
+   am_glob  := QITree.combine combine_ablock m1.(am_glob) m2.(am_glob);
    am_nonstack := plub m1.(am_nonstack) m2.(am_nonstack);
    am_top := plub m1.(am_top) m2.(am_top) |}.
 
@@ -5374,9 +5369,9 @@ Lemma mmatch_lub_l:
 Proof.
   intros. inv H. constructor; simpl; intros.
 - apply bmatch_lub_l; auto.
-- rewrite PTree.gcombine in H0 by auto. unfold combine_ablock in H0.
-  destruct (am_glob x)!id as [b1|] eqn:G1;
-  destruct (am_glob y)!id as [b2|] eqn:G2;
+- rewrite QITree.gcombine in H0 by auto. unfold combine_ablock in H0.
+  destruct (am_glob x)!.id as [b1|] eqn:G1;
+  destruct (am_glob y)!.id as [b2|] eqn:G2;
   inv H0.
   apply bmatch_lub_l; eauto.
 - apply smatch_lub_l; auto.
@@ -5389,9 +5384,9 @@ Lemma mmatch_lub_r:
 Proof.
   intros. inv H. constructor; simpl; intros.
 - apply bmatch_lub_r; auto.
-- rewrite PTree.gcombine in H0 by auto. unfold combine_ablock in H0.
-  destruct (am_glob x)!id as [b1|] eqn:G1;
-  destruct (am_glob y)!id as [b2|] eqn:G2;
+- rewrite QITree.gcombine in H0 by auto. unfold combine_ablock in H0.
+  destruct (am_glob x)!.id as [b1|] eqn:G1;
+  destruct (am_glob y)!.id as [b2|] eqn:G2;
   inv H0.
   apply bmatch_lub_r; eauto.
 - apply smatch_lub_r; auto.
@@ -5601,7 +5596,7 @@ Proof.
   }
   constructor; simpl; intros.
   - apply ablock_init_sound. apply SM. congruence.
-  - rewrite PTree.gempty in H1; discriminate.
+  - rewrite QITree.gempty in H1; discriminate.
   - apply SM; auto.
   - apply SM; auto.
   - red; intros. eapply Mem.valid_block_inject_1. eapply inj_of_bc_valid; eauto. eauto.

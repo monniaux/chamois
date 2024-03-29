@@ -13,41 +13,39 @@
 open AST
 open Datatypes
 open FSetAVL
-open Maps
 open Op
-open Ordered
 open! RTL
 open Camlcoq
    
-module PSet = Make(OrderedPositive)
+module QISet = Make(OrderedQualIdent)
 
 type inlining_info = {
-  call_cnt : int PTree.t; (* Count the number of direct calls to a function *)
-  addr_taken : PSet.t; (* The set of globals which have their address taken *)
+  call_cnt : int QITree.t; (* Count the number of direct calls to a function *)
+  addr_taken : QISet.t; (* The set of globals which have their address taken *)
 }
 
 let empty_inlining_info = {
-  call_cnt = PTree.empty;
-  addr_taken = PSet.empty;
+  call_cnt = QITree.empty;
+  addr_taken = QISet.empty;
 }
 
 let call_count id io =
-  match PTree.get id io.call_cnt with
+  match QITree.get id io.call_cnt with
   | Some cnt -> cnt
   | None -> 0
 
 let called id io =
-  let call_cnt = PTree.set id (1 + call_count id io) io.call_cnt in
+  let call_cnt = QITree.set id (1 + call_count id io) io.call_cnt in
   { io with call_cnt = call_cnt }
 
 let address_taken id io =
-  PSet.mem id io.addr_taken
+  QISet.mem id io.addr_taken
 
 let rec used_id io ids =
   match ids with
   | [] -> io
   | id::ids ->
-     used_id {io with addr_taken = PSet.add id io.addr_taken} ids
+     used_id {io with addr_taken = QISet.add id io.addr_taken} ids
 
 let used_in_globvar io gv =
   let used_in_init_data io = function
@@ -64,7 +62,7 @@ let fun_inline_analysis id io fn =
     | Icall (_, Coq_inr cid, _, _, _)
     | Itailcall (_, Coq_inr cid, _) -> called cid io
     | _ -> io in
-  PTree.fold inst fn.fn_code io
+  Maps.PTree.fold inst fn.fn_code io
 
 (* Gather information about the program used for inlining heuristic *)
 let inlining_analysis (p: program) =
@@ -88,7 +86,7 @@ let static_called_once id io =
 let small_enough (f : coq_function) =
   P.to_int (RTL.max_pc_function f) <= !Clflags.option_inline_auto_threshold
 
-let should_inline (io: inlining_info) (id: ident) (f: coq_function) =
+let should_inline (io: inlining_info) (id: qualident) (f: coq_function) =
   if !Clflags.option_finline then begin
     match C2C.atom_inline id with
     | C2C.Inline -> true

@@ -111,7 +111,7 @@ type debug_types =
 (* Information for a global variable *)
 type global_variable_information = {
     gvar_name:        string;
-    gvar_atom:        atom option;
+    gvar_atom:        AST.qualident option;
     gvar_file_loc:    location;
     gvar_declaration: bool;
     gvar_external:    bool;
@@ -128,7 +128,7 @@ type parameter_information =
 
 type function_information = {
     fun_name:        string;
-    fun_atom:        atom option;
+    fun_atom:        AST.qualident option;
     fun_file_loc:    location;
     fun_external:    bool;
     fun_return_type: int option; (* Again the special case of void functions *)

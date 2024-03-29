@@ -36,7 +36,7 @@ let preg_annot = function
 let pp_constant pp c =
   let pp_symbol pp (i,c) =
     pp_jobject_start pp;
-    pp_jmember ~first:true pp "Name" pp_atom i;
+    pp_jmember ~first:true pp "Name" pp_qualident i;
     pp_jmember  pp "Offset" pp_int c;
     pp_jobject_end pp in
   match c with
@@ -68,7 +68,7 @@ type instruction_arg =
   | ALabel of positive
   | Float32 of Floats.float32
   | Float64 of Floats.float
-  | Atom of positive
+  | Atom of qualident
   | String of string
 
 let pp_arg pp = function
@@ -81,7 +81,7 @@ let pp_arg pp = function
   | ALabel lbl -> pp_label pp lbl
   | Float32 f -> pp_float32_constant pp f
   | Float64 f  -> pp_float64_constant pp f
-  | Atom a -> pp_atom_constant pp a
+  | Atom a -> pp_qualident pp a
   | String s -> pp_jsingle_object pp "String" pp_jstring s
 
 module StringSet = Set.Make(String)

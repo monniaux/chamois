@@ -33,7 +33,7 @@ Notation reg_dead := Regset.remove.
 Definition reg_option_live (or: option reg) (lv: Regset.t) :=
   match or with None => lv | Some r => reg_live r lv end.
 
-Definition reg_sum_live (ros: reg + ident) (lv: Regset.t) :=
+Definition reg_sum_live (ros: reg + qualident) (lv: Regset.t) :=
   match ros with inl r => reg_live r lv | inr s => lv end.
 
 Fixpoint reg_list_live

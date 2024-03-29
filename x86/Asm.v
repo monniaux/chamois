@@ -70,7 +70,7 @@ Definition label := positive.
 Inductive addrmode: Type :=
   | Addrmode (base: option ireg)
              (ofs: option (ireg * Z))
-             (const: Z + ident * ptrofs).
+             (const: Z + qualident * ptrofs).
 
 (** Testable conditions (for conditional jumps and more). *)
 
@@ -110,7 +110,7 @@ Inductive instruction: Type :=
   | Pmov_rr (rd: ireg) (r1: ireg)       (**r [mov] (integer) *)
   | Pmovl_ri (rd: ireg) (n: int)
   | Pmovq_ri (rd: ireg) (n: int64)
-  | Pmov_rs (rd: ireg) (id: ident)
+  | Pmov_rs (rd: ireg) (id: qualident)
   | Pmovl_rm (rd: ireg) (a: addrmode)
   | Pmovq_rm (rd: ireg) (a: addrmode)
   | Pmovl_mr (a: addrmode) (rs: ireg)
@@ -233,12 +233,12 @@ Inductive instruction: Type :=
   | Pxorps_f (rd: freg)	              (**r [xor] with self = set to zero *)
   (** Branches and calls *)
   | Pjmp_l (l: label)
-  | Pjmp_s (symb: ident) (sg: signature)
+  | Pjmp_s (symb: qualident) (sg: signature)
   | Pjmp_r (r: ireg) (sg: signature)
   | Pjcc (c: testcond)(l: label)
   | Pjcc2 (c1 c2: testcond)(l: label)   (**r pseudo *)
   | Pjmptbl (r: ireg) (tbl: list label) (**r pseudo *)
-  | Pcall_s (symb: ident) (sg: signature)
+  | Pcall_s (symb: qualident) (sg: signature)
   | Pcall_r (r: ireg) (sg: signature)
   | Pret
   (** Saving and restoring registers *)

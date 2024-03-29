@@ -370,7 +370,7 @@ Let tge : RTL.genv := Genv.globalenv tprog.
   CminorSel program and the generated RTL program. *)
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof
   (Genv.find_symbol_transf_partial TRANSL).
 

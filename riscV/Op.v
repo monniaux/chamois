@@ -94,7 +94,7 @@ Inductive operation : Type :=
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
   | Osingleconst (n: float32)(**r [rd] is set to the given float constant *)
-  | Oaddrsymbol (id: ident) (ofs: ptrofs)  (**r [rd] is set to the address of the symbol plus the given offset *)
+  | Oaddrsymbol (id: qualident) (ofs: ptrofs)  (**r [rd] is set to the address of the symbol plus the given offset *)
   | Oaddrstack (ofs: ptrofs) (**r [rd] is set to the stack pointer plus the given offset *)
 (*c 32-bit integer arithmetic: *)
   | Ocast8signed             (**r [rd] is 8-bit sign extension of [r1] *)
@@ -236,8 +236,9 @@ Inductive operation : Type :=
 
 Inductive addressing: Type :=
   | Aindexed: ptrofs -> addressing    (**r Address is [r1 + offset] *)
-  | Aglobal: ident -> ptrofs -> addressing  (**r Address is global plus offset *)
+  | Aglobal: qualident -> ptrofs -> addressing  (**r Address is global plus offset *)
   | Ainstack: ptrofs -> addressing.   (**r Address is [stack_pointer + offset] *)
+Definition Aindexed' i := Aindexed (Ptrofs.of_int i).
 
 (** Comparison functions (used in modules [CSE] and [Allocation]). *)
 
@@ -254,15 +255,14 @@ Defined.
 
 Definition eq_addressing (x y: addressing) : {x=y} + {x<>y}.
 Proof.
-  generalize ident_eq Ptrofs.eq_dec; intros.
-  decide equality.
+  generalize ident_eq Ptrofs.eq_dec QualIdent.eq; intros.
+  repeat decide equality.
 Defined.
 
 Definition eq_operation: forall (x y: operation), {x=y} + {x<>y}.
 Proof.
-  generalize Int.eq_dec Int64.eq_dec Ptrofs.eq_dec Float.eq_dec Float32.eq_dec ident_eq eq_condition bool_dec Val.eq oreg_eq; intros.
-  decide equality.
-  all: try destruct optR, optR0; try decide equality.
+  generalize Int.eq_dec Int64.eq_dec Ptrofs.eq_dec Float.eq_dec Float32.eq_dec ident_eq eq_condition bool_dec Val.eq oreg_eq QualIdent.eq; intros.
+  repeat decide equality.
 Defined.
 
 (* Alternate definition: 
@@ -1277,7 +1277,7 @@ Proof.
     rewrite Ptrofs.add_assoc. f_equal; f_equal; f_equal. symmetry; auto with ptrofs. }
   destruct addr; simpl in H; inv H; simpl in *; FuncInv; subst.
 - rewrite A; auto.
-- unfold Genv.symbol_address. destruct (Genv.find_symbol ge i); auto. 
+- unfold Genv.symbol_address. destruct (Genv.find_symbol ge q); auto.
   simpl. rewrite H1. f_equal; f_equal; f_equal. symmetry; auto with ptrofs.
 - rewrite A; auto.
 Qed.
@@ -1387,13 +1387,13 @@ Qed.
 
 (** Global variables mentioned in an operation or addressing mode *)
 
-Definition globals_addressing (addr: addressing) : list ident :=
+Definition globals_addressing (addr: addressing) : list qualident :=
   match addr with
   | Aglobal s ofs => s :: nil
   | _ => nil
   end.
 
-Definition globals_operation (op: operation) : list ident :=
+Definition globals_operation (op: operation) : list qualident :=
   match op with
   | Oaddrsymbol s ofs => s :: nil
   | _ => nil
@@ -1412,7 +1412,7 @@ Variable F1 F2 V1 V2: Type.
 Variable ge1: Genv.t F1 V1.
 Variable ge2: Genv.t F2 V2.
 Hypothesis agree_on_symbols:
-  forall (s: ident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
+  forall (s: qualident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
 
 Lemma eval_addressing_preserved:
   forall sp addr vl,

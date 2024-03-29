@@ -38,7 +38,7 @@ Fixpoint add_needs (rl: list reg) (nvl: list nval) (ne: nenv) : nenv :=
   | r1 :: rs, nv1 :: nvs => add_need r1 nv1 (add_needs rs nvs ne)
   end.
 
-Definition add_ros_need_all (ros: reg + ident) (ne: nenv) : nenv :=
+Definition add_ros_need_all (ros: reg + qualident) (ne: nenv) : nenv :=
   match ros with
   | inl r => add_need_all r ne
   | inr s => ne

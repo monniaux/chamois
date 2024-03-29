@@ -62,10 +62,11 @@ Inductive addressing: Type :=
   | Ascaled: Z -> Z -> addressing   (**r Address is [r1 * scale + offset] *)
   | Aindexed2scaled: Z -> Z -> addressing
                                     (**r Address is [r1 + r2 * scale + offset] *)
-  | Aglobal: ident -> ptrofs -> addressing (**r Address is [symbol + offset] *)
-  | Abased: ident -> ptrofs -> addressing  (**r Address is [symbol + offset + r1] *)
-  | Abasedscaled: Z -> ident -> ptrofs -> addressing  (**r Address is [symbol + offset + r1 * scale] *)
+  | Aglobal: qualident -> ptrofs -> addressing (**r Address is [symbol + offset] *)
+  | Abased: qualident -> ptrofs -> addressing  (**r Address is [symbol + offset + r1] *)
+  | Abasedscaled: Z -> qualident -> ptrofs -> addressing  (**r Address is [symbol + offset + r1 * scale] *)
   | Ainstack: ptrofs -> addressing. (**r Address is [stack_pointer + offset] *)
+Definition Aindexed' (i : int) := Aindexed (Int.intval i).
 
 (** Arithmetic and logical operations.  In the descriptions, [rd] is the
   result of the operation and [r1], [r2], etc, are the arguments. *)
@@ -78,7 +79,7 @@ Inductive operation : Type :=
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
   | Osingleconst (n: float32)(**r [rd] is set to the given float constant *)
-  | Oindirectsymbol (id: ident) (**r [rd] is set to the address of the symbol *)
+  | Oindirectsymbol (id: qualident) (**r [rd] is set to the address of the symbol *)
 (*c 32-bit integer arithmetic: *)
   | Ocast8signed             (**r [rd] is 8-bit sign extension of [r1] *)
   | Ocast8unsigned           (**r [rd] is 8-bit zero extension of [r1] *)
@@ -175,6 +176,7 @@ Inductive operation : Type :=
   | Osel: condition -> typ -> operation
                              (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
   | Ogetcanary.
+Definition Oaddrstack ofs := (if Archi.ptr64 then Oleal else Olea) (Ainstack ofs).
                                 
 (** Comparison functions (used in modules [CSE] and [Allocation]). *)
 
@@ -187,13 +189,13 @@ Defined.
 
 Definition eq_addressing (x y: addressing) : {x=y} + {x<>y}.
 Proof.
-  generalize ident_eq Ptrofs.eq_dec zeq; intros.
+  generalize QualIdent.eq ident_eq Ptrofs.eq_dec zeq; intros.
   decide equality.
 Defined.
 
 Definition beq_operation: forall (x y: operation), bool.
 Proof.
-  generalize Int.eq_dec Int64.eq_dec Float.eq_dec Float32.eq_dec ident_eq typ_eq eq_addressing eq_condition; boolean_equality.
+  generalize Int.eq_dec Int64.eq_dec Float.eq_dec Float32.eq_dec QualIdent.eq ident_eq typ_eq eq_addressing eq_condition; boolean_equality.
 Defined.
 
 Definition eq_operation: forall (x y: operation), {x=y} + {x<>y}.
@@ -652,7 +654,7 @@ Lemma type_of_addressing64_sound:
   Val.has_type v Tlong.
 Proof.
   intros. destruct addr; simpl in H; FuncInv; subst; simpl; auto using type_addl.
-- unfold Genv.symbol_address; destruct (Genv.find_symbol genv i); simpl; auto.
+- unfold Genv.symbol_address; destruct (Genv.find_symbol genv q); simpl; auto.
 - destruct sp; simpl; auto.
 Qed.
 
@@ -662,7 +664,7 @@ Lemma type_of_addressing32_sound:
   Val.has_type v Tint.
 Proof.
   intros. destruct addr; simpl in H; FuncInv; subst; simpl; auto using type_add.
-- unfold Genv.symbol_address; destruct (Genv.find_symbol genv i); simpl; auto.
+- unfold Genv.symbol_address; destruct (Genv.find_symbol genv q); simpl; auto.
 - destruct sp; simpl; auto.
 Qed.
 
@@ -1111,7 +1113,7 @@ Qed.
 
 (** Global variables mentioned in an operation or addressing mode *)
 
-Definition globals_addressing (addr: addressing) : list ident :=
+Definition globals_addressing (addr: addressing) : list qualident :=
   match addr with
   | Aglobal s n => s :: nil
   | Abased s n => s :: nil
@@ -1119,7 +1121,7 @@ Definition globals_addressing (addr: addressing) : list ident :=
   | _ => nil
   end.
 
-Definition globals_operation (op: operation) : list ident :=
+Definition globals_operation (op: operation) : list qualident :=
   match op with
   | Oindirectsymbol s => s :: nil
   | Olea addr => globals_addressing addr
@@ -1140,7 +1142,7 @@ Variable F1 F2 V1 V2: Type.
 Variable ge1: Genv.t F1 V1.
 Variable ge2: Genv.t F2 V2.
 Hypothesis agree_on_symbols:
-  forall (s: ident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
+  forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
 
 Lemma eval_addressing32_preserved:
   forall sp addr vl,

@@ -88,7 +88,7 @@ module Target (*: TARGET*) =
       | x -> x;;
     
     let symbol oc symb =
-      fprintf oc "%s" (subst_symbol (extern_atom symb))
+      fprintf oc "%s" (subst_symbol (PrintAST.name_of_qualident symb))
 
     let symbol_offset oc (symb, ofs) =
       symbol oc symb;
@@ -246,10 +246,10 @@ module Target (*: TARGET*) =
       if Archi.pic_code () then begin
         assert (ofs = Integers.Ptrofs.zero);
         if C2C.atom_is_thread_local id then begin
-            (* fprintf oc "	addd	%a = $r13, @tprel(%s)\n" ireg r (extern_atom id) *)
-            fprintf oc "	addd	%a = $r13, @tlsle(%s)\n" ireg r (extern_atom id)
+            (* fprintf oc "	addd	%a = $r13, @tprel(%s)\n" ireg r (PrintAST.name_of_qualident id) *)
+            fprintf oc "	addd	%a = $r13, @tlsle(%s)\n" ireg r (PrintAST.name_of_qualident id)
         end else begin
-            fprintf oc "	make	%a = %s\n" ireg r (extern_atom id)
+            fprintf oc "	make	%a = %s\n" ireg r (PrintAST.name_of_qualident id)
         end
      end else
      begin

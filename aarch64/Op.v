@@ -97,7 +97,7 @@ Inductive operation : Type :=
   | Olongconst (n: int64)                               (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)                              (**r [rd] is set to the given float constant *)
   | Osingleconst (n: float32)                           (**r [rd] is set to the given float constant *)
-  | Oaddrsymbol (id: ident) (ofs: ptrofs)               (**r [rd] is set to the address of the symbol plus the given offset *)
+  | Oaddrsymbol (id: qualident) (ofs: ptrofs)           (**r [rd] is set to the address of the symbol plus the given offset *)
   | Oaddrstack (ofs: ptrofs)                            (**r [rd] is set to the stack pointer plus the given offset *)
 (** 32-bit integer arithmetic *)
   | Oshift (s: shift) (a: amount32)                     (**r shift or rotate by immediate quantity *)
@@ -238,8 +238,9 @@ Inductive addressing: Type :=
   | Aindexed2                                           (**r Address is [r1 + r2] *)
   | Aindexed2shift (a: amount64)                        (**r Address is [r1 + r2 << a] *)
   | Aindexed2ext (x: extension) (a: amount64)           (**r Address is [r1 + sign-or-zero-ext(r2) << a] *)
-  | Aglobal (id: ident) (ofs: ptrofs)                   (**r Address is [global + offset] *)
+  | Aglobal (id: qualident) (ofs: ptrofs)               (**r Address is [global + offset] *)
   | Ainstack (ofs: ptrofs).                             (**r Address is [stack_pointer + offset] *)
+Definition Aindexed' ofs := Aindexed (Int64.ofwords Int.zero ofs).
 
 (** Comparison functions (used in modules [CSE] and [Allocation]). *)
 
@@ -278,7 +279,7 @@ Defined.
 
 Definition eq_addressing (x y: addressing) : {x=y} + {x<>y}.
 Proof.
-  generalize ident_eq Int64.eq_dec Ptrofs.eq_dec eq_extension eq_amount64; intros.
+  generalize QualIdent.eq Int64.eq_dec Ptrofs.eq_dec eq_extension eq_amount64; intros.
   decide equality.
 Defined.
 
@@ -286,7 +287,7 @@ Definition eq_operation: forall (x y: operation), {x=y} + {x<>y}.
 Proof.
   intros.
   generalize Int.eq_dec Int64.eq_dec Ptrofs.eq_dec Float.eq_dec Float32.eq_dec
-             zeq ident_eq eq_shift eq_extension eq_amount32 eq_amount64
+             zeq QualIdent.eq eq_shift eq_extension eq_amount32 eq_amount64
              typ_eq eq_condition; 
   decide equality.
 Defined.
@@ -1264,13 +1265,13 @@ Qed.
 
 (** Global variables mentioned in an operation or addressing mode *)
 
-Definition globals_addressing (addr: addressing) : list ident :=
+Definition globals_addressing (addr: addressing) : list qualident :=
   match addr with
   | Aglobal s ofs => s :: nil
   | _ => nil
   end.
 
-Definition globals_operation (op: operation) : list ident :=
+Definition globals_operation (op: operation) : list qualident :=
   match op with
   | Oaddrsymbol s ofs => s :: nil
   | _ => nil
@@ -1289,7 +1290,7 @@ Variable F1 F2 V1 V2: Type.
 Variable ge1: Genv.t F1 V1.
 Variable ge2: Genv.t F2 V2.
 Hypothesis agree_on_symbols:
-  forall (s: ident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
+  forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
 
 Lemma eval_addressing_preserved:
   forall sp addr vl,

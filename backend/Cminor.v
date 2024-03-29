@@ -39,7 +39,7 @@ Inductive constant : Type :=
   | Ofloatconst: float -> constant (**r double-precision floating-point constant *)
   | Osingleconst: float32 -> constant (**r single-precision floating-point constant *)
   | Olongconst: int64 -> constant  (**r long integer constant *)
-  | Oaddrsymbol: ident -> ptrofs -> constant (**r address of the symbol plus the offset *)
+  | Oaddrsymbol: qualident -> ptrofs -> constant (**r address of the symbol plus the offset *)
   | Oaddrstack: ptrofs -> constant.   (**r stack pointer plus the given offset *)
 
 Inductive unary_operation : Type :=

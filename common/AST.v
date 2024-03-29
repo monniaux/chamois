@@ -17,8 +17,10 @@
 (** This file defines a number of data types and operations used in
   the abstract syntax trees of many of the intermediate languages. *)
 
+Require Import FSets.
 Require Import String.
-Require Import Coqlib Maps Errors Integers Floats BinPos.
+Require Import Coq.Logic.Eqdep_dec.
+Require Import Coqlib Ordered Maps Errors Integers Floats BinPos.
 Require Import OptionMonad.
 Require Archi.
 
@@ -32,6 +34,179 @@ Set Implicit Arguments.
 Definition ident := positive.
 
 Definition ident_eq := peq.
+
+(** Qualified identifier , of the form f.pass.aux
+    where:
+    - f is the name from the source
+    - pass is a suffix indicating which pass generated the name
+    - aux is a suffix internal to the pass
+ *)
+Module QualIdent <: QUALIDENT.
+  Definition depth : nat := 2. (* For now, easily extended *)
+  (* Inductive qident : nat -> Type := *)
+  (* | qiroot {n} (p : positive) : qident (S n) *)
+  (* | qipref {n} (p : positive) (tl : qident n) : qident (S n). *)
+
+  Definition bounded_length (l : list ident) :=
+    (0 <? length l)%nat && (length l <=? depth)%nat = true.
+  Definition t := { l : list ident | bounded_length l }.
+
+  Lemma bounded_length_proofs_unicity : forall l (p1 p2 : bounded_length l),
+      p1 = p2.
+  Proof.
+    intros. apply Eqdep_dec.eq_proofs_unicity. (* Merci David *)
+    intros. destruct (bool_dec x y); auto.
+  Qed.
+
+  Lemma bounded_length_spec : forall l,
+      bounded_length l <-> (0 < length l <= depth)%nat.
+  Proof.
+    intros. unfold bounded_length.
+    now rewrite andb_true_iff, Nat.ltb_lt, Nat.leb_le.
+  Qed.
+
+  Lemma eq : forall (x y: t), { x = y } + { x <> y }.
+  Proof.
+    intros [] [].
+    destruct (list_eq_dec peq x x0); subst; [left|right].
+    - f_equal. apply bounded_length_proofs_unicity.
+    - congruence.
+  Defined.
+
+  (* Fixpoint to_list' {n} (qi: qident n) := *)
+  (*   match qi with *)
+  (*   | qiroot p => [p] *)
+  (*   | qipref p tl => p::to_list' tl *)
+  (*   end. *)
+  Definition to_list (qi : t) := proj1_sig qi.
+
+  Lemma to_list_length : forall qi,
+      (0 < length (to_list qi) <= depth)%nat.
+  Proof.
+    intros []. now apply bounded_length_spec.
+  Qed.
+
+  Lemma to_list_injective : forall i j,
+      to_list i = to_list j ->
+      i = j.
+  Proof.
+    unfold to_list, t.
+    intros [] [] EQ; simpl in *; subst. f_equal.
+    apply bounded_length_proofs_unicity.
+  Qed.
+
+  Import ListNotations.
+
+  Definition of_list (qi: list positive) : t.
+  Proof.
+    refine (exist _ (match qi with [] => [xH] | _ => firstn depth qi end) _).
+    rewrite bounded_length_spec. destruct qi; auto.
+    - unfold depth. simpl. lia.
+    - split.
+      + simpl. lia.
+      + apply firstn_le_length.
+  Defined.
+
+  Lemma of_list_injective : forall i j,
+      (0 < length i <= depth)%nat ->
+      (0 < length j <= depth)%nat ->
+      of_list i = of_list j ->
+      i = j.
+  Proof.
+    intros * LEN1 LEN2 EQ.
+    inv EQ.
+    unfold depth in *.
+    repeat (destruct i, j; simpl in *; try lia); congruence.
+  Qed.
+
+  Lemma to_of_list : forall l, of_list (to_list l) = l.
+  Proof.
+    intros []. unfold of_list, to_list. simpl proj1_sig.
+    assert (match x with [] => [xH] | _::_ => firstn depth x end = x) as EQ1.
+    { rewrite bounded_length_spec in b. unfold depth in *.
+      repeat (destruct x; simpl in *; try lia); auto. }
+    dependent rewrite EQ1.
+    eapply eq_exist_curried with (p:=EQ1); simpl.
+    apply bounded_length_proofs_unicity.
+  Qed.
+
+  Lemma of_to_list : forall l,
+      (0 < length l <= depth)%nat ->
+      to_list (of_list l) = l.
+  Proof.
+    unfold depth, to_list, of_list; simpl proj1_sig.
+    intros * LEN.
+    repeat (destruct l; simpl in *; try lia); auto.
+  Qed.
+
+  Definition root (p : ident) : t.
+  Proof.
+    now refine (exist _ [p] _).
+  Defined.
+
+End QualIdent.
+Definition qualident := QualIdent.t.
+
+(** It is ordered ! *)
+
+(* Module OrdOpt1 := OrderedOption(OrderedPositive). *)
+(* Module OrdPair1 := OrderedPair(OrderedPositive)(OrdOpt1). *)
+(* Module OrdOpt2 := OrderedOption(OrdPair1). *)
+Module OrderedQualIdent <: OrderedType.
+  Definition t := qualident.
+
+  Definition eq : t -> t -> Prop := eq.
+
+  Inductive lt_lexico : list ident -> list ident -> Prop :=
+  | lt_nil: forall hd2 tl2, lt_lexico nil (hd2::tl2)
+  | lt_cons1: forall hd1 tl1 hd2 tl2,
+      (hd1 < hd2)%positive -> lt_lexico (hd1::tl1) (hd2::tl2)
+  | lt_cons2: forall hd tl1 tl2,
+      lt_lexico tl1 tl2 -> lt_lexico (hd::tl1) (hd::tl2).
+
+  Definition lt (l1 l2 : t) := lt_lexico (proj1_sig l1) (proj1_sig l2).
+
+  Definition eq_refl := @eq_Reflexive t.
+  Definition eq_sym := @eq_Symmetric t.
+  Definition eq_trans := @eq_Transitive t.
+  Definition eq_dec := @QualIdent.eq.
+
+  Lemma lt_trans : forall x y z, lt x y -> lt y z -> lt x z.
+  Proof.
+    unfold lt. intros [] [] []; simpl.
+    clear b b0 b1. revert x0 x1.
+    induction x; intros * Lt1 Lt2; inv Lt1; inv Lt2; try now constructor.
+    - apply lt_cons1. lia.
+    - apply lt_cons2; eauto.
+  Qed.
+
+  Lemma lt_not_eq : forall x y, lt x y -> ~eq x y.
+  Proof.
+    unfold lt. intros [] [] * LT EQ; simpl.
+    inv EQ. simpl in LT. clear b b0.
+    induction x0; inv LT; eauto. lia.
+  Qed.
+
+  Lemma compare : forall x y : t, Compare lt eq x y.
+  Proof.
+    intros.
+    destruct (QualIdent.eq x y); [now apply EQ|].
+    assert ({lt x y} + {lt y x}) as [?|?]; [|apply LT|apply GT]; auto.
+    destruct x as (x&?), y as (y&?).
+    assert (x <> y) as NEQ.
+    { contradict n; subst. f_equal. apply QualIdent.bounded_length_proofs_unicity. }
+    unfold lt; simpl. clear n b b0.
+    revert x y NEQ.
+    induction x; intros [] NEQ.
+    - congruence.
+    - left. constructor.
+    - right. constructor.
+    - destruct (peq a i); subst.
+      + destruct (IHx l); [congruence|left|right]; now apply lt_cons2.
+      + destruct (OrderedPositive.compare a i);
+          try contradiction; [left|right]; constructor; auto.
+  Defined.
+End OrderedQualIdent.
 
 (** The intermediate languages are weakly typed, using the following types: *)
 
@@ -254,7 +429,7 @@ Inductive init_data: Type :=
   | Init_float32: float32 -> init_data
   | Init_float64: float -> init_data
   | Init_space: Z -> init_data
-  | Init_addrof: ident -> ptrofs -> init_data.  (**r address of symbol + offset *)
+  | Init_addrof: qualident -> ptrofs -> init_data.  (**r address of symbol + offset *)
 
 Definition init_data_size (i: init_data) : Z :=
   match i with
@@ -315,19 +490,25 @@ Arguments Gfun [F V].
 Arguments Gvar [F V].
 
 Record program (F V: Type) : Type := mkprogram {
-  prog_defs: list (ident * globdef F V);
-  prog_public: list ident;
-  prog_main: ident
+  prog_defs: list (qualident * globdef F V);
+  prog_public: list qualident;
+  prog_main: qualident
 }.
 
-Definition prog_defs_names (F V: Type) (p: program F V) : list ident :=
+Definition prog_defs_names (F V: Type) (p: program F V) : list qualident :=
   List.map fst p.(prog_defs).
 
 (** The "definition map" of a program maps names of globals to their definitions.
   If several definitions have the same name, the one appearing last in [p.(prog_defs)] wins. *)
 
-Definition prog_defmap (F V: Type) (p: program F V) : PTree.t (globdef F V) :=
-  PTree_Properties.of_list p.(prog_defs).
+Module QITree := QITree(QualIdent).
+Module QITree_Properties := Tree_Properties(QITree).
+Definition globmap := QITree.t.
+
+Notation "a !. b" := (QITree.get b a) (at level 1).
+
+Definition prog_defmap (F V: Type) (p: program F V) : globmap (globdef F V) :=
+  QITree_Properties.of_list p.(prog_defs).
 
 Section DEFMAP.
 
@@ -335,33 +516,33 @@ Variables F V: Type.
 Variable p: program F V.
 
 Lemma in_prog_defmap:
-  forall id g, (prog_defmap p)!id = Some g -> In (id, g) (prog_defs p).
+  forall id g, (prog_defmap p)!.id = Some g -> In (id, g) (prog_defs p).
 Proof.
-  apply PTree_Properties.in_of_list.
+  apply QITree_Properties.in_of_list.
 Qed.
 
 Lemma prog_defmap_dom:
-  forall id, In id (prog_defs_names p) -> exists g, (prog_defmap p)!id = Some g.
+  forall id, In id (prog_defs_names p) -> exists g, (prog_defmap p)!.id = Some g.
 Proof.
-  apply PTree_Properties.of_list_dom.
+  apply QITree_Properties.of_list_dom.
 Qed.
 
 Lemma prog_defmap_unique:
   forall defs1 id g defs2,
   prog_defs p = defs1 ++ (id, g) :: defs2 ->
   ~In id (map fst defs2) ->
-  (prog_defmap p)!id = Some g.
+  (prog_defmap p)!.id = Some g.
 Proof.
-  unfold prog_defmap; intros. rewrite H. apply PTree_Properties.of_list_unique; auto.
+  unfold prog_defmap; intros. rewrite H. apply QITree_Properties.of_list_unique; auto.
 Qed.
 
 Lemma prog_defmap_norepet:
   forall id g,
   list_norepet (prog_defs_names p) ->
   In (id, g) (prog_defs p) ->
-  (prog_defmap p)!id = Some g.
+  (prog_defmap p)!.id = Some g.
 Proof.
-  apply PTree_Properties.of_list_norepet.
+  apply QITree_Properties.of_list_norepet.
 Qed.
 
 End DEFMAP.
@@ -377,7 +558,7 @@ Section TRANSF_PROGRAM.
 Variable A B V: Type.
 Variable transf: A -> B.
 
-Definition transform_program_globdef (idg: ident * globdef A V) : ident * globdef B V :=
+Definition transform_program_globdef (idg: qualident * globdef A V) : qualident * globdef B V :=
   match idg with
   | (id, Gfun f) => (id, Gfun (transf f))
   | (id, Gvar v) => (id, Gvar v)
@@ -406,25 +587,35 @@ Local Open Scope error_monad_scope.
 Section TRANSF_PROGRAM_GEN.
 
 Variables A B V W: Type.
-Variable transf_fun: ident -> A -> res B.
-Variable transf_var: ident -> V -> res W.
+Variable transf_fun: qualident -> A -> res B.
+Variable transf_var: qualident -> V -> res W.
 
-Definition transf_globvar (i: ident) (g: globvar V) : res (globvar W) :=
+Definition transf_globvar (i: qualident) (g: globvar V) : res (globvar W) :=
   do info' <- transf_var i g.(gvar_info);
   OK (mkglobvar info' g.(gvar_init) g.(gvar_readonly) g.(gvar_volatile)).
 
-Fixpoint transf_globdefs (l: list (ident * globdef A V)) : res (list (ident * globdef B W)) :=
+Import ListNotations.
+
+Definition errcode_of_qualident (i: qualident) :=
+  (fix aux (i : list positive) :=
+     match i with
+     | [] => []
+     | [f] => [CTX f]
+     | f::tl => CTX f::MSG "."::(aux tl)
+     end) (proj1_sig i).
+
+Fixpoint transf_globdefs (l: list (qualident * globdef A V)) : res (list (qualident * globdef B W)) :=
   match l with
   | nil => OK nil
   | (id, Gfun f) :: l' =>
     match transf_fun id f with
-      | Error msg => Error (MSG "In function " :: CTX id :: MSG ": " :: msg)
+      | Error msg => Error (MSG "In function " :: errcode_of_qualident id ++ MSG ": " :: msg)
       | OK tf =>
         do tl' <- transf_globdefs l'; OK ((id, Gfun tf) :: tl')
     end
   | (id, Gvar v) :: l' =>
     match transf_globvar id v with
-      | Error msg => Error (MSG "In variable " :: CTX id :: MSG ": " :: msg)
+      | Error msg => Error (MSG "In variable " :: errcode_of_qualident id ++ MSG ": " :: msg)
       | OK tv =>
         do tl' <- transf_globdefs l'; OK ((id, Gvar tv) :: tl')
     end
@@ -686,8 +877,8 @@ Inductive builtin_arg (A: Type) : Type :=
   | BA_single (f: float32)
   | BA_loadstack (chunk: memory_chunk) (ofs: ptrofs)
   | BA_addrstack (ofs: ptrofs)
-  | BA_loadglobal (chunk: memory_chunk) (id: ident) (ofs: ptrofs)
-  | BA_addrglobal (id: ident) (ofs: ptrofs)
+  | BA_loadglobal (chunk: memory_chunk) (id: qualident) (ofs: ptrofs)
+  | BA_addrglobal (id: qualident) (ofs: ptrofs)
   | BA_splitlong (hi lo: builtin_arg A)
   | BA_addptr (a1 a2: builtin_arg A).
 
@@ -697,6 +888,7 @@ Definition builtin_arg_eq {A: Type}:
 Proof.
   intro. generalize Integers.int_eq int64_eq float_eq float32_eq chunk_eq ptrofs_eq ident_eq.
   decide equality.
+  1,2:apply QualIdent.eq.
 Defined.
 Global Opaque builtin_arg_eq.
 
@@ -713,7 +905,7 @@ Proof.
 Defined.
 Global Opaque builtin_res_eq.
 
-Fixpoint globals_of_builtin_arg (A: Type) (a: builtin_arg A) : list ident :=
+Fixpoint globals_of_builtin_arg (A: Type) (a: builtin_arg A) : list qualident :=
   match a with
   | BA_loadglobal chunk id ofs => id :: nil
   | BA_addrglobal id ofs => id :: nil
@@ -722,7 +914,7 @@ Fixpoint globals_of_builtin_arg (A: Type) (a: builtin_arg A) : list ident :=
   | _ => nil
   end.
 
-Definition globals_of_builtin_args (A: Type) (al: list (builtin_arg A)) : list ident :=
+Definition globals_of_builtin_args (A: Type) (al: list (builtin_arg A)) : list qualident :=
   List.fold_right (fun a l => globals_of_builtin_arg a ++ l) nil al.
 
 Fixpoint params_of_builtin_arg (A: Type) (a: builtin_arg A) : list A :=

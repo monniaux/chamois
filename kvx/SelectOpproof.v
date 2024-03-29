@@ -108,7 +108,7 @@ Lemma eval_helper:
   eval_exprlist ge sp e m le args vargs ->
   helper_declared prog id name sg  ->
   external_implements name sg vargs vres ->
-  eval_expr ge sp e m le (Eexternal id sg args) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg args) vres.
 Proof.
   intros.
   red in H0. apply Genv.find_def_symbol in H0. destruct H0 as (b & P & Q).
@@ -121,7 +121,7 @@ Corollary eval_helper_1:
   eval_expr ge sp e m le arg1 varg1 ->
   helper_declared prog id name sg  ->
   external_implements name sg (varg1::nil) vres ->
-  eval_expr ge sp e m le (Eexternal id sg (arg1 ::: Enil)) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg (arg1 ::: Enil)) vres.
 Proof.
   intros. eapply eval_helper; eauto. constructor; auto. constructor.
 Qed.
@@ -132,7 +132,7 @@ Corollary eval_helper_2:
   eval_expr ge sp e m le arg2 varg2 ->
   helper_declared prog id name sg  ->
   external_implements name sg (varg1::varg2::nil) vres ->
-  eval_expr ge sp e m le (Eexternal id sg (arg1 ::: arg2 ::: Enil)) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg (arg1 ::: arg2 ::: Enil)) vres.
 Proof.
   intros. eapply eval_helper; eauto. constructor; auto. constructor; auto. constructor.
 Qed.

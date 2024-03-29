@@ -29,7 +29,7 @@ Variable lk: aarch64_linker.
 Variable ge: genv.
 Variable fn: function.
 
-Hypothesis symbol_high_low: forall (id: ident) (ofs: ptrofs),
+Hypothesis symbol_high_low: forall (id: qualident) (ofs: ptrofs),
   Val.addl (symbol_high lk id ofs) (symbol_low lk id ofs) = Genv.symbol_address ge id ofs.
 
 Ltac Simplif :=

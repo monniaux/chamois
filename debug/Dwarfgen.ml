@@ -344,7 +344,7 @@ module Dwarfgenaux (Target: TARGET) =
 
     let global_variable_to_entry acc id v =
       let loc = match v.gvar_atom with
-      | Some a when is_symbol_printed (extern_atom a) ->
+      | Some a when is_symbol_printed (PrintAST.name_of_qualident a) ->
           Some (LocSymbol a)
       | _ -> None in
       let var = {

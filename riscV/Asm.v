@@ -103,7 +103,7 @@ Notation "'RA'" := X1 (only parsing) : asm.
 
 Inductive offset : Type :=
   | Ofsimm (ofs: ptrofs)
-  | Ofslow (id: ident) (ofs: ptrofs).
+  | Ofslow (id: qualident) (ofs: ptrofs).
 
 (** The RISC-V instruction set is composed of several subsets.  We model
   the "32I" (32-bit integers), "64I" (64-bit integers),
@@ -214,9 +214,9 @@ Inductive instruction : Type :=
 
   (* Unconditional jumps.  Links are always to X1/RA. *)
   | Pj_l    (l: label)                              (**r jump to label *)
-  | Pj_s    (symb: ident) (sg: signature)           (**r jump to symbol *)
+  | Pj_s    (symb: qualident) (sg: signature)           (**r jump to symbol *)
   | Pj_r    (r: ireg)     (sg: signature)           (**r jump register *)
-  | Pjal_s  (symb: ident) (sg: signature)           (**r jump-and-link symbol *)
+  | Pjal_s  (symb: qualident) (sg: signature)           (**r jump-and-link symbol *)
   | Pjal_r  (r: ireg)     (sg: signature)           (**r jump-and-link register *)
 
   (* Conditional branches, 32-bit comparisons *)
@@ -341,8 +341,8 @@ Inductive instruction : Type :=
   | Pallocframe (sz: Z) (pos: ptrofs)               (**r allocate new stack frame *)
   | Pfreeframe  (sz: Z) (pos: ptrofs)               (**r deallocate stack frame and restore previous frame *)
   | Plabel  (lbl: label)                            (**r define a code label *)
-  | Ploadsymbol (rd: ireg) (id: ident) (ofs: ptrofs) (**r load the address of a symbol *)
-  | Ploadsymbol_high (rd: ireg) (id: ident) (ofs: ptrofs) (**r load the high part of the address of a symbol *)
+  | Ploadsymbol (rd: ireg) (id: qualident) (ofs: ptrofs) (**r load the address of a symbol *)
+  | Ploadsymbol_high (rd: ireg) (id: qualident) (ofs: ptrofs) (**r load the high part of the address of a symbol *)
   | Ploadli (rd: ireg) (i: int64)                   (**r load an immediate int64 *)
   | Ploadfi (rd: freg) (f: float)                   (**r load an immediate float *)
   | Ploadsi (rd: freg) (f: float32)                 (**r load an immediate single *)
@@ -540,8 +540,8 @@ Variable ge: genv.
   actual values into a 20-bit high part [%hi(symbol + offset)] and 
   a 12-bit low part [%lo(symbol + offset)]. *)
 
-Parameter low_half: genv -> ident -> ptrofs -> ptrofs.
-Parameter high_half: genv -> ident -> ptrofs -> val.
+Parameter low_half: genv -> qualident -> ptrofs -> ptrofs.
+Parameter high_half: genv -> qualident -> ptrofs -> val.
 
 (** The fundamental property of these operations is that, when applied
   to the address of a symbol, their results can be recombined by

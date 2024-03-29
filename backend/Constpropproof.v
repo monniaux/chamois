@@ -70,7 +70,7 @@ Let tge := Genv.globalenv tprog.
   has the same semantics as the original code. *)
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSL).
 
 Lemma senv_preserved:
@@ -144,7 +144,7 @@ Proof.
   rewrite <- H0 in FF; discriminate.
 - (* function symbol *)
   rewrite symbols_preserved.
-  destruct (Genv.find_symbol ge i) as [b|]; try discriminate.
+  destruct (Genv.find_symbol ge q) as [b|]; try discriminate.
   apply function_ptr_translated; auto.
 Qed.
 

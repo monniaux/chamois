@@ -902,7 +902,7 @@ Qed.
 Section ValuesSemantic.
   Variable (ge : genv).
 
-Definition find_function_v (fp: val + ident) : option fundef :=
+Definition find_function_v (fp: val + qualident) : option fundef :=
   match fp with
   | inl v => Genv.find_funct ge v
   | inr symb =>
@@ -944,7 +944,7 @@ Inductive final_step_v : finalA val -> trace -> state -> Prop :=
 
 End ValuesSemantic.
 
-Lemma find_function_iff_v (fp : reg + ident) (rs : regset):
+Lemma find_function_iff_v (fp : reg + qualident) (rs : regset):
   exists fp_v,
     map_sum_left_opt (fun r => Some rs#r) fp = Some fp_v /\
   forall ge,
@@ -2242,7 +2242,7 @@ End SEXEC.
 
 (** * Simulation properties on internal states *)
 
-Definition svident_simu ctx (fp0 fp1 : sval + ident) : Prop :=
+Definition svident_simu ctx (fp0 fp1 : sval + qualident) : Prop :=
   map_sum_left_opt (eval_sval ctx) fp0 = map_sum_left_opt (eval_sval ctx) fp1.
 
 Definition bargs_simu ctx (args1 args2: list (builtin_arg sval)): Prop :=
