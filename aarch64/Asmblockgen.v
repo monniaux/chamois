@@ -198,7 +198,7 @@ Next Obligation.
   simpl; auto.
 Qed.
 
-Parameter symbol_is_aligned : ident -> Z -> bool.
+Parameter symbol_is_aligned : qualident -> Z -> bool.
 (** [symbol_is_aligned id sz] checks whether the symbol [id] is [sz] aligned *)
 
 (***************************************************************************************)
@@ -409,7 +409,7 @@ Definition shrx64 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
 
 (** Load the address [id + ofs] in [rd] *)
 
-Definition loadsymbol (rd: ireg) (id: ident) (ofs: ptrofs) (k: bcode) : bcode :=
+Definition loadsymbol (rd: ireg) (id: qualident) (ofs: ptrofs) (k: bcode) : bcode :=
   if SelectOp.symbol_is_relocatable id then
     if Ptrofs.eq ofs Ptrofs.zero then
       Ploadsymbol rd id ::bi k

@@ -78,7 +78,7 @@ Inductive operation : Type :=
   | Ointconst: int -> operation         (**r [rd] is set to the given integer constant *)
   | Ofloatconst: float -> operation     (**r [rd] is set to the given 64-bit float constant *)
   | Osingleconst: float32 -> operation  (**r [rd] is set to the given 32-bit float constant *)
-  | Oaddrsymbol: ident -> ptrofs -> operation (**r [rd] is set to the the address of the symbol plus the offset *)
+  | Oaddrsymbol: qualident -> ptrofs -> operation (**r [rd] is set to the the address of the symbol plus the offset *)
   | Oaddrstack: ptrofs -> operation        (**r [rd] is set to the stack pointer plus the given offset *)
 (*c Integer arithmetic: *)
   | Ocast8signed: operation             (**r [rd] is 8-bit sign extension of [r1] *)
@@ -169,6 +169,7 @@ Inductive addressing: Type :=
   | Aindexed2: addressing               (**r Address is [r1 + r2] *)
   | Aindexed2shift: shift -> addressing (**r Address is [r1 + shifted r2] *)
   | Ainstack: ptrofs -> addressing.        (**r Address is [stack_pointer + offset] *)
+Definition Aindexed' := Aindexed.
 
 (** Comparison functions (used in module [CSE]). *)
 
@@ -193,7 +194,7 @@ Defined.
 
 Definition eq_operation (x y: operation): {x=y} + {x<>y}.
 Proof.
-  generalize Int.eq_dec Ptrofs.eq_dec ident_eq typ_eq; intros.
+  generalize Int.eq_dec Ptrofs.eq_dec QualIdent.eq ident_eq typ_eq; intros.
   generalize Float.eq_dec Float32.eq_dec; intros.
   generalize eq_shift; intro.
   generalize eq_condition; intro.
@@ -501,7 +502,7 @@ Proof with (try exact I; try reflexivity).
   - apply Val.normalize_type.
   - apply Val.normalize_type.
   - unfold Genv.symbol_address.
-    destruct (Genv.find_symbol genv i)...
+    destruct (Genv.find_symbol genv q)...
   - destruct sp...
   - destruct v0...
   - destruct v0...
@@ -850,13 +851,13 @@ Qed.
 
 (** Global variables mentioned in an operation or addressing mode *)
 
-Definition globals_operation (op: operation) : list ident :=
+Definition globals_operation (op: operation) : list qualident :=
   match op with
   | Oaddrsymbol s ofs => s :: nil
   | _ => nil
   end.
 
-Definition globals_addressing (addr: addressing) : list ident := nil.
+Definition globals_addressing (addr: addressing) : list qualident := nil.
 
 (** * Invariance and compatibility properties. *)
 
@@ -871,7 +872,7 @@ Variable F1 F2 V1 V2: Type.
 Variable ge1: Genv.t F1 V1.
 Variable ge2: Genv.t F2 V2.
 Hypothesis agree_on_symbols:
-  forall (s: ident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
+  forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
 
 Lemma eval_operation_preserved:
   forall sp op vl m,
@@ -887,7 +888,7 @@ Lemma eval_addressing_preserved:
   eval_addressing ge2 sp addr vl = eval_addressing ge1 sp addr vl.
 Proof.
   intros.
-  assert (UNUSED: forall (s: ident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s).
+  assert (UNUSED: forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s).
   exact agree_on_symbols.
   unfold eval_addressing; destruct addr; auto.
 Qed.

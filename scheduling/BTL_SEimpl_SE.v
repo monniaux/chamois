@@ -234,7 +234,7 @@ Definition hsum_left_optmap {A B C} (f: A -> ?? B) (x: A + C): ?? (B + C) :=
   | inr s => RET (inr s)
   end.
 
-Lemma hsum_left_optmap_spec hrs (ros: reg + ident):
+Lemma hsum_left_optmap_spec hrs (ros: reg + qualident):
   WHEN hsum_left_optmap (@hrs_sreg_get HCF hrs) ros ~> hsi THEN forall ctx (sis: sistate)
   (RR: ris_refines_ok ctx hrs sis),
   exists svi,

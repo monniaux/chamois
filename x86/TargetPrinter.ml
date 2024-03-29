@@ -105,17 +105,17 @@ module type SYSTEM =
     sig
       val comment: string
       val raw_symbol: out_channel -> string -> unit
-      val symbol: out_channel -> P.t -> unit
+      val symbol: out_channel -> qualident -> unit
       val label: out_channel -> int -> unit
       val name_of_section: section_name -> string
       val stack_alignment: int
       val print_align: out_channel -> int -> unit
-      val print_mov_rs: out_channel -> ireg -> ident -> unit
-      val print_fun_info:  out_channel -> P.t -> unit
-      val print_var_info: out_channel -> P.t -> unit
+      val print_mov_rs: out_channel -> ireg -> qualident -> unit
+      val print_fun_info:  out_channel -> qualident -> unit
+      val print_var_info: out_channel -> qualident -> unit
       val print_epilogue: out_channel -> unit
-      val print_comm_decl: out_channel -> P.t -> Z.t -> int -> unit
-      val print_lcomm_decl: out_channel -> P.t -> Z.t -> int -> unit
+      val print_comm_decl: out_channel -> qualident -> Z.t -> int -> unit
+      val print_lcomm_decl: out_channel -> qualident -> Z.t -> int -> unit
     end
 
 (* Printer functions for ELF *)
@@ -250,7 +250,7 @@ module MacOS_System : SYSTEM =
      fprintf oc "_%s" s
 
     let symbol oc symb =
-      raw_symbol oc (extern_atom symb)
+      raw_symbol oc (PrintAST.name_of_qualident symb)
 
     let label oc lbl =
       fprintf oc "L%d" lbl
@@ -318,7 +318,7 @@ module Cygwin_System : SYSTEM =
        fprintf oc "%s%s" symbol_prefix s
 
     let symbol oc symb =
-      raw_symbol oc (extern_atom symb)
+      raw_symbol oc (PrintAST.name_of_qualident symb)
 
     let label oc lbl =
        fprintf oc "L%d" lbl
@@ -354,7 +354,7 @@ module Cygwin_System : SYSTEM =
 
     let print_mov_rs oc rd id =
       assert Archi.ptr64;
-      let s = extern_atom id in
+      let s = PrintAST.name_of_qualident id in
       indirect_symbols := StringSet.add s !indirect_symbols;
       fprintf oc "	movq	.refptr.%s(%%rip), %a\n" s ireg rd
 

@@ -25,9 +25,9 @@ module type TARGET =
       val print_prologue: out_channel -> unit
       val print_epilogue: out_channel -> unit
       val print_align: out_channel -> int -> unit
-      val print_comm_symb:  out_channel -> Z.t -> P.t -> int -> unit
-      val print_var_info: out_channel -> P.t -> unit
-      val print_fun_info: out_channel -> P.t -> unit
+      val print_comm_symb:  out_channel -> Z.t -> AST.qualident -> int -> unit
+      val print_var_info: out_channel -> AST.qualident -> unit
+      val print_fun_info: out_channel -> AST.qualident -> unit
       val print_file_line: out_channel -> string -> int -> unit
       val print_optional_fun_info: out_channel -> unit
       val print_instructions: out_channel -> coq_function -> unit
@@ -35,7 +35,7 @@ module type TARGET =
       val section: out_channel -> section_name -> unit
       val name_of_section: section_name -> string
       val comment: string
-      val symbol: out_channel -> P.t -> unit
+      val symbol: out_channel -> AST.qualident -> unit
       val default_falignment: int
       val label: out_channel -> int -> unit
       val address: string
@@ -104,7 +104,7 @@ let current_function_sig =
 
 (* Functions for printing of symbol names *)
 let elf_symbol oc symb =
-  fprintf oc "%s" (extern_atom symb)
+  fprintf oc "%s" (PrintAST.name_of_qualident symb)
 
 let elf_symbol_offset oc (symb, ofs) =
   elf_symbol oc symb;
@@ -187,12 +187,12 @@ let rec annot_arg preg_string sp_reg_name = function
          (camlint_of_coqint ofs)
   | BA_loadglobal(chunk, id, ofs) ->
       sprintf "mem(\"%s\" + %ld, %ld)"
-         (extern_atom id)
+         (PrintAST.name_of_qualident id)
          (camlint_of_coqint ofs)
          (camlint_of_coqint (size_chunk chunk))
   | BA_addrglobal(id, ofs) ->
       sprintf "(\"%s\" + %ld)"
-         (extern_atom id)
+         (PrintAST.name_of_qualident id)
          (camlint_of_coqint ofs)
   | BA_splitlong(hi, lo) ->
       sprintf "(%s * 0x100000000 + %s)"

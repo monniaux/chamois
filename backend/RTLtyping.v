@@ -227,7 +227,7 @@ Fixpoint check_successors (sl: list node): res unit :=
 
 (** Check structural constraints and process / record all type constraints. *)
 
-Definition type_ros (e: S.typenv) (ros: reg + ident) : res S.typenv :=
+Definition type_ros (e: S.typenv) (ros: reg + qualident) : res S.typenv :=
   match ros with
   | inl r => S.set e r Tptr
   | inr s => OK e
@@ -953,7 +953,7 @@ Proof.
       destruct ros; simpl in H0.
       pattern fd. apply Genv.find_funct_prop with fundef unit p (rs#r).
       exact wt_p. exact H0.
-      caseEq (Genv.find_symbol ge i); intros; rewrite H1 in H0.
+      caseEq (Genv.find_symbol ge q); intros; rewrite H1 in H0.
       pattern fd. apply Genv.find_funct_ptr_prop with fundef unit p b.
       exact wt_p. exact H0.
       discriminate.
@@ -965,7 +965,7 @@ Proof.
       destruct ros; simpl in H0.
       pattern fd. apply Genv.find_funct_prop with fundef unit p (rs#r).
       exact wt_p. exact H0.
-      caseEq (Genv.find_symbol ge i); intros; rewrite H1 in H0.
+      caseEq (Genv.find_symbol ge q); intros; rewrite H1 in H0.
       pattern fd. apply Genv.find_funct_ptr_prop with fundef unit p b.
       exact wt_p. exact H0.
       discriminate.

@@ -110,18 +110,18 @@ module type SYSTEM =
   sig
     val comment: string
     val raw_symbol: out_channel -> string -> unit
-    val symbol: out_channel -> P.t -> unit
-    val symbol_offset_high: out_channel -> P.t * Z.t -> unit
-    val symbol_offset_low: out_channel -> P.t * Z.t -> unit
+    val symbol: out_channel -> qualident -> unit
+    val symbol_offset_high: out_channel -> qualident * Z.t -> unit
+    val symbol_offset_low: out_channel -> qualident * Z.t -> unit
     val label: out_channel -> int -> unit
     val label_high: out_channel -> int -> unit
     val label_low: out_channel -> int -> unit
-    val load_symbol_address: out_channel -> ireg -> P.t -> unit
+    val load_symbol_address: out_channel -> ireg -> qualident -> unit
     val name_of_section: section_name -> string
-    val print_fun_info:  out_channel -> P.t -> unit
-    val print_var_info: out_channel -> P.t -> unit
-    val print_comm_decl: out_channel -> P.t -> Z.t -> int -> unit
-    val print_lcomm_decl: out_channel -> P.t -> Z.t -> int -> unit
+    val print_fun_info:  out_channel -> qualident -> unit
+    val print_var_info: out_channel -> qualident -> unit
+    val print_comm_decl: out_channel -> qualident -> Z.t -> int -> unit
+    val print_lcomm_decl: out_channel -> qualident -> Z.t -> int -> unit
     val print_bti_footer : out_channel -> unit
   end
 
@@ -148,7 +148,7 @@ module ELF_System : SYSTEM =
     let name_of_section = function
       | Section_text         -> ".text"
       | Section_data(i, true) ->
-         failwith "_Thread_local unsupported on this platform"
+        failwith "_Thread_local unsupported on this platform"
       | Section_data(i, false) | Section_small_data i ->
           variable_section ~sec:".data" ~bss:".bss" i
       | Section_const i | Section_small_const i ->
@@ -207,7 +207,7 @@ module MacOS_System : SYSTEM =
       fprintf oc "_%s" s
 
     let symbol oc symb =
-      raw_symbol oc (extern_atom symb)
+      raw_symbol oc (PrintAST.name_of_qualident symb)
 
     let symbol_offset_gen kind oc (id, ofs) =
       fprintf oc "%a@%s" symbol id kind;

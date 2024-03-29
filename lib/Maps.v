@@ -162,48 +162,48 @@ Module Type TREE.
     get i m1 = None /\ get i m2 = None.
 
   (** An impure combine version, parametrized by a most defined function. *)
-  Parameter combine_imp_mostdef:
-    forall (A: Type), (A -> A -> ?? A) -> t A -> t A -> ?? (t A).
-  Parameter f_imp_mostdef:
-    forall (A: Type), (A -> A -> ?? A) -> option A -> option A -> ?? (option A).
-  Axiom gcombine_imp_mostdef_spec:
-    forall (A: Type) (imp_mostdef : A -> A -> ?? A) (m1 m2 : t A),
-    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
-    forall (i : elt),
-    p_mostdef (fun a1 a2 a3 => imp_mostdef a1 a2 ~~> a3) (get i m1) (get i m2) (get i m3).
+  (* Parameter combine_imp_mostdef: *)
+  (*   forall (A: Type), (A -> A -> ?? A) -> t A -> t A -> ?? (t A). *)
+  (* Parameter f_imp_mostdef: *)
+  (*   forall (A: Type), (A -> A -> ?? A) -> option A -> option A -> ?? (option A). *)
+  (* Axiom gcombine_imp_mostdef_spec: *)
+  (*   forall (A: Type) (imp_mostdef : A -> A -> ?? A) (m1 m2 : t A), *)
+  (*   WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN *)
+  (*   forall (i : elt), *)
+  (*   p_mostdef (fun a1 a2 a3 => imp_mostdef a1 a2 ~~> a3) (get i m1) (get i m2) (get i m3). *)
   (* When one of the source trees and the combined tree are defined for an index [i],
      then the defined value of the source must be equal to the combined one. *)
-  Axiom gcombine_imp_mostdef_or_ok:
-    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt),
-    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
-    (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa
-    THEN Some a1 = oa /\ Some a2 = oa) ->
-    get i m1 = Some a1 \/ get i m2 = Some a1 ->
-    get i m3 = Some a2 -> a1=a2.
+  (* Axiom gcombine_imp_mostdef_or_ok: *)
+  (*   forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt), *)
+  (*   WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN *)
+  (*   (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa *)
+  (*   THEN Some a1 = oa /\ Some a2 = oa) -> *)
+  (*   get i m1 = Some a1 \/ get i m2 = Some a1 -> *)
+  (*   get i m3 = Some a2 -> a1=a2. *)
   (* When both of the source trees are defined for an index [i],
      then their defined values must be equal. *)
-  Axiom gcombine_imp_mostdef_and_ok:
-    forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt),
-    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
-    (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa
-    THEN Some a1 = oa /\ Some a2 = oa) ->
-    get i m1 = Some a1 /\ get i m2 = Some a2 ->
-    a1=a2.
+  (* Axiom gcombine_imp_mostdef_and_ok: *)
+  (*   forall (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (a1 a2: A) (i: elt), *)
+  (*   WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN *)
+  (*   (forall a1 a2, WHEN f_imp_mostdef imp_mostdef (Some a1) (Some a2) ~> oa *)
+  (*   THEN Some a1 = oa /\ Some a2 = oa) -> *)
+  (*   get i m1 = Some a1 /\ get i m2 = Some a2 -> *)
+  (*   a1=a2. *)
   (* When the combination succeeds, if both source trees are undefined for an index [i],
      then the combined tree is also undefined on [i]. *)
-  Axiom gcombine_imp_mostdef_none:
-    forall  (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (i: elt),
-    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
-    get i m1 = None /\ get i m2 = None ->
-    get i m3 = None.
+  (* Axiom gcombine_imp_mostdef_none: *)
+  (*   forall  (A: Type) (imp_mostdef: A -> A -> ?? A) (m1 m2: t A) (i: elt), *)
+  (*   WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN *)
+  (*   get i m1 = None /\ get i m2 = None -> *)
+  (*   get i m3 = None. *)
   (* When the combination succeeds, if we know an index [i] on which the combined tree is
      undefined, then both source trees are undefined on [i]. *)
-  Axiom gcombine_imp_mostdef_none_rev:
-    forall (A: Type) (imp_mostdef: A -> A -> ?? A),
-    forall (m1 m2: t A) (i: elt),
-    WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN
-    get i m3 = None ->
-    get i m1 = None /\ get i m2 = None.
+  (* Axiom gcombine_imp_mostdef_none_rev: *)
+  (*   forall (A: Type) (imp_mostdef: A -> A -> ?? A), *)
+  (*   forall (m1 m2: t A) (i: elt), *)
+  (*   WHEN combine_imp_mostdef imp_mostdef m1 m2 ~> m3 THEN *)
+  (*   get i m3 = None -> *)
+  (*   get i m1 = None /\ get i m2 = None. *)
 
   (** Enumerating the bindings of a tree. *)
   Parameter elements:
@@ -217,10 +217,10 @@ Module Type TREE.
   Axiom elements_keys_norepet:
     forall (A: Type) (m: t A),
     list_norepet (List.map (@fst elt A) (elements m)).
-  Axiom elements_extensional:
-    forall (A: Type) (m n: t A),
-    (forall i, get i m = get i n) ->
-    elements m = elements n.
+  (* Axiom elements_extensional: *)
+  (*   forall (A: Type) (m n: t A), *)
+  (*   (forall i, get i m = get i n) -> *)
+  (*   elements m = elements n. *)
   Axiom elements_remove:
     forall (A: Type) i v (m: t A),
     get i m = Some v ->
@@ -1035,7 +1035,60 @@ Module PTree <: TREE.
     match get i m with None => None | Some x => if pred x then Some x else None end.
   Proof.
     intros. apply gmap_filter1.
-  Qed. 
+  Qed.
+
+  Fixpoint filter' {A} (f: positive -> A -> bool) (m: tree' A) (i: positive) : tree A :=
+    match m with
+    | Node001 r =>
+        match filter' f r (xI i) with
+        | Empty => Empty
+        | Nodes t => Nodes (Node001 t)
+        end
+    | Node010 x => if f (prev i) x then Nodes m else Empty
+    | Node011 x r =>
+        match f (prev i) x, filter' f r (xI i) with
+        | false, Empty => Empty
+        | true, Empty => Nodes (Node010 x)
+        | false, Nodes r => Nodes (Node001 r)
+        | true, Nodes r => Nodes (Node011 x r)
+        end
+    | Node100 l =>
+        match filter' f l (xO i) with
+        | Empty => Empty
+        | Nodes t => Nodes (Node100 t)
+        end
+    | Node101 l r =>
+        match filter' f l (xO i), filter' f r (xI i) with
+        | Empty, Empty => Empty
+        | Nodes l, Empty => Nodes (Node100 l)
+        | Empty, Nodes r => Nodes (Node001 r)
+        | Nodes l, Nodes r => Nodes (Node101 l r)
+        end
+    | Node110 l x =>
+        match filter' f l (xO i), f (prev i) x with
+        | Empty, false => Empty
+        | Empty, true => Nodes (Node010 x)
+        | Nodes l, false => Nodes (Node100 l)
+        | Nodes l, true => Nodes (Node110 l x)
+        end
+    | Node111 l x r =>
+        match filter' f l (xO i), f (prev i) x, filter' f r (xI i) with
+        | Empty, false, Empty => Empty
+        | Empty, true, Empty => Nodes (Node010 x)
+        | Nodes l, false, Empty => Nodes (Node100 l)
+        | Nodes l, true, Empty => Nodes (Node110 l x)
+        | Empty, false, Nodes r => Nodes (Node001 r)
+        | Empty, true, Nodes r => Nodes (Node011 x r)
+        | Nodes l, false, Nodes r => Nodes (Node101 l r)
+        | Nodes l, true, Nodes r => Nodes (Node111 l x r)
+        end
+    end.
+
+  Definition filter {A} (pred : positive -> A -> bool) (m: t A) : t A :=
+    match m with
+    | Empty => Empty
+    | Nodes t => filter' pred t xH
+    end.
 
   Section COMBINE.
 
@@ -1742,6 +1795,52 @@ Module PTree <: TREE.
     intros. replace n with m; auto. apply extensionality; auto.
   Qed.
 
+  Lemma xelements_set:
+    forall A v v' (m: t A) i j,
+    get i m = Some v ->
+    exists l1 l2,
+    xelements m j = l1 ++ (prev (prev_append i j), v) :: l2
+    /\ xelements (set i v' m) j = l1 ++ (prev (prev_append i j), v') :: l2.
+  Proof.
+    intros A; induction m using tree_ind; intros.
+  - discriminate.
+  - assert (SET: set i v' (Node l o r) =
+                    match i with
+                    | xH => Node l (Some v') r
+                    | xO ii => Node (set ii v' l) o r
+                    | xI ii => Node l o (set ii v' r)
+                    end).
+    { destruct l, o, r, i; reflexivity. }
+    rewrite gNode in H0. rewrite SET. destruct i; rewrite ! xelements_Node.
+    + destruct (IHm0 i (xI j) H0) as (l1 & l2 & EQ & EQ').
+      exists (xelements l (xO j) ++
+              match o with None => nil | Some x => (prev j, x) :: nil end ++
+              l1);
+      exists l2; split.
+      rewrite EQ, ! app_ass. auto.
+      rewrite EQ', ! app_ass. auto.
+    + destruct (IHm i (xO j) H0) as (l1 & l2 & EQ & EQ').
+      exists l1;
+      exists (l2 ++
+              match o with None => nil | Some x => (prev j, x) :: nil end ++
+              xelements r (xI j));
+      split.
+      rewrite EQ, ! app_ass. auto.
+      rewrite EQ', ! app_ass. auto.
+    + subst o. exists (xelements l (xO j)); exists (xelements r (xI j)); split.
+      rewrite prev_append_prev. auto.
+      auto.
+  Qed.
+
+  Theorem elements_set:
+    forall A i v v' (m: t A),
+    get i m = Some v ->
+    exists l1 l2, elements m = l1 ++ (i,v) :: l2 /\ elements (set i v' m) = l1 ++ (i,v') :: l2.
+  Proof.
+    intros. exploit xelements_set. eauto. instantiate (2 := xH).
+    rewrite prev_append_prev. eauto.
+  Qed.
+
   Lemma xelements_remove:
     forall A v (m: t A) i j,
     get i m = Some v ->
@@ -1786,6 +1885,33 @@ Module PTree <: TREE.
   Proof.
     intros. exploit xelements_remove. eauto. instantiate (1 := xH).
     rewrite prev_append_prev. auto.
+  Qed.
+
+  Lemma elements_xelements {A} : forall (m: t A),
+      elements m = xelements m xH.
+  Proof.
+    intros []; auto.
+  Qed.
+
+  Lemma elements_filter: forall A (pred: positive -> A -> bool) (m: t A),
+      elements (filter pred m) = List.filter (fun x => pred (fst x) (snd x)) (elements m).
+  Proof.
+    destruct m; simpl; auto. unfold elements.
+    assert (List.filter (fun x => pred (fst x) (snd x)) (@nil _) = (@nil _)) as NIL by constructor.
+    rewrite <-NIL. rewrite NIL at 1.
+    generalize (@nil (positive * A)) as acc. generalize xH as x.
+    induction t0; simpl; intros;
+      repeat
+        (match goal with
+         | H: forall x acc, match filter' _ ?t0 _ with | _ => _ end = _
+           |- context [(filter' ?pred ?t0 ?x)] =>
+             let FILTER := fresh "FILTER" in
+             destruct (filter' pred t0 x) eqn:FILTER;
+             let H' := fresh "SPEC" in
+             specialize (H x) as H'; setoid_rewrite FILTER in H'; try rewrite <-H'
+         | |- context [(if (pred _ _) then _ else _)] =>
+             destruct (pred _ _) eqn:P; try setoid_rewrite P
+         end; simpl; eauto).
   Qed.
 
 (** ** Folding over a tree *)
@@ -1910,6 +2036,907 @@ Module PTree <: TREE.
   Arguments set {A} p x m : simpl never.
   Arguments remove {A} p m : simpl never.
 End PTree.
+
+(** * An implementation trees of qualified identifiers *)
+
+Module PTree_rec.
+
+Fixpoint t (n:nat) (A: Type): Type :=
+   match n with
+   | O => unit
+   | S n => PTree.t (option A * t n A)
+   end.
+
+Definition empty {A:Type} {n:nat} : t n A :=
+  match n with
+  | O => tt
+  | S n' => @PTree.empty _
+  end.
+
+Fixpoint get {A:Type} {n:nat} (key: list positive): (t n A) -> option A :=
+   match n with
+   | O => fun _ => None
+   | S n' =>
+     fun map => match key with
+     | nil => None
+     | cons p k => SOME m <- PTree.get p map IN
+                   match k with
+                   | nil => fst m
+                   | _ => get k (snd m)
+                   end
+     end
+   end.
+
+Fixpoint set {A:Type} {n:nat} (key: list positive) (v: A): (t n A) -> (t n A) :=
+   match n return (t n A) -> (t n A) with
+   | O => fun t => t
+   | S n' =>
+     fun map => match key with
+             | nil => map
+             | cons p k =>
+                 let prev := match PTree.get p map with
+                             | None => (None, empty)
+                             | Some prev => prev
+                             end in
+                 PTree.set p (match k with
+                              | nil => (Some v, snd prev)
+                              | _ => (fst prev, set k v (snd prev))
+                              end)
+                           map
+             end
+   end.
+
+Open Scope nat.
+
+Fact get_length :
+  forall A n i (m: t n A) v, get i m = Some v -> 0 < length i <= n.
+Proof.
+  induction n; intros * GET; simpl in *; [inv GET|].
+  destruct i as [|?[|]]; simpl in *; try congruence; try lia.
+  destruct (PTree.get p m) eqn:GET'; setoid_rewrite GET' in GET; [|inv GET].
+  apply IHn in GET. simpl in *. lia.
+Qed.
+
+Lemma gempty : forall A n i, get i (@empty A n) = None.
+Proof.
+  induction n; intros; simpl; auto.
+  destruct i as [|?[|]]; auto.
+Qed.
+
+Lemma gss : forall A n i x (m: t n A),
+    0 < length i <= n ->
+    get i (set i x m) = Some x.
+Proof.
+  induction n; intros; simpl.
+  - lia.
+  - destruct i as [|?[|]]; simpl in *; auto.
+    + lia.
+    + rewrite PTree.gss; simpl; auto.
+    + rewrite PTree.gss; simpl.
+      rewrite IHn; auto. simpl. lia.
+Qed.
+
+Lemma gso : forall A n i j x (m: t n A),
+    i <> j ->
+    get i (set j x m) = get i m.
+Proof.
+  induction n; intros; simpl; auto.
+  destruct i as [|?[|]], j as [|?[|]]; simpl in *; try congruence.
+  all:rewrite PTree.gsspec; auto.
+  all:match goal with
+      | |- context [peq ?p1 ?p2] => destruct (peq p1 p2); subst; try congruence; simpl
+      end.
+  - destruct (PTree.get _ _); auto.
+  - destruct (PTree.get _ _); simpl; auto.
+    apply gempty.
+  - rewrite IHn; [|congruence].
+    destruct (PTree.get _ _); simpl; auto.
+    apply gempty.
+Qed.
+
+Fixpoint remove {A:Type} {n:nat} (key: list positive): (t n A) -> (t n A) :=
+   match n return (t n A) -> (t n A) with
+   | O => fun t => t
+   | S n' =>
+     fun map => match key with
+             | nil => map
+             | cons p k =>
+                 match PTree.get p map with
+                 | Some t =>
+                     PTree.set p
+                       (match k with
+                        | nil => (None, snd t)
+                        | _ => (fst t, remove k (snd t))
+                        end) map
+                 | None => map
+                 end
+             end
+   end.
+
+Lemma grs : forall A n i (m: t n A),
+    get i (remove i m) = None.
+Proof.
+  induction n; intros; simpl; auto.
+  destruct i; simpl in *; auto.
+  destruct (PTree.get p m) eqn:GET; setoid_rewrite GET.
+  - rewrite PTree.gss.
+    destruct i; simpl; auto.
+  - now setoid_rewrite GET.
+Qed.
+
+Lemma gro : forall A n i j (m: t n A),
+    i <> j ->
+    get i (remove j m) = get i m.
+Proof.
+  induction n; intros; simpl; auto.
+  destruct i, j; simpl in *; try congruence.
+  destruct (PTree.get p0 m) eqn:GET; setoid_rewrite GET; auto.
+  rewrite PTree.gsspec; auto.
+  destruct (peq p p0); subst; auto. setoid_rewrite GET.
+  destruct i, j; simpl; auto; try congruence.
+  rewrite IHn; auto. congruence.
+Qed.
+
+Import ListNotations.
+
+Fixpoint map' {A B: Type} {n:nat} (f: list positive -> A -> B) xs : (t n A) -> (t n B) :=
+  match n return (t n A) -> (t n B) with
+  | O => fun tt => tt
+  | S n' => fun t =>
+             PTree.map (fun x t =>
+                          let xs' := List.app xs [x] in
+                          (option_map (f xs') (fst t), map' f xs' (snd t))) t
+  end.
+Definition map {A B: Type} {n:nat} (f: list positive -> A -> B) := @map' A B n f nil.
+
+Lemma gmap' : forall A B n (f: _ -> A -> B) i xs (m : t n A),
+    get i (map' f xs m) = option_map (f (xs ++ i)) (get i m).
+Proof.
+  induction n; intros; simpl; auto.
+  destruct i; simpl; auto.
+  rewrite PTree.gmap.
+  destruct (PTree.get p m) eqn:GET; setoid_rewrite GET; simpl; auto.
+  destruct i; simpl; auto.
+  rewrite IHn, <-app_assoc; auto.
+Qed.
+
+Corollary gmap : forall A B n (f: _ -> A -> B) i (m : t n A),
+    get i (map f m) = option_map (f i) (get i m).
+Proof. intros. apply gmap'. Qed.
+
+Fixpoint map1 {A B: Type} {n:nat} (f: A -> B) : (t n A) -> (t n B) :=
+  match n return (t n A) -> (t n B) with
+  | O => fun tt => tt
+  | S n' => fun t =>
+             PTree.map (fun _ t => (option_map f (fst t), map1 f (snd t))) t
+  end.
+
+Lemma gmap1 : forall A B n (f: A -> B) i (m : t n A),
+    get i (map1 f m) = option_map f (get i m).
+Proof.
+  induction n; intros; simpl; auto.
+  destruct i; simpl; auto.
+  rewrite PTree.gmap.
+  destruct (PTree.get p m) eqn:GET; setoid_rewrite GET; simpl; auto.
+  destruct i; auto.
+Qed.
+
+Fixpoint combine {A B C: Type} {n:nat} (f: option A -> option B -> option C) : t n A -> t n B -> t n C :=
+  match n return t n A -> t n B -> t n C with
+  | O => fun _ _ => tt
+  | S n' =>
+      PTree.combine (fun ot1 ot2 =>
+                       match ot1, ot2 with
+                       | Some t1, Some t2 => Some (f (fst t1) (fst t2), combine f (snd t1) (snd t2))
+                       | Some t1, None => Some (f (fst t1) None, combine f (snd t1) empty)
+                       | None, Some t2 => Some (f None (fst t2), combine f empty (snd t2))
+                       | None, None => None
+                       end)
+  end.
+
+Lemma gcombine : forall A B C n (f: _ -> _ -> option C),
+    f None None = None ->
+    forall (m1: t n A) (m2: t n B) i,
+      get i (combine f m1 m2) = f (get i m1) (get i m2).
+Proof.
+  intros * F.
+  induction n; intros; simpl; auto.
+  destruct i; auto.
+  rewrite PTree.gcombine; auto.
+  destruct (PTree.get _ m1) eqn:EQ1, (PTree.get _ m2) eqn:EQ2.
+  all:fold t in *; rewrite EQ1, EQ2; auto.
+  all:destruct i; simpl; auto.
+  1,2:rewrite IHn, gempty; auto.
+Qed.
+
+Definition f_mostdef {A:Type} := @PTree.f_mostdef A.
+
+Fixpoint combine_mostdef {A: Type} {n:nat} (f: A -> A -> option A) : t n A -> t n A -> option (t n A) :=
+  match n return t n A -> t n A -> option (t n A) with
+  | O => fun _ _ => Some tt
+  | S n' => PTree.combine_mostdef
+             (fun t1 t2 =>
+                SOME v <- f_mostdef f (fst t1) (fst t2) IN
+                SOME t <- combine_mostdef f (snd t1) (snd t2) IN
+                Some (v, t))
+  end.
+
+Lemma gcombine_mostdef : forall A n (mostdef : A -> A -> option A) (m1 m2 m3 : t n A) a i,
+  combine_mostdef mostdef m1 m2 = Some m3 ->
+  f_mostdef mostdef (get i m1) (get i m2) = Some a ->
+  get i m3 = a.
+Proof.
+  induction n; intros * COMB MD; simpl in *; try congruence.
+  destruct i; simpl in *; try congruence.
+  destruct (PTree.get p m3) as [(?&t3)|] eqn:M3; setoid_rewrite M3.
+  2:{ eapply PTree.gcombine_mostdef_none_rev in COMB as (M1&M2); eauto.
+      setoid_rewrite M1 in MD. setoid_rewrite M2 in MD. simpl in MD.
+      congruence. }
+  eapply PTree.gcombine_mostdef_ok in COMB as OK; eauto.
+  destruct (PTree.get p m1) as [(?&t1)|] eqn:M1; destruct (PTree.get p m2) as [(?&t2)|] eqn:M2; destruct i.
+  all:(setoid_rewrite M1 in MD; setoid_rewrite M2 in MD; simpl in * ).
+  all:try destruct (f_mostdef _ o0 o1) eqn:MD'; simpl in *; try congruence.
+  all:try destruct (combine_mostdef _ t1 t2) eqn:COMB'; simpl in *; try congruence.
+  all:try inv OK.
+  1:eapply IHn; eauto.
+  all:match goal with
+      | |- ?o = _ => destruct o; simpl in *; congruence
+      end.
+Qed.
+
+Lemma fcombine_mostdef : forall A n (mostdef : A -> A -> option A) (m1 m2 : t n A),
+    combine_mostdef mostdef m1 m2 = None ->
+    (forall i (a1 a2 : A),
+        0 < length i <= n -> get i m1 = Some a1 -> get i m2 = Some a2 -> mostdef a1 a2 <> None) -> False.
+Proof.
+  induction n; intros * COMB GETS; simpl in *; [inv COMB|].
+  apply PTree.fcombine_mostdef in COMB; auto.
+  intros * GET1 GET2.
+  destruct (f_mostdef mostdef (fst a1) (fst a2)) eqn:MD.
+  destruct (combine_mostdef mostdef (snd a1) (snd a2)) eqn:COMB'; try congruence.
+  - exfalso.
+    eapply IHn in COMB'; eauto.
+    intros * LEN GET1' GET2'.
+    eapply GETS with (i:=i::i0); eauto.
+    + simpl. lia.
+    + setoid_rewrite GET1. destruct i0; simpl in *; auto; lia.
+    + setoid_rewrite GET2. destruct i0; simpl in *; auto; lia.
+  - exfalso.
+    destruct a1 as ([|]&?), a2 as ([|]&?); simpl in *; try congruence.
+    specialize (GETS [i] a a0); simpl in *.
+    eapply GETS.
+    + lia.
+    + now setoid_rewrite GET1.
+    + now setoid_rewrite GET2.
+    + destruct (mostdef a a0); simpl in *; congruence.
+Qed.
+
+Lemma gcombine_mostdef_ok : forall A n (mostdef : A -> A -> option A) (m1 m2 m3 : t n A) i a,
+    combine_mostdef mostdef m1 m2 = Some m3 ->
+    get i m3 = Some a -> f_mostdef mostdef (get i m1) (get i m2) = Some (Some a).
+Proof.
+  induction n; intros * COMB GET; simpl in *; [congruence|].
+  destruct i; simpl in *; [congruence|].
+  destruct (PTree.get p m3) as [(?&t3)|] eqn:M3; setoid_rewrite M3 in GET; [|congruence].
+  eapply PTree.gcombine_mostdef_ok in COMB; eauto.
+  destruct (PTree.get p m1) eqn:M1, (PTree.get p m2) eqn:M2.
+  all:(setoid_rewrite M1; setoid_rewrite M2; simpl in *; try congruence).
+  - destruct (f_mostdef _ (fst p0) (fst p1)) eqn:MD'; simpl in *; try congruence.
+    destruct (combine_mostdef _ (snd p0) (snd p1)) eqn:COMB'; simpl in *; try congruence.
+    inv COMB.
+    destruct i; subst; eauto.
+  - inv COMB. destruct i; simpl in *; now rewrite GET.
+  - inv COMB. destruct i; simpl in *; now rewrite GET.
+Qed.
+
+Lemma gcombine_mostdef_only_l :
+  forall A n (mostdef : A -> A -> option A) (m1 : t n A),
+    combine_mostdef mostdef m1 empty = Some m1.
+Proof.
+  induction n; intros; simpl.
+  - now destruct m1.
+  - now rewrite PTree.gcombine_mostdef_only_l.
+Qed.
+
+Lemma gcombine_mostdef_none_rev :
+  forall A n (mostdef : A -> A -> option A) (m1 m2 m3 : t n A) i,
+    combine_mostdef mostdef m1 m2 = Some m3 ->
+    get i m3 = None -> get i m1 = None /\ get i m2 = None.
+Proof.
+  induction n; intros * COMB GET; simpl in *; auto.
+  destruct i; simpl in *; auto.
+  destruct (PTree.get p m3) eqn:M3; setoid_rewrite M3 in GET.
+  - eapply PTree.gcombine_mostdef_ok in COMB; eauto.
+    destruct (PTree.get p m1) eqn:M1; destruct (PTree.get p m2) eqn:M2; simpl in *; try congruence.
+    all:(setoid_rewrite M1; setoid_rewrite M2).
+    + destruct (f_mostdef _ _ _) eqn:MD'; simpl in *; try congruence.
+      destruct (combine_mostdef _ _ _) eqn:COMB'; simpl in *; try congruence.
+      inv COMB. destruct i; simpl in *; eauto.
+      destruct p1 as ([|]&?), p2 as ([|]&?); simpl in *; try congruence; auto.
+      destruct (mostdef a a0); congruence.
+    + inv COMB. auto.
+    + inv COMB. auto.
+  - eapply PTree.gcombine_mostdef_none_rev in COMB as (M1&M2); eauto.
+    setoid_rewrite M1; setoid_rewrite M2; auto.
+Qed.
+
+Fixpoint elements {A: Type} {n} : t n A -> list (list positive * A) :=
+  match n return t n A -> _ with
+  | O => fun _ => nil
+  | S _ => fun t1 =>
+            List.flat_map
+              (fun xv =>
+                 let l := List.map (fun xsv => (fst xv::fst xsv, snd xsv)) (elements (snd (snd xv))) in
+                 match fst (snd xv) with
+                 | Some v => ([fst xv], v)::l
+                 | None => l
+                 end)
+              (PTree.elements t1)
+  end.
+
+Lemma elements_correct :
+  forall (A : Type) n (m : t n A) i (v : A), get i m = Some v -> In (i, v) (elements m).
+Proof.
+  induction n; intros * GET; simpl in *.
+  - inv GET.
+  - destruct i; simpl in *; [inv GET|].
+    destruct (PTree.get p m) eqn:GET'; setoid_rewrite GET' in GET; [|inv GET].
+    apply in_flat_map; do 2 esplit; eauto using PTree.elements_correct.
+    destruct p0; simpl in *.
+    destruct o; (destruct i; [inv GET|]); auto with datatypes.
+    right. 1,2:eapply in_map_iff; do 2 esplit; eauto; auto.
+Qed.
+
+Lemma elements_complete :
+  forall (A : Type) n (m : t n A) i (v : A), In (i, v) (elements m) -> get i m = Some v.
+Proof.
+  induction n; intros * GET; simpl in *.
+  - inv GET.
+  - apply in_flat_map in GET as ((?&(?&?))&ELEMS&GET); simpl in *.
+    eapply PTree.elements_complete in ELEMS.
+    destruct i; simpl in *.
+    + destruct o; simpl in *. destruct GET as [|GET]; try congruence.
+      1,2:apply in_map_iff in GET as (?&CONTRA&?); inv CONTRA.
+    + assert (p0 = p); subst.
+      { destruct o; simpl in *. destruct GET as [|GET]; try congruence.
+        1,2:apply in_map_iff in GET as (?&CONTRA&?); now inv CONTRA. }
+      setoid_rewrite ELEMS.
+      destruct i; (destruct o; [destruct GET as [|GET]|]); simpl in *; try congruence.
+      all:apply in_map_iff in GET as ((?&?)&EQ&GET); inv EQ; eauto.
+      1,2:eapply IHn, get_length in GET; simpl in *; lia.
+Qed.
+
+Lemma elements_keys_norepet :
+  forall (A : Type) n (m : t n A), list_norepet (List.map fst (elements m)).
+Proof.
+  induction n; intros; simpl.
+  - constructor.
+  - assert (list_norepet (List.map fst (PTree.elements m))) as ND.
+    { apply PTree.elements_keys_norepet. }
+    assert (Forall (fun t => list_norepet (List.map fst (elements (snd (snd t))))) (PTree.elements m)).
+    { apply Forall_forall. auto. }
+    induction H; simpl in *; inv ND; try constructor.
+    rewrite map_app. apply list_norepet_app. repeat split; auto.
+    + destruct x as (?&(?&?)); simpl in *.
+      assert (list_norepet (List.map fst (List.map (fun xsv : list positive * A => (p :: fst xsv, snd xsv)) (elements t0)))) as ND.
+      { erewrite map_map, map_ext, <-map_map; simpl; eauto.
+        eapply list_map_norepet; eauto.
+        intros * _ _ NEQ. congruence. }
+      destruct o; simpl in *; auto. constructor; auto.
+      intros CONTRA.
+      repeat apply in_map_iff in CONTRA as ((?&?)&?EQ&CONTRA); simpl in *; subst. inv EQ0.
+      eapply elements_complete, get_length in CONTRA; simpl in *; lia.
+    + intros ? ? IN1 IN2 ?; subst. destruct x; simpl in *.
+      apply in_map_iff in IN1 as ((?&?)&?EQ&IN1); simpl in *; subst.
+      apply in_map_iff in IN2 as ((?&?)&?EQ&IN2). apply in_flat_map in IN2 as ((?&?)&?&IN2). simpl in *; subst.
+      destruct p0 as ([|]&?), p2 as ([|]&?); simpl in *.
+      all:repeat
+            match goal with
+            | H: _ \/ _ |- _ => destruct H as [?EQ|]; [inv EQ|]
+            | x: _ * _ |- _ => destruct x; simpl in *; subst
+            | H: In _ (List.map _ _) |- _ => apply in_map_iff in H as (?&?EQ&?); inv EQ
+            | H:In ([], _) (elements _) |- _ =>
+                apply elements_complete, get_length in H; simpl in *; lia
+            | H:~In _ (List.map fst _) |- _ =>
+                eapply H, in_map_iff; do 2 esplit; eauto; auto
+            end.
+Qed.
+
+Lemma elements_remove :
+  forall (A : Type) n i (v : A) (m : t n A),
+  get i m = Some v ->
+  exists l1 l2 : list (_ * A),
+    elements m = l1 ++ (i, v) :: l2 /\ elements (remove i m) = l1 ++ l2.
+Proof.
+  induction n; intros * GET; simpl in *; [inv GET|].
+  destruct i; simpl in *; [inv GET|].
+  destruct (PTree.get p m) as [(?&?)|] eqn:GET'; setoid_rewrite GET' in GET; [|inv GET].
+  destruct i; simpl in *; subst.
+  1,2:eapply PTree.elements_set in GET' as EL; destruct EL as (?&?&EL1&EL2).
+  2:eapply IHn in GET as EL'; destruct EL' as (?&?&EL1'&EL2').
+  - do 3 esplit; [setoid_rewrite EL1|setoid_rewrite GET'; setoid_rewrite EL2].
+    all:rewrite ? flat_map_app; simpl; auto.
+  - destruct o.
+    all:do 3 esplit; [setoid_rewrite EL1|setoid_rewrite GET'; setoid_rewrite EL2].
+    all:rewrite ? flat_map_app; simpl.
+    all:(setoid_rewrite EL1'||setoid_rewrite EL2').
+    all:rewrite map_app, <-app_assoc; simpl.
+    all:rewrite ? app_comm_cons with (a:=([p], a)), app_assoc; f_equal.
+Qed.
+
+Fixpoint fold' {A B: Type} {n:nat} (f: B -> list positive -> A -> B) xs : t n A -> B -> B :=
+  match n return t n A -> B -> B with
+  | O => fun _ b => b
+  | S _ => PTree.fold
+            (fun b x t =>
+               let xs' := List.app xs [x] in
+               fold' f xs' (snd t) (match fst t with Some v => f b xs' v | None => b end))
+  end.
+
+Definition fold {A B: Type} {n:nat} (f: B -> list positive -> A -> B) : t n A -> B -> B :=
+  fold' f nil.
+
+Lemma fold'_spec :
+  forall A B n (f : B -> list positive -> A -> B) xs (v : B) (m : t n A),
+    fold' f xs m v = fold_left (fun a p => f a (xs++fst p) (snd p)) (elements m) v.
+Proof.
+  induction n; intros; simpl; auto.
+  rewrite PTree.fold_spec.
+  remember (PTree.elements m) as ts; setoid_rewrite <-Heqts; clear Heqts.
+  generalize v. induction ts; simpl; auto; intros.
+  rewrite IHts, IHn, fold_left_app. f_equal.
+  destruct a as (?&([]&?)); simpl.
+  all:rewrite fold_left_map; apply fold_left_ext.
+  all:intros; now rewrite <-app_assoc.
+Qed.
+
+Corollary fold_spec :
+  forall A B n (f : B -> list positive -> A -> B) (v : B) (m : t n A),
+    fold f m v = fold_left (fun a p => f a (fst p) (snd p)) (elements m) v.
+Proof. intros. apply fold'_spec. Qed.
+
+Fixpoint fold1 {A B: Type} {n} (f: B -> A -> B) : t n A -> B -> B :=
+  match n return t n A -> B -> B with
+  | O => fun _ b => b
+  | S _ => PTree.fold1
+              (fun b t => fold1 f (snd t) (match fst t with Some v => f b v | None => b end))
+  end.
+
+Lemma fold1_spec :
+  forall A B n (f : B -> A -> B) (v : B) (m : t n A),
+    fold1 f m v = fold_left (fun a p => f a (snd p)) (elements m) v.
+Proof.
+  induction n; intros; simpl; auto.
+  rewrite PTree.fold1_spec.
+  remember (PTree.elements m) as ts; setoid_rewrite <-Heqts; clear Heqts.
+  generalize v. induction ts; simpl; auto; intros.
+  rewrite IHts, IHn, fold_left_app. f_equal.
+  destruct a as (?&([]&?)); simpl.
+  all:rewrite fold_left_map; auto.
+Qed.
+
+Lemma flat_map_remove_nils: forall A B (f: _ -> list B) (t: PTree.t A),
+    exists t', flat_map f (PTree.elements t) = flat_map f (PTree.elements t')
+          /\ Forall (fun x => f x <> nil) (PTree.elements t').
+Proof.
+  intros.
+  exists (PTree.filter (fun x v => match f (x, v) with nil => false | _ => true end) t0).
+  rewrite PTree.elements_filter. split.
+  - induction (PTree.elements t0) as [|(?&?)]; simpl; auto.
+    destruct (f (p, a)) eqn:F; simpl; auto.
+    rewrite F; simpl. repeat (f_equal; auto).
+  - apply Forall_forall; intros (?&?) HIN.
+    apply filter_In in HIN as (?&?); simpl in *.
+    destruct (f (p, a)); congruence.
+Qed.
+
+Lemma list_forall2_flat_map : forall A1 A2 B1 B2 (f1: A1 -> list B1) (f2: A2 -> list B2) P l1 l2,
+    list_forall2 (fun x1 x2 => list_forall2 P (f1 x1) (f2 x2)) l1 l2 ->
+    list_forall2 P (flat_map f1 l1) (flat_map f2 l2).
+Proof.
+  intros * F2; induction F2; simpl.
+  - constructor.
+  - apply list_forall2_app; auto.
+Qed.
+
+Theorem elements_canonical_order':
+  forall A B n (R: A -> B -> Prop) (t1: t n A) (t2: t n B),
+  (forall i, (0 < length i <= n)%nat -> option_rel R (get i t1) (get i t2)) ->
+  list_forall2
+    (fun i_x i_y => fst i_x = fst i_y /\ R (snd i_x) (snd i_y))
+    (elements t1) (elements t2).
+Proof.
+  induction n; intros * REL; simpl in *; [constructor|].
+  remember (fun xv => match fst (snd xv) with _ => _ end) as f1.
+  remember (fun xv : positive * (option B * _) => match fst (snd xv) with _ => _ end) as f2.
+  edestruct (flat_map_remove_nils f1 t1) as (t1'&EQ1&F1). setoid_rewrite EQ1.
+  edestruct (flat_map_remove_nils f2 t2) as (t2'&EQ2&F2). setoid_rewrite EQ2.
+  assert (forall x, @get _ (S n) x t1' = @get _ (S n) x t1) as GEQ1.
+  { intros. destruct (@get _ (S n) x t1') eqn:GET1.
+    - apply elements_correct in GET1; simpl in GET1.
+      subst. setoid_rewrite <-EQ1 in GET1.
+      symmetry. apply elements_complete; auto.
+    - destruct (@get _ (S n) x t1) eqn:GET2; auto. exfalso.
+      apply elements_correct in GET2; simpl in GET2.
+      subst. setoid_rewrite EQ1 in GET2.
+      assert (@get _ (S n) x t1' = Some a) by (apply elements_complete; auto).
+      congruence. }
+  assert (forall x, @get _ (S n) x t2' = @get _ (S n) x t2) as GEQ2.
+  { intros. destruct (@get _ (S n) x t2') eqn:GET1.
+    - apply elements_correct in GET1; simpl in GET1.
+      subst. setoid_rewrite <-EQ2 in GET1.
+      symmetry. apply elements_complete; auto.
+    - destruct (@get _ (S n) x t2) eqn:GET2; auto. exfalso.
+      apply elements_correct in GET2; simpl in GET2.
+      subst. setoid_rewrite EQ2 in GET2.
+      assert (@get _ (S n) x t2' = Some b) by (apply elements_complete; auto).
+      congruence. }
+
+  setoid_rewrite <-GEQ1 in REL. setoid_rewrite <-GEQ2 in REL.
+  subst. eapply list_forall2_flat_map, list_forall2_imply.
+  eapply PTree.elements_canonical_order'.
+  2:{ fold t. intros (?&?&?) (?&?&?) IN1 IN2 (EQ&?); simpl in *; subst.
+      instantiate (1:=fun p1 p2 => option_rel R (fst p1) (fst p2)) in H; simpl in *.
+      apply PTree.elements_complete in IN1. apply PTree.elements_complete in IN2.
+      inv H; simpl; [|constructor]; simpl; auto.
+      1,2:eapply list_forall2_map, list_forall2_imply.
+      1,3:(eapply IHn; intros i LEN; specialize (REL (p0::i)); simpl in *;
+           setoid_rewrite IN1 in REL; setoid_rewrite IN2 in REL;
+           destruct i, n; simpl in *; try constructor; eapply REL; lia).
+      1,2:intros * IN1' IN2' (?&?); split; simpl; eauto; now f_equal.
+  }
+  all:fold t in *.
+  intros p. specialize (REL [p]) as REL1; simpl in *.
+  destruct (PTree.get p t1') as [(?&?)|] eqn:EQ1', (PTree.get p t2') as [(?&?)|] eqn:EQ2';
+    simpl in *; try constructor; auto.
+  - setoid_rewrite EQ1' in REL1. setoid_rewrite EQ2' in REL1. auto.
+    apply REL1. lia.
+  - exfalso.
+    assert (exists i v, @get _ (S n) (p::i) t1' = Some v) as (?&?&ELEMS).
+    { apply PTree.elements_correct in EQ1' as IN1. eapply Forall_forall in IN1; eauto.
+      simpl in *. setoid_rewrite EQ1'.
+      destruct o. exists []. eexists; simpl; eauto.
+      destruct (elements t0) as [|(?&?)] eqn:ELEMS; simpl in *; try congruence.
+      assert (get l t0 = Some a) as GET'.
+      { eapply elements_complete. rewrite ELEMS. simpl; auto. }
+      apply get_length in GET' as LENGTH'.
+      destruct l; simpl in *; try lia.
+      exists (p0::l). eauto. }
+    apply get_length in ELEMS as LENGTH.
+    specialize (REL (p::x)). setoid_rewrite ELEMS in REL.
+    setoid_rewrite EQ2' in REL. specialize (REL LENGTH). inv REL.
+  - exfalso.
+    assert (exists i v, @get _ (S n) (p::i) t2' = Some v) as (?&?&ELEMS).
+    { apply PTree.elements_correct in EQ2' as IN1. eapply Forall_forall in IN1; eauto.
+      simpl in *. setoid_rewrite EQ2'.
+      destruct o. exists []. eexists; simpl; eauto.
+      destruct (elements t0) as [|(?&?)] eqn:ELEMS; simpl in *; try congruence.
+      assert (get l t0 = Some b) as GET'.
+      { eapply elements_complete. rewrite ELEMS. simpl; auto. }
+      apply get_length in GET' as LENGTH'.
+      destruct l; simpl in *; try lia.
+      exists (p0::l). eauto. }
+    apply get_length in ELEMS as LENGTH.
+    specialize (REL (p::x)). setoid_rewrite ELEMS in REL.
+    setoid_rewrite EQ1' in REL. specialize (REL LENGTH). inv REL.
+Qed.
+
+(* TODO move *)
+Fixpoint list_beq {A: Type} (beqA: A -> A -> bool) (l1 l2: list A) : bool :=
+  match l1, l2 with
+  | [], [] => true
+  | hd1::tl1, hd2::tl2 => (beqA hd1 hd2) && (list_beq beqA tl1 tl2)
+  | _, _ => false
+  end.
+
+Lemma list_beq_correct {A: Type} (beqA: A -> A -> bool) : forall l1 l2,
+  list_beq beqA l1 l2 = true <-> list_forall2 (fun x1 x2 => beqA x1 x2 = true) l1 l2.
+Proof.
+  induction l1; simpl in *; intros []; (split; intros F; [try now inv F|inv F]); auto.
+  constructor.
+  1,2:rewrite andb_true_iff in *.
+  - destruct F. constructor; auto. now apply IHl1.
+  - split; auto. now apply IHl1.
+Qed.
+
+Lemma list_forall2_same {A: Type} (P: A -> A -> Prop) : forall l,
+    Forall (fun x => P x x) l -> list_forall2 P l l.
+Proof.
+  induction l; intros * F; inv F; constructor; auto.
+Qed.
+
+Definition beq {A: Type} {n} (beqA: A -> A -> bool) (m1 m2: t n A) : bool :=
+  list_beq (fun x1 x2 => list_beq Pos.eqb (fst x1) (fst x2) && beqA (snd x1) (snd x2))
+    (elements m1) (elements m2).
+
+Lemma beq_correct:
+  forall {A} {n} (eqA: A -> A -> bool) (t1 t2: t n A),
+  beq eqA t1 t2 = true <->
+  (forall (x: list positive),
+    0 < length x <= n ->
+    match get x t1, get x t2 with
+    | None, None => True
+    | Some y1, Some y2 => eqA y1 y2 = true
+    | _, _ => False
+  end).
+Proof.
+  intros.
+  assert (forall l1 l2, list_beq Pos.eqb l1 l2 = true <-> l1 = l2) as LEQ.
+  { intros. rewrite list_beq_correct.
+    split; intros EQ.
+    - revert l2 EQ.
+      induction l1; intros; inv EQ; f_equal; auto.
+      now apply Pos.eqb_eq.
+    - subst. apply list_forall2_same, Forall_forall; intros * _.
+      apply Pos.eqb_refl. }
+  setoid_rewrite list_beq_correct. split; intros H.
+  - intros *.
+    destruct (get x t1) eqn:GET1.
+    + eapply list_forall2_in_left in H as ((?&?)&HIN&BEQ); eauto using elements_correct.
+      apply Bool.andb_true_iff in BEQ as (BEQ1&BEQ2). apply LEQ in BEQ1; simpl in *; subst.
+      apply elements_complete in HIN. now rewrite HIN.
+    + destruct (get x t2) eqn:GET2; auto.
+      eapply list_forall2_in_right in H as ((?&?)&HIN&BEQ); eauto using elements_correct.
+      apply Bool.andb_true_iff in BEQ as (BEQ1&BEQ2). apply LEQ in BEQ1; simpl in *; subst.
+      apply elements_complete in HIN. congruence.
+  - eapply list_forall2_imply. eapply elements_canonical_order'.
+    2:{ intros (?&?) (?&?) _ _ (?&?); simpl in *; subst.
+        apply andb_true_intro; split; [|apply H1].
+        apply list_beq_correct, list_forall2_same, Forall_forall; intros * _.
+        apply Pos.eqb_refl. }
+    + intros * LEN. specialize (H i).
+      destruct (get i t1), (get i t2); simpl in *; try constructor; auto.
+      1,2:specialize (H LEN); now inv H.
+Qed.
+
+End PTree_rec.
+
+Module Type QUALIDENT.
+  Parameter depth : nat.
+  Parameter t : Type.
+
+  Parameter eq : forall (id1 id2 : t), { id1 = id2 } + { id1 <> id2 }.
+  Parameter to_list : t -> list positive.
+
+  Parameter to_list_length : forall id,
+      (0 < length (to_list id) <= depth)%nat.
+
+  Parameter to_list_injective : forall i j,
+      to_list i = to_list j ->
+      i = j.
+
+  Parameter of_list : list positive -> t.
+
+  Parameter of_list_injective : forall i j,
+      (0 < length i <= depth)%nat ->
+      (0 < length j <= depth)%nat ->
+      of_list i = of_list j ->
+      i = j.
+
+  Parameter to_of_list : forall l, of_list (to_list l) = l.
+  Parameter of_to_list : forall l, (0 < length l <= depth)%nat -> to_list (of_list l) = l.
+End QUALIDENT.
+
+Module QITree(QI: QUALIDENT) <: TREE.
+  Definition elt := QI.t.
+  Definition elt_eq := QI.eq.
+  Definition t := PTree_rec.t QI.depth.
+
+  Definition empty {A: Type} : t A := @PTree_rec.empty A QI.depth.
+
+  Definition get {A: Type} key := @PTree_rec.get A QI.depth (QI.to_list key).
+  Definition set {A: Type} key := @PTree_rec.set A QI.depth (QI.to_list key).
+  Definition remove {A: Type} key := @PTree_rec.remove A QI.depth (QI.to_list key).
+
+  Lemma gempty : forall A i, get i (@empty A) = None.
+  Proof. intros. apply PTree_rec.gempty. Qed.
+
+  Lemma gss : forall A i x (m: t A), get i (set i x m) = Some x.
+  Proof. intros. apply PTree_rec.gss, QI.to_list_length. Qed.
+
+  Lemma gso : forall A i j x (m: t A), i <> j -> get i (set j x m) = get i m.
+  Proof.
+    intros. apply PTree_rec.gso.
+    contradict H. now apply QI.to_list_injective.
+  Qed.
+
+  Lemma gsspec : forall A i j x (m: t A),
+      get i (set j x m) = if (elt_eq i j) then Some x else get i m.
+  Proof.
+    intros.
+    destruct (elt_eq i j); subst; auto using gss, gso.
+  Qed.
+
+  Lemma grs : forall A i (m: t A), get i (remove i m) = None.
+  Proof. intros. apply PTree_rec.grs. Qed.
+
+  Lemma gro : forall A i j (m: t A), i <> j -> get i (remove j m) = get i m.
+  Proof.
+    intros. apply PTree_rec.gro.
+    contradict H. now apply QI.to_list_injective.
+  Qed.
+
+  Lemma grspec : forall A i j (m: t A),
+      get i (remove j m) = if (elt_eq i j) then None else get i m.
+  Proof.
+    intros.
+    destruct (elt_eq i j); subst; auto using grs, gro.
+  Qed.
+
+  Definition beq {A: Type} (beqA: A -> A -> bool) (m1 m2: t A) : bool :=
+    PTree_rec.beq beqA m1 m2.
+
+  Lemma beq_correct:
+    forall {A} (eqA: A -> A -> bool) (t1 t2: t A),
+      beq eqA t1 t2 = true <->
+        (forall x,
+            match get x t1, get x t2 with
+            | None, None => True
+            | Some y1, Some y2 => eqA y1 y2 = true
+            | _, _ => False
+            end).
+  Proof.
+    intros. unfold beq, get.
+    rewrite PTree_rec.beq_correct.
+    split; intros BEQ *.
+    - apply BEQ. apply QI.to_list_length.
+    - intros LEN. specialize (BEQ (QI.of_list x)).
+      rewrite QI.of_to_list in BEQ; auto.
+  Qed.
+
+  Definition map {A B: Type} f := @PTree_rec.map A B QI.depth (fun qi => f (QI.of_list qi)).
+
+  Lemma gmap : forall A B (f: _ -> A -> B) i (m : t A),
+      get i (map f m) = option_map (f i) (get i m).
+  Proof.
+    intros.
+    setoid_rewrite PTree_rec.gmap.
+    now rewrite QI.to_of_list.
+  Qed.
+
+  Definition map1 {A B: Type} := @PTree_rec.map1 A B QI.depth.
+
+  Lemma gmap1 : forall A B (f: A -> B) i (m : t A),
+      get i (map1 f m) = option_map f (get i m).
+  Proof. intros. apply PTree_rec.gmap1. Qed.
+
+  Definition combine {A B C: Type} := @PTree_rec.combine A B C QI.depth.
+
+  Lemma gcombine : forall A B C (f: _ -> _ -> option C),
+      f None None = None ->
+      forall (m1: t A) (m2: t B) i,
+        get i (combine f m1 m2) = f (get i m1) (get i m2).
+  Proof. intros. apply PTree_rec.gcombine. auto. Qed.
+
+  Definition combine_mostdef {A} := @PTree_rec.combine_mostdef A QI.depth.
+  Definition f_mostdef {A} := @PTree_rec.f_mostdef A.
+
+  Lemma gcombine_mostdef :
+    forall (A : Type) (mostdef : A -> A -> option A) (m1 m2 m3 : t A) (a : option A) (i : elt),
+      combine_mostdef mostdef m1 m2 = Some m3 ->
+      f_mostdef mostdef (get i m1) (get i m2) = Some a -> get i m3 = a.
+  Proof. intros. eapply PTree_rec.gcombine_mostdef; eauto. Qed.
+
+  Lemma fcombine_mostdef :
+    forall (A : Type) (mostdef : A -> A -> option A) (m1 m2 : t A),
+      combine_mostdef mostdef m1 m2 = None ->
+      (forall i (a1 a2 : A),
+          get i m1 = Some a1 -> get i m2 = Some a2 -> mostdef a1 a2 <> None) -> False.
+  Proof.
+    intros * ? GET.
+    eapply PTree_rec.fcombine_mostdef; eauto.
+    intros. eapply GET with (i:=QI.of_list i).
+    all:unfold get; now rewrite QI.of_to_list.
+  Qed.
+
+  Lemma gcombine_mostdef_ok :
+    forall (A : Type) (mostdef : A -> A -> option A) (m1 m2 m3 : t A) (i : elt) (a : A),
+      combine_mostdef mostdef m1 m2 = Some m3 ->
+      get i m3 = Some a -> f_mostdef mostdef (get i m1) (get i m2) = Some (Some a).
+  Proof. intros. eapply PTree_rec.gcombine_mostdef_ok; eauto. Qed.
+
+  Lemma gcombine_mostdef_only_l :
+    forall (A : Type) (mostdef : A -> A -> option A) (m1 : t A),
+      combine_mostdef mostdef m1 empty = Some m1.
+  Proof. intros. eapply PTree_rec.gcombine_mostdef_only_l; eauto. Qed.
+
+  Lemma gcombine_mostdef_none_rev :
+    forall (A : Type) (mostdef : A -> A -> option A) (m1 m2 m3 : t A) (i : elt),
+      combine_mostdef mostdef m1 m2 = Some m3 ->
+      get i m3 = None -> get i m1 = None /\ get i m2 = None.
+  Proof. intros. eapply PTree_rec.gcombine_mostdef_none_rev; eauto. Qed.
+
+  Definition elements {A} m :=
+    List.map (fun x => (QI.of_list (fst x), snd x)) (@PTree_rec.elements A QI.depth m).
+
+  Lemma elements_correct :
+    forall (A : Type) (m : t A) (i : elt) (v : A), get i m = Some v -> In (i, v) (elements m).
+  Proof.
+    intros * GET. unfold elements.
+    apply in_map_iff; do 2 esplit. 2:eapply PTree_rec.elements_correct; eauto.
+    simpl. now rewrite QI.to_of_list.
+  Qed.
+
+  Lemma elements_complete :
+    forall (A : Type) (m : t A) (i : elt) (v : A), In (i, v) (elements m) -> get i m = Some v.
+  Proof.
+    intros * GET. unfold elements.
+    apply in_map_iff in GET as ((?&?)&EQ&GET). inv EQ.
+    eapply PTree_rec.elements_complete in GET as GET'; eauto.
+    unfold get. rewrite QI.of_to_list; eauto using PTree_rec.get_length.
+  Qed.
+
+  Lemma elements_keys_norepet :
+    forall (A : Type) (m : t A), list_norepet (List.map fst (elements m)).
+  Proof.
+    intros. unfold elements.
+    erewrite map_map, map_ext, <-map_map.
+    eapply list_map_norepet.
+    1:apply PTree_rec.elements_keys_norepet.
+    2:intros (?&?); simpl; eauto.
+    - intros * IN1 IN2 NEQ.
+      contradict NEQ.
+      apply in_map_iff in IN1 as ((?&?)&?&IN1); subst.
+      apply in_map_iff in IN2 as ((?&?)&?&IN2); subst.
+      apply QI.of_list_injective; eauto using PTree_rec.elements_complete, PTree_rec.get_length.
+  Qed.
+
+  Lemma elements_remove :
+    forall (A : Type) (i : elt) (v : A) (m : t A),
+    get i m = Some v ->
+    exists l1 l2 : list (elt * A),
+      elements m = l1 ++ (i, v) :: l2 /\ elements (remove i m) = l1 ++ l2.
+  Proof.
+    intros * GET. unfold elements.
+    eapply PTree_rec.elements_remove in GET as (?&?&EL1&EL2).
+    setoid_rewrite EL1. setoid_rewrite EL2.
+    do 3 esplit. all:rewrite map_app; simpl; eauto.
+    repeat f_equal.
+    now rewrite QI.to_of_list.
+  Qed.
+
+  Definition fold {A B: Type} (f: B -> elt -> A -> B) : t A -> B -> B :=
+    @PTree_rec.fold A B QI.depth (fun b xs => f b (QI.of_list xs)).
+
+  Lemma fold_spec :
+    forall (A B : Type) (f : B -> elt -> A -> B) (v : B) (m : t A),
+      fold f m v = fold_left (fun (a : B) (p : elt * A) => f a (fst p) (snd p)) (elements m) v.
+  Proof.
+    intros.
+    unfold fold, elements.
+    rewrite PTree_rec.fold_spec, fold_left_map. auto.
+  Qed.
+
+  Definition fold1 {A B: Type} (f: B -> A -> B) : t A -> B -> B :=
+    @PTree_rec.fold1 A B QI.depth f.
+
+  Lemma fold1_spec :
+    forall (A B : Type) (f : B -> A -> B) (v : B) (m : t A),
+      fold1 f m v = fold_left (fun (a : B) (p : elt * A) => f a (snd p)) (elements m) v.
+  Proof.
+    intros.
+    unfold fold1, elements.
+    rewrite PTree_rec.fold1_spec, fold_left_map. auto.
+  Qed.
+
+  Theorem elements_canonical_order':
+    forall (A B: Type) (R: A -> B -> Prop) (m: t A) (n: t B),
+      (forall i, option_rel R (get i m) (get i n)) ->
+      list_forall2
+        (fun i_x i_y => fst i_x = fst i_y /\ R (snd i_x) (snd i_y))
+        (elements m) (elements n).
+  Proof.
+    intros * REL. unfold get in *.
+    assert (forall i, (0 < length i <= QI.depth)%nat -> option_rel R (PTree_rec.get i m) (PTree_rec.get i n)) as REL'.
+    { intros. specialize (REL (QI.of_list i)).
+      rewrite ? QI.of_to_list in REL; auto. }
+    apply PTree_rec.elements_canonical_order' in REL'.
+    unfold elements. rewrite list_forall2_map1, list_forall2_map2; simpl.
+    eapply list_forall2_imply; eauto.
+    intros (?&?) (?&?) _ _ (?&?); simpl in *; subst; auto.
+  Qed.
+
+End QITree.
 
 (** * An implementation of maps over type [positive] *)
 
@@ -2389,17 +3416,6 @@ Proof.
   rewrite P, Q. rewrite ! app_length. simpl. lia.
 Qed.
 
-Theorem cardinal_set:
-  forall x m y, T.get x m = None -> (cardinal m < cardinal (T.set x y m))%nat.
-Proof.
-  intros. set (m' := T.set x y m).
-  replace (cardinal m) with (cardinal (T.remove x m')).
-  apply cardinal_remove with y. unfold m'; apply T.gss.
-  unfold cardinal. f_equal. apply T.elements_extensional.
-  intros. unfold m'. rewrite T.grspec, T.gsspec.
-  destruct (T.elt_eq i x); auto. congruence.
-Qed.
-
 End MEASURE.
 
 (** Forall and exists *)
@@ -2502,46 +3518,6 @@ Qed.
 
 End FORALL_EXISTS.
 
-(** More about [beq] *)
-
-Section BOOLEAN_EQUALITY.
-
-Variable A: Type.
-Variable beqA: A -> A -> bool.
-
-Theorem beq_false:
-  forall m1 m2,
-  T.beq beqA m1 m2 = false <->
-  exists x, match T.get x m1, T.get x m2 with
-            | None, None => False
-            | Some a1, Some a2 => beqA a1 a2 = false
-            | _, _ => True
-            end.
-Proof.
-  intros; split; intros.
-- (* beq = false -> existence *)
-  set (p1 := fun x a1 => match T.get x m2 with None => false | Some a2 => beqA a1 a2 end).
-  set (p2 := fun x a2 => match T.get x m1 with None => false | Some a1 => beqA a1 a2 end).
-  destruct (for_all m1 p1) eqn:F1; [destruct (for_all m2 p2) eqn:F2 | idtac].
-  + cut (T.beq beqA m1 m2 = true). congruence.
-    rewrite for_all_correct in *. rewrite T.beq_correct; intros.
-    destruct (T.get x m1) as [a1|] eqn:X1.
-    generalize (F1 _ _ X1). unfold p1. destruct (T.get x m2); congruence.
-    destruct (T.get x m2) as [a2|] eqn:X2; auto.
-    generalize (F2 _ _ X2). unfold p2. rewrite X1. congruence.
-  + rewrite for_all_false in F2. destruct F2 as (x & a & P & Q).
-    exists x. rewrite P. unfold p2 in Q. destruct (T.get x m1); auto.
-  + rewrite for_all_false in F1. destruct F1 as (x & a & P & Q).
-    exists x. rewrite P. unfold p1 in Q. destruct (T.get x m2); auto.
-- (* existence -> beq = false *)
-  destruct H as [x P].
-  destruct (T.beq beqA m1 m2) eqn:E; auto.
-  rewrite T.beq_correct in E.
-  generalize (E x). destruct (T.get x m1); destruct (T.get x m2); tauto || congruence.
-Qed.
-
-End BOOLEAN_EQUALITY.
-
 (** Extensional equality between trees *)
 
 Section EXTENSIONAL_EQUALITY.
@@ -2583,28 +3559,7 @@ Global Instance Equal_Equivalence : Equivalence Equal := {
 
 Hypothesis eqAdec: EqDec A eqA.
 
-Program Definition Equal_dec (m1 m2: T.t A) : { m1 === m2 } + { m1 =/= m2 } :=
-  match T.beq (fun a1 a2 => proj_sumbool (a1 == a2)) m1 m2 with
-  | true => left _
-  | false => right _
-  end.
-Next Obligation.
-  rename Heq_anonymous into B.
-  symmetry in B. rewrite T.beq_correct in B.
-  red; intros. generalize (B x).
-  destruct (T.get x m1); destruct (T.get x m2); auto.
-  intros. eapply proj_sumbool_true; eauto.
-Qed.
-Next Obligation.
-  assert (T.beq (fun a1 a2 => proj_sumbool (a1 == a2)) m1 m2 = true).
-  apply T.beq_correct; intros.
-  generalize (H x).
-  destruct (T.get x m1); destruct (T.get x m2); try tauto.
-  intros. apply proj_sumbool_is_true; auto.
-  unfold equiv, complement in H0. congruence.
-Qed.
-
-Global Instance Equal_EqDec : EqDec (T.t A) Equal := Equal_dec.
+(* Global Instance Equal_EqDec : EqDec (T.t A) Equal := Equal_dec. *)
 
 End EXTENSIONAL_EQUALITY.
 

@@ -218,7 +218,7 @@ Inductive lred: expr -> mem -> expr -> mem -> Prop :=
            (Eloc b Ptrofs.zero Full ty) m
   | red_var_global: forall x ty m b,
       e!x = None ->
-      Genv.find_symbol ge x = Some b ->
+      Genv.find_symbol ge (QualIdent.root x) = Some b ->
       lred (Evar x ty) m
            (Eloc b Ptrofs.zero Full ty) m
   | red_deref: forall b ofs ty1 ty m,

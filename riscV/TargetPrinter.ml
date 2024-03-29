@@ -115,7 +115,7 @@ module Target : TARGET =
     let loadsymbol oc r id ofs =
       if Archi.pic_code () then begin
         assert (ofs = Integers.Ptrofs.zero);
-        fprintf oc "	la	%a, %s\n" ireg r (extern_atom id)
+        fprintf oc "	la	%a, %s\n" ireg r (PrintAST.name_of_qualident id)
       end else begin
         fprintf oc "	lui	%a, %%hi(%a)\n"
                                 ireg r symbol_offset (id, ofs);

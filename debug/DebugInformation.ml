@@ -221,7 +221,7 @@ let stamp_to_definition: (int,int) Hashtbl.t = Hashtbl.create 7
 let name_to_definition: (string,int) Hashtbl.t = Hashtbl.create 7
 
 (* Mapping from atom to debug id *)
-let atom_to_definition: (atom, int) Hashtbl.t = Hashtbl.create 7
+let atom_to_definition: (AST.qualident, int) Hashtbl.t = Hashtbl.create 7
 
 (* Various lookup functions for definitions *)
 let find_gvar_stamp id =
@@ -265,7 +265,7 @@ let stamp_to_local: (int,int) Hashtbl.t = Hashtbl.create 7
 let scope_to_local: (int * int,int) Hashtbl.t = Hashtbl.create 7
 
 (* Map from function atom + scope id atom to debug id *)
-let atom_to_scope: (atom * int,int) Hashtbl.t = Hashtbl.create 7
+let atom_to_scope: (AST.qualident * int,int) Hashtbl.t = Hashtbl.create 7
 
 let find_lvar_stamp id =
   let id = (Hashtbl.find stamp_to_local id) in
@@ -533,7 +533,7 @@ let enter_scope f_id p_id id =
   with Not_found  -> ()
 
 
-let var_locations: (atom * atom,var_location) Hashtbl.t = Hashtbl.create 7
+let var_locations: (AST.qualident * atom,var_location) Hashtbl.t = Hashtbl.create 7
 
 let variable_location var f = Hashtbl.find var_locations (var,f)
 
@@ -541,7 +541,7 @@ let scope_ranges: (int,scope_range list) Hashtbl.t = Hashtbl.create 7
 
 let get_scope_ranges = Hashtbl.find scope_ranges
 
-let label_translation: (atom * positive, int) Hashtbl.t = Hashtbl.create 7
+let label_translation: (AST.qualident * positive, int) Hashtbl.t = Hashtbl.create 7
 
 let translate_label f l = Hashtbl.find label_translation (f,l)
 

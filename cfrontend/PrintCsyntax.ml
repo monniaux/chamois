@@ -420,7 +420,7 @@ let name_function_parameters name_param fun_name params cconv =
 let print_function p id f =
   fprintf p "%s@ "
             (name_cdecl (name_function_parameters extern_atom
-                             (extern_atom id) f.fn_params f.fn_callconv)
+                             (PrintAST.name_of_qualident id) f.fn_params f.fn_callconv)
                         f.fn_return);
   fprintf p "@[<v 2>{@ ";
   List.iter
@@ -434,7 +434,7 @@ let print_fundef p id fd =
   match fd with
   | Ctypes.External((EF_external _ | EF_runtime _| EF_malloc | EF_free), args, res, cconv) ->
       fprintf p "extern %s;@ @ "
-                (name_cdecl (extern_atom id) (Tfunction(args, res, cconv)))
+                (name_cdecl (PrintAST.name_of_qualident id) (Tfunction(args, res, cconv)))
   | Ctypes.External(_, _, _, _) ->
       ()
   | Ctypes.Internal f ->
@@ -445,7 +445,7 @@ let print_fundecl p id fd =
   | Ctypes.Internal f ->
       let linkage = if C2C.atom_is_static id then "static" else "extern" in
       fprintf p "%s %s;@ @ " linkage
-                (name_cdecl (extern_atom id) (Csyntax.type_of_function f))
+                (name_cdecl (PrintAST.name_of_qualident id) (Csyntax.type_of_function f))
   | _ -> ()
 
 let string_of_init id =
@@ -476,8 +476,8 @@ let print_init p = function
   | Init_addrof(symb, ofs) ->
       let ofs = camlint_of_coqint ofs in
       if ofs = 0l
-      then fprintf p "&%s" (extern_atom symb)
-      else fprintf p "(void *)((char *)&%s + %ld)" (extern_atom symb) ofs
+      then fprintf p "&%s" (PrintAST.name_of_qualident symb)
+      else fprintf p "(void *)((char *)&%s + %ld)" (PrintAST.name_of_qualident symb) ofs
 
 let print_composite_init p il =
   fprintf p "{@ ";
@@ -491,7 +491,7 @@ let print_composite_init p il =
 let re_string_literal = Str.regexp "__stringlit_[0-9]+"
 
 let print_globvar p id v =
-  let name1 = extern_atom id in
+  let name1 = PrintAST.name_of_qualident id in
   let name2 = if v.gvar_readonly then "const " ^ name1 else name1 in
   match v.gvar_init with
   | [] ->
@@ -508,7 +508,7 @@ let print_globvar p id v =
         [i1] ->
           print_init p i1
       | _, il ->
-          if Str.string_match re_string_literal (extern_atom id) 0
+          if Str.string_match re_string_literal (PrintAST.name_of_qualident id) 0
           && List.for_all (function Init_int8 _ -> true | _ -> false) il
           then fprintf p "\"%s\"" (string_of_init (chop_last_nul il))
           else print_composite_init p il
@@ -516,7 +516,7 @@ let print_globvar p id v =
       fprintf p ";@]@ @ "
 
 let print_globvardecl p  id v =
-  let name = extern_atom id in
+  let name = extern_atom (List.hd id) in
   let name = if v.gvar_readonly then "const "^name else name in
   let linkage = if C2C.atom_is_static id then "static" else "extern" in
   fprintf p "%s %s;@ @ " linkage (name_cdecl name v.gvar_info)

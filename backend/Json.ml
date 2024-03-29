@@ -92,6 +92,9 @@ let pp_z pp z =
 let pp_atom pp a =
   pp_jstring pp (extern_atom a)
 
+let pp_qualident pp q =
+  pp_jstring pp (PrintAST.name_of_qualident q)
+
 let pp_atom_constant pp a =
   pp_jsingle_object pp "Atom" pp_atom a
 

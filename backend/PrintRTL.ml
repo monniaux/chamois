@@ -32,7 +32,7 @@ let rec regs pp = function
 
 let ros pp = function
   | Coq_inl r -> reg pp r
-  | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
+  | Coq_inr s -> fprintf pp "\"%s\"" (PrintAST.name_of_qualident s)
 
 let print_succ pp s dfl =
   let s = P.to_int s in
@@ -92,7 +92,7 @@ let print_instruction pp (pc, i) =
       fprintf pp "return %a\n" reg arg
 
 let print_function pp id f =
-  fprintf pp "%s(%a) [stacksize=%Ld] {\n" (extern_atom id) regs f.fn_params (Z.to_int64 f.fn_stacksize);
+  fprintf pp "%s(%a) [stacksize=%Ld] {\n" (PrintAST.name_of_qualident id) regs f.fn_params (Z.to_int64 f.fn_stacksize);
   let instrs =
     List.sort
       (fun (pc1, _) (pc2, _) -> compare pc2 pc1)

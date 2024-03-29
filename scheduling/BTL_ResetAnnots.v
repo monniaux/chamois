@@ -80,7 +80,7 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let ge0 := Genv.globalenv prog.
 Let ge1 := Genv.globalenv tprog.
 
-Lemma ge_find_symbol (s : ident):
+Lemma ge_find_symbol (s : qualident):
   Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
 Proof.
   apply (Genv.find_symbol_match TRANSL).

@@ -35,7 +35,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSF).
 
 Lemma senv_preserved:
@@ -392,7 +392,7 @@ Lemma find_inlined_function:
   forall fenv id rs fd f,
   fenv_compat prog fenv ->
   find_function ge (inr id) rs = Some fd ->
-  fenv!id = Some f ->
+  fenv!.id = Some f ->
   fd = Internal f.
 Proof.
   intros.

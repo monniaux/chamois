@@ -109,6 +109,15 @@ let ident p id =
   with Not_found ->
     positive p id
 
+let rec qualident p id =
+  match id with
+  | [] -> invalid_arg "name_of_qualident"
+  | [id] -> ident p id
+  | [pre; id] ->
+    fprintf p "%a..%a" ident pre ident id
+  | pre::tl ->
+    fprintf p "%a..%a" ident pre qualident tl
+
 let iter_hashtbl_sorted (h: ('a, string) Hashtbl.t) (f: 'a * string -> unit) =
   List.iter f
     (List.fast_sort (fun (k1, d1) (k2, d2) -> String.compare d1 d2)
@@ -241,10 +250,10 @@ let init_data p = function
   | Init_float32 n -> fprintf p "Init_float32 %a" coqsingle n
   | Init_float64 n -> fprintf p "Init_float64 %a" coqfloat n
   | Init_space n -> fprintf p "Init_space %a" coqZ n
-  | Init_addrof(id,ofs) -> fprintf p "Init_addrof %a %a" ident id coqptrofs ofs
+  | Init_addrof(id,ofs) -> fprintf p "Init_addrof %a %a" qualident id coqptrofs ofs
 
 let print_variable print_info p (id, v) =
-  fprintf p "Definition v%s := {|@ " (sanitize (extern_atom id));
+  fprintf p "Definition v%s := {|@ " (sanitize (PrintAST.name_of_qualident id));
   fprintf p "  gvar_info := %a;@ " print_info v.gvar_info;
   fprintf p "  gvar_init := %a;@ " (print_list init_data) v.gvar_init;
   fprintf p "  gvar_readonly := %B;@ " v.gvar_readonly;

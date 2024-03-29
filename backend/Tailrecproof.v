@@ -344,7 +344,7 @@ Lemma process_instr_at:
   (snd (process_instr id start params tmpreg new_pc new_code pc instr)) ! pc =
     match instr with
     | Itailcall sig (inr id') srcregs =>
-        if (Pos.eq_dec id id') &&
+        if (QualIdent.eq id id') &&
            (Nat.eq_dec (List.length srcregs) (List.length params))
         then Some (Inop new_pc)
         else new_code ! pc
@@ -396,7 +396,7 @@ Lemma fold_process_instr_preserves :
              In (pc', instr) l ->
              match instr with
              | Itailcall sig (inr id') srcregs =>
-                 if (Pos.eq_dec id id') &&
+                 if (QualIdent.eq id id') &&
                       (Nat.eq_dec (List.length srcregs)
                               (List.length params))
                  then False
@@ -436,7 +436,7 @@ Proof.
   assert (match instr with
                 | Itailcall _ (inr id') srcregs =>
                     if
-                     Pos.eq_dec id id' &&
+                     QualIdent.eq id id' &&
                      Nat.eq_dec (Datatypes.length srcregs)
                        (Datatypes.length params)
                     then False
@@ -453,7 +453,7 @@ Lemma transf_function_preserves: forall ge id f tf pc
     (UNCHANGED :
       match (fn_code f) ! pc with
       | Some (Itailcall sig (inr id') srcregs) =>
-          if (Pos.eq_dec id id') &&
+          if (QualIdent.eq id id') &&
                (Nat.eq_dec (List.length srcregs) (List.length (fn_params f)))
           then False
           else True
@@ -508,7 +508,7 @@ Lemma fold_tail_rec:
       is_rec_call start reg0 args params next_pc code'.
 Proof.
   induction elts; intros; inv IN; cbn.
-  - destruct (Pos.eq_dec id id); [(cbn ; clear e) | contradiction].
+  - destruct (QualIdent.eq id id); [(cbn ; clear e) | contradiction].
     destruct (Nat.eq_dec (Datatypes.length args) (Datatypes.length params)); [(cbn ; clear e) | contradiction].
     destruct fold_left as (next_pc', code') eqn:FOLD. clear IHelts.
     exists pc0.
@@ -988,7 +988,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof.
   apply (Genv.find_symbol_match TRANSF).
 Qed.
@@ -2306,7 +2306,7 @@ Proof.
         -- eapply match_regs_args. eassumption.
            intros. eapply max_reg_function_use. eassumption.
            right. assumption.
-    + left. cbn in H1.
+    + left. simpl in H1.
       destruct (Genv.find_symbol ge symbol) eqn:FIND. 2: discriminate.
       destruct (function_ptr_translated b _ H1) as (tcu' & tcu'_LINK & f' & FIND' & MATCH').
       eexists. split.
@@ -2315,7 +2315,7 @@ Proof.
            1,3: eassumption.
            { rewrite H0; trivial. }
         }
-        { cbn. cbn in H1.
+        { simpl.
           rewrite symbols_preserved. rewrite FIND.
           exact FIND'.
         }
@@ -2370,13 +2370,13 @@ Proof.
            intros. eapply max_reg_function_use. eassumption. right.
            eassumption.
         
-    + destruct ((Pos.eq_dec id symbol) &&
+    + destruct ((QualIdent.eq id symbol) &&
                   (Nat.eq_dec (List.length args) (List.length (fn_params f)))) eqn:ACTIVATE.
       * (* That's where we jump to the head *)
         right. split.
         { cbn. lia. }
         split. reflexivity.
-        destruct (Pos.eq_dec id symbol). 2: discriminate.
+        destruct (QualIdent.eq id symbol). 2: discriminate.
         subst symbol.
         destruct (Nat.eq_dec (Datatypes.length args)
                              (Datatypes.length (fn_params f))) as [LENGTHS | ].
@@ -2388,7 +2388,7 @@ Proof.
           destruct Genv.find_symbol eqn:SYMBOL. 2: discriminate.
           unfold Genv.find_funct_ptr in *.
           destruct (Genv.find_def ge b) eqn:FIND_DEF. 2: discriminate.
-          assert ((prog_defmap prog) ! id = Some g) as DEFMAP.
+          assert ((prog_defmap prog)!.id = Some g) as DEFMAP.
           { apply Genv.find_def_symbol.
             exists b; auto. }
           destruct g. 2: discriminate. inv H1.
@@ -2399,7 +2399,7 @@ Proof.
           destruct (Genv.find_symbol (Genv.globalenv cu) id) as [b2 | ] eqn:SYMBOL2. 2: discriminate.
           unfold Genv.find_funct_ptr in *.
           destruct (Genv.find_def (Genv.globalenv cu) b2) eqn:FIND_DEF2. 2: discriminate.
-          assert ((prog_defmap cu) ! id = Some g) as DEFMAP2.
+          assert ((prog_defmap cu)!.id = Some g) as DEFMAP2.
           { apply Genv.find_def_symbol.
             exists b2; auto. }
           destruct g. 2: discriminate. inv EQ2.
@@ -2414,7 +2414,7 @@ Proof.
         { eapply max_reg_function_use.
           eassumption. cbn. assumption. }
         lia.
-      * left. cbn in H1.
+      * left. simpl in H1.
         destruct (Genv.find_symbol ge symbol) eqn:FIND. 2: discriminate.
         destruct (function_ptr_translated b _ H1) as (tcu' & tcu'_LINK & f' & FIND' & MATCH').
         destruct (Mem.free_parallel_inject IF m tm _ _ _ _ _ _ MATCH_MEM H3 MATCH_SP) as (tm' & FREE & MATCH_MEM').
@@ -2427,7 +2427,7 @@ Proof.
                rewrite H0.
                rewrite ACTIVATE.
               trivial.
-           ++ cbn. cbn in H1.
+           ++ simpl.
               rewrite symbols_preserved. rewrite FIND.
               exact FIND'.
            ++ destruct MATCH' as (cu' & id' & LINK' & TRANS').
@@ -2746,7 +2746,7 @@ Proof.
                   (Some (Internal f1))) as [EQ1 | NEQ1 ] eqn:FIND1; [idtac | discriminate].
     destruct successors_inside eqn:SUCCESSORS; [idtac | discriminate].
     cbn in TRANSF1. monadInv TRANSF1. rename x into f1'.
-    cbn. exists (Internal f1'). split. reflexivity.
+    simpl. exists (Internal f1'). split. reflexivity.
     left. exists cu1. exists id1. split. assumption.
     rewrite SUCCESSORS. unfold find_function in FIND1. rewrite FIND1.
     rewrite EQ. cbn. reflexivity.

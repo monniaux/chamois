@@ -46,7 +46,7 @@ Local Open Scope cminorsel_scope.
 
 (** ** Constants **)
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   Eop (Oaddrsymbol id ofs) Enil.
 
 Definition addrstack (ofs: ptrofs) :=

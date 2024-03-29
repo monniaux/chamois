@@ -46,7 +46,7 @@ Local Open Scope cminorsel_scope.
 
 (** ** Constants **)
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   Eop (Oaddrsymbol id ofs) Enil.
 
 Definition addrstack (ofs: ptrofs) :=
@@ -83,7 +83,7 @@ Nondetfunction addimm (n: int) (e: expr) :=
   | _                            => Eop (Oaddimm n) (e ::: Enil)
   end.
 
-Nondetfunction addsymbol (s: ident) (ofs: ptrofs) (e: expr) :=
+Nondetfunction addsymbol (s: qualident) (ofs: ptrofs) (e: expr) :=
   match e with
   | Eop (Ointconst n) Enil => Eop (Oaddrsymbol s (Ptrofs.add ofs (Ptrofs.of_int n))) Enil
   | Eop (Oaddimm n) (t ::: Enil) => Eop (Oaddsymbol s (Ptrofs.add ofs (Ptrofs.of_int n))) (t ::: Enil)

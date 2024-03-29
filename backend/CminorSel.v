@@ -43,7 +43,7 @@ Inductive expr : Type :=
   | Elet : expr -> expr -> expr
   | Eletvar : nat -> expr
   | Ebuiltin : external_function -> exprlist -> expr
-  | Eexternal : ident -> signature -> exprlist -> expr
+  | Eexternal : qualident -> signature -> exprlist -> expr
 
 with exprlist : Type :=
   | Enil: exprlist
@@ -77,8 +77,8 @@ Inductive stmt : Type :=
   | Sskip: stmt
   | Sassign : ident -> expr -> stmt
   | Sstore : memory_chunk -> addressing -> exprlist -> expr -> stmt
-  | Scall : option ident -> signature -> expr + ident -> exprlist -> stmt
-  | Stailcall: signature -> expr + ident -> exprlist -> stmt
+  | Scall : option ident -> signature -> expr + qualident -> exprlist -> stmt
+  | Stailcall: signature -> expr + qualident -> exprlist -> stmt
   | Sbuiltin : builtin_res ident -> external_function -> list (builtin_arg expr) -> stmt
   | Sseq: stmt -> stmt -> stmt
   | Sifthenelse: condexpr -> stmt -> stmt -> stmt
@@ -241,7 +241,7 @@ Inductive eval_exitexpr: letenv -> exitexpr -> nat -> Prop :=
       eval_exitexpr (v :: le) b x ->
       eval_exitexpr le (XElet a b) x.
 
-Inductive eval_expr_or_symbol: letenv -> expr + ident -> val -> Prop :=
+Inductive eval_expr_or_symbol: letenv -> expr + qualident -> val -> Prop :=
   | eval_eos_e: forall le e v,
       eval_expr le e v ->
       eval_expr_or_symbol le (inl _ e) v

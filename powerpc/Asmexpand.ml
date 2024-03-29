@@ -846,7 +846,7 @@ let expand_instruction instr =
       emit (Pcfi_adjust (coqint_of_camlint sz));
       if variadic then begin
         emit (Pmflr GPR0);
-        emit (Pbl(intern_string "__compcert_va_saveregs",
+        emit (Pbl([intern_string "__compcert_va_saveregs"],
                   {sig_args = []; sig_res = Xvoid; sig_cc = cc_default}));
         emit (Pmtlr GPR0)
       end;

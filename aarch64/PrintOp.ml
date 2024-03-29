@@ -103,7 +103,7 @@ let print_operation reg pp = function
   | Ofloatconst n, [] -> fprintf pp "%F" (camlfloat_of_coqfloat n)
   | Osingleconst n, [] -> fprintf pp "%Ff" (camlfloat_of_coqfloat32 n)
   | Oaddrsymbol(id, ofs), [] ->
-      fprintf pp "\"%s\" + %Ld" (extern_atom id) (camlint64_of_ptrofs ofs)
+      fprintf pp "\"%s\" + %Ld" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Oaddrstack ofs, [] ->
       fprintf pp "stack(%Ld)" (camlint64_of_ptrofs ofs)
 (* 32-bit integer arithmetic *)
@@ -244,6 +244,6 @@ let print_addressing reg pp = function
   | Aindexed2shift a, [r1; r2] -> fprintf pp "%a + %a << %ld" reg r1 reg r2 (camlint_of_coqint a)
   | Aindexed2ext(x, a), [r1; r2] -> fprintf pp "%a + %s(%a) << %ld" reg r1 (extend_name x) reg r2 (camlint_of_coqint a)
   | Aglobal(id, ofs), [] ->
-      fprintf pp "\"%s\" + %Ld" (extern_atom id) (camlint64_of_ptrofs ofs)
+      fprintf pp "\"%s\" + %Ld" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Ainstack ofs, [] -> fprintf pp "stack(%Ld)" (camlint64_of_ptrofs ofs)
   | _ -> fprintf pp "<bad addressing>"

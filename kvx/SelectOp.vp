@@ -143,7 +143,7 @@ Definition select (ty : typ) (cond : condition) (args : exprlist) (e1 e2: expr) 
 				      
 (** ** Constants **)
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   Eop (Oaddrsymbol id ofs) Enil.
 
 Definition addrstack (ofs: ptrofs) :=
@@ -496,22 +496,22 @@ Nondetfunction notint (e: expr) :=
 Definition divs_base (e1: expr) (e2: expr) :=
   if Compopts.inline_fp_div32 tt
   then FPDivision32.fp_divs32 e1 e2
-  else Eexternal i32_sdiv sig_ii_i (e1 ::: e2 ::: Enil).
+  else Eexternal (QualIdent.root i32_sdiv) sig_ii_i (e1 ::: e2 ::: Enil).
   
 Definition mods_base (e1: expr) (e2: expr) :=
   if Compopts.inline_fp_div32 tt
   then FPDivision32.fp_mods32 e1 e2
-  else Eexternal i32_smod sig_ii_i (e1 ::: e2 ::: Enil).
+  else Eexternal (QualIdent.root i32_smod) sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition divu_base (e1: expr) (e2: expr) :=
   if Compopts.inline_fp_div32 tt
   then FPDivision32.fp_divu32 e1 e2
-  else Eexternal i32_udiv sig_ii_i (e1 ::: e2 ::: Enil).
+  else Eexternal (QualIdent.root i32_udiv) sig_ii_i (e1 ::: e2 ::: Enil).
   
 Definition modu_base (e1: expr) (e2: expr) :=
   if Compopts.inline_fp_div32 tt
   then FPDivision32.fp_modu32 e1 e2
-  else Eexternal i32_umod sig_ii_i (e1 ::: e2 ::: Enil).
+  else Eexternal (QualIdent.root i32_umod) sig_ii_i (e1 ::: e2 ::: Enil).
 
 Definition shrximm (e1: expr) (n2: int) :=
   if Int.eq n2 Int.zero then e1 else Eop (Oshrximm n2) (e1:::Enil).
@@ -717,13 +717,13 @@ Nondetfunction builtin_arg (e: expr) :=
 
 Definition divf_base (e1: expr) (e2: expr) :=
   (* Eop Odivf (e1 ::: e2 ::: Enil). *)
-  Eexternal f64_div sig_ff_f (e1 ::: e2 ::: Enil).
+  Eexternal (QualIdent.root f64_div) sig_ff_f (e1 ::: e2 ::: Enil).
 
 Definition divfs_base1 (e2 : expr) :=
   Eop Oinvfs (e2 ::: Enil).
 Definition divfs_baseX (e1 : expr) (e2 : expr) :=
   (* Eop Odivf (e1 ::: e2 ::: Enil). *)
-  Eexternal f32_div sig_ss_s (e1 ::: e2 ::: Enil).
+  Eexternal (QualIdent.root f32_div) sig_ss_s (e1 ::: e2 ::: Enil).
 
 Nondetfunction divfs_base (e1: expr) :=
   match e1 with

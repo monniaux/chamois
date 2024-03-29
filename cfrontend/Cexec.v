@@ -476,11 +476,11 @@ Definition do_ef_volatile_store (chunk: memory_chunk)
   | _ => None
   end.
 
-Definition do_ef_volatile_load_global (chunk: memory_chunk) (id: ident) (ofs: ptrofs)
+Definition do_ef_volatile_load_global (chunk: memory_chunk) (id: qualident) (ofs: ptrofs)
        (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
   do b <- Genv.find_symbol ge id; do_ef_volatile_load chunk w (Vptr b ofs :: vargs) m.
 
-Definition do_ef_volatile_store_global (chunk: memory_chunk) (id: ident) (ofs: ptrofs)
+Definition do_ef_volatile_store_global (chunk: memory_chunk) (id: qualident) (ofs: ptrofs)
        (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
   do b <- Genv.find_symbol ge id; do_ef_volatile_store chunk w (Vptr b ofs :: vargs) m.
 
@@ -791,7 +791,7 @@ Fixpoint step_expr (k: kind) (a: expr) (m: mem): reducts expr :=
           check type_eq ty ty';
           topred (Lred "red_var_local" (Eloc b Ptrofs.zero Full ty) m)
       | None =>
-          do b <- Genv.find_symbol ge x;
+          do b <- Genv.find_symbol ge (QualIdent.root x);
           topred (Lred "red_var_global" (Eloc b Ptrofs.zero Full ty) m)
       end
   | LV, Ederef r ty =>
@@ -1036,7 +1036,7 @@ Definition invert_expr_prop (a: expr) (m: mem) : Prop :=
   | Evar x ty =>
       exists b,
       e!x = Some(b, ty)
-      \/ (e!x = None /\ Genv.find_symbol ge x = Some b)
+      \/ (e!x = None /\ Genv.find_symbol ge (QualIdent.root x) = Some b)
   | Ederef (Eval v ty1) ty =>
       exists b, exists ofs, v = Vptr b ofs
   | Eaddrof (Eloc b ofs bf ty1) ty =>
@@ -1433,7 +1433,7 @@ Proof with (try (apply not_invert_ok; simpl; intro; myinv; intuition congruence;
   destruct (e!x) as [[b ty']|] eqn:?.
   destruct (type_eq ty ty')...
   subst. apply topred_ok; auto. apply red_var_local; auto.
-  destruct (Genv.find_symbol ge x) as [b|] eqn:?...
+  destruct (Genv.find_symbol ge (QualIdent.root x)) as [b|] eqn:?...
   apply topred_ok; auto. apply red_var_global; auto.
 (* Efield *)
   destruct (is_val a) as [[v ty'] | ] eqn:?.
@@ -1645,7 +1645,7 @@ Proof.
 (* var local *)
   rewrite H. rewrite dec_eq_true. econstructor; eauto.
 (* var global *)
-  rewrite H; rewrite H0. econstructor; eauto.
+  rewrite H. setoid_rewrite H0. econstructor; eauto.
 (* deref *)
   econstructor; eauto.
 (* field struct *)

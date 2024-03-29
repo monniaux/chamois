@@ -122,8 +122,8 @@ Record CRflags := { _CN: val; _CZ:val; _CC: val; _CV: val }.
 Inductive control_op :=
   | Ob (l: label)
   | Obc (c: testcond) (l: label)
-  | Obl (id: ident)
-  | Obs (id: ident)
+  | Obl (id: qualident)
+  | Obs (id: qualident)
   | Ocbnz (sz: isize) (l: label)
   | Ocbz (sz: isize) (l: label)
   | Otbnz (sz: isize) (n: int) (l: label)
@@ -196,7 +196,7 @@ Inductive op_wrap :=
   | Store (st: store_op)
   | Allocframe (al: allocf_op)
   | Freeframe (fr: freef_op)
-  | Loadsymbol (id: ident)
+  | Loadsymbol (id: qualident)
   | Cvtsw2x
   | Cvtuw2x
   | Cvtx2w
@@ -2562,6 +2562,17 @@ Definition string_of_int64 (n: int64) : ?? pstring :=
 
 Notation "x +; y" := (Concat x y).
 
+Definition string_of_qualident (qi: qualident) : ?? pstring :=
+  (fix aux l :=
+     match l with
+     | [] => RET (Str "")
+     | [hd] => string_of_Z (Zpos hd)
+     | hd::tl =>
+         DO hd' <~ string_of_Z (Zpos hd);;
+         DO tl' <~ aux tl;;
+         RET (hd' +; (Str "..") +; tl')
+     end) (proj1_sig qi).
+
 Definition string_of_addressing (a: addressing) : ?? pstring :=
   match a with
   | ADimm base n =>
@@ -2579,7 +2590,7 @@ Definition string_of_addressing (a: addressing) : ?? pstring :=
       DO n' <~ string_of_int n;;
       RET ((Str "[ADuxt ") +; (iregsp_name base) +; " " +; (ireg_name r) +; " " +; n' +; "]")
   | ADadr base id ofs =>
-      DO id' <~ string_of_Z (Zpos id);;
+      DO id' <~ string_of_qualident id;;
       DO ofs' <~ string_of_ofs ofs;;
       RET ((Str "[ADadr ") +; (iregsp_name base) +; " " +; id' +; " " +; ofs' +; "]")
   | ADpostincr base n =>

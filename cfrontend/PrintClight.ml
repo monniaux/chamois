@@ -260,7 +260,7 @@ let name_param = function Clight1 -> extern_atom | Clight2 -> temp_name
 let print_function ver p id f =
   fprintf p "%s@ "
             (name_cdecl (name_function_parameters (name_param ver)
-                                 (extern_atom id) f.fn_params f.fn_callconv)
+                                 (PrintAST.name_of_qualident id) f.fn_params f.fn_callconv)
                         f.fn_return);
   fprintf p "@[<v 2>{@ ";
   List.iter
@@ -285,12 +285,12 @@ let print_fundecl p id fd =
   match fd with
   | Ctypes.External((AST.EF_external _ | AST.EF_runtime _ | AST.EF_malloc | AST.EF_free), args, res, cconv) ->
       fprintf p "extern %s;@ "
-                (name_cdecl (extern_atom id) (Tfunction(args, res, cconv)))
+                (name_cdecl (PrintAST.name_of_qualident id) (Tfunction(args, res, cconv)))
   | Ctypes.External(_, _, _, _) ->
       ()
   | Internal f ->
       fprintf p "%s;@ "
-                (name_cdecl (extern_atom id) (Clight.type_of_function f))
+                (name_cdecl (PrintAST.name_of_qualident id) (Clight.type_of_function f))
 
 let print_globdef var p (id, gd) =
   match gd with

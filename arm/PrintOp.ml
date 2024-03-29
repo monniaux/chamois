@@ -70,7 +70,7 @@ let print_operation reg pp = function
   | Ofloatconst n, [] -> fprintf pp "%.15F" (camlfloat_of_coqfloat n)
   | Osingleconst n, [] -> fprintf pp "%.15Ff" (camlfloat_of_coqfloat32 n)
   | Oaddrsymbol(id, ofs), [] ->
-      fprintf pp "\"%s\" + %ld" (extern_atom id) (camlint_of_coqint ofs)
+      fprintf pp "\"%s\" + %ld" (PrintAST.name_of_qualident id) (camlint_of_coqint ofs)
   | Oaddrstack ofs, [] ->
       fprintf pp "stack(%ld)" (camlint_of_coqint ofs)
   | Ocast8signed, [r1] -> fprintf pp "int8signed(%a)" reg r1

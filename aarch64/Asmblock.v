@@ -53,8 +53,8 @@ Notation regset := Asm.regset.
 Inductive cf_instruction : Type :=
   | Pb (lbl: label)                                                   (**r branch *)
   | Pbc (c: testcond) (lbl: label)                                    (**r conditional branch *)
-  | Pbl (id: ident) (sg: signature)                                   (**r jump to function and link *)
-  | Pbs (id: ident) (sg: signature)                                   (**r jump to function *)
+  | Pbl (id: qualident) (sg: signature)                               (**r jump to function and link *)
+  | Pbs (id: qualident) (sg: signature)                               (**r jump to function *)
   | Pblr (r: ireg) (sg: signature)                                    (**r indirect jump and link *)
   | Pbr (r: ireg) (sg: signature)                                     (**r indirect jump *)
   | Pret (r: ireg)                                                    (**r return *)
@@ -142,7 +142,7 @@ Inductive st_instruction : Type :=
 
 Inductive arith_p : Type :=
   (** PC-relative addressing *)
-  | Padrp (id: ident) (ofs: ptrofs)                        (**r set [rd] to high address of [id + ofs] *)
+  | Padrp (id: qualident) (ofs: ptrofs)                    (**r set [rd] to high address of [id + ofs] *)
   (** Move wide immediate *)
   | Pmovz (sz: isize) (n: Z) (pos: Z)                      (**r move [n << pos] to [rd] *)
   | Pmovn (sz: isize) (n: Z) (pos: Z)                      (**r move [NOT(n << pos)] to [rd] *)
@@ -169,7 +169,7 @@ Inductive arith_pp : Type :=
   (* XXX: has to have the same register supplied both times *)
   | Pmovk (sz: isize) (n: Z) (pos: Z)           (**r insert 16 bits of [n] at [pos] in rd *)
   (** PC-relative addressing *)
-  | Paddadr (id: ident) (ofs: ptrofs)           (**r add the low address of [id + ofs] *)
+  | Paddadr (id: qualident) (ofs: ptrofs)       (**r add the low address of [id + ofs] *)
   (** Bit-field operations *)
   | Psbfiz (sz: isize) (r: int) (s: Z)          (**r sign extend and shift left *)
   | Psbfx (sz: isize) (r: int) (s: Z)           (**r shift right and sign extend *)
@@ -331,7 +331,7 @@ Inductive basic : Type :=
   | PStore (st: st_instruction)
   | Pallocframe (sz: Z) (linkofs: ptrofs)                             (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                              (**r deallocate stack frame and restore previous frame *)
-  | Ploadsymbol (rd: ireg) (id: ident)                                (**r load the address of [id] *)
+  | Ploadsymbol (rd: ireg) (id: qualident)                            (**r load the address of [id] *)
   | Pcvtsw2x (rd: ireg) (r1: ireg)                                    (**r sign-extend 32-bit int to 64-bit *)
   | Pcvtuw2x (rd: ireg) (r1: ireg)                                    (**r zero-extend 32-bit int to 64-bit *)
   | Pcvtx2w (rd: ireg)                                                (**r retype a 64-bit int as a 32-bit int *)
@@ -450,8 +450,8 @@ Definition program := AST.program fundef unit.
 
 (** See "Parameters" of the same names in Asm.v *)
 Record aarch64_linker: Type := {
-  symbol_low: ident -> ptrofs -> val;
-  symbol_high: ident -> ptrofs -> val
+  symbol_low: qualident -> ptrofs -> val;
+  symbol_high: qualident -> ptrofs -> val
 }.
 
 Definition genv := Genv.t fundef unit.

@@ -22,9 +22,9 @@ let print_aptr oc ap =
   match ap with
   | Pbot -> output_string oc "$bot"
   | Gl(id, ofs) ->
-     fprintf oc "%a[%Ld]" print_ident id (camlint64_of_ptrofs ofs)
+     fprintf oc "%s[%Ld]" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Glo(id) ->
-     fprintf oc "%a[?]" print_ident id
+     fprintf oc "%s[?]" (PrintAST.name_of_qualident id)
   | Glob ->
      output_string oc "$glob"
   | Stk(ofs) ->

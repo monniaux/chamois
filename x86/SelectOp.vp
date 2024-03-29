@@ -53,11 +53,11 @@ Local Open Scope cminorsel_scope.
   symbols imported from shared libraries.  It can also help with PIC
   code or thread-local storage under ELF. *)
 
-Parameter symbol_is_external: ident -> bool.
+Parameter symbol_is_external: qualident -> bool.
 
 Definition Olea_ptr (a: addressing) := if Archi.ptr64 then Oleal a else Olea a.
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   if symbol_is_external id then
     if Ptrofs.eq ofs Ptrofs.zero
     then Eop (Oindirectsymbol id) Enil

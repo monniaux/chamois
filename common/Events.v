@@ -66,12 +66,12 @@ Inductive eventval: Type :=
   | EVlong: int64 -> eventval
   | EVfloat: float -> eventval
   | EVsingle: float32 -> eventval
-  | EVptr_global: ident -> ptrofs -> eventval.
+  | EVptr_global: qualident -> ptrofs -> eventval.
 
 Inductive event: Type :=
   | Event_syscall: string -> list eventval -> eventval -> event
-  | Event_vload: memory_chunk -> ident -> ptrofs -> eventval -> event
-  | Event_vstore: memory_chunk -> ident -> ptrofs -> eventval -> event
+  | Event_vload: memory_chunk -> qualident -> ptrofs -> eventval -> event
+  | Event_vstore: memory_chunk -> qualident -> ptrofs -> eventval -> event
   | Event_annot: string -> list eventval -> event.
 
 (** The dynamic semantics for programs collect traces of events.
@@ -380,10 +380,10 @@ Proof.
   inversion H; subst ev1 ty v1; clear H; destruct ev2; simpl in H2; inv H2.
 - exists (Vint i0); constructor.
 - simpl in H1; exploit Senv.public_symbol_exists; eauto. intros [b FS].
-  exists (Vptr b i1); rewrite H3. constructor; auto.
+  exists (Vptr b i0); rewrite H3. constructor; auto.
 - exists (Vlong i0); constructor.
 - simpl in H1; exploit Senv.public_symbol_exists; eauto. intros [b FS].
-  exists (Vptr b i1); rewrite H3; constructor; auto.
+  exists (Vptr b i0); rewrite H3; constructor; auto.
 - exists (Vfloat f0); constructor.
 - destruct Archi.ptr64; discriminate.
 - exists (Vsingle f0); constructor; auto.
@@ -393,7 +393,7 @@ Proof.
 - destruct Archi.ptr64; discriminate.
 - destruct Archi.ptr64; discriminate.
 - exploit Senv.public_symbol_exists. eexact H1. intros [b' FS].
-  exists (Vptr b' i0); constructor; auto.
+  exists (Vptr b' i); constructor; auto.
 Qed.
 
 Lemma eventval_match_valid:

@@ -50,7 +50,7 @@ let rec regs pp = function
 
 let ros pp = function
   | Coq_inl r -> reg pp r
-  | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
+  | Coq_inr s -> fprintf pp "\"%s\"" (PrintAST.name_of_qualident s)
 
 let print_succ pp s = fprintf pp "\tsucc %d\n" (P.to_int s)
 let print_pref pp pref = fprintf pp "%s" pref

@@ -1831,18 +1831,18 @@ Proof.
   simpl in EV. inv EV. inv TR.  econstructor; econstructor; econstructor; econstructor; split.
   constructor. apply exec_straight_one. simpl; eauto. auto. 
   split; split; intros; Simpl.
-  assert (Val.lessdef (Val.offset_ptr (Genv.symbol_address ge i i0) Ptrofs.zero) (Genv.symbol_address ge i i0)).
+  assert (Val.lessdef (Val.offset_ptr (Genv.symbol_address ge q i) Ptrofs.zero) (Genv.symbol_address ge q i)).
   { apply Val.offset_ptr_zero. }
-  remember (Genv.symbol_address ge i i0) as symbol.
+  remember (Genv.symbol_address ge q i) as symbol.
   destruct symbol; auto.
   + contradict Heqsymbol; unfold Genv.symbol_address.
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + simpl. rewrite Ptrofs.add_zero; auto.
 - (* stack *)
   inv TR. inv EV. 

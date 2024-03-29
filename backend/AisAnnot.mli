@@ -13,7 +13,7 @@
 type t =
   | Label of int        (** label argument, used for current location*)
   | String of string    (** text part of the ais annotation *)
-  | Symbol of AST.ident (** symbol argument, used in variable and function addresses *)
+  | Symbol of AST.qualident (** symbol argument, used in variable and function addresses *)
 
 val add_ais_annot : int -> ('a -> string) -> string -> string -> 'a AST.builtin_arg list -> unit
 (** [add_ais_annot lbl preg spreg txt args] adds the ais annotation [txt] were the format

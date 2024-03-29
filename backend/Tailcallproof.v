@@ -218,7 +218,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_transf TRANSL).
 
 Lemma functions_translated:
@@ -263,7 +263,7 @@ Proof.
     exploit Genv.find_funct_inv; eauto. intros [b EQ].
     generalize (H0 r). rewrite EQ. intro LD. inv LD. auto.
   rewrite H1. apply functions_translated; auto.
-  rewrite symbols_preserved. destruct (Genv.find_symbol ge i); intros.
+  rewrite symbols_preserved. destruct (Genv.find_symbol ge q); intros.
   apply funct_ptr_translated; auto.
   discriminate.
 Qed.

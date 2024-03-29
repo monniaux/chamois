@@ -142,7 +142,7 @@ Inductive testcond : Type :=
 Inductive code_constant: Type :=
 | Float32 : label -> float32 -> code_constant
 | Float64 : label -> float -> code_constant
-| Symbol : label -> ident -> ptrofs -> code_constant.
+| Symbol : label -> qualident -> ptrofs -> code_constant.
 
 Inductive instruction : Type :=
   (* Core instructions *)
@@ -151,9 +151,9 @@ Inductive instruction : Type :=
   | Pasr: ireg -> ireg -> ireg -> instruction     (**r arithmetic shift right *)
   | Pb: label -> instruction                      (**r branch to label *)
   | Pbc: testcond -> label -> instruction            (**r conditional branch to label *)
-  | Pbsymb: ident -> signature -> instruction                  (**r branch to symbol *)
+  | Pbsymb: qualident -> signature -> instruction (**r branch to symbol *)
   | Pbreg: ireg -> signature -> instruction                    (**r computed branch *)
-  | Pblsymb: ident -> signature -> instruction                 (**r branch and link to symbol *)
+  | Pblsymb: qualident -> signature -> instruction(**r branch and link to symbol *)
   | Pblreg: ireg -> signature -> instruction                   (**r computed branch and link *)
   | Pbic: ireg -> ireg -> shift_op -> instruction (**r bitwise bit-clear *)
   | Pcmp: ireg -> shift_op -> instruction         (**r integer comparison *)
@@ -237,7 +237,7 @@ Inductive instruction : Type :=
   | Pallocframe: Z -> ptrofs -> instruction         (**r allocate new stack frame *)
   | Pfreeframe: Z -> ptrofs -> instruction          (**r deallocate stack frame and restore previous frame *)
   | Plabel: label -> instruction                    (**r define a code label *)
-  | Ploadsymbol: ireg -> ident -> ptrofs -> instruction (**r load the address of a symbol *)
+  | Ploadsymbol: ireg -> qualident -> ptrofs -> instruction (**r load the address of a symbol *)
   | Pmovite: testcond -> ireg -> shift_op -> shift_op -> instruction (**r integer conditional move *)
   | Pfmovite: testcond -> freg -> freg -> freg -> instruction (**r FP conditional move *)
   | Pbtbl: ireg -> list label -> instruction       (**r N-way branch through a jump table *)
@@ -277,12 +277,12 @@ Inductive instruction : Type :=
 
   (* Instructions for the emitting of constants *)
   | Pconstants: list code_constant -> instruction   (**r constants in code*)
-  | Ploadsymbol_imm: ireg -> ident -> ptrofs -> instruction (**r move symbol address in register *)
+  | Ploadsymbol_imm: ireg -> qualident -> ptrofs -> instruction (**r move symbol address in register *)
   | Pflid_lbl: freg -> label -> float -> instruction (**r load float64 from label *)
   | Pflis_lbl: freg -> label -> float32 -> instruction (**r load float32 from label *)
   | Pflid_imm: freg -> float -> instruction          (**r move float64 into register *)
   | Pflis_imm: freg -> float32 -> instruction        (**r move float32 into register *)
-  | Ploadsymbol_lbl: ireg -> label -> ident -> ptrofs -> instruction (**r load symbol address from label *)
+  | Ploadsymbol_lbl: ireg -> label -> qualident -> ptrofs -> instruction (**r load symbol address from label *)
   | Pbits_of_single : ireg -> freg -> instruction
   | Psingle_of_bits : freg -> ireg -> instruction
   | Pgetcanary (rd: ireg)

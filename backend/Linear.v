@@ -30,8 +30,8 @@ Inductive instruction: Type :=
   | Lop: operation -> list mreg -> mreg -> instruction
   | Lload: trapping_mode -> memory_chunk -> addressing -> list mreg -> mreg -> instruction
   | Lstore: memory_chunk -> addressing -> list mreg -> mreg -> instruction
-  | Lcall: signature -> mreg + ident -> instruction
-  | Ltailcall: signature -> mreg + ident -> instruction
+  | Lcall: signature -> mreg + qualident -> instruction
+  | Ltailcall: signature -> mreg + qualident -> instruction
   | Lbuiltin: external_function -> list (builtin_arg loc) -> builtin_res mreg -> instruction
   | Llabel: label -> instruction
   | Lgoto: label -> instruction
@@ -93,7 +93,7 @@ Section RELSEM.
 
 Variable ge: genv.
 
-Definition find_function (ros: mreg + ident) (rs: locset) : option fundef :=
+Definition find_function (ros: mreg + qualident) (rs: locset) : option fundef :=
   match ros with
   | inl r => Genv.find_funct ge (rs (R r))
   | inr symb =>

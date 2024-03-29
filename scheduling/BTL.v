@@ -101,11 +101,11 @@ Inductive finalA (A : Type): Type :=
   | Breturn (res: option A)
       (** terminates the execution of the current function.  It returns the value of the given
           register, or [Vundef] if none is given. *)
-  | Bcall (sig: signature) (fn: A + ident) (args:list A) (dest:reg) (succ:exit)
+  | Bcall (sig: signature) (fn: A + qualident) (args:list A) (dest:reg) (succ:exit)
       (** invokes the function determined by [fn] (either a function pointer found in a register or a
           function name), giving it the values of registers [args] as arguments.
           It stores the return value in [dest] and branches to [succ]. *)
-  | Btailcall (sig:signature) (fn: A + ident) (args: list A)
+  | Btailcall (sig:signature) (fn: A + qualident) (args: list A)
       (**  performs a function invocation in tail-call position 
           (the current function terminates after the call, returning the result of the callee)  
       *)
@@ -266,7 +266,7 @@ Section RELSEM.
 Variable annot : annot_sem.
 Variable ge: genv.
 
-Definition find_function (ros: reg + ident) (rs: regset) : option fundef :=
+Definition find_function (ros: reg + qualident) (rs: regset) : option fundef :=
   match ros with
   | inl r => Genv.find_funct ge rs#r
   | inr symb =>
@@ -460,8 +460,8 @@ Proof.
   case (bc b) eqn:BC, a;
     try solve [right; inversion 1; congruence | left; constructor; auto];
     try (case (Ptrofs.eq_dec ofs ofs0) as [|]; [subst ofs0|]);
-    try (case (Pos.eq_dec id id0) as [|]; [subst id0|]);
-    solve [right; inversion 1; congruence | left; econstructor; eauto; congruence].
+    try (case (QualIdent.eq id id0) as [|]; [subst id0|]);
+    try solve [right; inversion 1; congruence | left; econstructor; eauto; congruence].
 Qed.
 
 Lemma vmatch_dec bc v a:
@@ -1090,7 +1090,7 @@ End Undef_to_Lax.
 
 Lemma find_function_match [match_fundef match_varinfo ctx p tp]
   (TRANSL: @Linking.match_program_gen program fundef unit fundef unit _ match_fundef match_varinfo ctx p tp)
-  (fp : reg + ident) rs f:
+  (fp : reg + qualident) rs f:
   find_function (Genv.globalenv p) fp rs = Some f ->
   exists (cunit : program) (tf : fundef),
     find_function (Genv.globalenv tp) fp rs = Some tf /\
@@ -1106,7 +1106,7 @@ Proof.
 Qed.
 
 Lemma has_loaded_preserved [F1 F2 V1 V2 : Type] (ge1 : Genv.t F1 V1) (ge2 : Genv.t F2 V2)
-  (agree_on_symbols : forall s : ident, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
+  (agree_on_symbols : forall s, Genv.find_symbol ge2 s = Genv.find_symbol ge1 s)
   sp rs m chk addr args v trap:
   has_loaded ge2 sp rs m chk addr args v trap <->
   has_loaded ge1 sp rs m chk addr args v trap.

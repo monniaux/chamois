@@ -807,7 +807,7 @@ Variable pi: prog_info.
 Variable ge0 ge1 : genv.
 Variable gh: ghost_env.
 Variable sp: block.
-Hypothesis PRESERVED: forall s : ident, Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
+Hypothesis PRESERVED: forall s : qualident, Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
 
 Local Notation amatch := (asmatch pi ge0 gh sp).
 
@@ -914,14 +914,14 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let ge0 := Genv.globalenv prog.
 Let ge1 := Genv.globalenv tprog.
 
-Lemma ge_find_symbol (s : ident):
+Lemma ge_find_symbol (s : qualident):
   Genv.find_symbol ge1 s = Genv.find_symbol ge0 s.
 Proof.
   apply (Genv.find_symbol_match TRANSL).
 Qed.
 Local Hint Resolve ge_find_symbol : core.
 
-Lemma ge_find_function (fp : reg + ident) rs f:
+Lemma ge_find_function (fp : reg + qualident) rs f:
   find_function ge0 fp rs = Some f ->
   exists cunit,
     find_function ge1 fp rs = Some (transf_fundef (get_prog_info cunit) f) /\

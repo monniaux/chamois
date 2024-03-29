@@ -63,6 +63,15 @@ let spp_profiling_id () (x : Digest.t) : string =
   done;
   Buffer.contents s;;
 
+let rec name_of_qualident (id : qualident) =
+  match id with
+  | [] -> invalid_arg "name_of_qualident"
+  | [id] -> extern_atom id
+  | [pre; id] ->
+    (extern_atom pre)^".."^(extern_atom id)
+  | pre::tl ->
+    (extern_atom pre)^".."^(name_of_qualident tl)
+
 let name_of_external = function
   | EF_external(name, sg) -> sprintf "extern %S" (camlstring_of_coqstring name)
   | EF_builtin(name, sg) -> sprintf "builtin %S" (camlstring_of_coqstring name)
@@ -93,9 +102,9 @@ let rec print_builtin_arg px oc = function
       fprintf oc "sp + %ld" (camlint_of_coqint ofs)
   | BA_loadglobal(chunk, id, ofs) ->
       fprintf oc "%s[&%s + %ld]"
-              (name_of_chunk chunk) (extern_atom id) (camlint_of_coqint ofs)
+              (name_of_chunk chunk) (name_of_qualident id) (camlint_of_coqint ofs)
   | BA_addrglobal(id, ofs) ->
-      fprintf oc "&%s + %ld" (extern_atom id) (camlint_of_coqint ofs)
+      fprintf oc "&%s + %ld" (name_of_qualident id) (camlint_of_coqint ofs)
   | BA_splitlong(hi, lo) ->
       fprintf oc "splitlong(%a, %a)"
                  (print_builtin_arg px) hi (print_builtin_arg px) lo

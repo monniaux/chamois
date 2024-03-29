@@ -25,7 +25,7 @@ Definition arith_shift (s: shift) :=
 
 (** ** Constants **)
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   Eop (Oaddrsymbol id ofs) Enil.
 
 Definition addrstack (ofs: ptrofs) :=
@@ -545,7 +545,7 @@ Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
 (** Some symbols are relocatable (e.g. external symbols in macOS)
     and cannot be used with [Aglobal] addressing mode. *)
 
-Parameter symbol_is_relocatable: ident -> bool.
+Parameter symbol_is_relocatable: qualident -> bool.
 
 Nondetfunction addressing (chunk: memory_chunk) (e: expr) :=
   match e with

@@ -31,7 +31,7 @@ let rec regs pp = function
 
 let ros pp = function
   | Coq_inl r -> reg pp r
-  | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
+  | Coq_inr s -> fprintf pp "\"%s\"" (PrintAST.name_of_qualident s)
 
 let print_instruction pp i =
   match i with
@@ -84,7 +84,7 @@ let print_instruction pp i =
       fprintf pp "\treturn\n"
 
 let print_function pp id f =
-  fprintf pp "%s() [stacksize=%Ld] {\n" (extern_atom id) (Z.to_int64 f.fn_stacksize);
+  fprintf pp "%s() [stacksize=%Ld] {\n" (PrintAST.name_of_qualident id) (Z.to_int64 f.fn_stacksize);
   List.iter (print_instruction pp) f.fn_code;
   fprintf pp "}\n\n"
 

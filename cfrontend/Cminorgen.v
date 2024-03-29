@@ -48,7 +48,7 @@ Definition compilenv := PTree.t Z.
 Definition var_addr (cenv: compilenv) (id: ident): expr :=
   match PTree.get id cenv with
   | Some ofs => Econst (Oaddrstack (Ptrofs.repr ofs))
-  | None     => Econst (Oaddrsymbol id Ptrofs.zero)
+  | None     => Econst (Oaddrsymbol (QualIdent.root id) Ptrofs.zero)
   end.
 
 (** * Translation of expressions and statements. *)

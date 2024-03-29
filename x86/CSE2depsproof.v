@@ -176,7 +176,7 @@ Section MEMORY_WRITE.
 
   Section DIFFERENT_GLOBALS.
     Variable ofsw ofsr : ptrofs.
-    Hypothesis symw symr : ident.
+    Hypothesis symw symr : qualident.
     Hypothesis ADDRW : eval_addressing genv sp
                                        (Aglobal symw ofsw) nil = Some addrw. 
     Hypothesis ADDRR : eval_addressing genv sp
@@ -213,9 +213,9 @@ Section MEMORY_WRITE.
       rewrite ptr64_cases in ADDRW.
       unfold Genv.symbol_address in *.
       unfold Genv.find_symbol in *.
-      destruct ((Genv.genv_symb genv) ! symw) as [bw |] eqn:SYMW; inv ADDRW.
+      destruct ((Genv.genv_symb genv)!.symw) as [bw |] eqn:SYMW; inv ADDRW.
       2: simpl in STORE; discriminate.
-      destruct ((Genv.genv_symb genv) ! symr) as [br |] eqn:SYMR; inv ADDRR.
+      destruct ((Genv.genv_symb genv)!.symr) as [br |] eqn:SYMR; inv ADDRR.
       2: reflexivity.
       assert (br <> bw).
       {
@@ -235,7 +235,7 @@ Section MEMORY_WRITE.
 
   Section SAME_GLOBALS.
     Variable ofsw ofsr : ptrofs.
-    Hypothesis sym : ident.
+    Hypothesis sym : qualident.
     Hypothesis ADDRW : eval_addressing genv sp
                                        (Aglobal sym ofsw) nil = Some addrw. 
     Hypothesis ADDRR : eval_addressing genv sp
@@ -319,9 +319,8 @@ Proof.
     destruct args. 2: discriminate.
     destruct args'. 2: discriminate.
     simpl in *.
-    destruct (peq i i1).
-    {
-      subst i1.
+    destruct (QualIdent.eq q q0).
+    { subst.
       rewrite negb_false_iff in OVERLAP.
       eapply load_store_glob_away; eassumption.
     }

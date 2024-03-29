@@ -21,7 +21,6 @@
 (** Export C syntax as a Coq file *)
 
 open Format
-open Camlcoq
 open AST
 open! Ctypes
 open Cop
@@ -153,7 +152,7 @@ and labeled_statements p = function
 (* Global definitions *)
 
 let print_function p (id, f) =
-  fprintf p "Definition f%s := {|@ " (sanitize (extern_atom id));
+  fprintf p "Definition f%s := {|@ " (sanitize (PrintAST.name_of_qualident id));
   fprintf p "  fn_return := %a;@ " typ f.fn_return;
   fprintf p "  fn_callconv := %a;@ " callconv f.fn_callconv;
   fprintf p "  fn_params := %a;@ " (print_list (print_pair ident typ)) f.fn_params;
@@ -170,12 +169,12 @@ let print_globdef p (id, gd) =
 
 let print_ident_globdef p = function
   | (id, Gfun(Ctypes.Internal f)) ->
-      fprintf p "(%a, Gfun(Internal f%s))" ident id (sanitize (extern_atom id))
+      fprintf p "(%a, Gfun(Internal f%s))" qualident id (sanitize (PrintAST.name_of_qualident id))
   | (id, Gfun(Ctypes.External(ef, targs, tres, cc))) ->
       fprintf p "@[<hov 2>(%a,@ @[<hov 2>Gfun(External %a@ %a@ %a@ %a))@]@]"
-        ident id external_function ef typlist targs typ tres callconv cc
+        qualident id external_function ef typlist targs typ tres callconv cc
   | (id, Gvar v) ->
-      fprintf p "(%a, Gvar v%s)" ident id (sanitize (extern_atom id))
+      fprintf p "(%a, Gvar v%s)" qualident id (sanitize (PrintAST.name_of_qualident id))
 
 (* The prologue *)
 
@@ -202,9 +201,9 @@ let print_program p prog sourcefile =
   print_list print_ident_globdef p prog.Ctypes.prog_defs;
   fprintf p ".@ @ ";
   fprintf p "Definition public_idents : list ident :=@ ";
-  print_list ident p prog.Ctypes.prog_public;
+  print_list qualident p prog.Ctypes.prog_public;
   fprintf p ".@ @ ";
   fprintf p "Definition prog : Csyntax.program := @ ";
   fprintf p "  mkprogram composites global_definitions public_idents %a Logic.I.@ @ "
-            ident prog.Ctypes.prog_main;
+            qualident prog.Ctypes.prog_main;
   fprintf p "@]@."
