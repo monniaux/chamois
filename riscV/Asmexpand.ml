@@ -795,6 +795,8 @@ let expand_instruction instr =
         expand_annot_val kind txt targ args res
      | EF_memcpy(sz, al) ->
         expand_builtin_memcpy (Z.to_int sz) (Z.to_int al) args
+     | EF_cm_catch ->
+        emit Pcm_catch
      | EF_annot _ | EF_debug _ | EF_inline_asm _ ->
         emit instr
      | _ ->

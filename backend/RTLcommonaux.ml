@@ -149,3 +149,8 @@ let find_last_node_reg_rtl code =
 let multiplicity_of_type = function
   | AST.Tlong when Archi.splitlong -> 2
   | _ -> 1;;
+
+let hash_signature (n : node) : Integers.Int.int =
+  let i = BinNums.Zpos n in
+  (* TODO improve *)
+  i

@@ -330,6 +330,35 @@ Global Opaque signature_eq.
 Definition signature_main :=
   {| sig_args := nil; sig_res := Tint; sig_cc := cc_default |}.
 
+(** Functions are also annotated with some attributes which indicate
+    which optional passes to apply to each function.
+
+    This is used in particular to control the applications of security
+    counter-measures.
+ *)
+
+Inductive harden_attr : Set :=
+  | CFC                      (* Local control flow checking *)
+.
+
+Inductive function_attr :=
+  | Harden (ha: harden_attr) (* Activate a countermeasure *)
+.
+
+Definition eq_function_attr : forall a1 a2 : function_attr,
+    { a1 = a2 } + { a1 <> a2 }.
+Proof.
+  repeat decide equality.
+Qed.
+
+Definition function_attributes := list function_attr.
+
+Definition eq_function_attributes : forall a1 a2 : function_attributes,
+    { a1 = a2 } + { a1 <> a2 }.
+Proof.
+  repeat decide equality.
+Qed.
+
 (** Memory accesses (load and store instructions) are annotated by
   a ``memory chunk'' indicating the type, size and signedness of the
   chunk of memory being accessed. *)
@@ -716,9 +745,13 @@ Inductive external_function : Type :=
      (** Transport debugging information from the front-end to the generated
          assembly.  Takes zero, one or several arguments like [EF_annot].
          Unlike [EF_annot], produces no observable event. *)
-  | EF_profiling (id: profiling_id) (kind : profiling_kind).
+  | EF_profiling (id: profiling_id) (kind : profiling_kind)
      (** Count one profiling event for this identifier and kind.
          Takes no argument. Produces no observable event. *)
+  | EF_cm_catch.
+     (** Used for countermeasures.
+         Takes no argumnet. Produces no observable event (except for the program stopping).
+         Only has a semantics in the fault models. *)
 
 (** The type signature of an external function. *)
 
@@ -737,6 +770,7 @@ Definition ef_sig (ef: external_function): signature :=
   | EF_inline_asm text sg clob => sg
   | EF_debug kind text targs => mksignature targs Tvoid cc_default
   | EF_profiling id kind => mksignature nil Tvoid cc_default
+  | EF_cm_catch => mksignature nil Tvoid cc_default
   end.
 
 (** Whether an external function should be inlined by the compiler. *)
@@ -756,6 +790,7 @@ Definition ef_inline (ef: external_function) : bool :=
   | EF_inline_asm text sg clob => true
   | EF_debug kind text targs => true
   | EF_profiling id kind => true
+  | EF_cm_catch => true
   end.
 
 (** Whether an external function must reload its arguments. *)

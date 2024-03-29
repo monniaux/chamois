@@ -1735,6 +1735,16 @@ Proof.
   exists y; auto.
 Qed.
 
+Theorem find_def_match_inv:
+  forall b tg,
+  find_def (globalenv tp) b = Some tg ->
+  exists g,
+  find_def (globalenv p) b = Some g /\ match_globdef match_fundef match_varinfo ctx g tg.
+Proof.
+  intros. generalize (find_def_match_2 b). rewrite H; intros R; inv R.
+  exists x; auto.
+Qed.
+
 Theorem find_funct_ptr_match:
   forall b f,
   find_funct_ptr (globalenv p) b = Some f ->
@@ -1756,6 +1766,29 @@ Proof.
   rewrite find_funct_find_funct_ptr in H.
   rewrite find_funct_find_funct_ptr.
   apply find_funct_ptr_match. auto.
+Qed.
+
+Theorem find_funct_ptr_match_inv:
+  forall b tf,
+  find_funct_ptr (globalenv tp) b = Some tf ->
+  exists cunit f,
+  find_funct_ptr (globalenv p) b = Some f /\ match_fundef cunit f tf /\ linkorder cunit ctx.
+Proof.
+  intros. rewrite find_funct_ptr_iff in *. apply find_def_match_inv in H.
+  destruct H as (tg & P & Q). inv Q.
+  exists ctx', f1; intuition auto. apply find_funct_ptr_iff; auto.
+Qed.
+
+Theorem find_funct_match_inv:
+  forall v tf,
+  find_funct (globalenv tp) v = Some tf ->
+  exists cunit f,
+  find_funct (globalenv p) v = Some f /\ match_fundef cunit f tf /\ linkorder cunit ctx.
+Proof.
+  intros. exploit find_funct_inv; eauto. intros [b EQ]. subst v.
+  rewrite find_funct_find_funct_ptr in H.
+  rewrite find_funct_find_funct_ptr.
+  apply find_funct_ptr_match_inv. auto.
 Qed.
 
 Theorem find_var_info_match:
@@ -1910,6 +1943,24 @@ Theorem find_funct_transf:
 Proof.
   intros. exploit (find_funct_match progmatch); eauto.
   intros (cu & tf & P & Q & R). congruence.
+Qed.
+
+Theorem find_funct_ptr_transf_inv:
+  forall b tf,
+  find_funct_ptr (globalenv tp) b = Some tf ->
+  exists f, find_funct_ptr (globalenv p) b = Some f /\ tf = transf f.
+Proof.
+  intros. exploit (find_funct_ptr_match_inv progmatch); eauto.
+  intros (cu & f & P & Q & R). eauto.
+Qed.
+
+Theorem find_funct_transf_inv:
+  forall v tf,
+  find_funct (globalenv tp) v = Some tf ->
+  exists f, find_funct (globalenv p) v = Some f /\ tf = transf f.
+Proof.
+  intros. exploit (find_funct_match_inv progmatch); eauto.
+  intros (cu & f & P & Q & R). eauto.
 Qed.
 
 Theorem find_symbol_transf:

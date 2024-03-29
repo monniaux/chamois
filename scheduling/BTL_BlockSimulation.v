@@ -110,7 +110,7 @@ Definition check_symbolic_simu (f1 f2: BTL.function): res unit :=
 Definition transf_function (f: BTL.function) :=
   let (tcfi, gm) := btl_optim_oracle f in
   let (tc, fi) := tcfi in
-  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) gm fi in
+  let tf := BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc (fn_entrypoint f) (fn_attr f) gm fi in
   do dummy1 <- check_only_liveness tf;
   do dummy2 <- check_symbolic_simu f tf;
   OK tf.

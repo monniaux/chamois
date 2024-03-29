@@ -586,6 +586,7 @@ Definition do_external (ef: external_function):
   | EF_inline_asm text sg clob => do_inline_assembly text sg ge
   | EF_debug kind text targs => do_ef_debug kind text targs
   | EF_profiling id kind => do_ef_profiling id
+  | EF_cm_catch => fun _ _ _ => None
   end.
 
 Lemma do_ef_external_sound:
@@ -655,6 +656,8 @@ Proof with try congruence.
   unfold do_ef_debug. mydestr. split; constructor.
 - (* EF_profiling *)
   unfold do_ef_profiling. mydestr. split; constructor.
+- (* EF_cm_catch *)
+  intros EQ; inv EQ.
 Qed.
 
 Lemma do_ef_external_complete:
@@ -711,6 +714,8 @@ Proof.
   inv H. inv H0. reflexivity.
 - (* EF_profiling *)
   inv H. inv H0. reflexivity.
+- (* EF_cm_catch *)
+  inv H.
 Qed.
 
 (** * Reduction of expressions *)

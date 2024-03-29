@@ -81,6 +81,7 @@ let name_of_external = function
      sprintf "debug%d %S" (P.to_int kind) (extern_atom text)
   | EF_profiling(id, kind) ->
      sprintf "profiling %a %d" spp_profiling_id id (Z.to_int kind)
+  | EF_cm_catch -> sprintf "cm_catch"
 
 let rec print_builtin_arg px oc = function
   | BA x -> px oc x

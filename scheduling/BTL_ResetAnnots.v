@@ -51,7 +51,7 @@ Definition transf_function (f : function) : BTL.function :=
   let code' := PTree.map (fun _ ib =>
                    mk_ibinfo (fst (transf_iblock (entry ib) 1)) (binfo ib))
                  (BTL.fn_code f) in
-  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) code' (fn_entrypoint f) (fn_gm f) (fn_info f).
+  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) code' (fn_entrypoint f) (fn_attr f) (fn_gm f) (fn_info f).
 
 Definition transf_fundef (f : fundef) : fundef :=
   AST.transf_fundef transf_function f.

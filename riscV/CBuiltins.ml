@@ -22,6 +22,7 @@ let builtins = {
   builtin_typedefs = [
     "__builtin_va_list", TPtr(TVoid [], [])
   ];
+  (* (name) * (res * args * varargs) *)
   builtin_functions = [
     (* Synchronization *)
     "__builtin_fence",

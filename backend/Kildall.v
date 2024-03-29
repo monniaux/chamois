@@ -837,6 +837,18 @@ Proof.
   fold (successors_list pred s). intuition congruence.
 Qed.
 
+Lemma add_successors_correct_2:
+  forall tolist from pred n s,
+    In n (add_successors pred from tolist)!!!s ->
+    In n pred!!!s \/ (n = from /\ In s tolist).
+Proof.
+  induction tolist; simpl; intros; auto.
+  apply IHtolist in H as [IN|(?&?)]; auto.
+  unfold successors_list in IN. rewrite PTree.gsspec in IN.
+  destruct (peq s a); subst; auto.
+  inv IN; auto.
+Qed.
+
 Definition make_predecessors : PTree.t (list positive) :=
   PTree.fold (fun pred pc instr => add_successors pred pc (successors instr))
              code (PTree.empty (list positive)).
@@ -873,6 +885,30 @@ Proof.
   contradiction.
 Qed.
 
+Lemma make_predecessors_correct_3:
+  forall n s,
+  In n make_predecessors!!!s ->
+  exists instr, code!n = Some instr /\ In s (successors instr).
+Proof.
+  intros until s.
+  set (P := fun m p => In n p!!!s ->
+                    exists instr, m!n = Some instr /\ In s (successors instr)).
+  unfold make_predecessors.
+  apply PTree_Properties.fold_rec with (P := P); unfold P; intros.
+  - (* extensionality *)
+    rewrite <-H; eauto.
+  - (* base case *)
+    unfold successors_list in H.
+    rewrite PTree.gempty in H; inv H.
+  - (* inductive case *)
+    apply add_successors_correct_2 in H2 as [IN|(?&?)]; subst; auto.
+    + destruct H1 as (?&N&?); auto.
+      do 2 esplit; eauto.
+      rewrite PTree.gso; auto. intros; subst; congruence.
+    + do 2 esplit; eauto.
+      now rewrite PTree.gss.
+Qed.
+
 Lemma reachable_predecessors:
   forall p q,
   reachable code successors p q ->
@@ -885,6 +921,18 @@ Proof.
 Qed.
 
 End Predecessor.
+
+Lemma predecessors_gso {A} (successors: A -> list positive) : forall pc pcs i code p,
+    ~In pc (successors i) ->
+    In p ((make_predecessors (PTree.set pcs i code) successors) !!! pc) ->
+    In p ((make_predecessors code successors) !!! pc).
+Proof.
+  intros * NEQ IN.
+  apply make_predecessors_correct_3 in IN as (?&INSTR&SUCC).
+  rewrite PTree.gsspec in INSTR. destruct (peq _ _); subst; [inv INSTR|].
+  - contradiction.
+  - eapply make_predecessors_correct_1; eauto.
+Qed.
 
 (** ** Solving backward dataflow problems *)
 

@@ -173,6 +173,7 @@ Record function: Type := mkfunction {
   fn_stacksize: Z;
   fn_code: code;
   fn_entrypoint: node;
+  fn_attr: function_attributes;
   fn_gm: gluemap; (* map of Gluing invariants for the simulation test. Optional: may be empty *)
   fn_info: function_info (* Shadow field used in oracles *)
 }.

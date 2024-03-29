@@ -95,7 +95,8 @@ Record function : Type := mkfunction {
   fn_params: list ident;
   fn_vars: list ident;
   fn_stackspace: Z;
-  fn_body: stmt
+  fn_body: stmt;
+  fn_attr: function_attributes
 }.
 
 Definition fundef := AST.fundef function.

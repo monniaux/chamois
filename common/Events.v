@@ -54,6 +54,8 @@ Set Warnings "-unsupported-attributes".
 - An annotation, recording the text of the annotation and the values
   of the arguments.
 
+- A fault, categorized in different types
+
   The values attached to these events are of the following form.
   As mentioned above, we do not expose pointer values directly.
   Pointers relative to a global variable are shown with the name
@@ -67,11 +69,15 @@ Inductive eventval: Type :=
   | EVsingle: float32 -> eventval
   | EVptr_global: qualident -> ptrofs -> eventval.
 
+Inductive fault: Type :=
+  | Fault_invertcond: fault.
+
 Inductive event: Type :=
   | Event_syscall: string -> list eventval -> eventval -> event
   | Event_vload: memory_chunk -> qualident -> ptrofs -> eventval -> event
   | Event_vstore: memory_chunk -> qualident -> ptrofs -> eventval -> event
-  | Event_annot: string -> list eventval -> event.
+  | Event_annot: string -> list eventval -> event
+  | Event_fault: fault -> event.
 
 (** The dynamic semantics for programs collect traces of events.
   Traces are of two kinds: finite (type [trace]) or infinite (type [traceinf]). *)
@@ -261,6 +267,11 @@ Lemma traceinf_prefix_app:
 Proof.
   intros. destruct H as [T3 EQ]. exists T3. subst T2. traceEq.
 Qed.
+
+(** No fault in a trace *)
+
+Definition nofault (t: trace) :=
+  Forall (fun e => forall f, e <> Event_fault f) t.
 
 (** * Relating values and event values *)
 
@@ -520,7 +531,9 @@ Inductive match_traces: trace -> trace -> Prop :=
   | match_traces_vstore: forall chunk id ofs arg,
       match_traces (Event_vstore chunk id ofs arg :: nil) (Event_vstore chunk id ofs arg :: nil)
   | match_traces_annot: forall id args,
-      match_traces (Event_annot id args :: nil) (Event_annot id args :: nil).
+      match_traces (Event_annot id args :: nil) (Event_annot id args :: nil)
+  | match_traces_fault: forall f,
+      match_traces (Event_fault f :: nil) (Event_fault f :: nil).
 
 End MATCH_TRACES.
 
@@ -550,6 +563,7 @@ Definition output_event (ev: event) : Prop :=
   | Event_vload _ _ _ _ => False
   | Event_vstore _ _ _ _ => True
   | Event_annot _ _ => True
+  | Event_fault _ => False
   end.
 
 Fixpoint output_trace (t: trace) : Prop :=
@@ -707,7 +721,13 @@ Record extcall_properties (sem: extcall_sem) (sg: signature) : Prop :=
   ec_determ:
     forall ge vargs m t1 vres1 m1 t2 vres2 m2,
     sem ge vargs m t1 vres1 m1 -> sem ge vargs m t2 vres2 m2 ->
-    match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2)
+    match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2);
+
+(** External calls cannot suffer faults. *)
+  ec_nofault:
+    forall ge vargs m t vres m',
+    sem ge vargs m t vres m' ->
+    nofault t
 }.
 
 (** ** Semantics of volatile loads *)
@@ -819,6 +839,9 @@ Proof.
   assert (v = v0) by (eapply eventval_match_determ_1; eauto). subst v0.
   auto.
   split. constructor. intuition congruence.
+(* no fault *)
+- inv H; inv H0.
+  all:repeat constructor. congruence.
 Qed.
 
 (** ** Semantics of volatile stores *)
@@ -976,6 +999,9 @@ Proof.
   assert (ev = ev0) by (eapply eventval_match_determ_2; eauto). subst ev0.
   split. constructor. auto.
   split. constructor. intuition congruence.
+(* no fault *)
+- inv H; inv H0.
+  all:repeat constructor. congruence.
 Qed.
 
 (** ** Semantics of dynamic memory allocation (malloc) *)
@@ -1061,6 +1087,8 @@ Proof.
   }
   subst.
   split. constructor. intuition congruence.
+(* no fault *)
+- inv H. constructor.
 Qed.
 
 (** ** Semantics of dynamic memory deallocation (free) *)
@@ -1164,6 +1192,8 @@ Proof.
   subst sz0.
   split. constructor. intuition congruence.
 + split. constructor. intuition auto.
+(* no fault *)
+- inv H; constructor.
 Qed.
 
 (** ** Semantics of [memcpy] operations. *)
@@ -1283,6 +1313,8 @@ Proof.
   exists vres1; exists m1; auto.
 - (* determ *)
   intros; inv H; inv H0. split. constructor. intros; split; congruence.
+- (* no fault *)
+  intros; inv H; constructor.
 Qed.
 
 (** ** Semantics of annotations. *)
@@ -1330,6 +1362,9 @@ Proof.
 - inv H; inv H0.
   assert (args = args0). eapply eventval_list_match_determ_2; eauto. subst args0.
   split. constructor. auto.
+(* no fault *)
+- intros; inv H.
+  all: repeat constructor. congruence.
 Qed.
 
 Inductive extcall_annot_val_sem (text: string) (targ: typ) (ge: Senv.t):
@@ -1375,6 +1410,9 @@ Proof.
 - inv H; inv H0.
   assert (arg = arg0). eapply eventval_match_determ_2; eauto. subst arg0.
   split. constructor. auto.
+(* no fault *)
+- intros; inv H.
+  repeat constructor. congruence.
 Qed.
 
 Inductive extcall_debug_sem (ge: Senv.t):
@@ -1419,6 +1457,9 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. auto.
+(* no fault *)
+- intros; inv H.
+  repeat constructor.
 Qed.
 
 Lemma extcall_profiling_ok:
@@ -1453,6 +1494,9 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. auto.
+(* no fault *)
+- intros; inv H.
+  repeat constructor.
 Qed.
 
 (** ** Semantics of known built-in functions. *)
@@ -1506,7 +1550,10 @@ Proof.
 - inv H; inv H0. exists vres1, m1; constructor; auto. 
 (* determ *)
 - inv H; inv H0.
-  split. constructor. intuition congruence. 
+  split. constructor. intuition congruence.
+(* no fault *)
+- intros; inv H.
+  repeat constructor.
 Qed.
 
 (** ** Semantics of external functions. *)
@@ -1574,6 +1621,7 @@ Definition external_call (ef: external_function): extcall_sem :=
   | EF_inline_asm txt sg clb => inline_assembly_sem txt sg
   | EF_debug kind txt targs => extcall_debug_sem
   | EF_profiling id kind  => extcall_profiling_sem
+  | EF_cm_catch          => fun _ _ _ _ _ _ => False
   end.
 
 Theorem external_call_spec:
@@ -1594,6 +1642,7 @@ Proof.
 - apply inline_assembly_properties.
 - apply extcall_debug_ok.
 - apply extcall_profiling_ok.
+- constructor; intros; now exfalso.
 Qed.
 
 Definition external_call_well_typed_gen ef := ec_well_typed (external_call_spec ef).
@@ -1606,6 +1655,7 @@ Definition external_call_mem_inject_gen ef := ec_mem_inject (external_call_spec 
 Definition external_call_trace_length ef := ec_trace_length (external_call_spec ef).
 Definition external_call_receptive ef := ec_receptive (external_call_spec ef).
 Definition external_call_determ ef := ec_determ (external_call_spec ef).
+Definition external_call_nofault ef := ec_nofault (external_call_spec ef).
 
 (** Corollary of [external_call_well_typed_gen]. *)
 

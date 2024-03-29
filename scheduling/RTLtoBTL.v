@@ -35,7 +35,7 @@ Definition transf_function (f: RTL.function) : res BTL.function :=
   let (tctefi, dupmap) := rtl2btl f in
   let (tcte, fi) := tctefi in
   let (tc, te) := tcte in
-  let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te gm_empty fi in
+  let f' := BTL.mkfunction (RTL.fn_sig f) (RTL.fn_params f) (RTL.fn_stacksize f) tc te (RTL.fn_attr f) gm_empty fi in
   do u <- verify_function dupmap f' f true;
   OK f'.
 

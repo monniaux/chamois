@@ -28,7 +28,8 @@ Definition transf_function (f: function) : function :=
      fn_params := f.(fn_params);
      fn_stacksize := f.(fn_stacksize);
      fn_code := PTree.map transf_instr f.(fn_code);
-     fn_entrypoint := f.(fn_entrypoint) |}.
+     fn_entrypoint := f.(fn_entrypoint);
+     fn_attr := f.(fn_attr) |}.
 
 Definition transf_fundef (fd: fundef) : fundef :=
   AST.transf_fundef transf_function fd.

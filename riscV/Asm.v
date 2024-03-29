@@ -352,10 +352,11 @@ Inductive instruction : Type :=
   | Pselectl (rd: ireg) (rb: ireg0) (rt: ireg0) (rf: ireg0)
   | Pnop (real: bool)                             (**r nop instruction *)
   | Pgetcanary (rd: ireg)
-  | Pstack_chk_fail 
+  | Pstack_chk_fail
   | Pcfi_rel_offset (ofs: int)                      (**r .cfi_rel_offset debug directive *)
-  | Pcfi_adjust (ofs: int).                         (**r .cfi_adjust debug directive *)
-
+  | Pcfi_adjust (ofs: int)                          (**r .cfi_adjust debug directive *)
+  | Pcm_catch                                       (**r Countermeasure triggered *)
+.
 
 (** The pseudo-instructions are the following:
 
@@ -1016,6 +1017,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pfnmsubd _ _ _ _
 
   | Pstack_chk_fail
+  | Pcm_catch
     => Stuck
   end.
 

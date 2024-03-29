@@ -224,7 +224,7 @@ Definition verify_mapping dupmap (f f': function) : res unit :=
 Definition transf_function (f: function) : res function :=
   let (tcte, dupmap) := duplicate_aux f in
   let (tc, te) := tcte in
-  let f' := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te in
+  let f' := mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) tc te (fn_attr f) in
   do u <- verify_mapping dupmap f f';
   OK f'.
 

@@ -68,7 +68,8 @@ Definition transf_function (f : function) : function :=
      fn_params := f.(fn_params);
      fn_stacksize := f.(fn_stacksize);
      fn_code := snd (inject_l (function_id f) (fn_code f) (Pos.succ max_pc) conditions);
-     fn_entrypoint := f.(fn_entrypoint) |}.
+     fn_entrypoint := f.(fn_entrypoint);
+     fn_attr := f.(fn_attr)|}.
 
 Definition transf_fundef (fd: fundef) : fundef :=
   AST.transf_fundef transf_function fd.

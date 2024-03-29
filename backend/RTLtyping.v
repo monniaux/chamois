@@ -1017,4 +1017,15 @@ Qed.
 
 End SUBJECT_REDUCTION.
 
+(** * Other properties *)
 
+Lemma find_function_inversion : forall p x r f,
+    find_function (Genv.globalenv p) x r = Some f ->
+    exists id, In (id, Gfun f) (prog_defs p).
+Proof.
+  intros * FIND.
+  destruct x; simpl in *.
+  - apply Genv.find_funct_inversion in FIND; auto.
+  - destruct (Genv.find_symbol _ _); [|congruence].
+    apply Genv.find_funct_ptr_inversion in FIND; auto.
+Qed.

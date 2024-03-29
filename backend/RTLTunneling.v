@@ -111,7 +111,8 @@ Definition tunnel_function (f: RTL.function): res RTL.function :=
       (fn_params f)
       (fn_stacksize f)
       (PTree.map1 (tunnel_instr td) c)
-      (td (fn_entrypoint f)))
+      (td (fn_entrypoint f))
+      (fn_attr f))
   else Error (msg "Some node of the union-find is not in the CFG").
 
 Definition tunnel_fundef (f: fundef): res fundef :=

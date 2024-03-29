@@ -519,7 +519,7 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
               | _ =>
                   empty_numbering
               end
-          | EF_vload _ | EF_annot _ _ _ | EF_annot_val _ _ _ | EF_debug _ _ _ | EF_profiling _ _ =>
+          | EF_vload _ | EF_annot _ _ _ | EF_annot_val _ _ _ | EF_debug _ _ _ | EF_profiling _ _ | EF_cm_catch =>
               set_res_unknown before res
           end
       | Icond cond args ifso ifnot _ =>
@@ -607,7 +607,8 @@ Definition transf_function (rm: romem) (f: function) : res function :=
            f.(fn_params)
            f.(fn_stacksize)
            (transf_code approxs f.(fn_code))
-           f.(fn_entrypoint))
+           f.(fn_entrypoint)
+           f.(fn_attr))
   end.
 
 Definition transf_fundef (rm: romem) (f: fundef) : res fundef :=

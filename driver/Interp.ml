@@ -53,6 +53,9 @@ let print_eventval_list p = function
       print_eventval p v1;
       List.iter (fun v -> fprintf p ",@ %a" print_eventval v) vl
 
+(* let print_fault p = function *)
+(*   | Fault_invertcond -> fprintf p "invert conditional" *)
+
 let print_event p = function
   | Event_syscall(id, args, res) ->
       fprintf p "extcall %s(%a) -> %a"
@@ -73,6 +76,8 @@ let print_event p = function
       fprintf p "annotation \"%s\" %a"
                 (camlstring_of_coqstring text)
                 print_eventval_list args
+  | Event_fault(* (f) *) ->
+      fprintf p "fault" (* print_fault f *)
 
 (* Printing states *)
 
@@ -602,7 +607,7 @@ let call_main3_function main_id main_ty =
     Sreturn(Some(Ecall(main_var, Econs(arg1, Econs(arg2, Enil)), type_int32s)))
   in
   { fn_return = type_int32s; fn_callconv = cc_default;
-    fn_params = []; fn_vars = []; fn_body = body }
+    fn_params = []; fn_vars = []; fn_body = body; fn_attr = [] }
 
 let call_other_main_function main_id main_ty main_ty_res =
   let main_var = Evalof(Evar(main_id, main_ty), main_ty) in
@@ -610,7 +615,7 @@ let call_other_main_function main_id main_ty main_ty_res =
     Ssequence(Sdo(Ecall(main_var, Enil, main_ty_res)),
               Sreturn(Some(Eval(Vint(coqint_of_camlint 0l), type_int32s)))) in
   { fn_return = type_int32s; fn_callconv = cc_default;
-    fn_params = []; fn_vars = []; fn_body = body }
+    fn_params = []; fn_vars = []; fn_body = body; fn_attr = [] }
 
 let rec find_main_function name = function
   | [] -> None

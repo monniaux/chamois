@@ -919,7 +919,8 @@ Inductive tr_function: CminorSel.function -> RTL.function -> Prop :=
                        rparams
                        f.(CminorSel.fn_stackspace)
                        code
-                       nentry).
+                       nentry
+                       f.(CminorSel.fn_attr)).
 
 (** * Correctness proof of the translation functions *)
 

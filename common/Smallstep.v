@@ -128,6 +128,36 @@ Proof.
   eauto.
 Qed.
 
+(** Star, but in the other direction, good for some inductions. *)
+
+Inductive star' (ge: genv): state -> trace -> state -> Prop :=
+  | star'_refl: forall s,
+      star' ge s E0 s
+  | star'_step: forall s1 t1 s2 t2 s3 t,
+      star' ge s1 t1 s2 -> step ge s2 t2 s3 -> t = t1 ** t2 ->
+      star' ge s1 t s3.
+
+Lemma star'_left:
+  forall ge s1 t1 s2 t2 s3 t,
+  step ge s1 t1 s2 -> star' ge s2 t2 s3 -> t = t1 ** t2 ->
+  star' ge s1 t s3.
+Proof.
+  intros * STEP STAR. revert s1 t1 t STEP.
+  induction STAR; intros; subst.
+  - rewrite E0_right. eauto using star'.
+  - eapply IHSTAR in STEP; eauto.
+    econstructor; eauto. traceEq.
+Qed.
+
+Lemma star_star' ge : forall st1 t st2,
+    star ge st1 t st2 <-> star' ge st1 t st2.
+Proof.
+  split; intros STAR.
+  1,2:induction STAR; subst; [constructor|].
+  - eapply star'_left; eauto.
+  - eapply star_right; eauto.
+Qed.
+
 (** One or several transitions.  Also known as the transitive closure. *)
 
 Inductive plus (ge: genv): state -> trace -> state -> Prop :=

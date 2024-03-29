@@ -185,7 +185,8 @@ Record function: Type := mkfunction {
   fn_params: list reg;
   fn_stacksize: Z;
   fn_code: code;
-  fn_entrypoint: node
+  fn_entrypoint: node;
+  fn_attr: function_attributes;
 }.
 
 Definition eq_function: forall f1 f2 : function, {f1=f2} + {f1<>f2}.
@@ -195,6 +196,7 @@ Proof.
   generalize Z.eq_dec.
   generalize eq_code.
   generalize peq.
+  generalize eq_function_attributes.
   decide equality.
 Defined.
 
@@ -501,6 +503,67 @@ Proof.
   eapply external_call_trace_length; eauto.
 Qed.
 
+(** This semantics is determinate. *)
+
+Lemma step_trace_length : forall ge st t st',
+    step ge st t st' ->
+    (Datatypes.length t <= 1)%nat.
+Proof.
+  inversion 1; eauto using external_call_trace_length.
+Qed.
+
+Lemma step_determinacy : forall ge st t1 st1 t2 st2,
+    step ge st t1 st1 ->
+    step ge st t2 st2 ->
+    match_traces ge t1 t2 /\ (t1 = t2 -> st1 = st2).
+Proof.
+  intros * STEP1 STEP2; inv STEP1; inv STEP2.
+  all:repeat
+        match goal with
+        | H1: ?x = _, H2: ?x = _ |- _ => rewrite H1 in H2; inv H2
+        end; auto using match_traces.
+  - (* Iload *)
+    split; auto using match_traces; intros; subst.
+    repeat f_equal.
+    inv H0; inv H10.
+    all:repeat
+          match goal with
+          | H1: ?x = _, H2: ?x = _ |- _ => rewrite H1 in H2; inv H2
+          end; auto.
+    specialize (LOAD0 _ EVAL). congruence.
+    specialize (LOAD _ EVAL). congruence.
+  - (* Ibuiltin *)
+    eapply eval_builtin_args_determ in H0; eauto; subst.
+    split; intros; subst.
+    * eapply external_call_match_traces; eauto.
+    * eapply external_call_deterministic in H1 as (?&?); eauto; subst; auto.
+  - split; intros; subst.
+    * eapply external_call_match_traces; eauto.
+    * eapply external_call_deterministic in H as (?&?); eauto; subst; auto.
+Qed.
+
+Lemma semantics_determinate : forall prog,
+    determinate (semantics prog).
+Proof.
+  intros. constructor.
+  - (* step *)
+    apply step_determinacy.
+  - (* single_events *)
+    intros ?. apply step_trace_length.
+  - (* initial state *)
+    intros * INI1 INI2; inv INI1; inv INI2.
+    subst ge ge0.
+    repeat
+      match goal with
+      | H1: ?x = Some _, H2: ?x = Some _ |- _ => rewrite H1 in H2; inv H2
+      end.
+    reflexivity.
+  - (* final state no step *)
+    intros * FINAL ?? STEP; inv FINAL; inv STEP.
+  - (* final state *)
+    intros * FINAL1 FINAL2; inv FINAL1; inv FINAL2; auto.
+Qed.
+
 (** * Operations on RTL abstract syntax *)
 
 (** Transformation of a RTL function instruction by instruction.
@@ -517,7 +580,8 @@ Definition transf_function (f: function) : function :=
     f.(fn_params)
     f.(fn_stacksize)
     (PTree.map transf f.(fn_code))
-    f.(fn_entrypoint).
+    f.(fn_entrypoint)
+    f.(fn_attr).
 
 End TRANSF.
 

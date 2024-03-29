@@ -86,7 +86,8 @@ Definition transf_function (f: function) : function :=
     f.(fn_params)
     f.(fn_stacksize)
     (PTree.map (transf_instr f an) f.(fn_code))
-    f.(fn_entrypoint).
+    f.(fn_entrypoint)
+    f.(fn_attr).
 
 Definition transf_fundef (fd: fundef) : fundef :=
   AST.transf_fundef transf_function fd.

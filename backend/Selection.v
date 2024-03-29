@@ -535,7 +535,8 @@ Definition sel_function (dm: QITree.t globdef) (hf: helper_functions) (f: Cminor
         f.(Cminor.fn_params)
         f.(Cminor.fn_vars)
         f.(Cminor.fn_stackspace)
-        body').
+        body'
+        f.(Cminor.fn_attr)).
 
 Definition sel_fundef (dm: QITree.t globdef) (hf: helper_functions) (f: Cminor.fundef) : res fundef :=
   transf_partial_fundef (sel_function dm hf) f.

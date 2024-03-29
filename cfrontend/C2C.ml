@@ -425,6 +425,7 @@ let attributes = [
   (* function-related *)
   ("noreturn", Cutil.Attr_function);
   ("noinline",Cutil.Attr_function);
+  ("harden",Cutil.Attr_function);
   (* name-related *)
   ("aligned", Cutil.Attr_name);
   (* object-related *)
@@ -545,6 +546,20 @@ let convertCallconv _tres targs va attr =
   {  AST.cc_vararg = vararg;
      AST.cc_unproto = (targs = None);
      AST.cc_structret = (sr <> []) }
+
+let convertFunAttrs a =
+  let convertHardenAttr s =
+    Option.map
+      (fun ha -> (* Harden *) ha)
+      (match s with
+       | "control_flow_checking" -> Some AST.CFC
+       | _ -> None)
+  in
+  let convertFunAttr = function
+    | Attr ("harden", [AString s]) ->
+      convertHardenAttr s
+    | _ -> None
+  in List.filter_map convertFunAttr a
 
 (** Types *)
 
@@ -1328,7 +1343,8 @@ let convertFundef loc env fd =
                            fd.fd_vararg fd.fd_attrib;
                        fn_params = params;
                        fn_vars = vars;
-                       fn_body = body'}))
+                       fn_body = body';
+                       fn_attr = convertFunAttrs fd.fd_attrib }))
 
 (** External function declaration *)
 

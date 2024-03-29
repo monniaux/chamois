@@ -72,7 +72,7 @@ let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
 let mk_finfo _typing _bb_mode = { typing = _typing; bb_mode = _bb_mode }
 
 let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
-    _fn_entrypoint =
+    _fn_entrypoint _fn_attr =
   {
     fn_info = _fn_info;
     fn_gm = _fn_gm;
@@ -81,6 +81,7 @@ let mk_function _fn_info _fn_gm _fn_sig _fn_params _fn_stacksize _fn_code
     fn_stacksize = _fn_stacksize;
     fn_code = _fn_code;
     fn_entrypoint = _fn_entrypoint;
+    fn_attr = _fn_attr
   }
 
 (** Auxiliary functions on BTL *)

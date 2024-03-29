@@ -48,6 +48,7 @@ rtl_tunneling;
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 TOTAL, (Option "stack_protector"), Require, (Some "Canary"), "Canary";
 TOTAL, (Option "stack_protector"), Require, (Some "Post-canary renumber"), "Renumber";
+TOTAL, Always, Require, (Some "Control Flow Checking"), "CFC";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
 |];;
 

@@ -103,7 +103,8 @@ Definition transf_function (f : function) : function :=
         fst code3
       else f.(fn_code);
     fn_stacksize :=f.(fn_stacksize) + (extra_canary_size f);
-    fn_entrypoint := if needed then next_pc else f.(fn_entrypoint) |}.
+    fn_entrypoint := if needed then next_pc else f.(fn_entrypoint);
+    fn_attr := f.(fn_attr) |}.
 
 Definition transf_fundef (fd: fundef) : fundef :=
   transf_fundef transf_function fd.

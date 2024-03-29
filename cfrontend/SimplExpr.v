@@ -616,7 +616,8 @@ Definition transl_function (f: Csyntax.function) : res function :=
               f.(Csyntax.fn_params)
               f.(Csyntax.fn_vars)
               g.(gen_trail)
-              tbody)
+              tbody
+              f.(Csyntax.fn_attr))
   end.
 
 Local Open Scope error_monad_scope.

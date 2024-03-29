@@ -2177,7 +2177,8 @@ Opaque PTree.set.
                         (Csharpminor.fn_params f)
                         (Csharpminor.fn_temps f)
                         sz
-                        x0) in *.
+                        x0
+                        (Csharpminor.fn_attr f)) in *.
   caseEq (Mem.alloc tm 0 (fn_stackspace tf)). intros tm' sp ALLOC'.
   exploit match_callstack_function_entry; eauto. simpl; eauto. simpl; auto.
   intros [f2 [MCS2 MINJ2]].

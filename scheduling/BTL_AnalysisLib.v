@@ -779,7 +779,7 @@ Definition transf_function (pi : prog_info) (f : function) : BTL.function :=
                     let ib' := fst (transf_iblock pi (entry ib) (an !! i)) in
                     mk_ibinfo ib' (binfo ib))
                   (fn_code f) in
-  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) code' (fn_entrypoint f) (fn_gm f) (fn_info f).
+  BTL.mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) code' (fn_entrypoint f) (fn_attr f) (fn_gm f) (fn_info f).
 
 Definition transf_fundef (pi : prog_info) (f : fundef) : fundef :=
   AST.transf_fundef (transf_function pi) f.

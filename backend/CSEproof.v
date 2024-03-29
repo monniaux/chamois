@@ -1160,7 +1160,8 @@ Definition transf_function' (f: function) (approxs: PMap.t numbering) : function
     f.(fn_params)
     f.(fn_stacksize)
     (transf_code approxs f.(fn_code))
-    f.(fn_entrypoint).
+    f.(fn_entrypoint)
+    f.(fn_attr).
 
 Definition regs_lessdef (rs1 rs2: regset) : Prop :=
   forall r, Val.lessdef (rs1#r) (rs2#r).
@@ -1571,7 +1572,6 @@ Proof.
         eapply Mem.loadbytes_length; eauto.
      ++ simpl. apply Ple_refl.
   * apply set_res_lessdef; auto.
-
 - (* Icond *)
   destruct (valnum_regs approx!!pc args) as [n1 vl] eqn:?.
   elim SAT; intros valu1 NH1.

@@ -150,7 +150,8 @@ Definition param_transf_function (f: function) : res function :=
           fn_stacksize := f.(fn_stacksize);
           fn_code := PTree.map (param_transf_instr (ctx := ctx) invariants)
                                f.(fn_code);
-          fn_entrypoint := f.(fn_entrypoint) |}
+          fn_entrypoint := f.(fn_entrypoint);
+          fn_attr := f.(fn_attr) |}
   else Error (msg "cse3: not inductive").
 
 Definition param_transf_fundef (fd: fundef) : res fundef :=
