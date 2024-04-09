@@ -150,6 +150,9 @@ Parameter final_renumber : unit -> bool.
 Parameter stack_protector : unit -> bool.
 Parameter stack_protector_all : unit -> bool.
 
+(* Inter-procedural control-flow checking *)
+Parameter ip_cfc : unit -> bool.
+
 Parameter binary_cmov : unit -> bool.
 Parameter bitfield_ops : unit -> bool.
 Parameter optim_reduce_memcpy : unit -> bool.

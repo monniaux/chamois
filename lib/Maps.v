@@ -3611,6 +3611,15 @@ Proof.
 - rewrite IHl by tauto. unfold f; apply T.gso; intuition auto.
 Qed.
 
+Lemma not_in_of_list:
+  forall l k, ~In k (map fst l) <-> T.get k (of_list l) = None.
+Proof.
+  split; intros NIN.
+  - unfold of_list.
+    rewrite of_list_unchanged; auto using T.gempty.
+  - intros CONTRA. apply of_list_dom in CONTRA as (?&?). congruence.
+Qed.
+
 Lemma of_list_unique:
   forall k v l1 l2,
   ~In k (map fst l2) -> T.get k (of_list (l1 ++ (k, v) :: l2)) = Some v.

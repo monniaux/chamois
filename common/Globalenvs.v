@@ -348,6 +348,115 @@ Qed.
 
 End GLOBALENV_PRINCIPLES.
 
+Lemma add_global_symbol_gsspec : forall (ge: t) gl i j,
+    find_symbol (add_global ge (j, gl)) i =
+      if QualIdent.eq i j then Some (genv_next ge) else find_symbol ge i.
+Proof.
+  intros.
+  unfold find_symbol, add_global; simpl.
+  now rewrite QITree.gsspec.
+Qed.
+
+Lemma add_globals_symbol_gso : forall (ge: t) gl id,
+    ~In id (map fst gl) ->
+    find_symbol (add_globals ge gl) id = find_symbol ge id.
+Proof.
+  intros * NIN.
+  eapply add_globals_unique_preserves; eauto.
+  intros * FIND' _ NEQ.
+  unfold add_global, find_symbol; simpl.
+  rewrite QITree.gso; auto.
+Qed.
+
+Corollary add_globals_symbol_In : forall (ge: t) gl id b,
+    find_symbol (add_globals ge gl) id = Some b ->
+    In id (map fst gl) \/ find_symbol ge id = Some b.
+Proof.
+  intros * FIND.
+  destruct (in_dec QualIdent.eq id (map fst gl)); auto.
+  right.
+  rewrite add_globals_symbol_gso in FIND; auto.
+Qed.
+
+Lemma add_globals_symbol_None : forall gl (ge: t) id,
+    find_symbol (add_globals ge gl) id = None ->
+    ~In id (map fst gl) /\ find_symbol ge id = None.
+Proof.
+  induction gl; intros * FIND; simpl in *; auto.
+  apply IHgl in FIND as (NIN&NFIND).
+  unfold find_symbol, add_global in *; simpl in *.
+  destruct (QualIdent.eq (fst a) id); subst.
+  - rewrite QITree.gss in NFIND; congruence.
+  - rewrite QITree.gso in NFIND; auto using Classical_Prop.and_not_or.
+Qed.
+
+Lemma add_globals_def_gso : forall gl (ge: t) id,
+    (id < genv_next ge)%positive ->
+    find_def (add_globals ge gl) id = find_def ge id.
+Proof.
+  induction gl as [|[]]; intros * LE; simpl; auto.
+  rewrite IHgl; simpl; [|lia].
+  unfold find_def; simpl.
+  rewrite PTree.gso; auto. lia.
+Qed.
+
+Lemma add_globals_def_gso' : forall gl (ge: t) b v,
+    (forall id, ~In (id, v) gl) ->
+    find_def (add_globals ge gl) b = Some v
+    <-> find_def ge b = Some v.
+Proof.
+  induction gl as [|[]]; intros * LE; simpl; [reflexivity|].
+  rewrite IHgl.
+  2:{ intros ? IN. eapply LE; eauto with datatypes. }
+  unfold find_def, add_global; simpl.
+  rewrite PTree.gsspec.
+  destruct (peq _ _); subst; [|reflexivity].
+  split; intros EQ.
+  - inv EQ. exfalso. eapply LE; eauto with datatypes.
+  - apply genv_defs_range, Plt_strict in EQ as [].
+Qed.
+
+Lemma add_globals_gss : forall gl ge id def,
+    NoDup (map fst gl) ->
+    In (id, def) gl ->
+    exists b, find_symbol (add_globals ge gl) id = Some b
+         /\ find_def (add_globals ge gl) b = Some def.
+Proof.
+  induction gl as [|[]]; intros * ND IN; simpl in *; inv ND; inv IN; eauto.
+  inv H.
+  setoid_rewrite add_globals_symbol_gso; auto.
+  setoid_rewrite QITree.gss.
+  do 2 esplit; eauto.
+  rewrite add_globals_def_gso; simpl; [|lia].
+  unfold find_def; simpl.
+  now rewrite PTree.gss.
+Qed.
+
+Lemma add_globals_symbol_same : forall gls ge1 ge2 id,
+    find_symbol ge1 id = find_symbol ge2 id ->
+    genv_next ge1 = genv_next ge2 ->
+    find_symbol (add_globals ge1 gls) id = find_symbol (add_globals ge2 gls) id.
+Proof.
+  induction gls as [|(?&?)]; intros * EQ NEXT; simpl; auto.
+  apply IHgls.
+  - rewrite ? add_global_symbol_gsspec.
+    destruct (QualIdent.eq _ _); auto. congruence.
+  - unfold add_global; simpl. congruence.
+Qed.
+
+Lemma add_globals_def_same : forall gls ge1 ge2 id v,
+    (find_def ge1 id = Some v <-> find_def ge2 id = Some v) ->
+    genv_next ge1 = genv_next ge2 ->
+    find_def (add_globals ge1 gls) id = Some v <-> find_def (add_globals ge2 gls) id = Some v.
+Proof.
+  induction gls as [|(?&?)]; intros * EQ NEXT; simpl; auto.
+  apply IHgls.
+  - unfold find_def, add_global in *; simpl.
+    rewrite ? PTree.gsspec, NEXT.
+    destruct (peq _ _); [reflexivity|assumption].
+  - unfold add_global; simpl. congruence.
+Qed.
+
 (** ** Properties of the operations over global environments *)
 
 Theorem public_symbol_exists:
@@ -443,6 +552,26 @@ Proof.
   intros (b & A & B); congruence.
 Qed.
 
+Lemma find_def_symbol_None:
+  forall p id,
+    (prog_defmap p)!.id = None <-> find_symbol (globalenv p) id = None.
+Proof.
+  intros *.
+  set (P := fun (m: QITree.t (globdef F V))  ge => m!.id = None <-> find_symbol ge id = None).
+  assert (REC: forall l m ge,
+            P m ge ->
+            P (fold_left (fun m idg => QITree.set idg#1 idg#2 m) l m)
+              (add_globals ge l)).
+  { induction l as [ | [id1 g1] l]; intros; simpl; auto.
+    apply IHl. unfold P, add_global, find_symbol, find_def; simpl.
+    rewrite ! QITree.gsspec. destruct (QITree.elt_eq id id1).
+    + split; intros; congruence.
+    + red in H. now rewrite H.
+  }
+  apply REC. unfold P, find_symbol, find_def; simpl.
+  now rewrite ! QITree.gempty.
+Qed.
+
 Theorem find_symbol_exists:
   forall p id g,
   In (id, g) (prog_defs p) ->
@@ -483,6 +612,52 @@ Proof.
   auto.
 (* base *)
   unfold find_def; simpl; intros. rewrite PTree.gempty in H. discriminate.
+Qed.
+
+Lemma find_def_inversion_symbol:
+  forall p b g,
+    list_norepet (prog_defs_names p) ->
+    find_def (globalenv p) b = Some g ->
+    exists id, find_symbol (globalenv p) id = Some b.
+Proof.
+  intros * ND DEF.
+  assert (find_def (empty_genv (prog_public p)) b = Some g ->
+          exists id, find_symbol (empty_genv (prog_public p)) id = Some b /\ ~In id (prog_defs_names p)) as ACC.
+  { intros * FIND. setoid_rewrite PTree.gempty in FIND. inv FIND. }
+  unfold prog_defs_names, globalenv in *.
+  revert ACC DEF. generalize (empty_genv (prog_public p)).
+  induction (prog_defs p) as [|(?&?)]; intros * ACC DEF; simpl in *; auto.
+  - destruct ACC as (?&?&?); eauto.
+  - inv ND.
+    apply IHl; eauto. clear DEF.
+    intros * DEF. unfold find_def, find_symbol, add_global in *; simpl in *.
+    rewrite PTree.gsspec in DEF.
+    destruct (peq b (genv_next t0)); subst; [inv DEF|].
+    + exists q. now rewrite QITree.gss.
+    + apply ACC in DEF as (id&SYMB&?).
+      exists id. rewrite QITree.gso; auto.
+Qed.
+
+Lemma find_symbol_inversion_def:
+  forall p id b,
+    find_symbol (globalenv p) id = Some b ->
+    exists g, find_def (globalenv p) b = Some g.
+Proof.
+  intros * SYMB.
+  assert (find_symbol (empty_genv (prog_public p)) id = Some b ->
+          exists g, find_def (empty_genv (prog_public p)) b = Some g) as ACC.
+  { intros * FIND. setoid_rewrite QITree.gempty in FIND. inv FIND. }
+  unfold globalenv in *.
+  revert ACC SYMB. generalize (empty_genv (prog_public p)).
+  induction (prog_defs p) as [|(?&?)]; intros * ACC SYMB; simpl in *; auto.
+  - apply IHl; eauto. clear SYMB.
+    intros * SYMB. unfold find_def, find_symbol, add_global in *; simpl in *.
+    rewrite QITree.gsspec in SYMB.
+    destruct (QITree.elt_eq id q); subst; [inv SYMB|].
+    + exists g. now rewrite PTree.gss.
+    + apply ACC in SYMB as (g'&SYMB).
+      exists g'. rewrite PTree.gso; auto.
+      apply genv_defs_range in SYMB. unfold Plt in *. lia.
 Qed.
 
 Corollary find_funct_ptr_inversion:

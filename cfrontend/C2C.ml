@@ -1503,8 +1503,7 @@ let rec convertCompositedefs env res gl =
       | _ ->
           convertCompositedefs env res gl'
 
-(** Add declarations for the helper functions
-    (for varargs and for int64 arithmetic) *)
+(** Add declarations for the helper functions for varargs *)
 
 let helper_functions () = [
     "__compcert_va_int32",
@@ -1519,51 +1518,51 @@ let helper_functions () = [
     "__compcert_va_composite",
         Tpointer(Tvoid, noattr),
         [Tpointer(Tvoid, noattr); convertIkind (Cutil.size_t_ikind()) noattr];
-    "__compcert_i64_dtos",
-        Tlong(Signed, noattr),
-        [Tfloat(F64, noattr)];
-    "__compcert_i64_dtou",
-        Tlong(Unsigned, noattr),
-        [Tfloat(F64, noattr)];
-    "__compcert_i64_stod",
-        Tfloat(F64, noattr),
-        [Tlong(Signed, noattr)];
-    "__compcert_i64_utod",
-        Tfloat(F64, noattr),
-        [Tlong(Unsigned, noattr)];
-    "__compcert_i64_stof",
-        Tfloat(F32, noattr),
-        [Tlong(Signed, noattr)];
-    "__compcert_i64_utof",
-        Tfloat(F32, noattr),
-        [Tlong(Unsigned, noattr)];
-    "__compcert_i64_sdiv",
-        Tlong(Signed, noattr),
-        [Tlong(Signed, noattr); Tlong(Signed, noattr)];
-    "__compcert_i64_udiv",
-        Tlong(Unsigned, noattr),
-        [Tlong(Unsigned, noattr); Tlong(Unsigned, noattr)];
-    "__compcert_i64_smod",
-        Tlong(Signed, noattr),
-        [Tlong(Signed, noattr); Tlong(Signed, noattr)];
-    "__compcert_i64_umod",
-        Tlong(Unsigned, noattr),
-        [Tlong(Unsigned, noattr); Tlong(Unsigned, noattr)];
-    "__compcert_i64_shl",
-        Tlong(Signed, noattr),
-        [Tlong(Signed, noattr); Tint(I32, Signed, noattr)];
-    "__compcert_i64_shr",
-        Tlong(Unsigned, noattr),
-        [Tlong(Unsigned, noattr); Tint(I32, Signed, noattr)];
-    "__compcert_i64_sar",
-        Tlong(Signed, noattr),
-        [Tlong(Signed, noattr); Tint(I32, Signed, noattr)];
-    "__compcert_i64_smulh",
-        Tlong(Signed, noattr),
-        [Tlong(Signed, noattr); Tlong(Signed, noattr)];
-    "__compcert_i64_umulh",
-        Tlong(Unsigned, noattr),
-        [Tlong(Unsigned, noattr); Tlong(Unsigned, noattr)]
+    (* "__compcert_i64_dtos", *)
+    (*     Tlong(Signed, noattr), *)
+    (*     [Tfloat(F64, noattr)]; *)
+    (* "__compcert_i64_dtou", *)
+    (*     Tlong(Unsigned, noattr), *)
+    (*     [Tfloat(F64, noattr)]; *)
+    (* "__compcert_i64_stod", *)
+    (*     Tfloat(F64, noattr), *)
+    (*     [Tlong(Signed, noattr)]; *)
+    (* "__compcert_i64_utod", *)
+    (*     Tfloat(F64, noattr), *)
+    (*     [Tlong(Unsigned, noattr)]; *)
+    (* "__compcert_i64_stof", *)
+    (*     Tfloat(F32, noattr), *)
+    (*     [Tlong(Signed, noattr)]; *)
+    (* "__compcert_i64_utof", *)
+    (*     Tfloat(F32, noattr), *)
+    (*     [Tlong(Unsigned, noattr)]; *)
+    (* "__compcert_i64_sdiv", *)
+    (*     Tlong(Signed, noattr), *)
+    (*     [Tlong(Signed, noattr); Tlong(Signed, noattr)]; *)
+    (* "__compcert_i64_udiv", *)
+    (*     Tlong(Unsigned, noattr), *)
+    (*     [Tlong(Unsigned, noattr); Tlong(Unsigned, noattr)]; *)
+    (* "__compcert_i64_smod", *)
+    (*     Tlong(Signed, noattr), *)
+    (*     [Tlong(Signed, noattr); Tlong(Signed, noattr)]; *)
+    (* "__compcert_i64_umod", *)
+    (*     Tlong(Unsigned, noattr), *)
+    (*     [Tlong(Unsigned, noattr); Tlong(Unsigned, noattr)]; *)
+    (* "__compcert_i64_shl", *)
+    (*     Tlong(Signed, noattr), *)
+    (*     [Tlong(Signed, noattr); Tint(I32, Signed, noattr)]; *)
+    (* "__compcert_i64_shr", *)
+    (*     Tlong(Unsigned, noattr), *)
+    (*     [Tlong(Unsigned, noattr); Tint(I32, Signed, noattr)]; *)
+    (* "__compcert_i64_sar", *)
+    (*     Tlong(Signed, noattr), *)
+    (*     [Tlong(Signed, noattr); Tint(I32, Signed, noattr)]; *)
+    (* "__compcert_i64_smulh", *)
+    (*     Tlong(Signed, noattr), *)
+    (*     [Tlong(Signed, noattr); Tlong(Signed, noattr)]; *)
+    (* "__compcert_i64_umulh", *)
+    (*     Tlong(Unsigned, noattr), *)
+    (*     [Tlong(Unsigned, noattr); Tlong(Unsigned, noattr)] *)
 ]
 
 let helper_function_declaration (name, tyres, tyargs) =

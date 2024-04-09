@@ -1412,6 +1412,13 @@ Proof.
   - rewrite !list_forall2_cons_iff, IH; reflexivity.
 Qed.
 
+Lemma list_forall2_same [A] (P : A -> A -> Prop) u:
+  Forall (fun x => P x x) u -> list_forall2 P u u.
+Proof.
+  intros * F.
+  induction F; constructor; auto.
+Qed.
+
 (** Dropping the first N elements of a list. *)
 
 Fixpoint list_drop (A: Type) (n: nat) (x: list A) {struct n} : list A :=
@@ -1440,6 +1447,36 @@ Lemma list_map_drop:
 Proof.
   induction n; simpl; intros. auto.
   destruct l; simpl; auto.
+Qed.
+
+(** Mapping and filtering *)
+
+Fixpoint map_filter (A B: Type) (f: A -> option B) (l: list A) : list B :=
+  match l with
+  | nil => nil
+  | hd :: tl => match f hd with
+              | Some b => b :: map_filter f tl
+              | None => map_filter f tl
+              end
+  end.
+
+Lemma map_filter_In (A B: Type) (f: A -> option B) : forall l b,
+    In b (map_filter f l) <-> exists a, In a l /\ f a = Some b.
+Proof.
+  split.
+  - induction l; intros; simpl in *; [inv H|].
+    destruct (f a) eqn:F; [inv H|]; eauto.
+    1,2:edestruct IHl as (?&?&?); eauto.
+  - induction l; intros (?&IN&F); simpl in *; inv IN.
+    + rewrite F. now left.
+    + destruct (f a); [right|]; eauto.
+Qed.
+
+Fact map_filter_app (A B: Type) (f: A -> option B) : forall (l1 l2: list A),
+    map_filter f (l1 ++ l2) = map_filter f l1 ++ map_filter f l2.
+Proof.
+  induction l1; intros; simpl; auto.
+  destruct (f a); rewrite IHl1; auto.
 Qed.
 
 (** * Definitions and theorems over boolean types *)

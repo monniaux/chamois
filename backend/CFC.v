@@ -87,15 +87,6 @@ Next Obligation.
   intros; constructor; simpl; extlia.
 Qed.
 
-Program Definition reserve_nodes (numnodes: positive): mon positive :=
-  fun s =>
-    R s.(st_nextnode)
-      (mkstate (Pos.add s.(st_nextnode) numnodes) s.(st_code))
-      _.
-Next Obligation.
-  intros; constructor; simpl; extlia.
-Qed.
-
 Program Definition ptree_mfold {A: Type} (f: positive -> A -> mon unit) (t: PTree.t A): mon unit :=
   fun s =>
     R tt
@@ -112,10 +103,6 @@ Section transfer_instruction.
 
 Variable gsr rts : reg.
 Variable abort : node.
-Variable inb : node.
-Variable is_entrypoint : bool.
-
-(* Definition int_of_node (i: node) := Int.repr (Zpos i). *)
 
 Definition set_xor_gsr pc c rs sig1 sig2 pred (next: node) :=
   do pc1   <- add_instr (Iop (Oxorimm sig1) [gsr] rts next);

@@ -1202,19 +1202,6 @@ Proof.
 + apply IHil. intros id [ofs IN]. apply H. exists ofs; auto with coqlib.
 Qed.
 
-Lemma Mem_getN_forall2:
-  forall (P: memval -> memval -> Prop) c1 c2 i n p,
-  list_forall2 P (Mem.getN n p c1) (Mem.getN n p c2) ->
-  p <= i -> i < p + Z.of_nat n ->
-  P (ZMap.get i c1) (ZMap.get i c2).
-Proof.
-  induction n; simpl Mem.getN; intros.
-- simpl in H1. extlia.
-- inv H. rewrite Nat2Z.inj_succ in H1. destruct (zeq i p0).
-+ congruence.
-+ apply IHn with (p0 + 1); auto. lia. lia.
-Qed.
-
 Lemma init_mem_inj_1:
   Mem.mem_inj init_meminj m tm.
 Proof.
@@ -1246,7 +1233,7 @@ Local Transparent Mem.loadbytes.
   generalize (S1 NO). unfold Mem.loadbytes. destruct Mem.range_perm_dec; intros E1; inv E1.
   generalize (S2 NO). unfold Mem.loadbytes. destruct Mem.range_perm_dec; intros E2; inv E2.
   rewrite Z.add_0_r.
-  apply Mem_getN_forall2 with (p := 0) (n := Z.to_nat (init_data_list_size (gvar_init v))).
+  apply Mem.getN_forall2 with (p := 0) (n := Z.to_nat (init_data_list_size (gvar_init v))).
   rewrite H3, H4. apply bytes_of_init_inject. auto.
   lia.
   rewrite Z2Nat.id by (apply Z.ge_le; apply init_data_list_size_pos). lia.

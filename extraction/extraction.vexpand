@@ -95,6 +95,9 @@ Extraction Inline Inlining.ret Inlining.bind.
 
 (* CFC *)
 Extract Constant CFC.hash_signature => "RTLcommonaux.hash_signature".
+Extract Constant IPCFC.ipcfc_pre => "Camlcoq.intern_string RTLcommonaux.ipcfc_prefix".
+Extract Constant IPCFC.hash_entry_sig => "RTLcommonaux.hash_entry_sig".
+Extract Constant IPCFC.hash_exit_sig => "RTLcommonaux.hash_exit_sig".
 
 (* Allocation *)
 Extract Constant Allocation.regalloc => "Regalloc.regalloc".
@@ -196,6 +199,8 @@ Extract Constant Compopts.stack_protector =>
   "fun _ -> !Clflags.option_stack_protector".
 Extract Constant Compopts.stack_protector_all =>
   "fun _ -> !Clflags.option_stack_protector_all".
+Extract Constant Compopts.ip_cfc =>
+  "fun _ -> !Clflags.option_ip_cfc".
 Extract Constant Compopts.binary_cmov =>
   "fun _ -> !Clflags.option_binary_cmov".
 Extract Constant Compopts.bitfield_ops =>

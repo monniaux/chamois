@@ -152,6 +152,7 @@ BACKEND=\
   RTLpast.v RTLfault.v \
   Canary.v Canaryproof.v \
   CFC.v CFCspec.v CFCproof.v CFCsecurity.v \
+  IPCFC.v IPCFCspec.v IPCFCproof.v \
   Allocation.v Allocationproof.v \
   LTLTunneling.v LTLTunnelingproof.v \
   RTLTunneling.v RTLTunnelingproof.v \

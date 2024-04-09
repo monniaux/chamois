@@ -767,6 +767,32 @@ Qed.
 
 End INFERENCE.
 
+(** * Type checking a program *)
+
+Section INFERENCE_PROG.
+
+Local Open Scope error_monad_scope.
+
+Definition type_program (p: program) :=
+  do d <- Errors.mmap (fun '(_, gd) =>
+                        match gd with
+                        | Gfun (Internal f) => type_function f
+                        | _ => OK (fun _ => Tint)
+                        end) (prog_defs p);
+  OK tt.
+
+Theorem type_program_correct:
+  forall p, type_program p = OK tt -> wt_program p.
+Proof.
+  unfold type_program.
+  intros * TY ?? IN. monadInv TY.
+  apply mmap_inversion in EQ.
+  eapply list_forall2_in_left in EQ as (?&_&?); eauto.
+  destruct f; eauto using type_function_correct, wt_fundef.
+Qed.
+
+End INFERENCE_PROG.
+
 (** * Type preservation during evaluation *)
 
 (** The type system for RTL is not sound in that it does not guarantee

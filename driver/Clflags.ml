@@ -168,6 +168,7 @@ let option_stack_protector =
        | "macos", "aarch64" -> true
        | _, _ -> false)
 let option_stack_protector_all = ref false
+let option_ip_cfc = ref false
 let option_fast_jumptables = ref true
 let option_binary_cmov = ref true
 let option_bitfield_ops = ref true

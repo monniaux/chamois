@@ -281,6 +281,7 @@ let chamois_codegen_opts =
     -finterval-prop  Perform global interval propagation  [on]
     -fstack-protector     Add "canaries" to functions
     -fstack-protector-all Force adding "canaries" to all functions (needs -fstack-protector)
+    -fip-cfc              Add inter-procedural control-flow checking to all functions
 |}
 
 let usage_string =
@@ -620,6 +621,7 @@ let cmdline_actions =
   @ f_opt "va-strict" option_va_strict
   @ f_opt "stack-protector" option_stack_protector
   @ f_opt "stack-protector-all" option_stack_protector_all
+  @ f_opt "ip-cfc" option_ip_cfc
   @ f_opt "fast-jumptables" option_fast_jumptables
   @ f_opt "binary-cmov" option_binary_cmov
   @ f_opt "bitfield-ops" option_bitfield_ops

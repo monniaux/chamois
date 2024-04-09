@@ -18,6 +18,8 @@ let rtl_tunneling = PARTIAL, Always, Require, (Some "RTL Branch Tunneling"), "RT
 (* FIXME - The gestion of NoRequire is a bit ugly right now. *)
 let rtl_passes =
 [|
+TOTAL, Always, Require, (Some "Control Flow Checking"), "CFC";
+PARTIAL, (Option "ip_cfc"), Require, (Some "Inter-Procedural Control Flow Checking"), "IPCFC";
 TOTAL, (Option "optim_tailcalls"), Require, (Some "Tail calls"), "Tailcall";
 PARTIAL, (Option "optim_tailrec"), Require, (Some "Tail recursion"), "Tailrec";
 PARTIAL, Always, Require, (Some "Inlining"), "Inlining";
@@ -48,7 +50,6 @@ rtl_tunneling;
 TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 TOTAL, (Option "stack_protector"), Require, (Some "Canary"), "Canary";
 TOTAL, (Option "stack_protector"), Require, (Some "Post-canary renumber"), "Renumber";
-TOTAL, Always, Require, (Some "Control Flow Checking"), "CFC";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
 |];;
 

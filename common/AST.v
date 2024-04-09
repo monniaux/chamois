@@ -147,6 +147,70 @@ Module QualIdent <: QUALIDENT.
 End QualIdent.
 Definition qualident := QualIdent.t.
 
+Import ListNotations.
+
+Definition errcode_of_qualident (i: qualident) :=
+  (fix aux (i : list positive) :=
+     match i with
+     | [] => []
+     | [f] => [CTX f]
+     | f::tl => CTX f::MSG "."::(aux tl)
+     end) (proj1_sig i).
+
+(** Add prefix *)
+
+Definition qualident_not_prefix (qi: qualident) (id: ident) : Prop :=
+  List.hd_error (proj1_sig qi) <> Some id.
+
+Definition qualident_eq_prefix (qi: qualident) (id: ident) : bool :=
+  match proj1_sig qi with
+  | hd::_ => ident_eq hd id
+  | _ => false (* Should never happen *)
+  end.
+
+Lemma qualident_eq_not_prefix : forall qi id,
+    qualident_eq_prefix qi id = false <-> qualident_not_prefix qi id.
+Proof.
+  unfold qualident_eq_prefix, qualident_not_prefix.
+  intros [[]] *; split; intros; simpl in *; auto; try congruence.
+  1,2:destruct (ident_eq i id); try congruence.
+  - inv H.
+  - auto.
+Qed.
+
+Lemma qualident_not_prefix_dec : forall qi id,
+    { qualident_not_prefix qi id } + { ~qualident_not_prefix qi id }.
+Proof.
+  intros.
+  destruct (qualident_eq_prefix qi id) eqn:EQ; [right|left];
+    rewrite <-qualident_eq_not_prefix; congruence.
+Qed.
+
+Program Definition prefix_qualident (pre: ident) (qi: qualident) :
+  Errors.res { qi' : qualident | proj1_sig qi' = pre::proj1_sig qi /\ qualident_not_prefix qi pre }  :=
+  match (List.length (proj1_sig qi) <? QualIdent.depth)%nat && negb (qualident_eq_prefix qi pre) with
+  | true => OK (exist _ (pre::proj1_sig qi) (conj _ _))
+  | false => Error (MSG "Trying to harden "::errcode_of_qualident qi)
+  end.
+Next Obligation.
+  symmetry in Heq_anonymous. rewrite Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
+  unfold QualIdent.bounded_length, QualIdent.depth in *. simpl.
+  rewrite Nat.leb_le. lia.
+Qed.
+Next Obligation.
+  symmetry in Heq_anonymous. rewrite Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
+  destruct Heq_anonymous as (_&NEGB).
+  now apply qualident_eq_not_prefix, negb_true_iff.
+Qed.
+
+Lemma prefix_qualident_not_twice pre : forall qi1 qi2 qi3,
+    prefix_qualident pre qi1 = OK qi2 ->
+    ~prefix_qualident pre (proj1_sig qi2) = OK qi3.
+Proof.
+  intros * PRE1 PRE2. destruct qi2 as [[][]], qi3 as [[][]]; simpl in *; subst.
+  now apply q0.
+Qed.
+
 (** It is ordered ! *)
 
 (* Module OrdOpt1 := OrderedOption(OrderedPositive). *)
@@ -624,14 +688,6 @@ Definition transf_globvar (i: qualident) (g: globvar V) : res (globvar W) :=
   OK (mkglobvar info' g.(gvar_init) g.(gvar_readonly) g.(gvar_volatile)).
 
 Import ListNotations.
-
-Definition errcode_of_qualident (i: qualident) :=
-  (fix aux (i : list positive) :=
-     match i with
-     | [] => []
-     | [f] => [CTX f]
-     | f::tl => CTX f::MSG "."::(aux tl)
-     end) (proj1_sig i).
 
 Fixpoint transf_globdefs (l: list (qualident * globdef A V)) : res (list (qualident * globdef B W)) :=
   match l with

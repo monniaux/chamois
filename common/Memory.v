@@ -573,7 +573,20 @@ Proof.
   apply DISJOINT.
   lia.
 Qed.
-    
+
+Lemma getN_forall2:
+  forall (P: memval -> memval -> Prop) c1 c2 i n p,
+  list_forall2 P (Mem.getN n p c1) (Mem.getN n p c2) ->
+  p <= i -> i < p + Z.of_nat n ->
+  P (ZMap.get i c1) (ZMap.get i c2).
+Proof.
+  induction n; simpl Mem.getN; intros.
+- simpl in H1. extlia.
+- inv H. rewrite Nat2Z.inj_succ in H1. destruct (zeq i p).
++ congruence.
++ apply IHn with (p + 1); auto. lia. lia.
+Qed.
+
 (** [store chunk m b ofs v] perform a write in memory state [m].
   Value [v] is stored at address [b] and offset [ofs].
   Return the updated memory store, or [None] if the accessed bytes
