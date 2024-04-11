@@ -136,6 +136,13 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Obfc lsb sz => op1 (clearf lsb sz nv)
   | Obfi lsb sz => (insf1 lsb sz nv)::(insf2 lsb sz nv)::nil
   | Ogetcanary => nil
+  | OEaddimm _ => op1 (modarith nv)
+  | OEsubimm _ => op1 (default nv)
+  | OErsubimm _ => op1 (default nv)
+  | OEandiimm _ => op1 (bitwise nv)
+  | OEandbimm _ => op1 (bitwise nv)
+  | OEorimm _ => op1 (bitwise nv)
+  | OExorimm _ => op1 (bitwise nv)
   end.
 
 Definition clearf_redundant lsb sz (x: nval) :=
@@ -305,6 +312,11 @@ Proof.
   simpl; auto with na.
 - apply clearf_sound; auto.
 - apply insf_sound; auto.
+- apply add_sound; auto with na.
+- apply and_sound; auto with na.
+- apply and_sound; auto with na.
+- apply or_sound; auto with na.
+- apply xor_sound; auto with na.
 Qed.
 
 Lemma operation_is_redundant_sound:

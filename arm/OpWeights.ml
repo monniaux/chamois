@@ -42,7 +42,14 @@ module Cortex_R5=
       | Osub
       | Osubshift _
       | Orsubshift _
-      | Orsubimm _ -> 1
+      | Orsubimm _ 
+      | OEaddimm _ 
+      | OEsubimm _
+      | OErsubimm _
+      | OEandiimm _
+      | OEandbimm _
+      | OEorimm _
+      | OExorimm _ -> 1
       | Omul
       | Omla | Omls
       | Omulhs
@@ -200,7 +207,15 @@ module Cortex_R5=
       | Osel(_, _)
     
       | Osingle_of_bits
-      | Obits_of_single -> res_alu
+      | Obits_of_single
+
+      | OEaddimm _ 
+      | OEsubimm _
+      | OErsubimm _ 
+      | OEandiimm _ 
+      | OEandbimm _ 
+      | OEorimm _ 
+      | OExorimm _ -> res_alu
 
       | Ogetcanary -> res_load_store;;
 
