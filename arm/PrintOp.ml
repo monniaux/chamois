@@ -147,6 +147,13 @@ let print_operation reg pp = function
      fprintf pp "%a [%ld(%ld)]->0" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) 
   | Obfi (lsb, sz), [r1; r2] ->
      fprintf pp "%a [%ld(%ld)]->%a" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) reg r2
+  | OEaddimm n, [r1] -> fprintf pp "%a + %ld" reg r1 (camlint_of_coqint n)
+  | OEsubimm n, [r1] -> fprintf pp "%a - %ld" reg r1 (camlint_of_coqint n)
+  | OErsubimm n, [r1] -> fprintf pp "%ld - %a" (camlint_of_coqint n) reg r1
+  | OEandiimm n, [r1] -> fprintf pp "%a & %ld" reg r1 (camlint_of_coqint n) 
+  | OEandbimm n, [r1] -> fprintf pp "%a &~ %ld" reg r1 (camlint_of_coqint n) 
+  | OEorimm n, [r1] -> fprintf pp "%a | %ld" reg r1 (camlint_of_coqint n) 
+  | OExorimm n, [r1] -> fprintf pp "%a ^ %ld" reg r1 (camlint_of_coqint n) 
   | _ -> fprintf pp "<bad operator>"
 
 let print_addressing reg pp = function

@@ -639,6 +639,27 @@ Definition transl_op
   | Ogetcanary, nil =>
       do r <- ireg_of res;
       OK (Pgetcanary r :: k)    
+  | OEaddimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Padd r r1 (SOimm n) :: k)
+  | OEsubimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Psub r r1 (SOimm n) :: k)
+  | OErsubimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Prsb r r1 (SOimm n) :: k)
+  | OEandiimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pand r r1 (SOimm n) :: k)
+  | OEandbimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pbic r r1 (SOimm n) :: k)
+  | OEorimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Porr r r1 (SOimm n) :: k)
+  | OExorimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Peor r r1 (SOimm n) :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

@@ -158,8 +158,15 @@ Inductive operation : Type :=
   (* | Obits_of_float TODO *)
   | Osingle_of_bits
       (* | Ofloat_of_bits TODO *)
-  | Ogetcanary.
-
+  | Ogetcanary
+  (* Expansed instructions *)
+  | OEaddimm: int -> operation          (**r [rd = r1 + n] *)
+  | OEsubimm: int -> operation          (**r [rd = r1 - n] *)
+  | OErsubimm: int -> operation         (**r [rd = n - r1] *)
+  | OEandiimm: int -> operation         (**r [rd = r1 & n] *)
+  | OEandbimm: int -> operation         (**r [rd = r1 & n] *)
+  | OEorimm: int -> operation           (**r [rd = r1 | n] *)
+  | OExorimm: int -> operation.         (**r [rd = r1 ^ n] *)
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -328,8 +335,16 @@ Definition eval_operation
   | (Oubfx lsb sz), v1::nil =>
       Some(Val.zero_ext (Int.unsigned sz) (Val.shru v1 (Vint lsb)))
   | (Obfc lsb sz), v1::nil => Some (clearf lsb sz v1)
-  | (Obfi lsb sz), v1::v2::nil => Some (insf lsb sz v1 v2)      
-  | Ogetcanary, nil => Some (canary_val tt)                                       | _, _ => None
+  | (Obfi lsb sz), v1::v2::nil => Some (insf lsb sz v1 v2)
+  | Ogetcanary, nil => Some (canary_val tt)
+  | OEaddimm n, v1 :: nil => Some (Val.add v1 (Vint n))
+  | OEsubimm n, v1 :: nil => Some (Val.sub v1 (Vint n))
+  | OErsubimm n, v1 :: nil => Some (Val.sub (Vint n) v1)
+  | OEandiimm n, v1 :: nil => Some (Val.and v1 (Vint n))
+  | OEandbimm n, v1 :: nil => Some (Val.and v1 (Val.notint (Vint n)))
+  | OEorimm n, v1 :: nil => Some (Val.or v1 (Vint n))
+  | OExorimm n, v1 :: nil => Some (Val.xor v1 (Vint n))
+  | _, _ => None
   end.
 
 Definition eval_addressing
@@ -468,6 +483,14 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | (Oubfx _ _) | (Osbfx _ _) | (Obfc _ _ ) => (Tint :: nil, Tint)
   | (Obfi _ _ ) => (Tint :: Tint :: nil, Tint)
   | Ogetcanary => (nil, canary_type)
+
+  | OEaddimm _ => (Tint :: nil, Tint)
+  | OEsubimm _ => (Tint :: nil, Tint)
+  | OErsubimm _ => (Tint :: nil, Tint)
+  | OEandiimm _ => (Tint :: nil, Tint)
+  | OEandbimm _ => (Tint :: nil, Tint)
+  | OEorimm _ => (Tint :: nil, Tint)
+  | OExorimm _ => (Tint :: nil, Tint)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -586,8 +609,14 @@ Proof with (try exact I; try reflexivity).
     destruct Int.ltu; cbn; trivial.
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
+  - destruct v0; cbn; trivial.
 Qed.
-
 
 Definition is_trapping_op (op : operation) :=
   match op with
@@ -1101,6 +1130,14 @@ Proof.
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.
   - constructor.
+
+  - apply Val.add_inject; auto.
+  - apply Val.sub_inject; auto.
+  - inv H4; auto.
+  - inv H4; simpl; auto.
+  - inv H4; simpl; auto.
+  - inv H4; simpl; auto.
+  - inv H4; simpl; auto.
 Qed.
 
 Lemma eval_addressing_inj:
