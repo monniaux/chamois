@@ -11,6 +11,8 @@ type latency_constraint = {
   instr_to : int;
   latency : int;
   }
+
+open BTL_BlockOptimizeraux
                         
 (** A scheduling problem.
 
@@ -30,7 +32,7 @@ type problem = {
     (** Register type map. *)
     
     reference_counting : ((Registers.reg, int * int) Hashtbl.t
-                       * ((Registers.reg * bool) list array)) option;
+                       * ((Registers.reg * mentions_element) list array)) option;
     (** See BTLScheduleraux.reference_counting. *)
     
     instruction_usages: int array array;
@@ -49,14 +51,11 @@ val get_nr_instructions : problem -> int;;
 (** Get the number of resources in a problem *)
 val get_nr_resources : problem -> int;;
 
-(** Scheduling solution. For {i n} instructions to schedule, and 0≤{i i}<{i n}, position {i i} contains the time to which instruction {i i} should be scheduled. Position {i n} contains the final output latency. *)
-type solution = int array
+(** TODO *)
+type ren_map = (Registers.reg * Registers.reg) Map.Make(Int).t;;
 
-(** Scheduling solution. For {i n} instructions to schedule, and 0<={i i}<{i n}, position[i]=j gives the new placement j for an instruction i after the schedule. *)
-type solution_order = int array
-
-(** A schedule can also return a new register renaming mapping. For instruction [i] we give a list of the renamed registers that are either an argument [true] or a destination [false] reg. Should be coupled with solution to know the indices of instructions. *)
-type ren_map = (Registers.reg * bool) list array
+(** Scheduling solution. For {i n} instructions to schedule, and 0≤{i i}<{i n}, position {i i} contains the time to which instruction {i i} should be scheduled. Position {i n} contains the final output latency. Optionally returns a new register mapping. *)
+type solution = (int array * ren_map option);;
               
 (** A scheduling algorithm.
 The return value [Some x] is a solution [x].
@@ -71,7 +70,7 @@ external gecode_scheduler : problem -> solution option
   
 (** Get the number the last scheduling time used for an instruction in a solution.
 @return The last clock tick used *)
-val maximum_slot_used : solution -> int
+val maximum_slot_used : int array -> int
 
 (** Validate that a solution is truly a solution of a scheduling problem.
 @raise Failure if validation fails *)
@@ -95,13 +94,13 @@ val reg_pres_scheduler_bis : problem -> solution option
 (** Schedule the problem using the order of instructions without any reordering. DOES NOT COMPUTE A CORRECT MAKESPAN, the "times" are logical not cycles. *)
 val greedy_scheduler : problem -> solution option
 
-val recompute_makespan : problem -> solution -> int option
+val recompute_makespan : problem -> int array -> int option
 
 (** Schedule a problem using a scheduler applied in the opposite direction, e.g. for list scheduling from the end instead of the start. BUGGY *)
-val schedule_reversed : scheduler -> problem -> int array option
+val schedule_reversed : scheduler -> problem -> solution option
 
 (** Schedule a problem from the end using a list scheduler. BUGGY *)
-val reverse_list_scheduler : problem -> int array option
+val reverse_list_scheduler : problem -> solution option
 
 (** Check that a problem is well-formed.
 @raise Failure if validation fails *)
@@ -114,7 +113,7 @@ val validated_scheduler : scheduler -> problem -> solution option;;
 
 (** Get max latency from solution
 @return Max latency *)
-val get_max_latency : solution -> int;;
+val get_max_latency : int array -> int;;
 
 (** Get the length of a maximal critical path
 @return Max length *)
@@ -132,7 +131,7 @@ type pseudo_boolean_problem_type =
 
 type pseudo_boolean_mapper
 val pseudo_boolean_print_problem : out_channel -> problem -> pseudo_boolean_problem_type -> pseudo_boolean_mapper;;
-val pseudo_boolean_read_solution : pseudo_boolean_mapper -> in_channel -> solution;;
+val pseudo_boolean_read_solution : pseudo_boolean_mapper -> in_channel -> int array;;
 val pseudo_boolean_scheduler : pseudo_boolean_problem_type -> problem -> solution option;;
 
 val smt_print_problem : out_channel -> problem -> unit;;
@@ -141,7 +140,7 @@ val ilp_print_problem : out_channel -> problem -> pseudo_boolean_problem_type ->
 
 val ilp_scheduler : pseudo_boolean_problem_type -> problem -> solution option;;
 
-val mris_scheduler: problem -> Registers.Regset.t -> Registers.Regset.t -> (solution * ren_map) option;;
+val mris_scheduler: problem -> Registers.Regset.t -> Registers.Regset.t -> bool -> solution option;;
 
 (** Schedule a problem using a scheduler given by a string name *)
-val scheduler_by_name : string -> problem -> int array option;;
+val scheduler_by_name : string -> problem -> solution option;;

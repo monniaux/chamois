@@ -15,18 +15,17 @@
 open RTL
 open Camlcoq
 open Datatypes
+open Registers
 
+(** Ordered set of positives *)
 module OrdPS = Set.Make (struct
   let compare = P.compare
 
   type t = P.t
 end)
-(** Ordered set of positives *)
 
 let p2i = P.to_int
-
 let i2p = P.of_int
-
 let psucc = P.succ
 
 (** Functions to shift node ids to bitvector indices:
@@ -57,6 +56,8 @@ let n2pi () =
 let get_some = function
   | None -> failwith "Got None instead of Some _"
   | Some thing -> thing
+
+let regset_len s = Camlcoq.Nat.to_int @@ Regset.cardinal s
 
 let get_ok (caller : string) : 'a Errors.res -> 'a = function
   | Errors.OK x -> x

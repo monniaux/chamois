@@ -93,6 +93,19 @@ let update_liveness_btl btl =
   need_dce
 
 let compute_liveins n ibf btl =
+  let rec get_liveins ib =
+    match ib with
+    | Bseq (ib1, ib2) ->
+        Regset.union (get_liveins ib1) (get_liveins ib2)
+    | BF (Bgoto succ, iinfo)
+    | BF (Bcall (_, _, _, _, succ), iinfo)
+    | BF (Bbuiltin (_, _, _, succ), iinfo) ->
+        (get_some @@ PTree.get succ btl).binfo.input_regs
+    | BF (Bjumptable (_, tbl), iinfo) ->
+        List.fold_left (fun rs ex ->
+          let lives = (get_some @@ PTree.get ex btl).binfo.input_regs in
+          Regset.union rs lives) Regset.empty tbl
+    | _ -> Regset.empty in
   let rec traverse_rec ib =
     match ib with
     | Bseq (ib1, ib2) ->
@@ -109,13 +122,15 @@ let compute_liveins n ibf btl =
             let lives = (get_some @@ PTree.get ex btl).binfo.input_regs in
             iinfo.iinfo_shadow.liveins <- Regset.union iinfo.iinfo_shadow.liveins lives)
           tbl
-    | Bcond (_, _, BF (Bgoto succ, _), Bnop None, iinfo) -> (
-        match iinfo.iinfo_shadow.opt_info with
-        | Some predb ->
-            assert (predb = false);
-            let lives = (get_some @@ PTree.get succ btl).binfo.input_regs in
-            iinfo.iinfo_shadow.liveins <- lives
-        | None -> ())
+    | Bcond (_, _, ib1, ib2, iinfo) ->
+        traverse_rec ib1;
+        traverse_rec ib2;
+        (match iinfo.iinfo_shadow.opt_info with
+         | Some predb ->
+             assert (predb = false);
+             let lives = Regset.union (get_liveins ib1) (get_liveins ib2) in
+             iinfo.iinfo_shadow.liveins <- lives
+         | None -> ())
     | _ -> ()
   in
   traverse_rec ibf.entry

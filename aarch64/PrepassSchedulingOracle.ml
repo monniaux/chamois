@@ -27,6 +27,8 @@ open BTLcommonaux
 
 open BinInt (* Z *)
 
+module IM = Map.Make(Int)
+
 type iflift_mode =
  | Default
  | Ignore_Liveness
@@ -164,7 +166,7 @@ let can_interfere loc1 loc2 =
 (* [va] should be true if the program contains meaningful abstract value annotations,
    that is, if a BTL_ValueAnalysisAnnotate pass has been executed.
    It must be false otherwise. *)
-let build_constraints (opweights : opweights) seqa btl ifliftopt (va : bool) =
+let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
   let last_reg_reads : int list PTree.t ref = ref PTree.empty
   and last_reg_write : (int * int) PTree.t ref = ref PTree.empty
   and last_mem_reads : int list ref = ref []
@@ -517,8 +519,8 @@ let length_of_chunk = function
 
 let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
       (typing : RTLtyping.regenv) (va : bool)
-      reference_counting seqa btl ifliftopt =
-  let simple_deps = build_constraints opweights seqa btl ifliftopt va in
+      reference_counting seqa ifliftopt =
+  let simple_deps = build_constraints opweights seqa ifliftopt va in
   (*debug_flag := true;*)
   print_deps simple_deps seqa;
   (*debug_flag := false;*)
@@ -550,10 +552,10 @@ let add_sequentiality_constraints n constraints0 =
 
 let define_sequential_problem (opweights : opweights) (live_entry_regs : Regset.t)
       (typing : RTLtyping.regenv) (va : bool)
-      reference_counting seqa btl ifliftopt =
+      reference_counting seqa ifliftopt =
   let usual_problem =  define_problem (opweights : opweights) (live_entry_regs : Regset.t)
       (typing : RTLtyping.regenv) va
-      reference_counting seqa btl ifliftopt in
+      reference_counting seqa ifliftopt in
   { usual_problem with latency_constraints =
                          add_sequentiality_constraints (Array.length seqa)
       usual_problem.latency_constraints };;
@@ -562,7 +564,7 @@ let zigzag_scheduler problem early_ones =
   let nr_instructions = get_nr_instructions problem in
   assert (nr_instructions = Array.length early_ones);
   match list_scheduler problem with
-  | Some fwd_schedule ->
+  | Some (fwd_schedule, _) ->
       let fwd_makespan = fwd_schedule.(Array.length fwd_schedule - 1) in
       let constraints' = ref problem.latency_constraints in
       Array.iteri
@@ -580,16 +582,13 @@ let zigzag_scheduler problem early_ones =
         { problem with latency_constraints = !constraints' }
   | None -> None
 
-let prepass_scheduler_by_name name problem seqa =
+let prepass_scheduler_by_name name problem seqa olast live_regs_exit =
   match name with
   | "zigzag" ->
-      let early_ones =
-        Array.map
-          (fun (inst, _) ->
-            match inst with Bcond (_, _, _, _, _) -> true | _ -> false)
-          seqa
-      in
+      let early_ones = Array.map (fun (inst, _) ->
+        match inst with Bcond (_, _, _, _, _) -> true | _ -> false) seqa in
       zigzag_scheduler problem early_ones
+  | "mris" -> mris_scheduler problem problem.live_regs_entry live_regs_exit true
   | _ -> scheduler_by_name name problem
 
 let makespan_of_solution sol = sol.((Array.length sol) - 1);;
@@ -598,7 +597,7 @@ let print_solution sol =
   Array.iteri (fun i time ->
       Printf.printf "time[%d] = %d\n" i time) sol;;
 
-let solution_to_position solution =
+let times_to_position solution =
   let positions = Array.init ((Array.length solution)-1) (fun i -> i) in
   Array.sort
     (fun i j ->
@@ -607,111 +606,61 @@ let solution_to_position solution =
     positions;
   positions;;
 
-let compute_greedy_makespan opweights seqa btl =
-  let seq_problem = define_sequential_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) false None seqa btl Default in
+let compute_greedy_makespan opweights seqa =
+  let seq_problem = define_sequential_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) false None seqa Default in
   match list_scheduler seq_problem with
   | None -> failwith "compute_makespan fails?!"
-  | Some sol -> makespan_of_solution sol;;
+  | Some (sol, _) -> makespan_of_solution sol;;
 
-module IM = Map.Make (Int)
-
-let get_mris_sequence n ibf olast seqa btl typing va reference =
-  let get_olast_args = function
-    | Some (BF (Breturn (Some arg), _))
-    | Some (BF (Bjumptable (arg, _), _)) -> [ arg ]
-    | Some (BF (Bcall (_, _, args, _, _), _))
-    | Some (BF (Btailcall (_, _, args), _)) -> args
-    | Some (BF (Bbuiltin (_, args, _, _), _)) -> params_of_builtin_args args
-    | _ -> []
-  in
+let schedule_sequence seqa olast live_regs_entry live_regs_exit typing va refcount ifliftopt =
   let opweights = OpWeights.get_opweights () in
-  try
-    if Array.length seqa <= 1 then None
-    else
-      let live_regs_entry = ibf.binfo.input_regs in
-      let olast_args = List.fold_left (fun s r ->
-        Regset.add r s) Regset.empty (get_olast_args olast) in
-      let live_regs_exit = Regset.union ibf.binfo.s_output_regs olast_args in
-      let problem =
-        define_problem opweights live_regs_entry typing va (Some reference) seqa btl Default in      
-      match mris_scheduler problem live_regs_entry live_regs_exit with
-      | None -> None
-      | Some (positions, ren_map) ->
-          debug_flag := true;
-          debug "positions:\n";
-          Array.iteri (fun i e -> debug "%d: %d\n" i e) positions;
-          debug_flag := false;
-          (if !Clflags.option_fprepass_print_makespan then
-             let seq_makespan = compute_greedy_makespan opweights seqa btl
-             and sched_makespan = compute_greedy_makespan opweights
-                         (Array.map (fun i -> seqa.(i)) positions) btl in
-                 Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
-                   (Array.length seqa) seq_makespan sched_makespan
-                   (sched_makespan <= seq_makespan)
-                   (sched_makespan < seq_makespan)
-              (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex));
-          Some (positions, ren_map)
-  with Failure s ->
-    Printf.printf "failure in prepass scheduling: %s\n" s;
-    assert false
-    (*None*)
-
-let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t)
-      (typing : RTLtyping.regenv) (va : bool)
-      reference ifliftopt =
-  let opweights = OpWeights.get_opweights () in
-  try
-    if Array.length seqa <= 1 then None
-    else
-      let nr_instructions = Array.length seqa in
-      if !Clflags.option_debug_compcert > 6 then
-        Printf.printf "prepass scheduling length = %d\n" nr_instructions;
-      let problem =
-        define_problem opweights live_regs_entry typing va (Some reference) seqa btl ifliftopt
-      in
-      if !Clflags.option_debug_compcert > 7 then (
-        print_sequence stdout seqa;
-        print_problem stdout problem);
-      match
-        prepass_scheduler_by_name !Clflags.option_fprepass_sched problem seqa
-      with
-      | None ->
-          Printf.printf "no solution in prepass scheduling\n";
-          None
-      | Some solution ->
-         let new_positions = solution_to_position solution in
-          (* debug_flag := true; *)
-          debug "solution:\n";
-          Array.iteri (fun i e -> debug "%d: %d\n" i e) solution;
-          (* debug_flag := false; *)
-          (if !Clflags.option_fprepass_print_makespan then
-             let seq_makespan = compute_greedy_makespan opweights seqa btl
-             and sched_makespan = compute_greedy_makespan opweights
-                         (Array.map (fun i -> seqa.(i)) new_positions) btl in
-                 Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
-                   (Array.length seqa) seq_makespan sched_makespan
-                   (sched_makespan <= seq_makespan)
-                   (sched_makespan < seq_makespan)
-              (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex)
-          );
-          Some (new_positions, solution.(nr_instructions))
-  with Failure s ->
-    Printf.printf "failure in prepass scheduling: %s\n" s;
-    None
+  let nr_instructions = Array.length seqa in
+  if nr_instructions <= 1 then None else
+  let problem =
+    define_problem opweights live_regs_entry typing va (Some refcount) seqa ifliftopt in
+  if !Clflags.option_debug_compcert > 6 then
+    Printf.printf "prepass scheduling length = %d\n" nr_instructions;
+  if !Clflags.option_debug_compcert > 7 then
+    (print_sequence stdout seqa;
+     print_problem stdout problem);
+  match prepass_scheduler_by_name !Clflags.option_fprepass_sched problem seqa olast live_regs_exit with
+  | Some (times, renmap) ->
+      let renaming = 
+        match renmap with
+        | None -> None
+        | Some renmap -> 
+            Some (IM.fold (fun i (reg, reg') m ->
+              IM.add (get_inumb false (fst seqa.(i))) (reg, reg') m) renmap IM.empty) in
+      let new_positions = times_to_position times in
+      (*debug_flag := true;*)
+      debug "\nsolution:\n";
+      Array.iteri (fun i e -> debug "%d: %d\n" i e) times;
+      (*debug_flag := false;*)
+      (if !Clflags.option_fprepass_print_makespan then
+         let seq_makespan = compute_greedy_makespan opweights seqa
+         and sched_makespan = compute_greedy_makespan opweights
+                              (Array.map (fun i -> seqa.(i)) new_positions) in
+         Printf.printf "prepass_sched: len=%d seq_makespan=%d sched_makespan=%d sched_ok=%b sched_reduces=%b block=%s\n"
+           (Array.length seqa) seq_makespan sched_makespan
+           (sched_makespan <= seq_makespan)
+           (sched_makespan < seq_makespan)
+           (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex));
+      Some (new_positions, renaming)
+  | None -> None
 
 let dubious_compute_greedy_makespan seqa btl =
   if Array.length seqa > 0 then (
     let opweights = OpWeights.get_opweights () in
-    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) false None seqa btl Default in
+    let problem = define_problem opweights Regset.empty (fun _ -> AST.coq_Tptr) false None seqa Default in
     match greedy_scheduler problem with
-    | Some solution -> (
+    | Some (times, _) -> (
         let positions = Array.init (Array.length seqa) (fun i -> i) in
         Array.sort
           (fun i j ->
-            let si = solution.(i) and sj = solution.(j) in
+            let si = times.(i) and sj = times.(j) in
             if si < sj then -1 else if si > sj then 1 else i - j)
           positions;
-        match (recompute_makespan problem solution) with
+        match (recompute_makespan problem times) with
         | Some ms -> ms
         | None -> failwith "compute_makespan: recompute_makespan failed")
   | None -> failwith "compute_makespan: greedy scheduler failed") else 0

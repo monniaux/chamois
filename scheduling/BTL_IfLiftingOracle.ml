@@ -19,14 +19,16 @@ open BTL
 open BTLtypes
 open BTL_Liveness
 open RTLcommonaux  
-open BTLcommonaux  
+open BTLcommonaux
 open DebugPrint
 open Maps
 open Registers
 open BTL_BlockOptimizeraux
 open Printf
+open Camlcoq
 
 module IM = Map.Make(Int)
+module RM = Map.Make(P)
 
 let stat_nb_if_lift = ref 0
 let stat_nb_compense = ref 0
@@ -49,9 +51,9 @@ let write_stats () =
   fprint_stats oc ();
   close_out oc
 
-let schedule_get_positions seqa btl ibf live_regs_entry typing va ifliftopt =
-  let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
-  schedule_sequence seqa btl live_regs_entry typing va refcount ifliftopt
+let schedule_get_positions seqa olast btl ibf typing va ifliftopt =
+  let refcount = reference_counting seqa olast ibf.binfo.s_output_regs typing in
+  schedule_sequence seqa btl ibf.binfo.input_regs ibf.binfo.s_output_regs typing va refcount ifliftopt
 
 let compute_compense_makespan bseq =
   let opweights = OpWeights.get_opweights () in
@@ -64,7 +66,8 @@ let compute_compense_makespan bseq =
       | Bstore (_, _, _, _, _) -> 0
       | _ -> 0)) 0 bseq
 
-let if_lift n ibf btl typing va ren_map =
+let if_lift n btl typing va ren_map =
+  let ibf = get_some @@ PTree.get n btl in
   if not !Clflags.option_if_lift || not !Clflags.option_fprepass then None else
   (* scheduling for two policies:
    * - one reference schedule (Compare), the schedule is constrained with register
@@ -111,17 +114,17 @@ let if_lift n ibf btl typing va ren_map =
 
   let bseq, olast = flatten_blk_basics ibf in
   let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
-  let live_regs_entry = get_live_regs_entry seqa ibf btl in
 
   let bseq_nc, olast_nc = flatten_blk_basics ibf_nc in
   let seqa_nc = Array.map (fun inst -> (inst, get_liveins inst)) bseq_nc in
-  let live_regs_entry_nc = get_live_regs_entry seqa_nc ibf_nc btl in
 
-  let sched_iflifted = schedule_get_positions seqa_nc btl ibf_nc live_regs_entry_nc typing va move_pol in
-  let sched_ref = schedule_get_positions seqa btl ibf live_regs_entry typing va Default in
+  let sched_iflifted = schedule_get_positions seqa_nc olast_nc btl ibf_nc typing va move_pol in
+  let sched_ref = schedule_get_positions seqa olast btl ibf typing va Default in
 
   match sched_ref, sched_iflifted with
-  | Some (pr, sr), Some (pi, si) ->
+  | Some (pr, _), Some (pi, _) ->
+      let sr = pr.(Array.length pr) in
+      let si = pi.(Array.length pi) in
       (*debug_flag := true;*)
       debug "pr:\n";
       Array.iteri (fun i i' -> debug "%d -> %d\n" i i') pr;
@@ -149,12 +152,12 @@ let if_lift n ibf btl typing va ren_map =
       (* searching for illegal moves, and construct conditional renaming dependencies *)
       let illegal_moves = ref IM.empty in
       let cond_renames = ref IM.empty in
-      let m = ref IM.empty in
+      let m = ref RM.empty in
       Array.iteri (fun i_cond inst ->
         let inumb = (get_inumb false inst) in
         (match IM.find_opt inumb ren_map with
         | Some (r, r') -> 
-            m := IM.add r r' !m
+            m := RM.add r r' !m
         | None -> ());
         match inst with
         | Bcond (_, _, _, _, _) ->
@@ -229,7 +232,7 @@ let if_lift n ibf btl typing va ren_map =
         let inumb = get_inumb false cond_inst in
         let ren = match IM.find_opt inumb !cond_renames with
           | Some e -> e
-          | None -> IM.empty in
+          | None -> RM.empty in
         let used, block = List.fold_left (fun (used, block) inst ->
           let dest = get_dest inst in
           let args = get_args inst in
@@ -243,9 +246,11 @@ let if_lift n ibf btl typing va ren_map =
           | None ->
               List.fold_left (fun m r -> Regset.add r m) used args, next_block block inst)
           (Regset.union liveins
-             (Regset.fold (fun r m -> Regset.add
-                              (match IM.find_opt (p2i r) ren with | Some r' -> (i2p r') | None -> r) m)
-                 liveins Regset.empty), None) l in
+             (Regset.fold (fun r m ->
+                Regset.add (match RM.find_opt r ren with
+                            | Some r' -> r'
+                            | None -> r) m)
+              liveins Regset.empty), None) l in
         match block with
         | Some b ->
           (* reschedule block *)
@@ -253,13 +258,9 @@ let if_lift n ibf btl typing va ren_map =
             let ibf = { entry = b; binfo = ibf.binfo } in
             let bseq, olast = flatten_blk_basics ibf in
             let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
-            let live_regs_entry = get_live_regs_entry seqa ibf btl in
-            let refcount =
-              reference_counting seqa ibf.binfo.s_output_regs typing
-            in
-            match
-              schedule_sequence seqa btl live_regs_entry typing va refcount Default
-            with
+            let refcount = reference_counting seqa olast ibf.binfo.s_output_regs typing in
+            match schedule_sequence seqa olast ibf.binfo.input_regs ibf.binfo.s_output_regs
+                                    typing va refcount Default with
             | Some (positions, _) ->
                 apply_schedule bseq olast positions
             | None -> b
