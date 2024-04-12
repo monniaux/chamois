@@ -4,7 +4,7 @@
 (*                                                            *)
 (*           Basile Pesin          VERIMAG, UGA               *)
 (*                                                            *)
-(*  Protectedright VERIMAG. All rights reserved.                   *)
+(*  Copyright VERIMAG. All rights reserved.                   *)
 (*  This file is distributed under the terms of the INRIA     *)
 (*  Non-Commercial License Agreement.                         *)
 (*                                                            *)
@@ -379,16 +379,16 @@ Definition rts f := Pos.succ (gsrv f).
 Definition tmp1 f := Pos.succ (rts f).
 Definition tmp2 f := Pos.succ (tmp1 f).
 
-Lemma transf_unprotected_entry:
+Lemma transf_init_prot_entry:
   forall id f f',
-    transf_function_unprotected id f = Errors.OK f' ->
+    transf_function_init_prot id f = Errors.OK f' ->
     exists pcabort pcret pcstore pcgsr,
          gsr_spec (fn_code f') id (gsrv f) (gsr f) Ptrofs.zero (fn_entrypoint f') (fn_entrypoint f) pcstore pcgsr
       /\ call_spec (fn_code f') (gsr f) (gsrv f) (rts f) (tmp1 f) pcabort (fn_entrypoint f) (fn_sig f) id (fn_params f) (tmp2 f) pcret
       /\ (fn_code f')!pcret = Some (Ireturn (match sig_res (fn_sig f) with Tvoid => None | _ => Some (tmp2 f) end)).
 Proof.
   intros * TR.
-  unfold transf_function_unprotected in TR.
+  unfold transf_function_init_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND in TR; inv TR; simpl.
   repeat monadInv. simpl in *.
   apply insert_abort_blk_spec in X as (?&?LT).
@@ -400,9 +400,9 @@ Proof.
   all:simpl_ptree_set.
 Qed.
 
-Lemma transf_protected_entry internals:
+Lemma transf_prot_entry protected:
   forall id f f',
-    transf_function_protected internals id f = Errors.OK f' ->
+    transf_function_prot protected id f = Errors.OK f' ->
     exists id' pcabort pcxor pcstore pcsig pccheck,
       harden_name id = Errors.OK id'
       /\ (fn_code f')!(fn_entrypoint f') = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pcxor)
@@ -412,7 +412,7 @@ Lemma transf_protected_entry internals:
       /\ (fn_code f')!pccheck = Some (mk_cond [gsrv f;tmp1 f] pcabort (fn_entrypoint f) (Some false)).
 Proof.
   intros * TR.
-  unfold transf_function_protected in TR.
+  unfold transf_function_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND in TR; inv TR; simpl.
   repeat monadInv. simpl in *.
   apply harden_name'_spec in X as (?&?); subst.
@@ -428,13 +428,19 @@ Ltac cases :=
     | H: context [ match ?x with _ => _ end ] |- _ => destruct x
     end.
 
-Fact transf_instr_protected_preserves :
-  forall internals fid gsr gsrv rts tmp1 tmp2 abort pc i st st' INCR,
-    transf_instr_protected internals fid gsr gsrv rts tmp1 tmp2 abort pc i st = Errors.OK (R tt st' INCR) ->
+Ltac cases_eq :=
+  repeat
+    match goal with
+    | H: context [ match ?x with _ => _ end ] |- _ => destruct x eqn:?EQ
+    end.
+
+Fact transf_instr_prot_preserves :
+  forall protected fid gsr gsrv rts tmp1 tmp2 abort pc i st st' INCR,
+    transf_instr_prot protected fid gsr gsrv rts tmp1 tmp2 abort pc i st = Errors.OK (R tt st' INCR) ->
     (forall pc', pc' <> pc -> pc' < st_nextnode st -> st_code_preserves st st' pc').
 Proof.
   intros * TR * NEQ LT ? FIND.
-  unfold transf_instr_protected, transf_return in *; cases; repeat monadInv; auto.
+  unfold transf_instr_prot, transf_return in *; cases; repeat monadInv; auto.
   - (* call *)
     eapply transf_call_preserves in TR; eauto.
   - (* tail call *)
@@ -444,10 +450,10 @@ Proof.
     simpl_ptree_set.
 Qed.
 
-Definition protected_instr_spec (internals: QITree.t unit) code f fid pc i :=
+Definition protected_instr_spec (protected: QITree.t unit) code f fid pc i :=
   match i with
   | Icall sig (inr cfid) rs r pcnext =>
-      match internals!.cfid with
+      match protected!.cfid with
       | Some _ =>
           exists abort, call_spec code (gsr f) (gsrv f) (tmp1 f) (tmp2 f) abort pc sig cfid rs r pcnext
       | None => code!pc = Some i
@@ -458,10 +464,10 @@ Definition protected_instr_spec (internals: QITree.t unit) code f fid pc i :=
   | _ => code ! pc = Some i
   end.
 
-Definition strong_protected_instr_spec (internals: QITree.t unit) m code f fid pc i minpc maxpc :=
+Definition strong_prot_instr_spec (protected: QITree.t unit) m code f fid pc i minpc maxpc :=
   match i with
   | Icall sig (inr cfid) rs r pcnext =>
-      match internals!.cfid with
+      match protected!.cfid with
       | Some _ =>
           m!pc = Some i ->
           exists abort, strong_call_spec code (gsr f) (gsrv f) (tmp1 f) (tmp2 f) abort pc sig cfid rs r pcnext minpc maxpc
@@ -481,10 +487,10 @@ Ltac conjs :=
     | H: _ /\ _ |- _ => destruct H
     end.
 
-Lemma strong_protected_instr_spec_protected_instr_spec : forall internals m code f fid pc i minpc maxpc,
+Lemma strong_prot_instr_spec_prot_instr_spec : forall protected m code f fid pc i minpc maxpc,
     m!pc = Some i ->
-    strong_protected_instr_spec internals m code f fid pc i minpc maxpc ->
-    protected_instr_spec internals code f fid pc i.
+    strong_prot_instr_spec protected m code f fid pc i minpc maxpc ->
+    protected_instr_spec protected code f fid pc i.
 Proof.
   intros * M SPEC.
   destruct i; simpl in *; cases; repeat monadInv; auto.
@@ -496,12 +502,12 @@ Proof.
     conjs; eauto 18.
 Qed.
 
-Lemma strong_protected_instr_spec_preserves : forall internals m f fid pc i minpc maxpc st1 st2,
+Lemma strong_prot_instr_spec_preserves : forall protected m f fid pc i minpc maxpc st1 st2,
     sincr st1 st2 ->
     st_code_preserves st1 st2 pc ->
     (forall pc', (minpc <= pc' < maxpc)%positive -> st_code_preserves st1 st2 pc') ->
-    strong_protected_instr_spec internals m (st_code st1) f fid pc i minpc maxpc ->
-    strong_protected_instr_spec internals m (st_code st2) f fid pc i minpc maxpc.
+    strong_prot_instr_spec protected m (st_code st1) f fid pc i minpc maxpc ->
+    strong_prot_instr_spec protected m (st_code st2) f fid pc i minpc maxpc.
 Proof.
   intros * INCR PRES1 PRES SPEC.
   destruct i; simpl in *; cases; eauto.
@@ -520,10 +526,10 @@ Proof.
     all:try eapply PRES; eauto.
 Qed.
 
-Lemma strong_protected_instr_spec_set : forall internals m f fid pc i pc' i' minpc maxpc st1,
+Lemma strong_prot_instr_spec_set : forall protected m f fid pc i pc' i' minpc maxpc st1,
     pc <> pc' ->
-    strong_protected_instr_spec internals m (st_code st1) f fid pc i minpc maxpc ->
-    strong_protected_instr_spec internals (PTree.set pc' i' m) (st_code st1) f fid pc i minpc maxpc.
+    strong_prot_instr_spec protected m (st_code st1) f fid pc i minpc maxpc ->
+    strong_prot_instr_spec protected (PTree.set pc' i' m) (st_code st1) f fid pc i minpc maxpc.
 Proof.
   intros * NEQ SPEC.
   destruct i; simpl in *; cases; eauto.
@@ -532,11 +538,11 @@ Proof.
   - intros M. rewrite PTree.gso in M; eauto.
 Qed.
 
-Lemma strong_protected_instr_spec_bounds : forall internals m f fid pc i minpc minpc' maxpc maxpc' st1,
+Lemma strong_prot_instr_spec_bounds : forall protected m f fid pc i minpc minpc' maxpc maxpc' st1,
     minpc' <= minpc ->
     maxpc <= maxpc' ->
-    strong_protected_instr_spec internals m (st_code st1) f fid pc i minpc maxpc ->
-    strong_protected_instr_spec internals m (st_code st1) f fid pc i minpc' maxpc'.
+    strong_prot_instr_spec protected m (st_code st1) f fid pc i minpc maxpc ->
+    strong_prot_instr_spec protected m (st_code st1) f fid pc i minpc' maxpc'.
 Proof.
   intros * LE1 LE2 SPEC.
   destruct i; simpl in *; cases; eauto.
@@ -546,14 +552,14 @@ Proof.
     eapply strong_return_spec_bounds; eauto.
 Qed.
 
-Lemma transf_protected_spec internals:
+Lemma transf_prot_spec protected:
   forall id id' f f' pc i,
     harden_name id = Errors.OK id' ->
-    transf_function_protected internals id f = Errors.OK f' ->
-    (fn_code f) ! pc = Some i -> protected_instr_spec internals (fn_code f') f id' pc i.
+    transf_function_prot protected id f = Errors.OK f' ->
+    (fn_code f) ! pc = Some i -> protected_instr_spec protected (fn_code f') f id' pc i.
 Proof.
   intros * HARDEN TR FIND.
-  unfold transf_function_protected in TR.
+  unfold transf_function_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND in TR; inv TR; simpl.
   repeat monadInv.
   apply harden_name'_spec in X as (HARDEN'&?); subst.
@@ -571,10 +577,10 @@ Proof.
   assert (max_pc_function f < st_nextnode st1) as ?LT.
   { clear X1. inv INCR3. simpl in *. extlia. }
   eapply ptree_mfold_rec2 with
-    (P:=fun m st => strong_protected_instr_spec internals m (st_code st) f v pc i (Pos.succ (max_pc_function f)) (st_nextnode st))
+    (P:=fun m st => strong_prot_instr_spec protected m (st_code st) f v pc i (Pos.succ (max_pc_function f)) (st_nextnode st))
   in X1; simpl in X1; auto.
-  - eapply strong_protected_instr_spec_protected_instr_spec. all:cycle -1.
-    eapply strong_protected_instr_spec_preserves with (st2:=mkstate (st_nextnode st3) _) in X1; simpl in X1. eapply X1.
+  - eapply strong_prot_instr_spec_prot_instr_spec. all:cycle -1.
+    eapply strong_prot_instr_spec_preserves with (st2:=mkstate (st_nextnode st3) _) in X1; simpl in X1. eapply X1.
     (* + clear X. inv INCR. inv INCR1. simpl in *. extlia. *)
     + constructor; simpl. extlia.
     + intros ? ?FIND; simpl.
@@ -585,7 +591,7 @@ Proof.
   - intros * EQ SPEC. destruct i; simpl in *; cases; auto.
     1-3:now rewrite <- EQ.
   - destruct i; simpl in *; auto.
-     + destruct s0; auto. destruct (internals!.q); auto.
+     + destruct s0; auto. destruct (protected!.q); auto.
        intros * EMP. rewrite PTree.gempty in EMP. inv EMP.
      + intros * EMP. rewrite PTree.gempty in EMP. inv EMP.
      + intros * EMP. rewrite PTree.gempty in EMP. inv EMP.
@@ -604,8 +610,8 @@ Proof.
         intros FIND2. rewrite PTree.gss in FIND2; inv FIND2.
         destruct st4, x. eapply transf_strong_return_spec in TR as (?&TR); eauto; [|lia].
         eapply strong_return_spec_bounds, H; simpl; [|lia]. extlia.
-    + destruct st4, x. specialize (transf_instr_protected_preserves _ _ _ _ _ _ _ _ _ _ _ _ _ TR) as ?PRES.
-      eapply strong_protected_instr_spec_bounds, strong_protected_instr_spec_preserves, strong_protected_instr_spec_set, IMP; simpl; auto.
+    + destruct st4, x. specialize (transf_instr_prot_preserves _ _ _ _ _ _ _ _ _ _ _ _ _ TR) as ?PRES.
+      eapply strong_prot_instr_spec_bounds, strong_prot_instr_spec_preserves, strong_prot_instr_spec_set, IMP; simpl; auto.
       * clear TR. inv I. inv INCR. extlia.
       * intros * ?LT. apply PRES0; auto.
         clear TR. inv I. inv INCR. extlia.

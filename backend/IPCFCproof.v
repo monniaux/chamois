@@ -4,7 +4,7 @@
 (*                                                            *)
 (*           Basile Pesin          VERIMAG, UGA               *)
 (*                                                            *)
-(*  Protectedright VERIMAG. All rights reserved.              *)
+(*  Copyright VERIMAG. All rights reserved.                   *)
 (*  This file is distributed under the terms of the INRIA     *)
 (*  Non-Commercial License Agreement.                         *)
 (*                                                            *)
@@ -20,10 +20,10 @@ Require Import CFC IPCFC IPCFCspec.
 
 Section match_def. (* Defmaps *)
 
-Definition is_transf_function_protected (p: RTL.program) id f f' : Prop :=
-  exists internals,
-    (forall id, internals!.id <> None -> exists f, In (id, Gfun (Internal f)) (prog_defs p))
-    /\ transf_function_protected internals id f = Errors.OK f'.
+Definition is_transf_function_prot (p: RTL.program) id f f' : Prop :=
+  exists prot,
+    (forall id, prot!.id = Some tt -> (protected p)!.id = Some tt)
+    /\ transf_function_prot prot id f = Errors.OK f'.
 
 Inductive match_def (p tp: RTL.program) (id: qualident) : Prop :=
 | match_def_none1 :
@@ -34,36 +34,42 @@ Inductive match_def (p tp: RTL.program) (id: qualident) : Prop :=
     (prog_defmap p)!.id = None ->
     harden_name id' = Errors.OK id ->
     (prog_defmap p)!.id' = Some (Gfun (Internal f)) ->
-    is_transf_function_protected p id' f f' ->
+    (protected p)!.id' = Some tt ->
+    is_transf_function_prot p id' f f' ->
     (prog_defmap tp)!.id = Some (Gfun (Internal f')) ->
     match_def p tp id
 | match_def_var : forall v,
     (prog_defmap p)!.id = Some (Gvar v) ->
     (prog_defmap tp)!.id = Some (Gvar v) ->
     match_def p tp id
-| match_def_external : forall ef,
-    (prog_defmap p)!.id = Some (Gfun (External ef)) ->
-    (prog_defmap tp)!.id = Some (Gfun (External ef)) ->
+| match_def_unprot: forall f,
+    (protected p)!.id = None ->
+    (prog_defmap p)!.id = Some (Gfun f) ->
+    (prog_defmap tp)!.id = Some (Gfun f) ->
     match_def p tp id
-| match_def_internal : forall id' f f1 f2,
+| match_def_prot: forall id' f f1 f2,
+    (protected p)!.id = Some tt ->
     harden_name id = Errors.OK id' ->
     (prog_defmap p)!.id = Some (Gfun (Internal f)) ->
-    transf_function_unprotected id f = Errors.OK f1 ->
+    transf_function_init_prot id f = Errors.OK f1 ->
     (prog_defmap tp)!.id = Some (Gfun (Internal f1)) ->
-    is_transf_function_protected p id f f2 ->
+    is_transf_function_prot p id f f2 ->
     (prog_defmap tp)!.id' = Some (Gfun (Internal f2)) ->
     match_def p tp id.
 End match_def.
 
+Global Hint Unfold is_transf_function_prot : ipcfc.
+
 Record match_prog (p tp: program) : Prop := {
     match_prog_main: tp.(prog_main) = p.(prog_main);
     match_prog_public: tp.(prog_public) = p.(prog_public);
+    match_prog_public_in: forall id, In id (prog_public p) -> In id (map fst (prog_defs p));
     match_prog_def: forall id, match_def p tp id;
     match_prog_wt: wt_program p;
     match_prog_norepet1: list_norepet (prog_defs_names p);
     match_prog_norepet2: list_norepet (prog_defs_names tp);
     match_prog_npref: forall id, In id (map fst (prog_defs p)) -> qualident_not_prefix id ipcfc_pre;
-    match_prog_npref_pub: forall id, In id (prog_public p) -> qualident_not_prefix id ipcfc_pre
+    (* match_prog_npref_pub: forall id, In id (prog_public p) -> qualident_not_prefix id ipcfc_pre *)
   }.
 
 Lemma transf_program_defs_norepet : forall prog tprog,
@@ -71,7 +77,7 @@ Lemma transf_program_defs_norepet : forall prog tprog,
     list_norepet (map fst (prog_defs tprog)).
 Proof.
   intros * TR.
-  unfold transf_program, transform_program in TR. Errors.monadInv1 TR. simpl in *.
+  unfold transf_program in TR. Errors.monadInv1 TR. simpl in *.
   clear EQ1.
   destruct x1. apply check_norepet_spec in EQ0.
   apply Errors.mmap_inversion in EQ. apply Errors.mmap_inversion in EQ3.
@@ -84,23 +90,23 @@ Proof.
   rewrite map_app. apply list_norepet_app. repeat split.
   - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; constructor; auto.
     + intros IN2. destruct a1, b1 as [[]]; simpl in *.
-      assert (q0 = q); [|clear H]; subst.
-      { destruct g as [[]|]; Errors.monadInv1 H; simpl in *; auto. }
+      assert (t0 = t); [|clear H]; subst.
+      { cases; Errors.monadInv1 H; simpl in *; auto. }
       repeat apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
       eapply list_forall2_in_right in EQ3; eauto. destruct EQ3 as ((?&?)&?&EQ).
-      assert (q0 = q); [|clear EQ]; subst.
-      { destruct g2 as [[]|]; Errors.monadInv1 EQ; simpl in *; auto. }
+      assert (t0 = t); [|clear EQ]; subst.
+      { cases; Errors.monadInv1 EQ; simpl in *; auto. }
       eapply H4, in_map_iff; do 2 esplit; eauto; auto.
   - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; [constructor|].
     destruct b1 as (?&[(?&?)|]); simpl; auto. constructor; auto.
     + intros IN2. destruct a1; simpl in *.
-      assert (harden_name q0 = Errors.OK q) as HARD1; [|clear H].
-      { destruct g0 as [[]|]; Errors.monadInv1 H; simpl in *; auto. }
+      assert (harden_name t = Errors.OK q) as HARD1; [|clear H].
+      { cases; Errors.monadInv1 H; simpl in *; auto. }
       apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
       apply map_filter_In in IN2 as ((?&?)&F&IN2); simpl in *; subst.
       eapply list_forall2_in_right in EQ3; eauto. destruct EQ3 as ((?&?)&?&EQ).
-      assert (harden_name q1 = Errors.OK q) as HARD2; [|clear EQ].
-      { destruct g2 as [[]|]; Errors.monadInv1 EQ; simpl in *; auto. }
+      assert (harden_name t0 = Errors.OK q) as HARD2; [|clear EQ].
+      { cases; Errors.monadInv1 EQ; simpl in *; auto. }
       eapply harden_name_inj in HARD1; eauto; subst.
       eapply H4, in_map_iff; do 2 esplit; eauto; auto.
   - intros ?? IN1 IN2 ?; subst.
@@ -109,13 +115,37 @@ Proof.
     apply map_filter_In in IN2 as ((?&?)&IN2&F); simpl in *; subst.
     eapply list_forall2_in_right in IN1; [|eauto]. destruct IN1 as ((?&?)&?&M1).
     eapply list_forall2_in_right in IN2; [|eauto]. destruct IN2 as ((?&?)&?&M2).
-    destruct g2 as [[|]|]; Errors.monadInv1 M2.
-    destruct g1 as [[|]|]; Errors.monadInv1 M1.
+    cases; Errors.monadInv1 M2; Errors.monadInv1 M1.
     + eapply harden_name_not_twice in EQ; eauto.
     + eapply Forall_forall, harden_name_qualident_prefix in NPREF; eauto.
       eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
     + eapply Forall_forall, harden_name_qualident_prefix in NPREF; eauto.
       eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
+    + eapply Forall_forall, harden_name_qualident_prefix in NPREF; eauto.
+      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
+Qed.
+
+Lemma protected_internal : forall prog id,
+    (protected prog)!.id = Some tt ->
+    exists f, In (id, Gfun (Internal f)) (prog_defs prog).
+Proof.
+  unfold protected.
+  intros * PROT.
+  apply QITree_Properties.in_of_list in PROT.
+  apply map_filter_In in PROT as ((?&?)&?&EQ).
+  cases; inv EQ; eauto.
+Qed.
+
+Corollary external_unprot : forall prog id e,
+    list_norepet (prog_defs_names prog) ->
+    In (id, Gfun (External e)) (prog_defs prog) ->
+    (protected prog)!.id = None.
+Proof.
+  intros * ND IN; simpl in *.
+  destruct ((protected prog)!.id) as [[]|] eqn:PROT; auto.
+  exfalso.
+  eapply protected_internal in PROT as (?&IN2).
+  eapply list_norepet_fst_In in IN; eauto. congruence.
 Qed.
 
 Lemma transf_program_match:
@@ -133,35 +163,42 @@ Proof.
   assert (list_norepet (prog_defs_names prog)) as ND1.
   { monadInv TR. destruct x1. apply check_norepet_spec in EQ0. auto. }
   assert (forall id,
-             (internals prog)!.id <> None ->
-             exists f, In (id, Gfun (Internal f)) (prog_defs prog)) as INTERNALS.
+             (protected prog)!.id <> None ->
+             exists f, In (id, Gfun (Internal f)) (prog_defs prog)) as PROTECTED.
   { monadInv TR.
     - intros * INTERN.
-      destruct ((internals prog)!.id) eqn:INTERN'; [|congruence]. unfold internals in INTERN'.
-      apply QITree_Properties.in_of_list, map_filter_In in INTERN' as ((?&[[|]|])&IN1&F); inv F; eauto.
-    (* - intros (?&IN). destruct ((internals prog)!.id) eqn:INTERN'; [congruence|exfalso]. unfold internals in INTERN'. *)
-    (*   apply QITree_Properties.not_in_of_list in INTERN'. *)
-    (*   apply INTERN', in_map_iff. eexists (_, _); simpl; split; eauto. *)
-    (*   apply map_filter_In. do 2 esplit; eauto. *)
+      destruct ((protected prog)!.id) eqn:INTERN'; [|congruence]. unfold protected in INTERN'.
+      apply QITree_Properties.in_of_list, map_filter_In in INTERN' as ((?&[[|]|])&IN1&F); try now inv F.
+      cases; inv F; eauto.
   }
 
   econstructor; eauto; monadInv TR; auto.
+  - (* publics are declared *)
+    intros * IN.
+    eapply Errors.mmap_inversion, list_forall2_in_left in EQ1 as (?&?&?EQ); eauto.
+    cases_eq; inv EQ1.
+    apply in_prog_defmap in EQ4. eapply in_map_iff; do 2 esplit; eauto; auto.
   - (* defs *)
     intros *. destruct ((QITree_Properties.of_list (prog_defs prog))!.id) as [[[]|]|] eqn:FIND1.
     all:try
           (apply QITree_Properties.in_of_list in FIND1 as IN2;
            eapply list_forall2_in_left in IN2; eauto;
            destruct IN2 as (?&(IN2&BIND)); try Errors.monadInv1 BIND).
-    + (* internal *)
-      eapply match_def_internal; eauto.
-      1,3:eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
+    destruct ((protected prog)!.id) as [[]|] eqn:PROT; Errors.monadInv1 BIND.
+    + (* protected *)
+      eapply match_def_prot; eauto with ipcfc.
+      1,2:eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
       * left. apply in_map_iff; do 2 esplit; eauto; auto.
       * right. apply map_filter_In; do 2 esplit; eauto; simpl; auto.
-      * do 2 esplit; eauto.
-    + (* external *)
-      eapply match_def_external; eauto.
+    + (* unprotected *)
+      eapply match_def_unprot; eauto.
       eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
       left. apply in_map_iff; do 2 esplit; eauto; auto.
+    + (* external *)
+      eapply match_def_unprot; eauto.
+      * eapply external_unprot; eauto using QITree_Properties.in_of_list.
+      * eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
+        left. apply in_map_iff; do 2 esplit; eauto; auto.
     + (* var *)
       eapply match_def_var; eauto.
       eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
@@ -174,23 +211,19 @@ Proof.
       apply in_app_iff in IN as [IN|IN].
       * apply in_map_iff in IN as ((?&?)&?&IN); simpl in *; subst.
         eapply list_forall2_in_right in IN; eauto.
-        destruct IN as ((?&[[|]|])&(IN1&BIND)); Errors.monadInv1 BIND; simpl in *.
+        destruct IN as ((?&?)&(IN1&BIND)); cases; Errors.monadInv1 BIND; simpl in *.
         all:contradict FIND1; apply in_map_iff; do 2 esplit; eauto; simpl; auto.
       * apply map_filter_In in IN as IN'. destruct IN' as (((?&?)&?)&F&?); simpl in *; subst.
         eapply list_forall2_in_right in F; eauto.
-        destruct F as ((?&[[|]|])&(IN1&BIND)); Errors.monadInv1 BIND; simpl in *.
-        eapply match_def_none2; eauto.
+        destruct F as ((?&?)&(IN1&BIND)); cases_eq; Errors.monadInv1 BIND; simpl in *.
+        destruct u.
+        eapply match_def_none2; eauto with ipcfc.
         1:apply QITree_Properties.not_in_of_list; auto.
-        1,3:apply QITree_Properties.of_list_norepet; eauto.
+        1,2:apply QITree_Properties.of_list_norepet; eauto.
         apply in_app_iff; eauto.
-        do 2 esplit; eauto.
   - destruct x2. apply type_program_correct; auto.
   - intros * IN.
     eapply Errors.mmap_inversion, list_forall2_in_left in EQ as (?&?&?); eauto.
-    destruct (qualident_eq_prefix _ _) eqn:QI; [congruence|].
-    now apply qualident_eq_not_prefix.
-  - intros * IN.
-    eapply Errors.mmap_inversion, list_forall2_in_left in EQ1 as (?&?&?); eauto.
     destruct (qualident_eq_prefix _ _) eqn:QI; [congruence|].
     now apply qualident_eq_not_prefix.
 Qed.
@@ -277,61 +310,61 @@ Proof.
   - exfalso. eapply harden_name_not_twice in HARD; eauto.
 Qed.
 
-Lemma transf_unprotected_sig:
+Lemma transf_init_prot_sig:
   forall id f f',
-    transf_function_unprotected id f = Errors.OK f' ->
+    transf_function_init_prot id f = Errors.OK f' ->
     fn_sig f' = fn_sig f.
 Proof.
   intros * TR.
-  unfold transf_function_unprotected in TR.
+  unfold transf_function_init_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND; inv TR. reflexivity.
 Qed.
 
-Lemma transf_protected_sig internals:
+Lemma transf_prot_sig protected:
   forall id f f',
-    transf_function_protected internals id f = Errors.OK f' ->
+    transf_function_prot protected id f = Errors.OK f' ->
     fn_sig f' = transf_sig (fn_sig f).
 Proof.
   intros * TR.
-  unfold transf_function_protected in TR.
+  unfold transf_function_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND; inv TR. reflexivity.
 Qed.
 
-Lemma transf_unprotected_params :
+Lemma transf_init_prot_params :
   forall id f f',
-    transf_function_unprotected id f = Errors.OK f' ->
+    transf_function_init_prot id f = Errors.OK f' ->
     fn_params f' = fn_params f.
 Proof.
   intros * TR.
-  unfold transf_function_unprotected in TR.
+  unfold transf_function_init_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND; inv TR. reflexivity.
 Qed.
 
-Lemma transf_protected_params internals:
+Lemma transf_prot_params protected:
   forall id f f',
-    transf_function_protected internals id f = Errors.OK f' ->
+    transf_function_prot protected id f = Errors.OK f' ->
     fn_params f' = (gsr f)::(rts f)::fn_params f.
 Proof.
   intros * TR.
-  unfold transf_function_protected in TR.
+  unfold transf_function_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND; inv TR. reflexivity.
 Qed.
 
-Fact transf_unprotected_stacksize : forall id f f',
-    transf_function_unprotected id f = Errors.OK f' ->
+Fact transf_init_prot_stacksize : forall id f f',
+    transf_function_init_prot id f = Errors.OK f' ->
     fn_stacksize f' = size_chunk Mint32.
 Proof.
   intros * TR.
-  unfold transf_function_unprotected in TR.
+  unfold transf_function_init_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND; inv TR. reflexivity.
 Qed.
 
-Fact transf_protected_stacksize internals : forall id f f',
-    transf_function_protected internals id f = Errors.OK f' ->
+Fact transf_prot_stacksize protected : forall id f f',
+    transf_function_prot protected id f = Errors.OK f' ->
     fn_stacksize f' = fn_stacksize f.
 Proof.
   intros * TR.
-  unfold transf_function_protected in TR.
+  unfold transf_function_prot in TR.
   destruct (bind _ _) as [[]|] eqn:BIND; inv TR. reflexivity.
 Qed.
 
@@ -365,16 +398,16 @@ Proof.
     rewrite H.
     destruct (Genv.find_symbol (Genv.globalenv tp) id); auto.
     destruct (in_dec _ _); auto.
-    exfalso. apply match_prog_npref_pub0 in i.
+    exfalso. apply match_prog_public_in0, match_prog_npref0 in i.
     eapply harden_name_qualident_prefix; eauto.
   - apply Genv.find_def_symbol in H as (?&SYMB1&DEF1).
     apply Genv.find_def_symbol in H0 as (?&SYMB2&DEF2).
     setoid_rewrite SYMB1. setoid_rewrite SYMB2. reflexivity.
-  - apply Genv.find_def_symbol in H as (?&SYMB1&DEF1).
-    apply Genv.find_def_symbol in H0 as (?&SYMB2&DEF2).
-    setoid_rewrite SYMB1. setoid_rewrite SYMB2. reflexivity.
   - apply Genv.find_def_symbol in H0 as (?&SYMB1&DEF1).
-    apply Genv.find_def_symbol in H2 as (?&SYMB2&DEF2).
+    apply Genv.find_def_symbol in H1 as (?&SYMB2&DEF2).
+    setoid_rewrite SYMB1. setoid_rewrite SYMB2. reflexivity.
+  - apply Genv.find_def_symbol in H1 as (?&SYMB1&DEF1).
+    apply Genv.find_def_symbol in H3 as (?&SYMB2&DEF2).
     setoid_rewrite SYMB1. setoid_rewrite SYMB2. reflexivity.
 Qed.
 
@@ -393,17 +426,19 @@ Proof.
   all:eapply Genv.find_symbol_exists, in_prog_defmap; eauto.
 Qed.
 
-Lemma find_funct_ptr_unprotected:
+Lemma find_funct_ptr_init_prot:
   forall id b f,
     Genv.find_symbol ge id = Some b ->
     Genv.find_funct_ptr ge b = Some f ->
   exists b',
     Genv.find_symbol tge id = Some b'
-    /\ match f with
-      | Internal f =>
-          exists f', transf_function_unprotected id f = Errors.OK f' /\
-                     Genv.find_funct_ptr tge b' = Some (Internal f')
-      | External f => Genv.find_funct_ptr tge b' = Some (External f)
+    /\ match (protected p)!.id with
+      | Some _ =>
+          exists f1 f2,
+          f = Internal f1
+          /\ transf_function_init_prot id f1 = Errors.OK f2
+          /\ Genv.find_funct_ptr tge b' = Some (Internal f2)
+      | None => Genv.find_funct_ptr tge b' = Some f
       end.
 Proof.
   intros * SYMB FUNC'.
@@ -412,7 +447,7 @@ Proof.
   assert ((prog_defmap p)!.id = Some (Gfun f)) as DEFMAP.
   { subst ge. apply Genv.find_def_symbol. eauto. }
   specialize (match_prog_def _ _ TRANSL id) as DM.
-  destruct f; inv DM; try congruence;
+  inv DM; try congruence; rewrite H;
     repeat
       match goal with
       | H1: ?x = Some _, H2: ?x = Some _ |- _ =>
@@ -421,22 +456,23 @@ Proof.
           apply Genv.find_def_symbol in H as (?&SYMB'&FUNC')
       end;
     subst tge; repeat esplit; eauto;
-    now setoid_rewrite FUNC'.
+    try now setoid_rewrite FUNC'.
 Qed.
 
-Lemma find_funct_ptr_protected :
+Lemma find_funct_ptr_prot :
   forall id b f,
     Genv.find_symbol ge id = Some b ->
     Genv.find_funct_ptr ge b = Some f ->
-    match f with
-    | Internal f =>
-        exists id' b' f',
-          harden_name id = Errors.OK id'
-          /\ is_transf_function_protected p id f f'
-          /\ Genv.find_symbol tge id' = Some b'
-          /\ Genv.find_funct_ptr tge b' = Some (Internal f')
-      | External f => True
-      end.
+    match (protected p)!.id with
+    | Some _ =>
+        exists id' b' f1 f2,
+        f = Internal f1
+        /\ harden_name id = Errors.OK id'
+        /\ is_transf_function_prot p id f1 f2
+        /\ Genv.find_symbol tge id' = Some b'
+        /\ Genv.find_funct_ptr tge b' = Some (Internal f2)
+    | None => True
+    end.
 Proof.
   intros * SYMB FUNC'. inversion TRANSL.
   unfold Genv.find_funct_ptr in *.
@@ -444,7 +480,7 @@ Proof.
   assert ((prog_defmap p)!.id = Some (Gfun f)) as DEFMAP.
   { subst ge. apply Genv.find_def_symbol. eauto. }
   specialize (match_prog_def _ _ TRANSL id) as DM.
-  destruct f; inv DM; try congruence;
+  inv DM; try congruence; rewrite H;
     repeat
       match goal with
       | H1: ?x = Some _, H2: ?x = Some _ |- _ =>
@@ -464,11 +500,13 @@ Inductive match_gdef id : globdef fundef unit -> globdef fundef unit -> Prop :=
 | match_gdef_var : forall v,
     match_gdef id (Gvar v) (Gvar v)
 | match_gdef_external : forall f,
-    match_gdef id (Gfun (External f)) (Gfun (External f))
-| match_gdef_internal : forall id' f f' fc' b,
+    (protected p)!.id = None ->
+    match_gdef id (Gfun f) (Gfun f)
+| match_gdef_prot : forall id' f f' fc' b,
+    (protected p)!.id = Some tt ->
     harden_name id = Errors.OK id' ->
-    transf_function_unprotected id f = Errors.OK f' ->
-    is_transf_function_protected p id f fc' ->
+    transf_function_init_prot id f = Errors.OK f' ->
+    is_transf_function_prot p id f fc' ->
     Genv.find_symbol tge id' = Some b ->
     Genv.find_def tge b = Some (Gfun (Internal fc')) ->
     match_gdef id (Gfun (Internal f)) (Gfun (Internal f')).
@@ -519,7 +557,7 @@ Proof.
     * destruct (Genv.find_symbol tge id) as [b'|] eqn:FS; auto.
       destruct (in_dec QualIdent.eq id (prog_public p)); simpl; auto.
       exfalso.
-      eapply match_prog_npref_pub in i; eauto.
+      eapply match_prog_public_in, match_prog_npref in i; eauto.
       apply Genv.find_symbol_inversion in FS.
       eapply match_prog_qualident_is_prefix; eauto.
       intros IN. apply in_map_iff in IN as ((?&?)&?&IN); subst; simpl in *.
@@ -577,20 +615,65 @@ Definition match_gsr gsr rs' m m' inj bgsr vgsr :=
   /\ (forall delta, Events.loc_out_of_reach inj m bgsr delta).
 
 (** match_stacks with latest call unprotected *)
-Inductive match_stacks_unprotected (m m': mem) (j: meminj):
+Inductive match_stacks_unprot (m m': mem) (j: meminj):
   list stackframe -> list stackframe -> block -> block -> Prop :=
 | match_stacks_unprot_nil: forall bound bound',
     (* initialization *)
     meminj_preserves_globals j ->
     Ple (Genv.genv_next ge) bound -> Ple (Genv.genv_next tge) bound' ->
-    match_stacks_unprotected m m' j [] [] bound bound'
-| match_stacks_unprot_cons:
+    match_stacks_unprot m m' j [] [] bound bound'
+| match_stacks_unprot_cons1:
+  (* unprotected -> unprotected *)
+  forall res f sp sp' pc rs rs' stk stk' bound bound'
+    (STACKS: match_stacks_unprot m m' j stk stk' sp sp')
+    (SPINJ: j sp = Some (sp', 0))
+    (REGINJ: match_regs f j rs rs')
+    (BELOW: Plt sp bound)
+    (TBELOW: Plt sp' bound'),
+    match_stacks_unprot m m' j
+      (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
+      (Stackframe res f (Vptr sp' Ptrofs.zero) pc rs' :: stk')
+      bound bound'
+| match_stacks_unprot_cons2:
   (* protected -> unprotected *)
   forall res id id' f f' sp sp' pc rs rs' stk stk' bound bound' bgsr vgsr vgsr'
     (REG_OK : (res <= max_reg_function f)%positive)
     (HARDEN: harden_name id = Errors.OK id')
-    (TR: is_transf_function_protected p id f f')
-    (STACKS: match_stacks_protected m m' j stk stk' sp sp' id' (sig_res (fn_sig f)) bgsr vgsr)
+    (TR: is_transf_function_prot p id f f')
+    (STACKS: match_stacks_prot m m' j stk stk' sp sp' id' (sig_res (fn_sig f)) bgsr vgsr)
+    (SPINJ: j sp = Some (sp', 0))
+    (REGINJ: match_regs f j rs rs')
+    (BELOW: Plt sp bound)
+    (TBELOW: Plt sp' bound')
+    (GSR: match_gsr (gsr f) rs' m m' j bgsr vgsr')
+    (GSRBELOW: Plt bgsr bound')
+    (GSRV: rs' # (gsrv f) = Vint vgsr')
+    (RTS: rs' # (rts f) = Vint (Int.xor vgsr vgsr')),
+    match_stacks_unprot m m' j
+      (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
+      (Stackframe res f' (Vptr sp' Ptrofs.zero) pc rs' :: stk')
+      bound bound'
+
+(** match_stacks with latest call unprotected *)
+with match_stacks_init_prot (m m': mem) (j: meminj):
+  list stackframe -> list stackframe -> block -> block -> Prop :=
+| match_stacks_init_prot_nil: forall bound bound',
+    (* initialization *)
+    meminj_preserves_globals j ->
+    Ple (Genv.genv_next ge) bound -> Ple (Genv.genv_next tge) bound' ->
+    match_stacks_init_prot m m' j [] [] bound bound'
+| match_stacks_unprot_init_prot:
+  (* unprotected -> init protected (may be via tailcall) *)
+  forall bound bound' stk stk'
+    (STACKS: match_stacks_unprot m m' j stk stk' bound bound'),
+    match_stacks_init_prot m m' j stk stk' bound bound'
+| match_stacks_init_prot_cons2:
+  (* protected -> init protected *)
+  forall res id id' f f' sp sp' pc rs rs' stk stk' bound bound' bgsr vgsr vgsr'
+    (REG_OK : (res <= max_reg_function f)%positive)
+    (HARDEN: harden_name id = Errors.OK id')
+    (TR: is_transf_function_prot p id f f')
+    (STACKS: match_stacks_prot m m' j stk stk' sp sp' id' (sig_res (fn_sig f)) bgsr vgsr)
     (SPINJ: j sp = Some(sp', 0))
     (REGINJ: match_regs f j rs rs')
     (BELOW: Plt sp bound)
@@ -599,21 +682,21 @@ Inductive match_stacks_unprotected (m m': mem) (j: meminj):
     (GSRBELOW: Plt bgsr bound')
     (GSRV: rs' # (gsrv f) = Vint vgsr')
     (RTS: rs' # (rts f) = Vint (Int.xor vgsr vgsr')),
-    match_stacks_unprotected m m' j (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
+    match_stacks_init_prot m m' j (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
       (Stackframe res f' (Vptr sp' Ptrofs.zero) pc rs' :: stk')
       bound bound'
 
 (** match_stacks with latest call protected *)
-with match_stacks_protected (m m': mem) (j: meminj):
+with match_stacks_prot (m m': mem) (j: meminj):
   list stackframe -> list stackframe -> block -> block -> qualident -> rettype -> block -> int -> Prop :=
 | match_stacks_prot_both:
   (* protected -> protected *)
   forall res id id' f f' sp sp' pc pc' rs rs' stk stk' bound bound' pcexit pcxor2 pccheck pcstore pcabort cid cid' rty bgsr vgsr vgsr'
     (REG_OK : (res <= max_reg_function f)%positive)
     (HARDEN1: harden_name cid = Errors.OK cid')
-    (TR: is_transf_function_protected p cid f f')
+    (TR: is_transf_function_prot p cid f f')
     (HARDEN2: harden_name id = Errors.OK id')
-    (STACKS: match_stacks_protected m m' j stk stk' sp sp' cid' (sig_res (fn_sig f)) bgsr vgsr')
+    (STACKS: match_stacks_prot m m' j stk stk' sp sp' cid' (sig_res (fn_sig f)) bgsr vgsr')
     (SPINJ: j sp = Some(sp', 0))
     (REGINJ: match_regs f j rs rs')
     (BELOW: Plt sp bound)
@@ -627,7 +710,7 @@ with match_stacks_protected (m m': mem) (j: meminj):
     (XOR2: (fn_code f') ! pcxor2 = Some (mk_xor [tmp1 f; tmp2 f] (tmp1 f) pccheck))
     (CHECK: (fn_code f') ! pccheck = Some (mk_cond [tmp1 f; gsrv f] pcabort pcstore (Some false)))
     (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pc)),
-    match_stacks_protected m m' j (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
+    match_stacks_prot m m' j (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
       (Stackframe res f' (Vptr sp' Ptrofs.zero) pc' rs' :: stk')
       bound bound' id' rty bgsr vgsr
 (* unprotected -> protected *)
@@ -635,8 +718,8 @@ with match_stacks_protected (m m': mem) (j: meminj):
   forall id id' f f' pc' rs' sp' stk stk' bound bound' pcexit pcxor2 pccheck pcstore pcret pcabort bgsr vgsr
     (* (REG_OK : (res <= max_reg_function f)%positive) *)
     (HARDEN: harden_name id = Errors.OK id')
-    (TR: transf_function_unprotected id f = Errors.OK f')
-    (STACKS: match_stacks_unprotected m m' j stk stk' bound sp')
+    (TR: transf_function_init_prot id f = Errors.OK f')
+    (STACKS: match_stacks_init_prot m m' j stk stk' bound sp')
     (TBELOW: Plt sp' bound')
     (SPPERM: Mem.range_perm m' sp' 0 (fn_stacksize f') Cur Freeable)
     (SPOUT: forall off, 0 <= off < size_chunk Mint32 -> Events.loc_out_of_reach j m sp' off)
@@ -650,21 +733,35 @@ with match_stacks_protected (m m': mem) (j: meminj):
     (CHECK: (fn_code f') ! pccheck = Some (mk_cond [rts f; gsrv f] pcabort pcstore (Some false)))
     (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pcret))
     (RET: (fn_code f') ! pcret = Some (Ireturn (match sig_res (fn_sig f) with Tvoid => None | _ => Some (tmp2 f) end))),
-    match_stacks_protected m m' j stk
+    match_stacks_prot m m' j stk
       (Stackframe (tmp2 f) f' (Vptr sp' Ptrofs.zero) pc' rs' :: stk')
       bound bound' id' (sig_res (fn_sig f)) bgsr vgsr.
 
-Scheme match_stacks_ind2 := Induction for match_stacks_protected Sort Prop
-with  match_stacks_unprotected_ind2 := Induction for match_stacks_unprotected Sort Prop.
-Combined Scheme match_stacks_all_ind from match_stacks_ind2, match_stacks_unprotected_ind2.
+Scheme match_stacks_unprot_ind2 := Induction for match_stacks_unprot Sort Prop
+    with match_stacks_init_prot_ind2 := Induction for match_stacks_init_prot Sort Prop
+    with match_stacks_prot_ind2 := Induction for match_stacks_prot Sort Prop.
+Combined Scheme match_stacks_all_ind from
+  match_stacks_unprot_ind2, match_stacks_init_prot_ind2, match_stacks_prot_ind2.
 
 Inductive match_states: RTL.state -> RTL.state -> Prop :=
-| match_states_protected:
+| match_states_unprot:
+  (* inside an unchanged function *)
+  forall stk stk' f sp sp' pc rs rs' m m' j
+    (STACKS: match_stacks_unprot m m' j stk stk' sp sp')
+    (SPINJ: j sp = Some(sp', 0))
+    (BELOW: Plt sp (Mem.nextblock m))
+    (TBELOW: Plt sp' (Mem.nextblock m'))
+    (REGS: match_regs f j rs rs')
+    (MEMINJ: Mem.inject j m m'),
+    match_states
+      (State stk f (Vptr sp Ptrofs.zero) pc rs m)
+      (State stk' f (Vptr sp' Ptrofs.zero) pc rs' m')
+| match_states_prot:
   (* inside a protected function *)
   forall stk stk' id id' f f' sp sp' pc rs rs' m m' j bgsr vgsr vgsr'
-    (STACKS: match_stacks_protected m m' j stk stk' sp sp' id' (sig_res (fn_sig f)) bgsr vgsr')
+    (STACKS: match_stacks_prot m m' j stk stk' sp sp' id' (sig_res (fn_sig f)) bgsr vgsr')
     (HARDEN: harden_name id = Errors.OK id')
-    (TR: is_transf_function_protected p id f f')
+    (TR: is_transf_function_prot p id f f')
     (SPINJ: j sp = Some(sp', 0))
     (BELOW: Plt sp (Mem.nextblock m))
     (TBELOW: Plt sp' (Mem.nextblock m'))
@@ -676,58 +773,65 @@ Inductive match_states: RTL.state -> RTL.state -> Prop :=
     (RTS: rs' # (rts f) = Vint (Int.xor vgsr' vgsr)),
     match_states (State stk f (Vptr sp Ptrofs.zero) pc rs m)
       (State stk' f' (Vptr sp' Ptrofs.zero) pc rs' m')
-| match_callstates_unprotected:
+| match_callstates_unprot:
   (* calling an unprotected function *)
+  forall stk stk' f args args' m m' j
+    (STACKS: match_stacks_unprot m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
+    (AINJ: Val.inject_list j args args')
+    (MEMINJ: Mem.inject j m m'),
+    match_states (Callstate stk f args m) (Callstate stk' f args' m')
+| match_callstates_init_prot:
+  (* calling an init function *)
   forall id id' f f' fc' stk stk' args args' m m' j
-    (STACKS: match_stacks_unprotected m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
+    (STACKS: match_stacks_init_prot m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
     (HARD: harden_name id = Errors.OK id')
-    (TR: transf_function_unprotected id f = Errors.OK f')
+    (TR: transf_function_init_prot id f = Errors.OK f')
     (FIND: forall rs, find_function tge (inr id) rs = Some (Internal f'))
-    (TR': is_transf_function_protected p id f fc')
+    (TR': is_transf_function_prot p id f fc')
     (FIND': forall rs, find_function tge (inr id') rs = Some (Internal fc'))
     (AINJ: Val.inject_list j args args')
     (MEMINJ: Mem.inject j m m'),
     match_states (Callstate stk (Internal f) args m)
       (Callstate stk' (Internal f') args' m')
-| match_callstates_protected:
+| match_callstates_prot:
   (* calling a protected function *)
   forall id id' f f' stk stk' args rs' arg1 arg2 args' m m' j bgsr vgsr
-    (STACKS: match_stacks_protected m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m') id' (sig_res (fn_sig f)) bgsr vgsr)
+    (STACKS: match_stacks_prot m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m') id' (sig_res (fn_sig f)) bgsr vgsr)
     (HARD: harden_name id = Errors.OK id')
-    (TR: is_transf_function_protected p id f f')
+    (TR: is_transf_function_prot p id f f')
     (AINJ: Val.inject_list j args rs' ## args')
     (MEMINJ: Mem.inject j m m')
     (GSR: match_gsr arg1 rs' m m' j bgsr vgsr)
     (ARG2: rs' # arg2 = Vint (Int.xor vgsr (hash_entry_sig id'))),
     match_states (Callstate stk (Internal f) args m)
       (Callstate stk' (Internal f') rs' ## (arg1 :: arg2 :: args') m')
-| match_callstates_external:
-  (* calling an external function (always from a protected function) *)
-  forall stk stk' f args args' m m' j
-    (STACKS: match_stacks_unprotected m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
-    (AINJ: Val.inject_list j args args')
+| match_return_unprot:
+  (* returning to unprotected function *)
+  forall stk stk' v v' m m' j
+    (STACKS: match_stacks_unprot m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
+    (VINJ: Val.inject j v v')
     (MEMINJ: Mem.inject j m m'),
-    match_states (Callstate stk (External f) args m)
-      (Callstate stk' (External f) args' m')
-| match_return_protected:
-  forall stk stk' v v' m m' j cid bgsr vgsr retty
-    (STACKS: match_stacks_protected m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m') cid retty bgsr vgsr)
+    match_states (Returnstate stk v m) (Returnstate stk' v' m')
+| match_return_init_prot:
+  (* returning to init function *)
+  forall stk stk' v v' m m' j
+    (STACKS: match_stacks_init_prot m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
+    (VINJ: Val.inject j v v')
+    (MEMINJ: Mem.inject j m m'),
+    match_states (Returnstate stk v m) (Returnstate stk' v' m')
+| match_return_prot:
+  (* returning to protected function *)
+  forall stk stk' v v' m m' j cid bgsr vgsr rty
+    (STACKS: match_stacks_prot m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m') cid rty bgsr vgsr)
     (STKNNIL: stk <> [])
-    (WTV: retty = Tvoid -> v = Vundef)
+    (WTV: rty = Tvoid -> v = Vundef)
     (VINJ: Val.inject j v v')
     (MEMINJ: Mem.inject j m m')
     (GSRPERM: Mem.valid_access m' Mint32 bgsr 0 Writable)
     (GSRL: Mem.load Mint32 m' bgsr 0 = Some (Vint (Int.xor (hash_exit_sig cid) vgsr)))
     (GSROUT: forall delta, Events.loc_out_of_reach j m bgsr delta),
     match_states (Returnstate stk v m)
-      (Returnstate stk' v' m')
-| match_return_unprotected:
-  forall stk stk' v v' m m' j
-    (STACKS: match_stacks_unprotected m m' j stk stk' (Mem.nextblock m) (Mem.nextblock m'))
-    (VINJ: Val.inject j v v')
-    (MEMINJ: Mem.inject j m m'),
-    match_states (Returnstate stk v m) (Returnstate stk' v' m').
-
+      (Returnstate stk' v' m').
 
 (** Properties *)
 
@@ -813,9 +917,9 @@ Qed.
 
 Lemma match_gsr_mem :
   forall f rs m1 m1' m2 m2' j bgsr vgsr,
-    (forall ofs, Mem.load Mint32 m2' bgsr ofs = Mem.load Mint32 m1' bgsr ofs) ->
-    (forall b delta off kind perm, j b = Some (bgsr, delta) -> Mem.perm m2 b off kind perm -> Mem.perm m1 b off kind perm) ->
-    (forall size kind perm, (forall off, Events.loc_out_of_reach j m1 bgsr off) -> Mem.perm m1' bgsr size kind perm -> Mem.perm m2' bgsr size kind perm) ->
+    (Mem.load Mint32 m2' bgsr 0 = Mem.load Mint32 m1' bgsr 0) ->
+    (forall b delta ofs kind perm, j b = Some (bgsr, delta) -> Mem.perm m2 b ofs kind perm -> Mem.perm m1 b ofs kind perm) ->
+    (forall ofs kind perm, 0 <= ofs < size_chunk Mint32 -> Events.loc_out_of_reach j m1 bgsr ofs -> Mem.perm m1' bgsr ofs kind perm -> Mem.perm m2' bgsr ofs kind perm) ->
     match_gsr f rs m1 m1' j bgsr vgsr ->
     match_gsr f rs m2 m2' j bgsr vgsr.
 Proof.
@@ -880,15 +984,19 @@ Proof.
 Qed.
 
 Lemma match_stacks_preserves_globals:
-  forall m m' j s ts bound tbound cid retty bgsr vgsr,
-  match_stacks_protected m m' j s ts bound tbound retty cid bgsr vgsr \/ match_stacks_unprotected m m' j s ts bound tbound (* cid bgsr vgsr *) ->
-  meminj_preserves_globals j.
+  forall m m' j s ts bound tbound,
+    match_stacks_unprot m m' j s ts bound tbound
+    \/ match_stacks_init_prot m m' j s ts bound tbound
+    \/ (exists cid rty bgsr vgsr, match_stacks_prot m m' j s ts bound tbound rty cid bgsr vgsr) ->
+    meminj_preserves_globals j.
 Proof.
   intros ???.
-  assert ((forall s ts bound tbound cid retty bgsr vgsr (m:match_stacks_protected m m' j s ts bound tbound cid retty bgsr vgsr), meminj_preserves_globals j)
-          /\ (forall s ts bound tbound (* cid bgsr vgsr *) (m: match_stacks_unprotected m m' j s ts bound tbound (* cid bgsr vgsr *)), meminj_preserves_globals j)).
-  2:{ destruct H. intros * [|]; eauto. }
-  eapply match_stacks_all_ind with (P:=fun _ _ _ _ _ _ _ _ _ => meminj_preserves_globals j); auto.
+  assert
+    ((forall s ts bound tbound (m: match_stacks_unprot m m' j s ts bound tbound), meminj_preserves_globals j)
+      /\ (forall s ts bound tbound (m: match_stacks_init_prot m m' j s ts bound tbound), meminj_preserves_globals j)
+      /\ (forall s ts bound tbound cid rty bgsr vgsr (m:match_stacks_prot m m' j s ts bound tbound cid rty bgsr vgsr), meminj_preserves_globals j)).
+  2:{ destruct H as (?&?&?). intros * [|[|(?&?&?&?&?)]]; eauto. }
+  eapply match_stacks_all_ind; auto.
 Qed.
 
 Ltac extlia := unfold Mem.valid_block, tmp2, tmp1, rts, gsrv, gsr in *; Coqlib.extlia.
@@ -896,37 +1004,32 @@ Ltac extlia := unfold Mem.valid_block, tmp2, tmp1, rts, gsrv, gsr in *; Coqlib.e
 Lemma match_stacks_incr:
   forall m m' j j',
     inject_incr j j' ->
-    forall s ts bound tbound cid retty bgsr vgsr,
+    forall s ts bound tbound,
       (forall b1 b2 delta,
           j b1 = None -> j' b1 = Some(b2, delta) -> Ple bound b1 /\ Ple tbound b2) ->
-      (match_stacks_protected m m' j s ts bound tbound cid retty bgsr vgsr -> match_stacks_protected m m' j' s ts bound tbound cid retty bgsr vgsr)
-      /\ (match_stacks_unprotected m m' j s ts bound tbound (* cid bgsr vgsr *) -> match_stacks_unprotected m m' j' s ts bound tbound (* cid bgsr vgsr *)).
+      (match_stacks_unprot m m' j s ts bound tbound -> match_stacks_unprot m m' j' s ts bound tbound)
+      /\ (match_stacks_init_prot m m' j s ts bound tbound -> match_stacks_init_prot m m' j' s ts bound tbound)
+      /\ (forall cid rty bgsr vgsr, match_stacks_prot m m' j s ts bound tbound cid rty bgsr vgsr -> match_stacks_prot m m' j' s ts bound tbound cid rty bgsr vgsr).
 Proof.
   intros * INCR SEP.
-  assert ((forall s ts bound tbound cid retty bgsr vgsr,
-              match_stacks_protected m m' j s ts bound tbound cid retty bgsr vgsr ->
-              (forall b1 b2 delta,
-                  j b1 = None -> j' b1 = Some(b2, delta) -> Ple bound b1 /\ Ple tbound b2) ->
-              match_stacks_protected m m' j' s ts bound tbound cid retty bgsr vgsr)
-          /\ (forall s ts bound tbound,
-                match_stacks_unprotected m m' j s ts bound tbound ->
-                (forall b1 b2 delta,
-                    j b1 = None -> j' b1 = Some(b2, delta) -> Ple bound b1 /\ Ple tbound b2) ->
-                match_stacks_unprotected m m' j' s ts bound tbound)).
-  2:{ destruct H. intros; split; auto. }
-  eapply match_stacks_all_ind with (P:=fun _ _ _ _ _ _ => _).
-  - intros * REGOK HARD1 TR HARD2 MATCH IND LT ???????????? JIMPL.
-    econstructor. 1,3:eauto. all:eauto using match_regs_incr.
-    + eapply IND; intros.
-      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
-  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ??????? JIMPL.
-    econstructor; eauto.
-    + eapply IND; intros.
-      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
-    + intros ? ?LT ?? J PERM. destruct (j b0) as [(?&?)|] eqn:J'.
-      * apply INCR in J' as J''. rewrite J in J''; inv J''.
-        eapply SPOUT; eauto.
-      * edestruct JIMPL; eauto. extlia.
+  assert (
+      (forall s ts bound tbound,
+          match_stacks_unprot m m' j s ts bound tbound ->
+          (forall b1 b2 delta,
+              j b1 = None -> j' b1 = Some(b2, delta) -> Ple bound b1 /\ Ple tbound b2) ->
+          match_stacks_unprot m m' j' s ts bound tbound)
+      /\ (forall s ts bound tbound,
+            match_stacks_init_prot m m' j s ts bound tbound ->
+            (forall b1 b2 delta,
+                j b1 = None -> j' b1 = Some(b2, delta) -> Ple bound b1 /\ Ple tbound b2) ->
+            match_stacks_init_prot m m' j' s ts bound tbound)
+      /\ (forall s ts bound tbound cid rty bgsr vgsr,
+            match_stacks_prot m m' j s ts bound tbound cid rty bgsr vgsr ->
+            (forall b1 b2 delta,
+                j b1 = None -> j' b1 = Some(b2, delta) -> Ple bound b1 /\ Ple tbound b2) ->
+            match_stacks_prot m m' j' s ts bound tbound cid rty bgsr vgsr)).
+  2:{ destruct H as (?&?&?). intros; auto. }
+  eapply match_stacks_all_ind.
   - intros * GLOBALS LE1 LE2 IND.
     constructor; auto.
     assert (SAME: forall b b' delta, Plt b (Genv.genv_next ge) \/ Plt b' (Genv.genv_next tge) ->
@@ -944,112 +1047,190 @@ Proof.
       left. eapply Genv.genv_defs_range; eauto.
     + eapply defs_rev_inject; eauto. apply SAME; auto.
       right. eapply Genv.genv_defs_range; eauto.
-  - intros * REG HARDEN TR MATCH IND SP REGS LT1 LT2 ???? JIMPL.
-    econstructor; eauto using match_regs_incr.
-    + eapply IND; eauto. intros. edestruct JIMPL; eauto.
-      split; eauto using Plt_Ple, Plt_Ple_trans.
+  - intros * ? IND ???? JIMPL.
+    econstructor; eauto 8 using match_regs_incr.
+    + eapply IND; intros.
+      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
+  - intros * ???? IND ???????? JIMPL.
+    econstructor; eauto 8 using match_regs_incr.
+    + eapply IND; intros.
+      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
     + eapply match_gsr_incr'; eauto.
       intros * J J'. eapply JIMPL in J' as (?&?); eauto.
       extlia.
+  - intros * GLOBALS LE1 LE2 IND.
+    constructor; auto.
+    assert (SAME: forall b b' delta, Plt b (Genv.genv_next ge) \/ Plt b' (Genv.genv_next tge) ->
+                                j' b = Some(b', delta) -> j b = Some(b', delta)).
+    { intros * LT J'. destruct (j b) as [[b1 delta1] | ] eqn: J.
+      - apply INCR in J. congruence.
+      - exploit IND; eauto. intros (?&?); extlia.
+    }
+    constructor; intros.
+    + exploit symbols_inject_1; eauto. apply SAME; auto.
+      left. eapply Genv.genv_symb_range; eauto.
+    + exploit symbols_inject_2; eauto. intros (b' & A & B).
+      exists b'; auto.
+    + eapply defs_inject; eauto. apply SAME; auto.
+      left. eapply Genv.genv_defs_range; eauto.
+    + eapply defs_rev_inject; eauto. apply SAME; auto.
+      right. eapply Genv.genv_defs_range; eauto.
+  - intros. econstructor; eauto.
+  - intros * ???? IND ???????? JIMPL.
+    eapply match_stacks_init_prot_cons2; eauto 8 using match_regs_incr.
+    + eapply IND; intros.
+      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
+    + eapply match_gsr_incr'; eauto.
+      intros * J J'. eapply JIMPL in J' as (?&?); eauto.
+      extlia.
+  - intros * ????? IND ????????????? JIMPL.
+    eapply match_stacks_prot_both with (cid:=cid); eauto 8 using match_regs_incr.
+    + eapply IND; intros.
+      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
+  - intros * ??? IND ????????????? JIMPL.
+    eapply match_stacks_prot_right; eauto 8 using match_regs_incr.
+    + eapply IND; intros.
+      edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
+    + intros ? ?LT ?? J PERM. destruct (j b0) as [(?&?)|] eqn:J'.
+      * apply INCR in J' as J''. rewrite J in J''; inv J''.
+        eapply SPOUT; eauto.
+      * edestruct JIMPL; eauto. extlia.
 Qed.
 
 Lemma match_stacks_bound:
-  forall m m' j s ts bound tbound bound' tbound' cid retty bgsr vgsr,
+  forall m m' j s ts bound tbound bound' tbound',
   Ple bound bound' -> Ple tbound tbound' ->
-  (match_stacks_protected m m' j s ts bound tbound cid retty bgsr vgsr -> match_stacks_protected m m' j s ts bound' tbound' cid retty bgsr vgsr)
-  /\ (match_stacks_unprotected m m' j s ts bound tbound -> match_stacks_unprotected m m' j s ts bound' tbound' (* cid retty bgsr vgsr *)).
+  (match_stacks_unprot m m' j s ts bound tbound -> match_stacks_unprot m m' j s ts bound' tbound')
+  /\ (match_stacks_init_prot m m' j s ts bound tbound -> match_stacks_init_prot m m' j s ts bound' tbound')
+  /\ (forall cid rty bgsr vgsr, match_stacks_prot m m' j s ts bound tbound cid rty bgsr vgsr -> match_stacks_prot m m' j s ts bound' tbound' cid rty bgsr vgsr).
 Proof.
   intros ???.
-  assert ((forall s ts bound tbound cid retty bgsr vgsr,
-              match_stacks_protected m m' j s ts bound tbound cid retty bgsr vgsr ->
+  assert (
+      (forall s ts bound tbound,
+          match_stacks_unprot m m' j s ts bound tbound ->
+          forall bound' tbound', Ple bound bound' -> Ple tbound tbound' ->
+                            match_stacks_unprot m m' j s ts bound' tbound')
+      /\ (forall s ts bound tbound,
+            match_stacks_init_prot m m' j s ts bound tbound ->
+            forall bound' tbound', Ple bound bound' -> Ple tbound tbound' ->
+                              match_stacks_init_prot m m' j s ts bound' tbound')
+      /\ (forall s ts bound tbound cid rty bgsr vgsr,
+              match_stacks_prot m m' j s ts bound tbound cid rty bgsr vgsr ->
               forall bound' tbound', Ple bound bound' -> Ple tbound tbound' ->
-                                match_stacks_protected m m' j s ts bound' tbound' cid retty bgsr vgsr)
-          /\ (forall s ts bound tbound,
-              match_stacks_unprotected m m' j s ts bound tbound ->
-              forall bound' tbound', Ple bound bound' -> Ple tbound tbound' ->
-                                match_stacks_unprotected m m' j s ts bound' tbound')).
-  2:{ destruct H. intros; split; eauto. }
-  eapply match_stacks_all_ind with (P:=fun s ts bound tbound _ _ _ _ _ => forall bound tbound', _).
-  - intros * HARD1 TR HARD2 MATCH IND LT ????????????? * LE1 LE2.
-    econstructor. 1,3:eauto. all:eauto using Ple_refl, Plt_Ple_trans.
-  - intros. econstructor; eauto using Ple_refl, Plt_Ple_trans.
-  - intros. econstructor; eauto using Ple_trans.
-  - intros.
-    econstructor; eauto using Plt_Ple_trans.
+                                match_stacks_prot m m' j s ts bound' tbound' cid rty bgsr vgsr)).
+  2:{ destruct H as (?&?&?). intros * ??. repeat (esplit; eauto). }
+  eapply match_stacks_all_ind.
+  - intros * GLOBALS LE1 LE2 * ??.
+    constructor; auto; extlia.
+  - intros * ? IND ???? * ??.
+    econstructor; eauto 8 using Plt_Ple_trans.
+  - intros * ???? IND ???????? * ??.
+    econstructor; eauto 8 using Plt_Ple_trans.
+  - intros * GLOBALS LE1 LE2 * ??.
+    constructor; auto; extlia.
+  - intros. econstructor; eauto.
+  - intros * ???? IND ???????? * ??.
+    eapply match_stacks_init_prot_cons2; eauto 8 using Plt_Ple_trans.
+  - intros * ????? IND ????????????? * ??.
+    eapply match_stacks_prot_both with (cid:=cid); eauto 8 using Plt_Ple_trans.
+  - intros * ??? IND ????????????? * ??.
+    eapply match_stacks_prot_right; eauto 8 using Ple_refl, Plt_Ple_trans.
 Qed.
+
+Definition match_perm_1 (j: meminj) m1 m2 bound' :=
+  (forall b size kind perm, (forall b' delta, j b = Some (b', delta) -> Plt b' bound') -> Mem.perm m2 b size kind perm -> Mem.perm m1 b size kind perm).
+
+Definition match_perm_2 (j: meminj) m1 m1' m2' bound' :=
+  (forall b' ofs kind perm, Plt b' bound' -> Events.loc_out_of_reach j m1 b' ofs -> Mem.perm m1' b' ofs kind perm -> Mem.perm m2' b' ofs kind perm).
+
+Hint Unfold match_perm_1 match_perm_2 : ipcfc.
 
 Lemma match_stacks_mem:
   forall m1 m2 m1' m2' j,
-    (forall s ts bound tbound cid retty bgsr vgsr,
-        match_stacks_protected m1 m1' j s ts bound tbound cid retty bgsr vgsr ->
-        (forall sp size kind perm, (forall sp' delta, j sp = Some (sp', delta) -> Plt sp' tbound) -> Mem.perm m2 sp size kind perm -> Mem.perm m1 sp size kind perm) ->
-        (forall sp' ofs kind perm, Plt sp' tbound -> (Events.loc_out_of_reach j m1 sp' ofs) -> Mem.perm m1' sp' ofs kind perm -> Mem.perm m2' sp' ofs kind perm) ->
-        (forall b' ofs, Plt b' bgsr -> Plt b' tbound -> (forall ofs, Events.loc_out_of_reach j m1 b' ofs) -> Mem.load Mint32 m2' b' ofs = Mem.load Mint32 m1' b' ofs) ->
-        match_stacks_protected m2 m2' j s ts bound tbound cid retty bgsr vgsr)
+     (forall s ts bound tbound,
+          match_stacks_unprot m1 m1' j s ts bound tbound ->
+          match_perm_1 j m1 m2 tbound ->
+          match_perm_2 j m1 m1' m2' tbound ->
+          (forall b', Plt b' tbound -> (forall ofs, Events.loc_out_of_reach j m1 b' ofs) -> Mem.load Mint32 m2' b' 0 = Mem.load Mint32 m1' b' 0) ->
+          match_stacks_unprot m2 m2' j s ts bound tbound)
     /\ (forall s ts bound tbound,
-          match_stacks_unprotected m1 m1' j s ts bound tbound ->
-          (forall sp size kind perm, (forall sp' delta, j sp = Some (sp', delta) -> Plt sp' tbound) -> Mem.perm m2 sp size kind perm -> Mem.perm m1 sp size kind perm) ->
-          (forall sp' ofs kind perm, Plt sp' tbound -> (Events.loc_out_of_reach j m1 sp' ofs) -> Mem.perm m1' sp' ofs kind perm -> Mem.perm m2' sp' ofs kind perm) ->
-          (forall b' ofs, Plt b' tbound -> (forall ofs, Events.loc_out_of_reach j m1 b' ofs) -> Mem.load Mint32 m2' b' ofs = Mem.load Mint32 m1' b' ofs) ->
-          match_stacks_unprotected m2 m2' j s ts bound tbound).
+          match_stacks_init_prot m1 m1' j s ts bound tbound ->
+          match_perm_1 j m1 m2 tbound ->
+          match_perm_2 j m1 m1' m2' tbound ->
+          (forall b', Plt b' tbound -> (forall ofs, Events.loc_out_of_reach j m1 b' ofs) -> Mem.load Mint32 m2' b' 0 = Mem.load Mint32 m1' b' 0) ->
+          match_stacks_init_prot m2 m2' j s ts bound tbound)
+    /\ (forall s ts bound tbound cid rty bgsr vgsr,
+          match_stacks_prot m1 m1' j s ts bound tbound cid rty bgsr vgsr ->
+          match_perm_1 j m1 m2 tbound ->
+          match_perm_2 j m1 m1' m2' tbound ->
+          (forall b', Plt b' bgsr -> Plt b' tbound -> (forall ofs, Events.loc_out_of_reach j m1 b' ofs) -> Mem.load Mint32 m2' b' 0 = Mem.load Mint32 m1' b' 0) ->
+          match_stacks_prot m2 m2' j s ts bound tbound cid rty bgsr vgsr).
 Proof.
   intros ?????.
-  eapply match_stacks_all_ind with (P:=fun s ts bound tbound _ _ _ => _).
-  - intros * REGOK HARD1 TR HARD2 MATCH IND LT ??????????? NEXT PERM1 PERM2 LOAD.
-    econstructor. 1,3:eauto. all:eauto 9 using Plt_trans.
-  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ??????? PERM1 PERM2 LOAD.
-    econstructor; eauto.
-    + eapply IND; eauto using Plt_trans.
-      intros. eapply LOAD; eauto; extlia.
-    + intros ? OFF. eapply PERM2; eauto.
-      erewrite transf_unprotected_stacksize in OFF; eauto.
-    + intros ? ?LT ?? J PERM. eapply SPOUT; eauto.
-      eapply PERM1; eauto. intros * J'. rewrite J' in J. now inv J.
-  - intros.
-    constructor; eauto.
+  eapply match_stacks_all_ind.
+  - intros. constructor; eauto.
+  - intros. econstructor; eauto 11 using Plt_trans with ipcfc.
   - intros * ????????????? PERM1 PERM2 LOAD.
-    econstructor; eauto 9 using Plt_trans.
+    econstructor; eauto 11 using Plt_trans with ipcfc.
+    eapply match_gsr_mem in GSR; eauto with ipcfc.
+    + intros. destruct GSR as (?&?&?&?). eapply LOAD; eauto.
+    + intros * J. eapply PERM1; eauto.
+      intros * J'. rewrite J in J'; inv J'. auto.
+  - intros. econstructor; eauto.
+  - intros. econstructor; eauto 9 using Plt_trans.
+  - intros * ????????????? PERM1 PERM2 LOAD.
+    eapply match_stacks_init_prot_cons2; eauto 11 using Plt_trans with ipcfc.
     eapply match_gsr_mem in GSR; eauto.
     + intros. destruct GSR as (?&?&?&?). eapply LOAD; eauto.
     + intros * J. eapply PERM1; eauto.
       intros * J'. rewrite J in J'; inv J'. auto.
+  - intros * REGOK HARD1 TR HARD2 MATCH IND LT ??????????? NEXT PERM1 PERM2 LOAD.
+    econstructor. 1,3:eauto. all:eauto 11 using Plt_trans with ipcfc.
+  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ??????? PERM1 PERM2 LOAD.
+    econstructor; eauto.
+    + eapply IND; eauto using Plt_trans with ipcfc.
+      intros. eapply LOAD; eauto; extlia.
+    + intros ? OFF.
+      erewrite transf_init_prot_stacksize in *; eauto.
+    + intros ? ?LT ?? J PERM. eapply SPOUT; eauto.
+      eapply PERM1; eauto. intros * J'. rewrite J' in J. now inv J.
 Qed.
 
 Lemma match_stacks_mem_external_call:
-  forall ef vargs t vres m1 m2 m1' m2' j s ts bound tbound cid retty bgsr vgsr,
+  forall ef vargs t vres m1 m2 m1' m2' j s ts bound tbound,
     Mem.inject j m1 m1' ->
     Events.external_call ef ge vargs m1 t vres m2 ->
     Mem.unchanged_on (Events.loc_out_of_reach j m1) m1' m2' ->
-    (match_stacks_protected m1 m1' j s ts bound tbound cid retty bgsr vgsr -> match_stacks_protected m2 m2' j s ts bound tbound cid retty bgsr vgsr)
-    /\ (match_stacks_unprotected m1 m1' j s ts bound tbound -> match_stacks_unprotected m2 m2' j s ts bound tbound (* cid retty bgsr vgsr *)).
+    (match_stacks_unprot m1 m1' j s ts bound tbound -> match_stacks_unprot m2 m2' j s ts bound tbound)
+    /\ (match_stacks_init_prot m1 m1' j s ts bound tbound -> match_stacks_init_prot m2 m2' j s ts bound tbound)
+    /\ (forall cid rty bgsr vgsr, match_stacks_prot m1 m1' j s ts bound tbound cid rty bgsr vgsr -> match_stacks_prot m2 m2' j s ts bound tbound cid rty bgsr vgsr).
 Proof.
   intros ?????????.
-  assert ((forall s ts bound tbound cid retty bgsr vgsr,
-              match_stacks_protected m1 m1' j s ts bound tbound cid retty bgsr vgsr ->
-              Mem.inject j m1 m1' ->
-              Events.external_call ef ge vargs m1 t vres m2 ->
-              Mem.unchanged_on (Events.loc_out_of_reach j m1) m1' m2' ->
-              match_stacks_protected m2 m2' j s ts bound tbound cid retty bgsr vgsr)
-          /\ (forall s ts bound tbound,
-                match_stacks_unprotected m1 m1' j s ts bound tbound ->
-                Mem.inject j m1 m1' ->
-                Events.external_call ef ge vargs m1 t vres m2 ->
-              Mem.unchanged_on (Events.loc_out_of_reach j m1) m1' m2' ->
-              match_stacks_unprotected m2 m2' j s ts bound tbound)).
-  2:{ destruct H. intros; split; eauto. }
-  eapply match_stacks_all_ind with (P:=fun s ts bound tbound _ _ _ => _).
-  - intros * REGOK HARD1 TR HARD2 MATCH IND LT ???????????? INJ PERM1 PERM2.
-    econstructor. 1,3:eauto. all:eauto 7 using Plt_trans.
-  - intros * ????????????????? INJ PERM1 PERM2. econstructor; eauto.
-    + intros ? BOUNDS. eapply PERM2; eauto using Mem.perm_valid_block.
-      erewrite transf_unprotected_stacksize in BOUNDS; eauto.
-    + intros * BOUNDS ?? J PERM.
-      eapply SPOUT; eauto. eapply Events.external_call_max_perm; eauto.
-      eapply Mem.valid_block_inject_1; eauto.
-  - intros * PRES LE1 LE2 * PERM.
-    constructor; eauto.
-  - intros.
-    econstructor; eauto.
+  assert (
+      (forall s ts bound tbound,
+            match_stacks_unprot m1 m1' j s ts bound tbound ->
+            Mem.inject j m1 m1' ->
+            Events.external_call ef ge vargs m1 t vres m2 ->
+            Mem.unchanged_on (Events.loc_out_of_reach j m1) m1' m2' ->
+            match_stacks_unprot m2 m2' j s ts bound tbound)
+      /\ (forall s ts bound tbound,
+            match_stacks_init_prot m1 m1' j s ts bound tbound ->
+            Mem.inject j m1 m1' ->
+            Events.external_call ef ge vargs m1 t vres m2 ->
+            Mem.unchanged_on (Events.loc_out_of_reach j m1) m1' m2' ->
+            match_stacks_init_prot m2 m2' j s ts bound tbound)
+      /\ (forall s ts bound tbound cid rty bgsr vgsr,
+            match_stacks_prot m1 m1' j s ts bound tbound cid rty bgsr vgsr ->
+            Mem.inject j m1 m1' ->
+            Events.external_call ef ge vargs m1 t vres m2 ->
+            Mem.unchanged_on (Events.loc_out_of_reach j m1) m1' m2' ->
+            match_stacks_prot m2 m2' j s ts bound tbound cid rty bgsr vgsr)).
+  2:{ destruct H as (?&?&?); eauto 8. }
+  eapply match_stacks_all_ind.
+  - intros. constructor; eauto.
+  - intros. econstructor; eauto.
+  - intros * ????????????? PERM1 PERM2 LOAD.
+    econstructor; eauto 9.
     destruct GSR as (?&(PERM&?)&?&OUT).
     split; [|split; [|split]]; eauto.
     + split; auto. intros ? OFF.
@@ -1058,6 +1239,98 @@ Proof.
       eapply Mem.perm_valid_block with (ofs:=0), PERM. simpl. lia.
     + intros ??? J PERM'. eapply OUT with (delta:=delta); eauto.
       eapply Events.external_call_max_perm; eauto using Mem.valid_block_inject_1.
+  - intros. econstructor; eauto.
+  - intros. econstructor; eauto.
+  - intros * ????????????? PERM1 PERM2 LOAD.
+    eapply match_stacks_init_prot_cons2; eauto 9 using Plt_trans.
+    destruct GSR as (?&(PERM&?)&?&OUT).
+    split; [|split; [|split]]; eauto.
+    + split; auto. intros ? OFF.
+      erewrite <-Mem.unchanged_on_perm; eauto using Mem.perm_valid_block.
+    + erewrite Mem.load_unchanged_on_1; eauto.
+      eapply Mem.perm_valid_block with (ofs:=0), PERM. simpl. lia.
+    + intros ??? J PERM'. eapply OUT with (delta:=delta); eauto.
+      eapply Events.external_call_max_perm; eauto using Mem.valid_block_inject_1.
+  - intros * REGOK HARD1 TR HARD2 MATCH IND LT ??????????? NEXT PERM1 PERM2 LOAD.
+    econstructor. 1,3:eauto. all:eauto 9 using Plt_trans.
+  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ??????? PERM1 PERM2 LOAD.
+    econstructor; eauto.
+    + intros ? BOUNDS. eapply LOAD; eauto using Mem.perm_valid_block.
+      erewrite transf_init_prot_stacksize in BOUNDS; eauto.
+    + intros * BOUNDS ?? J PERM.
+      eapply SPOUT; eauto. eapply Events.external_call_max_perm; eauto.
+      eapply Mem.valid_block_inject_1; eauto.
+Qed.
+
+Definition match_stacks_preserves m m' j bound bound' m1 m1' j1 bound1 bound1' :=
+  forall stk stk',
+    (match_stacks_unprot m m' j stk stk' bound bound' -> match_stacks_unprot m1 m1' j1 stk stk' bound1 bound1')
+    /\ (match_stacks_init_prot m m' j stk stk' bound bound' -> match_stacks_init_prot m1 m1' j1 stk stk' bound1 bound1')
+    /\ (forall cid rty bgsr vgsr, match_stacks_prot m m' j stk stk' bound bound' cid rty bgsr vgsr -> match_stacks_prot m1 m1' j1 stk stk' bound1 bound1' cid rty bgsr vgsr).
+
+Lemma match_stacks_alloc : forall m m' sp sp' size m1 m1' j j1,
+    Mem.alloc m 0 size = (m1, sp) ->
+    Mem.alloc m' 0 size = (m1', sp') ->
+    inject_incr j j1 ->
+    j1 sp = Some (sp', 0) ->
+    (forall b, b <> sp -> j1 b = j b) ->
+    match_stacks_preserves m m' j (Mem.nextblock m) (Mem.nextblock m') m1 m1' j1 sp sp'.
+Proof.
+  intros * ALLOC1 ALLOC2 INCR NEXT NNEXT ??.
+  assert (Ple (Mem.nextblock m) sp) as LE1.
+  { erewrite Mem.alloc_result; eauto. extlia. }
+  assert (Ple (Mem.nextblock m') sp') as LE2.
+  { erewrite Mem.alloc_result; eauto. extlia. }
+  assert (forall b1 b2 delta, j b1 = None -> j1 b1 = Some (b2, delta) -> Ple sp b1 /\ Ple sp' b2) as JIMPL.
+  { intros * J1 J2. destruct (Pos.eq_dec b1 sp); subst.
+    ++ rewrite NEXT in J2; inv J2. now split.
+    ++ rewrite NNEXT in J2; auto. congruence.
+  }
+  assert (match_perm_1 j1 m m1 sp') as PERM1.
+  { intros ???? J PERM. eapply Mem.perm_alloc_4; eauto.
+    intros ?; subst. apply J in NEXT. extlia. }
+   assert (forall b',
+             Plt b' sp' ->
+             Mem.load Mint32 m1' b' 0 = Mem.load Mint32 m' b' 0) as LOAD.
+  { intros. eapply Mem.load_alloc_unchanged; eauto.
+    apply Mem.alloc_result in ALLOC2 as ?; subst; auto. }
+  split; [|split]; intros.
+  all:eapply match_stacks_mem; try eapply match_stacks_incr, match_stacks_bound, H; eauto using Mem.perm_alloc_1 with ipcfc.
+Qed.
+
+Lemma match_stacks_free : forall m m' sp sp' size m1 m1' j,
+    j sp = Some (sp', 0) ->
+    Plt sp (Mem.nextblock m) ->
+    Plt sp' (Mem.nextblock m') ->
+    Mem.free m sp 0 size = Some m1 ->
+    Mem.free m' sp' 0 size = Some m1' ->
+    match_stacks_preserves m m' j sp sp' m1 m1' j (Mem.nextblock m1) (Mem.nextblock m1').
+Proof.
+  intros * SP LT1 LT2 FREE1 FREE2 ??.
+  assert (Ple sp (Mem.nextblock m1)) as LE1.
+  { erewrite Mem.nextblock_free; eauto. extlia. }
+  assert (Ple sp' (Mem.nextblock m1')) as LE2.
+  { erewrite Mem.nextblock_free; eauto. extlia. }
+  assert (match_perm_2 j m m' m1' (Mem.nextblock m1')) as PERM2.
+  { intros ???? LT OUT PERM. eapply Mem.perm_free_1; eauto.
+    assert (0 <= ofs < size \/ ofs < 0 \/ size <= ofs) as [|[|]] by lia; auto.
+    left. intros ?; subst.
+    eapply OUT; eauto. rewrite Z.sub_0_r.
+    eapply Mem.perm_cur_max, Mem.perm_implies; eauto using perm_any_N.
+    eapply Mem.free_range_perm; eauto. }
+  assert (forall b',
+             Plt b' (Mem.nextblock m1') ->
+             (forall ofs, Events.loc_out_of_reach j m b' ofs) ->
+             Mem.load Mint32 m1' b' 0 = Mem.load Mint32 m' b' 0) as LOAD.
+  { intros * LT OUT.
+    eapply Mem.load_free; eauto.
+    assert (0 < size \/ size <= 0) as [|] by lia; auto.
+    left. intros ?; subst.
+    eapply OUT with (ofs:=0); eauto. rewrite Z.sub_0_r.
+    eapply Mem.perm_cur_max, Mem.perm_implies; eauto using perm_any_N.
+    eapply Mem.free_range_perm; eauto. extlia. }
+  split; [|split]; intros.
+  all:eapply match_stacks_mem; try eapply match_stacks_bound; eauto using Mem.perm_free_3 with ipcfc.
 Qed.
 
 (** Initial state *)
@@ -1130,7 +1403,7 @@ Proof.
   assert (exists gd', (prog_defmap tp)!.id = Some gd' /\ match_gdef id gd gd') as (gd'&DTP&MATCH).
   { specialize (match_prog_def _ _ TRANSL id) as DEF.
     inv DEF; try congruence.
-    3:eapply Genv.find_def_symbol in H6 as (?&?&?).
+    3:eapply Genv.find_def_symbol in H7 as (?&?&?).
     all:(do 2 esplit; eauto;
          match goal with H1: ?x = Some _, H2: ?x = Some _ |- _ => rewrite H1 in H2; inv H2 end;
          econstructor; eauto).
@@ -1148,7 +1421,7 @@ Proof.
   repeat (esplit; eauto).
   specialize (match_prog_def _ _ TRANSL id) as DEF.
   inv DEF; try congruence.
-  3:eapply Genv.find_def_symbol in H6 as (?&?&?).
+  3:eapply Genv.find_def_symbol in H7 as (?&?&?).
   all:repeat
         match goal with
         | H1: ?x = Some _, H2: ?x = Some _ |- _ => rewrite H1 in H2; inv H2
@@ -1293,12 +1566,12 @@ Lemma transf_initial_states:
   forall st1, initial_state p st1 -> exists st2, initial_state tp st2 /\ match_states st1 st2.
 Proof.
   intros. inv H.
-  exploit find_funct_ptr_unprotected; eauto. intros (b'&SYMB&FUNCT).
-  exploit find_funct_ptr_protected; eauto. intros FUNCT'.
+  exploit find_funct_ptr_init_prot; eauto. intros (b'&SYMB&FUNCT).
+  exploit find_funct_ptr_prot; eauto. intros FUNCT'.
   exploit init_mem_inject; eauto. intros (b''&?&INIT'&INJ&PRES).
-  destruct f; [destruct FUNCT as (?&R&FUNCT), FUNCT' as (?&?&?&HARD&R'&SYMB'&FUNCT')|].
+  cases; [destruct FUNCT as (?&?&?&R&FUNCT), FUNCT' as (?&?&?&?&EQ&HARD&R'&SYMB'&FUNCT'); subst; inv EQ|].
   1,2:do 2 esplit; [econstructor; unfold tge; try rewrite (match_prog_main _ _ TRANSL); eauto|].
-  - simpl in *. erewrite transf_unprotected_sig; eauto.
+  - simpl in *. erewrite transf_init_prot_sig; eauto.
   - econstructor; eauto.
     + repeat (constructor; auto); unfold Ple, ge, tge.
       * apply Genv.init_mem_genv_next in H0. lia.
@@ -1317,9 +1590,10 @@ Lemma transf_final_states:
 Proof.
   intros * MATCH FINAL.
   inv FINAL; inv MATCH; inv VINJ.
+  - inv STACKS. constructor.
+  - inv STACKS; [|inv STACKS0]; constructor.
   - (* protected: Should not happen *)
     congruence.
-  - inv STACKS. constructor.
 Qed.
 
 (** Step *)
@@ -1392,9 +1666,9 @@ Tactic Notation "plus_step" int_or_var(n) :=
 Lemma protected_entry_step_simulation :
   forall id id' f f' stk args rs' stk' m m1 arg1 arg2 args' m' inj bgsr vgsr,
     harden_name id = Errors.OK id' ->
-    is_transf_function_protected p id f f' ->
+    is_transf_function_prot p id f f' ->
     match_regs f inj (init_regs args (fn_params f)) (init_regs rs' ## args' (fn_params f)) ->
-    match_stacks_protected m m' inj stk stk' (Mem.nextblock m) (Mem.nextblock m') id' (sig_res (fn_sig f)) bgsr vgsr ->
+    match_stacks_prot m m' inj stk stk' (Mem.nextblock m) (Mem.nextblock m') id' (sig_res (fn_sig f)) bgsr vgsr ->
     Mem.inject inj m m' ->
     match_gsr arg1 rs' m m' inj bgsr vgsr ->
     rs'#arg2 = Vint (Int.xor vgsr (hash_entry_sig id')) ->
@@ -1405,10 +1679,11 @@ Lemma protected_entry_step_simulation :
           (State stk f (Vptr (Mem.nextblock m) Ptrofs.zero) (fn_entrypoint f) (init_regs args (fn_params f)) m1)
           s2'.
 Proof.
-  intros * HARDEN (?&INTERS&TR) REGS STACKS MINJ (GSR&GSRPERM&GSRL&GSROUT) ARG2 ALLOC; subst.
-  exploit transf_protected_params; eauto. intros PARAMS.
+  intros * HARDEN (prot&PROT&TR) REGS STACKS MINJ (GSR&GSRPERM&GSRL&GSROUT) ARG2 ALLOC; subst.
+  exploit transf_prot_params; eauto. intros PARAMS.
   exploit Mem.alloc_parallel_inject; eauto. 1,2:apply Z.le_refl.
   intros (inj'&m1'&?&ALLOC'&MINJ1&INJINCR&NEXT&NNEXT).
+  eapply Mem.alloc_result in ALLOC' as ?; subst.
   edestruct (Mem.valid_access_store m1' Mint32 bgsr) as (m2'&STORE').
   { eapply Mem.valid_access_alloc_other; eauto. }
   assert (Mem.valid_block m' bgsr) as VALID.
@@ -1424,12 +1699,12 @@ Proof.
       eauto using Mem.perm_cur_max, Mem.perm_implies, Mem.perm_alloc_4, perm_any_N.
   }
 
-  exploit transf_protected_entry; eauto.
+  exploit transf_prot_entry; eauto.
   intros (?&?&?&?&?&?&HARD&LOAD&XOR&STORE&SIG1&CHECK); unfold sig_spec in *.
   rewrite HARDEN in HARD; inv HARD.
   do 2 esplit; [plus_step 5; try apply plus_one|].
   - (* callstate *)
-    constructor. erewrite transf_protected_stacksize; eauto.
+    constructor. erewrite transf_prot_stacksize; eauto.
   - (* load gsr *)
     rewrite PARAMS.
     eapply exec_Iload; eauto. econstructor; simpl.
@@ -1448,34 +1723,23 @@ Proof.
     eapply exec_Iop; eauto. reflexivity.
   - (* check *)
     eapply exec_Icond with (b:=false); eauto. simpl.
-    rewrite Regmap.gso, 2 Regmap.gss. 2:unfold tmp1, rts; lia.
+    rewrite Regmap.gso, 2 Regmap.gss. 2:extlia.
     simpl. now rewrite Int.eq_true.
   - (* match_states *)
-    econstructor; eauto. 2:do 2 esplit; eauto.
-    + eapply match_stacks_mem. eapply match_stacks_incr, match_stacks_bound, STACKS; eauto using Ple_refl.
-      * intros ??? INJ1 INJ2.
-        destruct (peq b1 (Mem.nextblock m)); subst.
-        -- split; [extlia|].
-           rewrite NEXT in INJ2; inv INJ2.
-           apply Mem.alloc_result in ALLOC'; subst. extlia.
-        -- rewrite NNEXT in INJ2; congruence.
-      * apply Mem.alloc_result in ALLOC'; subst; auto using Ple_refl.
-      * intros * J PERM. eapply Mem.perm_alloc_4; eauto.
-        intros ?; subst. eapply J in NEXT. extlia.
-      * intros * LT OUT PERM.
-        eapply Mem.perm_store_1, Mem.perm_alloc_1, PERM; eauto.
+    econstructor; eauto with ipcfc.
+    + eapply match_stacks_alloc in STACKS. 2-6:eauto.
+      eapply match_stacks_mem. eapply STACKS. all:eauto using Ple_refl, Mem.perm_store_1 with ipcfc.
       * intros * LT OUT.
-        erewrite Mem.load_store_other, Mem.load_alloc_unchanged; eauto.
-        -- apply Mem.alloc_result in ALLOC'; subst; auto.
-        -- left. extlia.
+        erewrite Mem.load_store_other; eauto.
+        left. extlia.
       (* * apply Mem.alloc_result in ALLOC'; subst; auto using Ple_refl. *)
     + erewrite Mem.nextblock_alloc with (m2:=m1); eauto. extlia.
-    + erewrite Mem.nextblock_store, Mem.nextblock_alloc; eauto.
-      erewrite Mem.alloc_result with (b:=x0); eauto. extlia.
+    + erewrite Mem.nextblock_store with (m2:=m2'), Mem.nextblock_alloc with (m2:=m1'); eauto.
+      extlia.
     + simpl. repeat apply match_regs_assign'. 1-5:extlia.
       eapply match_regs_incr; eauto.
     + split; [|split; [|split]]; eauto.
-      * rewrite ? Regmap.gso. 2-4:unfold tmp1, rts, gsrv; lia.
+      * rewrite ? Regmap.gso. 2-4:extlia.
         simpl. rewrite Regmap.gss, GSR; eauto.
       * eapply Mem.store_valid_access_1, Mem.valid_access_alloc_other; eauto.
       * erewrite Mem.load_store_same; eauto. simpl; eauto.
@@ -1491,8 +1755,6 @@ Proof.
     + simpl. rewrite 4 Regmap.gso, Regmap.gss; eauto. all:extlia.
 Qed.
 
-Hint Unfold is_transf_function_protected : ipcfc.
-
 Fact plus_match_trans : forall s2 s1',
     (exists s2', plus step tge s1' [] s2' /\ exists s3', plus step tge s2' [] s3' /\ match_states s2 s3') ->
     exists s2', plus step tge s1' [] s2' /\ match_states s2 s2'.
@@ -1502,6 +1764,12 @@ Proof.
   eapply plus_trans; eauto.
 Qed.
 
+Hint Resolve plus_one : ipcfc.
+Hint Constructors step : ipcfc.
+Hint Constructors match_stacks_unprot match_stacks_init_prot match_stacks_prot match_states : ipcfc.
+Hint Resolve symbol_address_inject Mem.valid_pointer_inject_val Mem.weak_valid_pointer_inject_val Mem.weak_valid_pointer_inject_no_overflow Mem.different_pointers_inject : inject.
+
+(** Overall simulation proof *)
 Lemma step_simulation : forall s1 s2 t s1',
     wt_state s1 ->
     step ge s1 t s1' ->
@@ -1509,20 +1777,244 @@ Lemma step_simulation : forall s1 s2 t s1',
     exists s2', plus step tge s2 t s2' /\ match_states s1' s2'.
 Proof.
   intros * WTST STEP * MATCH; inv MATCH.
-  - (* Regular state in protected function *)
-    destruct TR as (?&INTERS&TR).
-    inv STEP; eapply transf_protected_spec in TR as SPEC; eauto; simpl in SPEC.
-    + (* nop *)
-      do 2 esplit; [eapply plus_one|].
-      * eapply exec_Inop; eauto.
-      * econstructor; eauto with ipcfc.
+  - (* Regular state in unchanged function *)
+    assert (meminj_preserves_globals j) as PRES by eauto using match_stacks_preserves_globals.
+    inv STEP; eauto 8 with ipcfc.
     + (* op *)
-      assert (meminj_preserves_globals j) as PRES by eauto using match_stacks_preserves_globals.
       assert (Val.inject_list j rs ## args rs' ## args) as INJL.
       { eapply match_regs_inject_list; eauto. intros. eapply max_reg_function_use; eauto. }
-      eapply eval_operation_inj in H8 as (?&OP&INJ);
-        eauto using
-          symbol_address_inject, Mem.valid_pointer_inject_val, Mem.weak_valid_pointer_inject_val, Mem.weak_valid_pointer_inject_no_overflow, Mem.different_pointers_inject.
+      eapply eval_operation_inj in H8 as (?&OP&INJ); eauto with inject.
+      do 2 esplit; [eapply plus_one|].
+      * eapply exec_Iop; eauto.
+      * econstructor; eauto with ipcfc.
+
+    + (* load *)
+      assert (Val.inject_list j rs ## args rs' ## args) as INJL.
+      { eapply match_regs_inject_list; eauto. intros. eapply max_reg_function_use; eauto. }
+      inv H8.
+      * (* normal load *)
+        eapply eval_addressing_inj in EVAL as (?&EVAL'&INJ); eauto using symbol_address_inject.
+        exploit Mem.loadv_inject; eauto. intros (?&LOAD'&INJ').
+        do 2 esplit; [eapply plus_one|].
+        -- eapply exec_Iload; eauto using has_loaded_normal.
+        -- econstructor; eauto with ipcfc.
+           all:rewrite Regmap.gso; auto; eapply max_reg_function_def in H7; simpl; eauto; extlia.
+      * (* default load *)
+        destruct eval_addressing eqn:EVAL in LOAD.
+        specialize (LOAD _ eq_refl).
+        eapply eval_addressing_inj in EVAL as (? & EVAL'' & INJ); eauto using symbol_address_inject.
+        rewrite ptrofs_add_repr_zero in EVAL''.
+        destruct (Mem.loadv chunk m' x) eqn:LOAD'; auto.
+        all:do 2 esplit; [eapply plus_one, exec_Iload|]; eauto using has_loaded_normal.
+        1,3,5:econstructor; eauto with ipcfc.
+        1,2:eapply has_loaded_default; eauto; intros * EVAL'.
+        -- rewrite EVAL'' in EVAL'; inv EVAL'; auto.
+        -- eapply eval_addressing_inj_none in EVAL; eauto using symbol_address_inject.
+           rewrite ptrofs_add_repr_zero in EVAL. congruence.
+
+    + (* store *)
+      eapply eval_addressing_inj in H8 as (?&EVAL'&INJ); eauto using symbol_address_inject.
+      2:{ eapply match_regs_inject_list; eauto. intros. eapply max_reg_function_use; eauto; simpl; auto. }
+      exploit Mem.storev_mapped_inject; eauto.
+      1:{ eapply REGS. eapply max_reg_function_use; eauto. simpl; auto. }
+      intros (?&STORE'&MINJ').
+      do 2 esplit; [eapply plus_one; eauto|].
+      * eapply exec_Istore; eauto.
+      * unfold Mem.storev in *. destruct a, x; try congruence.
+        econstructor; eauto with ipcfc.
+        -- eapply match_stacks_mem; eauto using STACKS.
+           all:eauto using Mem.perm_store_1, Mem.perm_store_2 with ipcfc.
+           intros * LT1 LOC.
+           erewrite Mem.load_store_other; eauto. left; intros ?; subst.
+           inv INJ. eapply LOC; eauto.
+           instantiate (1:=(Ptrofs.unsigned i)+ delta); replace ((Ptrofs.unsigned i) + delta - delta) with (Ptrofs.unsigned i) by lia.
+           eapply Mem.store_needs_Writable in H9; eauto using Mem.perm_implies, perm_order.
+        -- erewrite Mem.nextblock_store; eauto.
+        -- erewrite Mem.nextblock_store; eauto.
+
+    + (* call *)
+      assert (Val.inject_list j rs ## args rs' ## args) as ARGS.
+      { eapply match_regs_inject_list; eauto.
+        intros. eapply max_reg_function_use; eauto. destruct ros; simpl; auto. }
+      destruct ros. 2:destruct ((protected p)!.q) as [[]|] eqn:ISINTERNAL.
+      *{ (* function pointer *)
+          assert (Val.inject j rs # r rs' # r) as INJ.
+          { eapply REGS, max_reg_function_use; eauto. simpl; auto. }
+          simpl in *. destruct (rs # r); simpl in *; try congruence.
+          destruct (Ptrofs.eq_dec i Ptrofs.zero); [|congruence]; subst.
+          unfold Genv.find_funct_ptr in *. destruct (Genv.find_def ge b) as [[]|] eqn:DEF; inv H8.
+          eapply Genv.find_def_inversion_symbol in DEF as SYMB; eauto using match_prog_norepet1. destruct SYMB as (q&SYMB).
+          inversion INJ as [| | | |????? J EQ1 EQ2 R'|]; subst; clear INJ. rewrite Ptrofs.add_zero_l in R'.
+          eapply defs_inject in J as (?&SYMB'&DEF'&MATCH&?); eauto; subst.
+          inversion MATCH as [|? FIND1 FIND2|?????? HARDEN' TR' TRC' SYMB'' DEF'']; subst; clear MATCH.
+          1,2:(do 2 esplit; [eapply plus_one, exec_Icall|]).
+          1,5:eauto.
+          1,4:(simpl; unfold Genv.find_funct, Genv.find_funct_ptr; rewrite <-R';
+               destruct (Ptrofs.eq_dec _ _); [now rewrite DEF'|exfalso; apply n; reflexivity]).
+          1,3:simpl; auto; eapply transf_init_prot_sig; eauto.
+          - econstructor; eauto. econstructor; eauto with ipcfc.
+          - eapply match_callstates_init_prot; eauto.
+            2,3:intros; simpl; unfold Genv.find_funct_ptr.
+            + eapply match_stacks_unprot_init_prot, match_stacks_unprot_cons1; eauto with ipcfc.
+            + now rewrite SYMB', DEF'.
+            + now rewrite SYMB'', DEF''.
+        }
+      *{ (* init protected *)
+          eapply protected_internal in ISINTERNAL as INPROGS. destruct INPROGS as (?&INPROGS). simpl in *.
+          apply prog_defmap_norepet in INPROGS; eauto using match_prog_norepet1.
+          assert (fd = Internal x); subst.
+          { apply Genv.find_def_symbol in INPROGS as (?&SYMB&DEF).
+            unfold ge, Genv.find_funct_ptr in *.
+            rewrite SYMB, DEF in H8. congruence. }
+          edestruct (match_prog_def _ _ TRANSL q) as [| | | |????? HARDEN' FIND1 TR1 FIND2 (?&PROT2&TR2) FIND3]; try congruence.
+          rewrite FIND1 in INPROGS. inv INPROGS.
+          eapply Genv.find_def_symbol in FIND2 as DEF. destruct DEF as (?&SYMB&DEF).
+          eapply Genv.find_def_symbol in FIND3 as DEF'. destruct DEF' as (?&SYMB'&DEF').
+          do 2 esplit; [eapply plus_one|].
+          - eapply exec_Icall. eauto. simpl.
+            + unfold tge, Genv.find_funct_ptr.
+              setoid_rewrite SYMB. now setoid_rewrite DEF.
+            + simpl. erewrite transf_init_prot_sig; eauto with ipcfc.
+          - eapply match_callstates_init_prot; eauto with ipcfc; intros; simpl; unfold tge, Genv.find_funct_ptr.
+            + setoid_rewrite SYMB. now setoid_rewrite DEF.
+            + setoid_rewrite SYMB'. now setoid_rewrite DEF'.
+        }
+      *{ (* non protected *)
+          simpl in *. unfold Genv.find_funct_ptr in *.
+          destruct (Genv.find_symbol ge q) eqn:SYMB; [|inv H8].
+          destruct (Genv.find_def ge b) as [[|]|] eqn:DEF; inv H8.
+          assert ((prog_defmap p)!.q=Some (Gfun fd)) as DEFMAP.
+          { eapply Genv.find_def_symbol. eauto. }
+          edestruct (match_prog_def _ _ TRANSL q) as [| | |?? FIND1 FIND2|]; try congruence.
+          rewrite FIND1 in DEFMAP; inv DEFMAP.
+          apply Genv.find_def_symbol in FIND2 as (?&SYMB'&DEF').
+          do 2 esplit; [eapply plus_one|].
+          + eapply exec_Icall; eauto. simpl.
+            * unfold tge, Genv.find_funct_ptr.
+              setoid_rewrite SYMB'. setoid_rewrite DEF'. reflexivity.
+          + eapply match_callstates_unprot; eauto.
+            eapply match_stacks_unprot_cons1; eauto with ipcfc.
+        }
+
+    + (* tailcall *)
+      assert (Val.inject_list j rs ## args rs' ## args) as ARGS.
+      { eapply match_regs_inject_list; eauto.
+        intros. eapply max_reg_function_use; eauto. destruct ros; simpl; auto. }
+      exploit Mem.free_parallel_inject; eauto. intros (?&FREE'&INJ'). rewrite ? Z.add_0_r in FREE'.
+      destruct ros. 2:destruct ((protected p)!.q) as [[]|] eqn:ISINTERNAL.
+      *{ (* function pointer *)
+          assert (Val.inject j rs # r rs' # r) as INJ.
+          { eapply REGS, max_reg_function_use; eauto. simpl; auto. }
+          simpl in *. destruct (rs # r); simpl in *; try congruence.
+          destruct (Ptrofs.eq_dec i Ptrofs.zero); [|congruence]; subst.
+          unfold Genv.find_funct_ptr in *. destruct (Genv.find_def ge b) as [[]|] eqn:DEF; inv H8.
+          eapply Genv.find_def_inversion_symbol in DEF as SYMB; eauto using match_prog_norepet1. destruct SYMB as (q&SYMB).
+          inversion INJ as [| | | |????? J EQ1 EQ2 R'|]; subst; clear INJ. rewrite Ptrofs.add_zero_l in R'.
+          eapply defs_inject in J as (?&SYMB'&DEF'&MATCH&?); eauto; subst.
+          inversion MATCH as [|? FIND1 FIND2|?????? HARDEN' TR' TRC' SYMB'' DEF'']; subst; clear MATCH.
+          1,2:(do 2 esplit; [eapply plus_one, exec_Itailcall|]).
+          1,6:eauto.
+          1,5:(simpl; unfold Genv.find_funct, Genv.find_funct_ptr; rewrite <-R';
+               destruct (Ptrofs.eq_dec _ _); [now rewrite DEF'|exfalso; apply n; reflexivity]).
+          all:eauto.
+          2:simpl; auto; eapply transf_init_prot_sig; eauto.
+          - econstructor; eauto.
+            eapply match_stacks_free; eauto.
+          - econstructor; eauto; intros; simpl; unfold Genv.find_funct_ptr.
+            + constructor. eapply match_stacks_free; eauto.
+            + setoid_rewrite SYMB'. now setoid_rewrite DEF'.
+            + setoid_rewrite SYMB''. now setoid_rewrite DEF''.
+        }
+      *{ (* init protected *)
+          eapply protected_internal in ISINTERNAL as INPROGS. destruct INPROGS as (?&INPROGS). simpl in *.
+          apply prog_defmap_norepet in INPROGS; eauto using match_prog_norepet1.
+          assert (fd = Internal x0); subst.
+          { apply Genv.find_def_symbol in INPROGS as (?&SYMB&DEF).
+            unfold ge, Genv.find_funct_ptr in *.
+            rewrite SYMB, DEF in H8. congruence. }
+          edestruct (match_prog_def _ _ TRANSL q) as [| | | |????? HARDEN' FIND1 TR1 FIND2 TR2 FIND3]; try congruence.
+          rewrite FIND1 in INPROGS. inv INPROGS.
+          eapply Genv.find_def_symbol in FIND2 as DEF. destruct DEF as (?&SYMB&DEF).
+          eapply Genv.find_def_symbol in FIND3 as DEF'. destruct DEF' as (?&SYMB'&DEF').
+          do 2 esplit; [eapply plus_one|].
+          - eapply exec_Itailcall. eauto. simpl.
+            + unfold tge, Genv.find_funct_ptr.
+              setoid_rewrite SYMB. now setoid_rewrite DEF.
+            + simpl. erewrite transf_init_prot_sig; eauto with ipcfc.
+            + eauto.
+          - econstructor; eauto with ipcfc; intros; simpl; unfold tge, Genv.find_funct_ptr.
+            + constructor; auto.
+              eapply match_stacks_free; eauto.
+            + setoid_rewrite SYMB. now setoid_rewrite DEF.
+            + setoid_rewrite SYMB'. now setoid_rewrite DEF'.
+        }
+      *{ (* non protected *)
+          simpl in *. unfold Genv.find_funct_ptr in *.
+          destruct (Genv.find_symbol ge q) eqn:SYMB; [|inv H8].
+          destruct (Genv.find_def ge b) as [[|]|] eqn:DEF; inv H8.
+          assert ((prog_defmap p)!.q=Some (Gfun fd)) as DEFMAP.
+          { eapply Genv.find_def_symbol. eauto. }
+          edestruct (match_prog_def _ _ TRANSL q) as [| | |?? FIND1 FIND2|]; try congruence.
+          rewrite FIND1 in DEFMAP; inv DEFMAP.
+          apply Genv.find_def_symbol in FIND2 as (?&SYMB'&DEF').
+          do 2 esplit; [eapply plus_one|].
+          + eapply exec_Itailcall; eauto. simpl.
+            * unfold tge, Genv.find_funct_ptr.
+              setoid_rewrite SYMB'. setoid_rewrite DEF'. reflexivity.
+          + eapply match_callstates_unprot; eauto.
+            eapply match_stacks_free; eauto.
+        }
+
+    + (* builtin *)
+      exploit eval_builtin_args_inject; eauto using match_stacks_preserves_globals.
+      1:{ intros. eapply max_reg_function_use in H7; eauto. }
+      intros (?&EVAL'&INJL).
+      eapply Events.external_call_mem_inject_gen in H9 as EXT'; eauto.
+      2:eapply globals_symbols_inject, match_stacks_preserves_globals; eauto 8.
+      destruct EXT' as (inj&?&?&EXT'&VINJ&MINJ&MUNC1&MUNC2&INCR&EINJ); eauto.
+      do 2 esplit; [eapply plus_one, exec_Ibuiltin; eauto|].
+      eapply match_states_unprot with (j:=inj); eauto with ipcfc.
+      * eapply match_stacks_incr, match_stacks_mem_external_call, STACKS; eauto.
+        -- intros. exploit EINJ; eauto. intros [P Q].
+           unfold Mem.valid_block in *; extlia.
+      * apply Events.external_call_nextblock in H9. extlia.
+      * apply Events.external_call_nextblock in EXT'. extlia.
+      * eapply match_regs_incr in REGS; eauto.
+        destruct res; simpl; eauto using match_regs_assign.
+
+    + (* cond *)
+      do 2 esplit; [eapply plus_one|].
+      * eapply exec_Icond; eauto.
+        eapply eval_condition_inject; eauto.
+        eapply match_regs_inject_list; eauto.
+        intros. eapply max_reg_function_use; eauto.
+      * econstructor; eauto with ipcfc.
+
+    + (* jumptable *)
+      assert (Val.inject j (rs # arg) (rs' # arg)) as INJ.
+      { apply REGS. eapply max_reg_function_use; eauto. simpl; auto. }
+      rewrite H8 in INJ. inv INJ.
+      do 2 esplit; [eapply plus_one; eauto|].
+      * eapply exec_Ijumptable; eauto.
+      * econstructor; eauto with ipcfc.
+
+    + (* return *)
+      exploit Mem.free_parallel_inject; eauto. intros (m2'&FREE'&MEMINJ2).
+      rewrite ? Z.add_0_r in FREE'.
+      do 2 esplit; [eapply plus_one|]; eauto with ipcfc.
+      econstructor; eauto.
+      * eapply match_stacks_free; eauto.
+      * destruct or; simpl; auto.
+        eapply REGS, max_reg_function_use; eauto. simpl; auto.
+
+  - (* Regular state in protected function *)
+    destruct TR as (prot&PROT&TR).
+    assert (meminj_preserves_globals j) as PRES by eauto 8 using match_stacks_preserves_globals.
+    inv STEP; eapply transf_prot_spec in TR as SPEC; eauto; simpl in SPEC; eauto 9 with ipcfc.
+    + (* op *)
+      assert (Val.inject_list j rs ## args rs' ## args) as INJL.
+      { eapply match_regs_inject_list; eauto. intros. eapply max_reg_function_use; eauto. }
+      eapply eval_operation_inj in H8 as (?&OP&INJ); eauto with inject.
       do 2 esplit; [eapply plus_one|].
       * eapply exec_Iop; eauto.
       * econstructor; eauto with ipcfc.
@@ -1532,8 +2024,8 @@ Proof.
            eapply max_reg_function_def in H7; simpl; eauto. extlia.
         -- rewrite Regmap.gso; eauto.
            eapply max_reg_function_def in H7; simpl; eauto. extlia.
+
     + (* load *)
-      assert (meminj_preserves_globals j) as PRES by eauto using match_stacks_preserves_globals.
       assert (forall v, match_gsr (gsr f) rs' # dst <- v m m' j bgsr vgsr) as GSR'.
       { intros.
         eapply match_gsr_assign; eauto.
@@ -1553,7 +2045,7 @@ Proof.
         specialize (LOAD _ eq_refl).
         eapply eval_addressing_inj in EVAL as (? & EVAL'' & INJ); eauto using symbol_address_inject.
         rewrite ptrofs_add_repr_zero in EVAL''.
-        destruct (Mem.loadv chunk m' x0) eqn:LOAD'; auto.
+        destruct (Mem.loadv chunk m' x) eqn:LOAD'; auto.
         all:do 2 esplit; [eapply plus_one, exec_Iload|]; eauto using has_loaded_normal.
         1,3,5:econstructor; eauto with ipcfc.
         1-6:erewrite Regmap.gso; eauto; eapply max_reg_function_def in H7; simpl; eauto; extlia.
@@ -1561,8 +2053,8 @@ Proof.
         -- rewrite EVAL'' in EVAL'; inv EVAL'; auto.
         -- eapply eval_addressing_inj_none in EVAL; eauto using symbol_address_inject.
            rewrite ptrofs_add_repr_zero in EVAL. congruence.
+
     + (* store *)
-      assert (meminj_preserves_globals j) as PRES by eauto using match_stacks_preserves_globals.
       eapply eval_addressing_inj in H8 as (?&EVAL'&INJ); eauto using symbol_address_inject.
       2:{ eapply match_regs_inject_list; eauto. intros. eapply max_reg_function_use; eauto; simpl; auto. }
       exploit Mem.storev_mapped_inject; eauto.
@@ -1570,9 +2062,10 @@ Proof.
       intros (?&STORE'&MINJ').
       do 2 esplit; [eapply plus_one; eauto|].
       * eapply exec_Istore; eauto.
-      * unfold Mem.storev in *. destruct a, x0; try congruence.
+      * unfold Mem.storev in *. destruct a, x; try congruence.
         econstructor; eauto with ipcfc.
-        -- eapply match_stacks_mem. eapply STACKS; eauto. all:eauto using Mem.perm_store_1, Mem.perm_store_2.
+        -- eapply match_stacks_mem; eauto using STACKS.
+           all:eauto using Mem.perm_store_1, Mem.perm_store_2 with ipcfc.
            intros * LT1 LT2 LOC.
            erewrite Mem.load_store_other; eauto. left; intros ?; subst.
            inv INJ. eapply LOC; eauto.
@@ -1587,12 +2080,10 @@ Proof.
               eapply Mem.perm_implies; eauto using Mem.store_needs_Writable, perm_order.
 
     + (* call *)
-      assert (meminj_preserves_globals j) as GLOBS.
-      { eapply match_stacks_preserves_globals; eauto. }
       assert (Val.inject_list j rs ## args rs' ## args) as ARGS.
       { eapply match_regs_inject_list; eauto.
         intros. eapply max_reg_function_use; eauto. destruct ros; simpl; auto. }
-      destruct ros. 2:destruct (x!.q) eqn:ISINTERNAL.
+      destruct ros. 2:destruct (prot!.q) as [[]|] eqn:ISINTERNAL.
       *{ (* function pointer *)
           assert (Val.inject j rs # r rs' # r) as INJ.
           { eapply REGS, max_reg_function_use; eauto. simpl; auto. }
@@ -1602,33 +2093,33 @@ Proof.
           eapply Genv.find_def_inversion_symbol in DEF as SYMB; eauto using match_prog_norepet1. destruct SYMB as (q&SYMB).
           inversion INJ as [| | | |????? J EQ1 EQ2 R'|]; subst; clear INJ. rewrite Ptrofs.add_zero_l in R'.
           eapply defs_inject in J as (?&SYMB'&DEF'&MATCH&?); eauto; subst.
-          inversion MATCH as [|? FIND1 FIND2|????? HARDEN' TR' TRC' SYMB'' DEF'']; subst; clear MATCH.
+          inversion MATCH as [|? FIND1 FIND2|?????? HARDEN' TR' TRC' SYMB'' DEF'']; subst; clear MATCH.
           1,2:(do 2 esplit; [eapply plus_one, exec_Icall|]).
           1,5:eauto.
           1,4:(simpl; unfold Genv.find_funct, Genv.find_funct_ptr; rewrite <-R';
                destruct (Ptrofs.eq_dec _ _); [now rewrite DEF'|exfalso; apply n; reflexivity]).
-          1,3:simpl; auto; eapply transf_unprotected_sig; eauto.
-          - econstructor; eauto. eapply match_stacks_unprot_cons; eauto with ipcfc.
+          1,3:simpl; auto; eapply transf_init_prot_sig; eauto.
+          - econstructor; eauto. econstructor; eauto with ipcfc.
             + eapply max_reg_function_def; eauto.
             + destruct GSR as (?&PERM&?&?).
               eapply Mem.valid_access_implies, Mem.valid_access_valid_block in PERM; eauto using perm_order.
-          - eapply match_callstates_unprotected; eauto.
+          - eapply match_callstates_init_prot; eauto.
             2,3:intros; simpl; unfold Genv.find_funct_ptr.
-            + eapply match_stacks_unprot_cons with (id:=id); eauto with ipcfc.
+            + eapply match_stacks_init_prot_cons2 with (id:=id); eauto with ipcfc.
               * eapply max_reg_function_def; eauto.
               * destruct GSR as (?&_&GSRL&_).
                 eapply Mem.load_valid_access, Mem.valid_access_implies, Mem.valid_access_valid_block in GSRL; eauto using perm_order.
             + now rewrite SYMB', DEF'.
             + now rewrite SYMB'', DEF''.
         }
-      *{ (* internal *)
-          edestruct (INTERS q) as (?&INPROGS); [congruence|]. simpl in *.
+      *{ (* protected *)
+          eapply PROT, protected_internal in ISINTERNAL as INPROGS. destruct INPROGS as (?&INPROGS). simpl in *.
           apply prog_defmap_norepet in INPROGS; eauto using match_prog_norepet1.
-          assert (fd = Internal x0); subst.
+          assert (fd = Internal x); subst.
           { apply Genv.find_def_symbol in INPROGS as (?&SYMB&DEF).
             unfold ge, Genv.find_funct_ptr in *.
             rewrite SYMB, DEF in H8. congruence. }
-          edestruct (match_prog_def _ _ TRANSL q) as [| | | |???? HARDEN' FIND1 TR1 FIND2 (?&INTERNS'&TR2) FIND3]; try congruence.
+          edestruct (match_prog_def _ _ TRANSL q) as [| | | |????? HARDEN' FIND1 TR1 FIND2 (?&PROT2&TR2) FIND3]; try congruence.
           rewrite FIND1 in INPROGS. inv INPROGS.
           eapply Genv.find_def_symbol in FIND3 as DEF. destruct DEF as (?&SYMB&DEF).
           destruct SPEC as (?&?&?&?&?&?&?&?&?&?&HARDEN''&NOP&ENTRY&XOR1&CALL&LOAD&EXIT&XOR2&CHECK&STORE).
@@ -1641,8 +2132,8 @@ Proof.
           - eapply exec_Icall; eauto; simpl.
             + unfold tge, Genv.find_funct_ptr.
               setoid_rewrite SYMB. now setoid_rewrite DEF.
-            + simpl. erewrite transf_protected_sig; eauto with ipcfc.
-          - eapply match_callstates_protected; eauto with ipcfc.
+            + simpl. erewrite transf_prot_sig; eauto with ipcfc.
+          - eapply match_callstates_prot; eauto with ipcfc.
             + eapply match_stacks_prot_both with (cid:=id) (id:=q); eauto with ipcfc.
               * eapply max_reg_function_def; eauto.
               * apply match_regs_assign', match_regs_assign', REGS; extlia.
@@ -1658,42 +2149,41 @@ Proof.
             + eapply match_gsr_assign, match_gsr_assign, GSR. 1,2:extlia.
             + rewrite Regmap.gss. simpl. eauto.
         }
-      *{ (* non transformed *)
+      *{ (* non protected *)
           simpl in *. unfold Genv.find_funct_ptr in *.
           destruct (Genv.find_symbol ge q) eqn:SYMB; [|inv H8].
           destruct (Genv.find_def ge b) as [[|]|] eqn:DEF; inv H8.
           assert ((prog_defmap p)!.q=Some (Gfun fd)) as DEFMAP.
           { eapply Genv.find_def_symbol. eauto. }
-          destruct fd.
-          - edestruct (match_prog_def _ _ TRANSL q) as [| | | |????? FIND1 ?TR FIND2 ? FIND3]; try congruence.
-            rewrite FIND1 in DEFMAP; inv DEFMAP.
+          edestruct (match_prog_def _ _ TRANSL q) as [| | |?? FIND1 FIND2|?????? FIND1 TR1 FIND2 TR2 FIND3]; try congruence.
+          + rewrite FIND1 in DEFMAP; inv DEFMAP.
             apply Genv.find_def_symbol in FIND2 as (?&SYMB'&DEF').
             do 2 esplit; [eapply plus_one|].
-            + eapply exec_Icall. eauto. simpl.
-              * unfold tge, Genv.find_funct_ptr.
-                setoid_rewrite SYMB'. setoid_rewrite DEF'. reflexivity.
-              * simpl. erewrite transf_unprotected_sig; eauto.
-            + eapply match_callstates_unprotected; eauto.
-              eapply match_stacks_unprot_cons with (id:=id); eauto with ipcfc.
-              * eapply max_reg_function_def; eauto.
-              * destruct GSR as (?&_&GSRL&_).
-                eapply Mem.load_valid_access, Mem.valid_access_implies, Mem.valid_access_valid_block in GSRL; eauto using perm_order.
-              * intros. simpl. unfold tge, Genv.find_funct_ptr. setoid_rewrite SYMB'. now setoid_rewrite DEF'.
-              * intros. simpl.
-                apply Genv.find_def_symbol in FIND3 as (?&SYMB2&DEF2).
-                unfold tge, Genv.find_funct_ptr. setoid_rewrite SYMB2. now setoid_rewrite DEF2.
-          - edestruct (match_prog_def _ _ TRANSL q) as [| | |? FIND1 FIND2|]; try congruence.
-            rewrite FIND1 in DEFMAP; inv DEFMAP.
-            do 2 esplit; [eapply plus_one|].
-            + eapply exec_Icall; eauto; simpl.
-              apply Genv.find_def_symbol in FIND2 as (?&SYMB'&DEF').
+            * eapply exec_Icall; eauto. simpl.
               unfold tge, Genv.find_funct_ptr.
               setoid_rewrite SYMB'. setoid_rewrite DEF'. reflexivity.
-            + eapply match_callstates_external; eauto.
-              econstructor; eauto with ipcfc.
-              * eapply max_reg_function_def; eauto.
-              * destruct GSR as (?&_&GSRL&_).
-                eapply Mem.load_valid_access, Mem.valid_access_implies, Mem.valid_access_valid_block in GSRL; eauto using perm_order.
+            * eapply match_callstates_unprot; eauto.
+              eapply match_stacks_unprot_cons2 with (id:=id); eauto with ipcfc.
+              -- eapply max_reg_function_def; eauto.
+              -- destruct GSR as (?&_&GSRL&_).
+                 eapply Mem.load_valid_access, Mem.valid_access_implies, Mem.valid_access_valid_block in GSRL; eauto using perm_order.
+          + rewrite FIND1 in DEFMAP; inv DEFMAP.
+            apply Genv.find_def_symbol in FIND2 as (?&SYMB'&DEF').
+            do 2 esplit; [eapply plus_one|].
+            * eapply exec_Icall. eauto. simpl.
+              -- unfold tge, Genv.find_funct_ptr.
+                 setoid_rewrite SYMB'. setoid_rewrite DEF'. reflexivity.
+              -- simpl. erewrite transf_init_prot_sig; eauto.
+            * eapply match_callstates_init_prot; eauto.
+              eapply match_stacks_unprot_init_prot, match_stacks_unprot_cons2 with (id:=id); eauto with ipcfc.
+              -- eapply max_reg_function_def; eauto.
+              -- destruct GSR as (?&_&GSRL&_).
+                 eapply Mem.load_valid_access, Mem.valid_access_implies, Mem.valid_access_valid_block in GSRL; eauto using perm_order.
+              -- intros; simpl. unfold tge, Genv.find_funct_ptr.
+                 setoid_rewrite SYMB'. now setoid_rewrite DEF'.
+              -- intros; simpl. unfold tge, Genv.find_funct_ptr.
+                 eapply Genv.find_def_symbol in FIND3 as (?&SYMB''&DEF'').
+                 setoid_rewrite SYMB''. now setoid_rewrite DEF''.
         }
 
     + (* tailcall *)
@@ -1704,10 +2194,10 @@ Proof.
       1:{ intros. eapply max_reg_function_use in H7; eauto. }
       intros (?&EVAL'&INJL).
       eapply Events.external_call_mem_inject_gen in H9 as EXT'; eauto.
-      2:eapply globals_symbols_inject, match_stacks_preserves_globals; eauto.
+      2:eapply globals_symbols_inject, match_stacks_preserves_globals; eauto 8.
       destruct EXT' as (inj&?&?&EXT'&VINJ&MINJ&MUNC1&MUNC2&INCR&EINJ); eauto.
       do 2 esplit; [eapply plus_one, exec_Ibuiltin; eauto|].
-      eapply match_states_protected with (j:=inj); eauto with ipcfc.
+      eapply match_states_prot with (j:=inj); eauto with ipcfc.
       * eapply match_stacks_incr, match_stacks_mem_external_call, STACKS; eauto.
         -- intros. exploit EINJ; eauto. intros [P Q].
            unfold Mem.valid_block in *; extlia.
@@ -1756,6 +2246,7 @@ Proof.
        *)
       apply plus_match_trans.
       exploit Mem.free_parallel_inject; eauto. intros (m2'&FREE'&MEMINJ2).
+      rewrite ? Z.add_0_r in FREE'.
       do 2 esplit; [eapply plus_four; repeat rewrite Events.E0_right; auto|].
       * eapply exec_Iop; eauto. reflexivity.
       * eapply exec_Iop; eauto. reflexivity.
@@ -1771,7 +2262,7 @@ Proof.
       * assert (bgsr <> sp') as NEQ.
         { inv STACKS; extlia. }
         destruct stk.
-        { inv STACKS. inv STACKS0.
+        { inv STACKS.
           assert (Mem.valid_access m2' Mint32 bgsr 0 Writable) as PERM2.
           { eapply Mem.valid_access_free_1; eauto. eapply Mem.store_valid_access_1; eauto. }
           eapply Mem.valid_access_store in PERM2 as STORE2'. destruct STORE2' as (m3'&STORE2').
@@ -1783,7 +2274,7 @@ Proof.
           eapply Mem.range_perm_free in SPPERM' as (m4'&FREE2').
           assert (Mem.inject j m'0 m4') as MEMINJ3.
           { eapply Mem.free_right_inject; [|eauto|].
-            2:{ intros * J PERM OFF. erewrite transf_unprotected_stacksize in OFF; eauto.
+            2:{ intros * J PERM OFF. erewrite transf_init_prot_stacksize in OFF; eauto.
                 eapply SPOUT; eauto.
                 replace (ofs + delta - delta) with ofs by lia.
                 eapply Mem.perm_free_3; eauto using Mem.perm_max, Mem.perm_implies, perm_order. }
@@ -1794,7 +2285,7 @@ Proof.
 
           do 2 esplit; [plus_step 7; try apply plus_one|].
           - eapply exec_Ireturn; eauto.
-            rewrite ? Z.add_0_r in FREE'. erewrite transf_protected_stacksize; eauto.
+            rewrite ? Z.add_0_r in FREE'. erewrite transf_prot_stacksize; eauto.
           - eapply exec_return; eauto.
           - eapply exec_Iload; eauto. econstructor; simpl.
             + rewrite Regmap.gso, GSR0; [|extlia]. simpl. now rewrite Ptrofs.add_zero.
@@ -1811,27 +2302,30 @@ Proof.
               now rewrite Ptrofs.add_zero.
             + simpl. rewrite ? Regmap.gso, GSRV0; try extlia; eauto.
           - eapply exec_Ireturn; eauto.
-          - eapply match_return_unprotected; eauto.
-            + constructor; eauto.
+          - eapply match_return_init_prot; eauto.
+            + inv STACKS0; [|inv STACKS]; repeat (constructor; eauto).
+              * erewrite Mem.nextblock_free; eauto. extlia.
+              * erewrite Mem.nextblock_free, Mem.nextblock_store, Mem.nextblock_free with (m1:=m1'), Mem.nextblock_store with (m1:=m'); eauto.
+                extlia.
               * erewrite Mem.nextblock_free; eauto. extlia.
               * erewrite Mem.nextblock_free, Mem.nextblock_store, Mem.nextblock_free with (m1:=m1'), Mem.nextblock_store with (m1:=m'); eauto.
                 extlia.
             + destruct or; simpl; auto.
               eapply max_reg_function_use in H7 as LE; simpl; eauto.
               rewrite H6.
-              inv WTST. inv WT_STK. rewrite H3; simpl.
+              inv WTST. inv WT_STK. rewrite H0; simpl.
               rewrite 3 Regmap.gso, Regmap.gss, 3 Regmap.gso; try extlia.
               apply REGS; auto.
         }
         { do 2 esplit; [apply plus_one|].
           - eapply exec_Ireturn; eauto.
-            rewrite ? Z.add_0_r in FREE'. erewrite transf_protected_stacksize; eauto.
-          - eapply match_return_protected; eauto; try congruence.
+            erewrite transf_prot_stacksize; eauto.
+          - eapply match_return_prot; eauto; try congruence.
             + eapply match_stacks_bound, match_stacks_mem; eauto using STACKS.
               * erewrite Mem.nextblock_free; eauto. extlia.
               * erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
-              * eauto using Mem.perm_free_3.
-              * intros * LT OUT PERM.
+              * eauto using Mem.perm_free_3 with ipcfc.
+              * intros ???? LT OUT PERM.
                 eapply Mem.perm_free_1, Mem.perm_store_1, PERM; eauto; extlia.
               * intros * LT OUT.
                 erewrite Mem.load_free, Mem.load_store_other; eauto. 1,2:left; extlia.
@@ -1847,7 +2341,30 @@ Proof.
 
   - (* Calling unprotected function *)
     inv STEP.
-    exploit transf_unprotected_entry; eauto.
+    + (* internal *)
+      exploit Mem.alloc_parallel_inject; eauto using Z.le_refl.
+      intros (j'&?&?&ALLOC'&INJ'&INCR&NEXT&NNEXT).
+      do 2 esplit; [apply plus_one; econstructor; eauto|].
+      econstructor; eauto.
+      2,3:erewrite Mem.nextblock_alloc; eauto.
+      * eapply match_stacks_alloc; eauto.
+      * eapply Mem.alloc_result in H5; subst. extlia.
+      * eapply Mem.alloc_result in ALLOC'; subst. extlia.
+      * eapply match_regs_init; eauto using val_inject_list_incr.
+    + (* external *)
+      eapply Events.external_call_mem_inject_gen in H5 as EXT'; eauto.
+      2:eapply globals_symbols_inject, match_stacks_preserves_globals; eauto.
+      destruct EXT' as (inj&?&?&EXT'&VINJ&MINJ&MUNC1&MUNC2&INCR&EINJ); eauto.
+      do 2 esplit; [apply plus_one; econstructor; eauto|].
+      eapply match_return_unprot; eauto.
+      * eapply match_stacks_bound, match_stacks_incr with j, match_stacks_mem_external_call, STACKS; eauto using Events.external_call_nextblock.
+        all:try exact Tvoid; try exact xH; try exact Int.zero; try exact (exist _ [xH] eq_refl).
+        intros. exploit EINJ; eauto. intros [P Q].
+        unfold Mem.valid_block in *; extlia.
+
+  - (* Calling init function *)
+    inv STEP.
+    exploit transf_init_prot_entry; eauto.
     intros (?&?&?&?&(OPGSR&STORE&OPSTACK)&(ros'&?&?&?&?&?&?&?&?&ROS&NOP&ENTRYS&XOR1&CALL&LOAD&EXITS&XOR2&CHECK&STORE2)&RET).
     rewrite HARD in ROS; inv ROS.
     assert (stk0 = Mem.nextblock m) by (eapply Mem.alloc_result; eauto); subst.
@@ -1867,7 +2384,7 @@ Proof.
     do 2 esplit; [plus_step 8; try apply STEPS|]; eauto.
     + (* callstate to unprotected function *)
       econstructor.
-      erewrite transf_unprotected_stacksize; eauto.
+      erewrite transf_init_prot_stacksize; eauto.
     + (* initialize GSR *)
       eapply exec_Iop; eauto. reflexivity.
     + (* store GSR *)
@@ -1886,28 +2403,26 @@ Proof.
       simpl. reflexivity.
     + (* call to copied function *)
       destruct TR' as (?&?&?).
-      eapply exec_Icall; eauto using transf_protected_sig.
+      eapply exec_Icall; eauto using transf_prot_sig.
     + (* match regs *)
       instantiate (1:=j). intros ? LE.
       erewrite map_ext_in with (g:=fun x => _ # x).
       2:{ intros ? IN. apply max_reg_function_params in IN; unfold Ple in *.
           rewrite 4 Regmap.gso. reflexivity.
           all:unfold rts, gsrv, gsr; lia. }
-      erewrite transf_unprotected_params with (f':=f'); eauto.
+      erewrite transf_init_prot_params with (f':=f'); eauto.
       eapply match_regs_init_twice; eauto.
-    + (* match_stacks_protected *)
+    + (* match_stacks_prot *)
       apply Mem.alloc_result in ALLOC1 as ?; subst.
       econstructor; eauto with ipcfc.
-      * eapply match_stacks_mem; eauto using STACKS, Pos.le_refl, Int.zero.
-        -- intros * LT OUT PERM.
-           eapply Mem.perm_store_1, Mem.perm_alloc_1; eauto.
+      * eapply match_stacks_mem; eauto using STACKS, Pos.le_refl, Int.zero, Mem.perm_store_1, Mem.perm_alloc_1 with ipcfc.
         -- intros * LT OUT.
            erewrite Mem.load_store_other, Mem.load_alloc_unchanged; eauto.
            left. extlia.
       * erewrite Mem.nextblock_store with (m2:=x11); eauto.
         erewrite Mem.nextblock_alloc with (m2:=m1'); eauto using Plt_succ.
       * intros ? OFS. eapply Mem.perm_store_1, Mem.perm_alloc_2; eauto.
-        erewrite transf_unprotected_stacksize in OFS; eauto.
+        erewrite transf_init_prot_stacksize in OFS; eauto.
       * rewrite 2 Regmap.gso, Regmap.gss; simpl; auto.
         1,2:unfold rts, gsrv; lia.
       * reflexivity.
@@ -1937,20 +2452,34 @@ Proof.
     + (* registers *)
       apply match_regs_init; auto.
 
-  - (* External callstate *)
-    inv STEP.
-    eapply Events.external_call_mem_inject_gen in H5 as EXT'; eauto.
-    2:eapply globals_symbols_inject, match_stacks_preserves_globals with (bgsr:=xH) (vgsr:=Int.zero); eauto.
-    Unshelve. 2:apply Tvoid. 2:exact (exist _ [xH] eq_refl).
-    destruct EXT' as (inj&?&?&EXT'&VINJ&MINJ&MUNC1&MUNC2&INCR&EINJ); eauto.
-    do 2 esplit; [apply plus_one; econstructor; eauto|].
-    eapply match_return_unprotected; eauto.
-    + eapply match_stacks_bound, match_stacks_incr with j, match_stacks_mem_external_call, STACKS; eauto using Events.external_call_nextblock.
-      all:try exact Tvoid; try exact xH; try exact Int.zero; try exact (exist _ [xH] eq_refl).
-      intros. exploit EINJ; eauto. intros [P Q].
-      unfold Mem.valid_block in *; extlia.
-  - (* Returnstate (from protected function) *)
+  - (* return from unprotected function *)
     inv STEP. inv STACKS.
+    + (* to an unprotected function *)
+      do 2 esplit; [eapply plus_one, exec_return|]; eauto with ipcfc.
+    + (* to a protected function *)
+      do 2 esplit; [eapply plus_one, exec_return|].
+      econstructor; eauto with ipcfc.
+      * eapply match_gsr_assign; eauto. extlia.
+      * rewrite Regmap.gso; auto. extlia.
+      * rewrite Regmap.gso; auto. extlia.
+
+  - (* return from init function *)
+    inv STEP. inv STACKS. inv STACKS0.
+    + do 2 esplit; [eapply plus_one, exec_return|]; eauto.
+      econstructor; eauto using match_regs_assign.
+    + do 2 esplit; [eapply plus_one, exec_return|]; eauto.
+      econstructor; eauto using match_regs_assign.
+      * eapply match_gsr_assign; eauto. extlia.
+      * rewrite Regmap.gso; try extlia; eauto.
+      * rewrite Regmap.gso; try extlia; eauto.
+    + do 2 esplit; [eapply plus_one, exec_return|]; eauto.
+      econstructor; eauto using match_regs_assign.
+      * eapply match_gsr_assign; eauto. extlia.
+      * rewrite Regmap.gso; try extlia; eauto.
+      * rewrite Regmap.gso; try extlia; eauto.
+
+  - (* return from protected function *)
+    inv STEP. inv STACKS; [|inv STACKS0; [inv STACKS|]].
     + (* to a protected function *)
       eapply Mem.valid_access_store in GSRPERM as STORE'. destruct STORE' as (m2'&STORE').
       do 2 esplit; [plus_step 5; try apply plus_one|].
@@ -1970,8 +2499,8 @@ Proof.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
         -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
-      * eapply match_states_protected with (id:=cid0); eauto.
-        -- eapply match_stacks_mem; eauto using STACKS0, Mem.perm_store_1.
+      * eapply match_states_prot with (id:=cid0); eauto.
+        -- eapply match_stacks_mem; eauto using STACKS0, Mem.perm_store_1 with ipcfc.
            intros * LT OUT. erewrite Mem.load_store_other; eauto. left; extlia.
         -- erewrite Mem.nextblock_store; eauto.
         -- apply match_regs_assign', match_regs_assign', match_regs_assign', match_regs_assign; eauto.
@@ -1985,15 +2514,15 @@ Proof.
            erewrite Mem.load_store_same; eauto. simpl. auto.
         -- rewrite ? Regmap.gso; eauto; extlia.
         -- rewrite ? Regmap.gso; eauto; extlia.
-    + (* to an unprotected function *)
-      inv STACKS0.
+
+    + (* to an init function called from an unprot function via tailcall *)
       eapply Mem.valid_access_store in GSRPERM as STORE'. destruct STORE' as (m2'&STORE').
       assert (Mem.range_perm m2' sp' 0 (fn_stacksize f') Cur Freeable) as SPPERM'.
       { intros ? OFF. specialize (SPPERM _ OFF); eauto using Mem.perm_store_1. }
       eapply Mem.range_perm_free in SPPERM' as (m3'&FREE').
       assert (Mem.inject j m m3') as MEMINJ3.
       { eapply Mem.free_right_inject; [|eauto|].
-        2:{ intros * J PERM OFF. erewrite transf_unprotected_stacksize in OFF; eauto.
+        2:{ intros * J PERM OFF. erewrite transf_init_prot_stacksize in OFF; eauto.
             eapply SPOUT; eauto.
             replace (ofs + delta - delta) with ofs by lia.
             eauto using Mem.perm_max, Mem.perm_implies, perm_order. }
@@ -2023,9 +2552,114 @@ Proof.
         -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
-      * eapply match_states_protected; eauto.
-        -- eapply match_stacks_mem; eauto using STACKS.
-           ++ intros. eapply Mem.perm_free_1, Mem.perm_store_1; eauto.
+      * eapply match_states_unprot; eauto.
+        -- eapply match_stacks_mem; eauto using STACKS0 with ipcfc.
+           ++ intros ???????. eapply Mem.perm_free_1, Mem.perm_store_1; eauto.
+              left. extlia.
+           ++ intros. erewrite Mem.load_free, Mem.load_store_other; eauto; left; extlia.
+        -- erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
+        -- apply match_regs_assign; auto. simpl.
+           destruct (sig_res (fn_sig f0)) eqn:SIG; simpl.
+           all:try rewrite 3 Regmap.gso, Regmap.gss; auto; try extlia.
+           now rewrite WTV.
+
+    + (* to an init function *)
+      eapply Mem.valid_access_store in GSRPERM as STORE'. destruct STORE' as (m2'&STORE').
+      assert (Mem.range_perm m2' sp' 0 (fn_stacksize f') Cur Freeable) as SPPERM'.
+      { intros ? OFF. specialize (SPPERM _ OFF); eauto using Mem.perm_store_1. }
+      eapply Mem.range_perm_free in SPPERM' as (m3'&FREE').
+      assert (Mem.inject j m m3') as MEMINJ3.
+      { eapply Mem.free_right_inject; [|eauto|].
+        2:{ intros * J PERM OFF. erewrite transf_init_prot_stacksize in OFF; eauto.
+            eapply SPOUT; eauto.
+            replace (ofs + delta - delta) with ofs by lia.
+            eauto using Mem.perm_max, Mem.perm_implies, perm_order. }
+        eapply Mem.store_outside_inject; eauto.
+        intros * J PERM BOUNDS. eapply GSROUT; eauto.
+        instantiate (1:=ofs'+delta). replace (ofs'+delta-delta) with ofs' by lia; auto.
+        eauto using Mem.perm_cur_max, Mem.perm_implies, perm_any_N.
+      }
+
+      do 2 esplit; [plus_step 7; try apply plus_one|].
+      * econstructor; eauto.
+      * eapply exec_Iload; eauto.
+        econstructor; simpl.
+        -- rewrite Regmap.gso; [|extlia].
+           rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
+        -- simpl. eauto.
+      * eapply exec_Iop; eauto. reflexivity.
+      * eapply exec_Iop; eauto. simpl.
+        rewrite Regmap.gso, 2 Regmap.gss; [|extlia]. simpl.
+        now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
+      * eapply exec_Icond with (b:=false); eauto. simpl.
+        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl. 2-5:extlia.
+        now rewrite Int.eq_true.
+      * eapply exec_Istore; eauto; simpl.
+        -- rewrite ? Regmap.gso; try extlia.
+           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
+        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
+      * eapply exec_Ireturn; eauto.
+      * eapply exec_return.
+      * eapply match_states_prot; eauto.
+        -- eapply match_stacks_mem; eauto using STACKS0 with ipcfc.
+           ++ intros ???????. eapply Mem.perm_free_1, Mem.perm_store_1; eauto.
+              left. extlia.
+           ++ intros. erewrite Mem.load_free, Mem.load_store_other; eauto; left; extlia.
+        -- erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
+        -- apply match_regs_assign; auto. simpl.
+           destruct (sig_res (fn_sig f0)) eqn:SIG; simpl.
+           all:try rewrite 3 Regmap.gso, Regmap.gss; auto; try extlia.
+           now rewrite WTV.
+        -- eapply match_gsr_assign; [extlia|].
+           eapply match_gsr_mem in GSR0; eauto.
+           ++ intros *. destruct GSR0 as (?&?&?&OUT).
+              erewrite Mem.load_free, Mem.load_store_other; eauto; left; extlia.
+           ++ intros * OFS OUT PERM.
+              eapply Mem.perm_free_1, Mem.perm_store_1; eauto.
+              left. extlia.
+        -- rewrite ? Regmap.gso; eauto; extlia.
+        -- rewrite ? Regmap.gso; eauto; extlia.
+
+    + (* to an unprotected function *)
+      eapply Mem.valid_access_store in GSRPERM as STORE'. destruct STORE' as (m2'&STORE').
+      assert (Mem.range_perm m2' sp' 0 (fn_stacksize f') Cur Freeable) as SPPERM'.
+      { intros ? OFF. specialize (SPPERM _ OFF); eauto using Mem.perm_store_1. }
+      eapply Mem.range_perm_free in SPPERM' as (m3'&FREE').
+      assert (Mem.inject j m m3') as MEMINJ3.
+      { eapply Mem.free_right_inject; [|eauto|].
+        2:{ intros * J PERM OFF. erewrite transf_init_prot_stacksize in OFF; eauto.
+            eapply SPOUT; eauto.
+            replace (ofs + delta - delta) with ofs by lia.
+            eauto using Mem.perm_max, Mem.perm_implies, perm_order. }
+        eapply Mem.store_outside_inject; eauto.
+        intros * J PERM BOUNDS. eapply GSROUT; eauto.
+        instantiate (1:=ofs'+delta). replace (ofs'+delta-delta) with ofs' by lia; auto.
+        eauto using Mem.perm_cur_max, Mem.perm_implies, perm_any_N.
+      }
+
+      do 2 esplit; [plus_step 7; try apply plus_one|].
+      * econstructor; eauto.
+      * eapply exec_Iload; eauto.
+        econstructor; simpl.
+        -- rewrite Regmap.gso; [|extlia].
+           rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
+        -- simpl. eauto.
+      * eapply exec_Iop; eauto. reflexivity.
+      * eapply exec_Iop; eauto. simpl.
+        rewrite Regmap.gso, 2 Regmap.gss; [|extlia]. simpl.
+        now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
+      * eapply exec_Icond with (b:=false); eauto. simpl.
+        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl. 2-5:extlia.
+        now rewrite Int.eq_true.
+      * eapply exec_Istore; eauto; simpl.
+        -- rewrite ? Regmap.gso; try extlia.
+           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
+        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
+      * eapply exec_Ireturn; eauto.
+      * eapply exec_return.
+      * eapply match_states_prot; eauto.
+        -- eapply match_stacks_mem; eauto using STACKS with ipcfc.
+           ++ intros ???????. eapply Mem.perm_free_1, Mem.perm_store_1; eauto.
               left. extlia.
            ++ intros. erewrite Mem.load_free, Mem.load_store_other; eauto; left; extlia.
         -- erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
@@ -2037,19 +2671,11 @@ Proof.
            eapply match_gsr_mem in GSR0; eauto.
            ++ intros *. destruct GSR0 as (?&?&?&OUT).
               erewrite Mem.load_free, Mem.load_store_other; eauto; left; extlia.
-           ++ intros * OUT PERM.
+           ++ intros * OFS OUT PERM.
               eapply Mem.perm_free_1, Mem.perm_store_1; eauto.
               left. extlia.
         -- rewrite ? Regmap.gso; eauto; extlia.
         -- rewrite ? Regmap.gso; eauto; extlia.
-
-  - (* return from unprotected function *)
-    inv STEP. inv STACKS.
-    do 2 esplit; [eapply plus_one, exec_return|]; eauto.
-    econstructor; eauto using match_regs_assign.
-    + eapply match_gsr_assign; eauto. extlia.
-    + rewrite Regmap.gso; try extlia; eauto.
-    + rewrite Regmap.gso; try extlia; eauto.
 Qed.
 
 (** Correctness theorem *)
@@ -2077,22 +2703,139 @@ End IPCFC.
 
 Transparent Linker_def Linker_fundef Linker_vardef.
 
+Ltac destruct_conjs :=
+  repeat
+    match goal with
+    | x:(_ * _) |- _ => destruct x
+    end.
+
+Ltac inv_equalities :=
+  destruct_conjs;
+  repeat
+    match goal with
+    | H:(_, _) = (_, _) |- _ => inv H
+    | H:Some _ = Some _ |- _ => inv H
+    | H:None = Some _ |- _ => inv H
+    | H:Some _ = None |- _ => inv H
+    end.
+
+Ltac simpl_In :=
+  repeat
+    match goal with
+    | H:In _ (map _ _) |- _ =>
+        apply in_map_iff in H as (?&?F&H); destruct_conjs
+    | H:In _ (map_filter _ _) |- _ =>
+        apply map_filter_In in H as (?&?PRED&H); destruct_conjs
+    | H:In _ (QITree.elements _) |- _ =>
+        apply QITree.elements_complete in H
+    | H:(QITree_Properties.of_list _)!._ = Some _ |- _ =>
+        apply QITree_Properties.in_of_list in H
+    end.
+
+Ltac solve_In :=
+  simpl_In;
+  repeat
+    match goal with
+    | |- In _ (map _ _) =>
+        apply in_map_iff; do 2 esplit; eauto with datatypes
+    | |- In _ (map_filter _ _) =>
+        apply map_filter_In; do 2 esplit; eauto with datatypes
+    | |- In _ (QITree.elements _) =>
+        apply QITree.elements_correct
+    | |- (QITree_Properties.of_list _)!._ = Some _ =>
+        apply QITree_Properties.of_list_norepet
+    end.
+
+Fact of_list_unit : forall l x,
+    In x l ->
+    (QITree_Properties.of_list (map (fun x => (x, tt)) l))!.x = Some tt.
+Proof.
+  intros * IN.
+  destruct (_!.x) as [[]|] eqn:EQ; auto. exfalso.
+  apply QITree_Properties.not_in_of_list in EQ.
+  apply EQ. solve_In. auto.
+Qed.
+
+Fact map_filter_norepet_fst A B C : forall (f: (A * B) -> option (A * C)) l,
+    (forall a1 b a2 c, f (a1, b) = Some (a2, c) -> a2 = a1) ->
+    list_norepet (map fst l) ->
+    list_norepet (map fst (map_filter f l)).
+Proof.
+  intros * F ND.
+  induction l as [|(?&?)]; simpl in *; auto.
+  inv ND.
+  destruct (f (a, b)) as [(?&?)|] eqn:EQ; simpl; [constructor|]; eauto.
+  apply F in EQ; subst.
+  contradict H1. simpl_In; subst. eapply F in H1; subst.
+  solve_In; auto.
+Qed.
+
+Lemma prog_defmap_protected_None : forall prog id,
+    (prog_defmap prog)!.id = None ->
+    (protected prog)!.id = None.
+Proof.
+  unfold prog_defmap, protected.
+  intros * PROT.
+  rewrite <-QITree_Properties.not_in_of_list in *. contradict PROT.
+  simpl_In. cases_eq; inv_equalities. simpl. solve_In. auto.
+Qed.
+
 Global Instance TransfLinkIPCFC : TransfLink IPCFCproof.match_prog.
 Proof.
   red; intros * LINK MATCH1 MATCH2.
-  assert (forall id f f',
-             is_transf_function_protected p1 id f f' \/ is_transf_function_protected p2 id f f' ->
-             is_transf_function_protected p id f f') as LINKPROTECTED.
-  { intros * [ISC|ISC]; destruct ISC as (?&IN&?); do 2 esplit; eauto.
-    all:apply link_prog_inv in LINK as (MAIN&EQ&?); subst; simpl.
-    all:intros * NNONE; specialize (IN _ NNONE) as (?&IN).
-    all:apply QITree_Properties.of_list_norepet in IN; [|eauto using match_prog_norepet1].
-    1:destruct ((prog_defmap p2)!.id0) eqn:GET2. 3:destruct ((prog_defmap p1)!.id0) eqn:GET2.
+
+  assert (forall id,
+             (protected p1)!.id = Some tt \/ (protected p2)!.id = Some tt ->
+             (protected p)!.id = Some tt) as PROT.
+  { apply link_prog_inv in LINK as (MAIN&EQ&?); subst.
+    unfold protected; simpl.
+    intros ? [PROT|PROT]; simpl_In; cases_eq; try congruence; simpl_In; inv_equalities.
+    1,2:assert ((QITree_Properties.of_list
+                   (map (fun x : qualident => (x, tt)) (prog_public p1 ++ prog_public p2)))!.id = Some tt) as FILTER.
+    1,3:(apply of_list_unit; auto with datatypes).
+    1,2:eapply prog_defmap_norepet in PRED; auto; [|now (inv MATCH1; inv MATCH2)].
+    1,2:(apply QITree_Properties.of_list_norepet, map_filter_In).
+    1,3:(eapply map_filter_norepet_fst, QITree.elements_keys_norepet;
+         intros; cases; inv_equalities; auto).
+    1:destruct ((prog_defmap p2)!.id) eqn:GET2. 3:destruct ((prog_defmap p1)!.id) eqn:GET2.
     all:try (edestruct EQ as (_&_&(?&LINK)); [now eauto|now eauto|]).
-    all:esplit; apply QITree.elements_correct; rewrite QITree.gcombine; auto.
-    all:setoid_rewrite IN; try setoid_rewrite GET2; simpl; eauto.
+    all:do 2 esplit; [apply QITree.elements_correct; rewrite QITree.gcombine; auto;
+                      rewrite PRED, GET2; simpl; eauto|simpl].
+    all:rewrite FILTER; auto.
     all:destruct g as [[|[]]|]; simpl in *; inv LINK; eauto.
   }
+
+  assert (forall id, (protected p1)!.id = None -> (protected p2)!.id = None -> (protected p)!.id = None) as NPROT.
+  { apply link_prog_inv in LINK as (MAIN&EQ&?); subst.
+    unfold protected; simpl.
+    intros * N1 N2.
+    rewrite <- QITree_Properties.not_in_of_list in *. intros IN.
+    simpl_In. cases_eq; inv_equalities; simpl_In; inv_equalities.
+    rewrite QITree.gcombine in PRED; auto.
+    destruct ((prog_defmap p1)!.e) as [[[]|]|] eqn:GET1, ((prog_defmap p2)!.e) as [[[]|]|] eqn:GET2;
+      simpl in *; cases_eq; inv_equalities.
+    - edestruct EQ as (PUB1&PUB2&_); eauto.
+      eapply in_prog_defmap in GET1.
+      eapply N1. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+    - apply in_app_iff in EQ2 as [|].
+      + eapply in_prog_defmap in GET1.
+        eapply N1. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+      + eapply match_prog_public_in in H; eauto. simpl_In; simpl in *; subst.
+        eapply prog_defmap_norepet in H; [congruence|]; eauto using match_prog_norepet1.
+    - edestruct EQ as (PUB1&PUB2&_); eauto.
+      eapply in_prog_defmap in GET2.
+      eapply N2. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+    - apply in_app_iff in EQ2 as [|].
+      + eapply match_prog_public_in in H; eauto. simpl_In; simpl in *; subst.
+        eapply prog_defmap_norepet in H; [congruence|]; eauto using match_prog_norepet1.
+      + eapply in_prog_defmap in GET2.
+        eapply N2. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+  }
+
+  assert (forall id f f',
+             is_transf_function_prot p1 id f f' \/ is_transf_function_prot p2 id f f' ->
+             is_transf_function_prot p id f f') as LINKPROTECTED.
+  { intros * [ISC|ISC]; destruct ISC as (?&IN&?); (do 2 esplit; [|eauto]); eauto. }
 
   apply link_prog_inv in LINK as (MAIN&EQ&?); subst.
   inversion MATCH1. inversion MATCH2.
@@ -2100,6 +2843,14 @@ Proof.
   - do 2 esplit; eauto.
     constructor; simpl; auto.
     + congruence.
+    + intros * IN.
+      apply in_app_iff in IN as [IN|IN];
+        [apply match_prog_public_in0 in IN|apply match_prog_public_in1 in IN];
+        simpl_In; simpl in *; subst.
+      1,2:apply prog_defmap_norepet in IN; auto.
+      1:destruct ((prog_defmap p2)!.id) eqn:GET. 3:destruct ((prog_defmap p1)!.id) eqn:GET.
+      all:try (edestruct EQ as (_&_&(?&LINK)); [now eauto|now eauto|]).
+      all:(solve_In; simpl; auto; rewrite QITree.gcombine, IN, GET; simpl; eauto).
     + unfold prog_defmap. simpl. intros id.
       specialize (match_prog_def0 id). specialize (match_prog_def1 id).
       destruct (QITree.get id (prog_defmap p1)) as [[[]|]|] eqn:GET1,
@@ -2128,32 +2879,45 @@ Proof.
             (match goal with
              | ef: external_function |- _ => destruct ef; inv LINK; [idtac]
              end).
-      1-3:(eapply match_def_internal; unfold prog_defmap; simpl; eauto; repeat match_solve EQ;
-           match goal with
-           | |- context [prog_defs ?p] =>
-               destruct ((QITree_Properties.of_list (prog_defs p))!.id') eqn:GET; try reflexivity
-           end;
-           try (eapply match_prog_harden_name_inv in GET as (?&?); eauto;
-                unfold prog_defmap in *; congruence)).
-      * simpl in *. destruct (external_function_eq ef ef0) eqn:EXT; inv LINK.
-        eapply match_def_external; repeat match_solve EQ; rewrite EXT; eauto.
-      * eapply match_def_external; now repeat match_solve EQ.
+      * eapply match_def_unprot; repeat match_solve EQ.
+      * eapply match_def_prot; eauto; repeat match_solve EQ.
+        destruct ((QITree_Properties.of_list (prog_defs tp2))!.id') eqn:GET; try reflexivity.
+        eapply match_prog_harden_name_inv in GET as (?&?); eauto.
+        unfold prog_defmap in *; congruence.
+      * eapply match_def_unprot; repeat match_solve EQ.
+        eapply NPROT; eauto using prog_defmap_protected_None.
+      * eapply match_def_prot; eauto; repeat match_solve EQ.
+        destruct ((QITree_Properties.of_list (prog_defs tp2))!.id') eqn:GET; try reflexivity.
+        eapply match_prog_harden_name_inv in GET as (?&?); eauto.
+        unfold prog_defmap in *; congruence.
+      * eapply match_def_unprot; repeat match_solve EQ.
+      * eapply match_def_prot; eauto; repeat match_solve EQ.
+        destruct ((QITree_Properties.of_list (prog_defs tp1))!.id') eqn:GET; try reflexivity.
+        eapply match_prog_harden_name_inv in GET as (?&?); eauto.
+        unfold prog_defmap in *; congruence.
+      * simpl in *. destruct (external_function_eq e e0) eqn:EXT; inv LINK.
+        eapply match_def_unprot; repeat match_solve EQ; rewrite EXT; eauto.
+      * eapply match_def_unprot; repeat match_solve EQ.
+        eapply NPROT; eauto using prog_defmap_protected_None.
       * simpl in *. destruct (link_vardef v1 v2) eqn:LINKV; inv LINK.
         eapply match_def_var; repeat match_solve EQ; simpl; now rewrite LINKV.
-      * eapply match_def_var; now repeat match_solve EQ.
-      * eapply match_def_internal; eauto; repeat match_solve EQ.
+      * eapply match_def_var; repeat match_solve EQ.
+      * eapply match_def_unprot; repeat match_solve EQ.
+        eapply NPROT; eauto using prog_defmap_protected_None.
+      * eapply match_def_prot; eauto; repeat match_solve EQ.
         destruct ((QITree_Properties.of_list (prog_defs tp1))!.id') eqn:GET; try reflexivity.
         eapply match_prog_harden_name_inv in GET as (?&?); eauto.
         unfold prog_defmap in *. congruence.
-      * exfalso. eapply harden_name_not_twice; [|eauto]; eauto.
-      * eapply match_def_external; now repeat match_solve EQ.
-      * eapply match_def_var; now repeat match_solve EQ.
-      * eapply match_def_none1; now repeat match_solve EQ.
-      * eapply match_def_none2 with (id':=id'); eauto; repeat match_solve EQ.
+      * exfalso. eapply harden_name_not_twice with (qi2:=id); eauto.
+      * eapply match_def_unprot; repeat match_solve EQ.
+        eapply NPROT; eauto using prog_defmap_protected_None.
+      * eapply match_def_var; repeat match_solve EQ.
+      * eapply match_def_none1; repeat match_solve EQ.
+      * eapply match_def_none2; eauto; repeat match_solve EQ.
         destruct ((QITree_Properties.of_list (prog_defs p1))!.id') eqn:GET; try reflexivity.
         edestruct (EQ id') as (?&?&?&LINK); eauto. setoid_rewrite LINK.
         destruct g as [[|[]]|]; simpl in *; inv LINK; auto.
-      * eapply match_def_none2 with (id':=id'); eauto; repeat match_solve EQ.
+      * eapply match_def_none2; eauto; repeat match_solve EQ.
         destruct ((QITree_Properties.of_list (prog_defs p2))!.id') eqn:GET; try reflexivity.
         edestruct (EQ id') as (?&?&?&LINK); eauto. setoid_rewrite LINK.
         destruct g as [[|[]]|]; simpl in *; inv LINK; auto.
@@ -2183,7 +2947,6 @@ Proof.
       destruct (QITree.get q (prog_defmap p1)) eqn:P1, (QITree.get q (prog_defmap p2)) eqn:P2; simpl in *;
         try now (inv IN).
       all:qualident_not_prefix q.
-    + intros ? In. apply in_app_iff in In as [|]; auto.
   - congruence.
   - intros * EQ1 EQ2.
     specialize (match_prog_def0 id). specialize (match_prog_def1 id).
@@ -2205,5 +2968,6 @@ Proof.
             qualident_not_prefix id
         end; try congruence.
   all:repeat split; auto; try congruence.
-  1,2:destruct ef; inv LINK; intros LINK'; inv LINK'.
+  destruct f as [|[]]; inv LINK; intros LINK'; inv LINK'.
+  destruct f0 as [|[]]; inv LINK; intros LINK'; inv LINK'.
 Qed.

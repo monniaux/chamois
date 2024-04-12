@@ -4,13 +4,13 @@
 (*                                                            *)
 (*           Basile Pesin          VERIMAG, UGA               *)
 (*                                                            *)
-(*  Protectedright VERIMAG. All rights reserved.                   *)
+(*  Copyright VERIMAG. All rights reserved.                   *)
 (*  This file is distributed under the terms of the INRIA     *)
 (*  Non-Commercial License Agreement.                         *)
 (*                                                            *)
 (**************************************************************)
 
-Require Import Coqlib Maps List Integers Errors.
+Require Import Coqlib Maps List Integers Errors HashedSet.
 Import ListNotations.
 Require Import AST.
 Require Import Op Registers.
@@ -104,7 +104,7 @@ Definition insert_abort_blk' := lift_state insert_abort_blk.
 
 Section transfer_function.
 
-Variable internals : QITree.t unit.
+Variable protected : QITree.t unit.
 Variable fid : qualident.
 
 (* Definition transf_ros (ros: reg + qualident) := *)
@@ -147,13 +147,13 @@ Definition transf_return pc o :=
   do pcexit <- set_exit_sig fid' tmp1 pcxor2;
   set_instr' pc (mk_xor [rts; gsrv] rts pcexit).
 
-Definition transf_instr_protected (pc : node) (i : instruction) :=
+Definition transf_instr_prot (pc : node) (i : instruction) :=
   match i with
   (* | Iop (Oaddrsymbol x off) rs r next => *)
   (*     do x <- harden_name' x; *)
   (*     set_instr' pc (Iop (Oaddrsymbol x off) rs r next) *)
   | Icall sig (inr id) args r l =>
-      match internals!.id with
+      match protected!.id with
       | Some _ => transf_call pc sig id args r l
       | _ => ret tt
       end
@@ -164,8 +164,8 @@ Definition transf_instr_protected (pc : node) (i : instruction) :=
 
 End transfer_instruction.
 
-(* Transform the unprotected function *)
-Section transfer_function_unprotected.
+(* Transform the init_prot function *)
+Section transfer_function_init_prot.
 
 Definition init_gsr gsrv gsrp stacksize pcnext :=
   do pcgsr <- add_instr' (Iop (Oaddrstack stacksize) [] gsrp pcnext);
@@ -173,7 +173,7 @@ Definition init_gsr gsrv gsrp stacksize pcnext :=
   add_instr' (Iop (Ointconst (hash_entry_sig fid)) [] gsrv pcstore).
 
 (* Just call the transformed function and return the result *)
-Definition transf_function_unprotected (f : function) : Errors.res function :=
+Definition transf_function_init_prot (f : function) : Errors.res function :=
   let initstate := mkstate (Pos.succ (Pos.max (max_pc_function f) (fn_entrypoint f))) (fn_code f) in
   let maxr := max_reg_function f in
   let gsr := Pos.succ maxr in
@@ -195,12 +195,12 @@ Definition transf_function_unprotected (f : function) : Errors.res function :=
   | Error e => Error e
   end.
 
-End transfer_function_unprotected.
+End transfer_function_init_prot.
 
 (* Transform the protected of the function *)
-Section transfer_function_protected.
+Section transfer_function_prot.
 
-Definition transf_function_protected (f : function) : Errors.res function :=
+Definition transf_function_prot (f : function) : Errors.res function :=
   let initstate := mkstate (Pos.succ (max_pc_function f)) (fn_code f) in
   let maxr := max_reg_function f in
   let gsr := Pos.succ maxr in
@@ -211,7 +211,7 @@ Definition transf_function_protected (f : function) : Errors.res function :=
   match
     (do fid'   <- harden_name' fid;
      do abort  <- insert_abort_blk';
-     do dco    <- ptree_mfold (fun pc i => transf_instr_protected fid' gsr gsrv rts tmp1 tmp2 abort pc i) (fn_code f);
+     do dco    <- ptree_mfold (fun pc i => transf_instr_prot fid' gsr gsrv rts tmp1 tmp2 abort pc i) (fn_code f);
      do pccheck<- add_instr' (mk_cond [gsrv; tmp1] abort (fn_entrypoint f) (Some false));
      do pcsig  <- set_entry_sig fid' tmp1 pccheck;
      do pcstore<- add_instr' (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv pcsig);
@@ -223,12 +223,12 @@ Definition transf_function_protected (f : function) : Errors.res function :=
   | Error e => Error e
   end.
 
-End transfer_function_protected.
+End transfer_function_prot.
 
 End transfer_function.
 
 (** Protected each function into two instances.
-    The unprotected is transformed by [transf1], the protected by [transf2].
+    The init_prot is transformed by [transf1], the protected by [transf2].
     Both transformation function take as input the renaming environment. *)
 
 Open Scope error_monad_scope.
@@ -266,36 +266,41 @@ Proof.
       eapply NIN; eauto.
 Qed.
 
-Definition transform_program transf1 transf2 (p: program) :=
-  let defs := prog_defs p in
-  let defids := List.map fst defs in
-  do tt <- Errors.mmap (fun id => if qualident_eq_prefix id ipcfc_pre
-                              then Error (MSG "Bad qualident " :: errcode_of_qualident id ++ msg " before ipcfc.")
-                              else OK tt) defids;
-  do tt <- Errors.mmap (fun id => if qualident_eq_prefix id ipcfc_pre
-                              then Error (MSG "Bad qualident " :: errcode_of_qualident id ++ msg " before ipcfc.")
-                              else OK tt) (prog_public p);
-  do tt <- check_norepet defids;
-  do tt <- type_program p;
-  do defs <- Errors.mmap (fun '(x, d) =>
-                           match d with
-                           | Gfun (Internal f) =>
-                               do x' <- harden_name x;
-                               do f1 <- transf1 x f;
-                               do f2 <- transf2 x f;
-                               OK (x, Gfun (Internal f1), Some (x', Gfun (Internal f2)))
-                           | _ => OK ((x, d), None)
-                           end) defs;
-  let defs := List.map fst defs ++ map_filter snd defs in
-  OK (mkprogram defs (prog_public p) (prog_main p)).
-
-Definition internals (p: RTL.program) :=
+(** Indicates which functions to protect; currently all except the private ones *)
+Definition protected (p: RTL.program) :=
+  let public := QITree_Properties.of_list (List.map (fun x => (x, tt)) (prog_public p)) in
   QITree_Properties.of_list
     (map_filter (fun '(qi, gd) =>
                    match gd with
-                   | Gfun (Internal _) => Some (qi, tt)
+                   | Gfun (Internal _) =>
+                       match (public!.qi) with Some _ => Some (qi, tt) | _ => None end
                    | _ => None
                    end) (prog_defs p)).
 
-Definition transf_program (p: program): Errors.res program :=
-  transform_program transf_function_unprotected (transf_function_protected (internals p)) p.
+Definition transf_program (p: program) :=
+  let defs := prog_defs p in
+  let defids := List.map fst defs in
+  let prot := protected p in
+  do tt <- Errors.mmap (fun id =>
+                         if qualident_eq_prefix id ipcfc_pre
+                         then Error (MSG "Bad qualident " :: errcode_of_qualident id ++ msg " before ipcfc.")
+                         else OK tt) defids;
+  let defm := prog_defmap p in
+  do tt <- Errors.mmap (fun id =>
+                         match defm!.id with
+                         | Some _ => OK tt
+                         | None => Error (errcode_of_qualident id ++ msg " is marked public but not declared.")
+                         end) (prog_public p);
+  do tt <- check_norepet defids;
+  do tt <- type_program p;
+  do defs <- Errors.mmap (fun '(id, d) =>
+                           match d, prot!.id with
+                           | Gfun (Internal f), Some _ =>
+                               do id' <- harden_name id;
+                               do f1 <- transf_function_init_prot id f;
+                               do f2 <- transf_function_prot prot id f;
+                               OK (id, Gfun (Internal f1), Some (id', Gfun (Internal f2)))
+                           | _, _ => OK ((id, d), None)
+                           end) defs;
+  let defs := List.map fst defs ++ map_filter snd defs in
+  OK (mkprogram defs (prog_public p) (prog_main p)).
