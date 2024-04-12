@@ -8,6 +8,5 @@ type iflift_mode =
 let compute_greedy_makespan seqa btl = 0
 
 (* Do not do anything *)
-let schedule_sequence seqa btl (live_regs_entry : Registers.Regset.t) 
-    (typing : RTLtyping.regenv) (va : bool) reference ifliftopt =
+let schedule_sequence seqa olast live_regs_entry live_regs_exit typing va reference ifliftopt =
   None
