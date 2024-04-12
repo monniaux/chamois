@@ -33,6 +33,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Omove => op1 nv
   | Ocopy => op2 (default nv)
   | Ocopyimm _ => op1 (default nv)
+  | Owelldef _ => op1 (default nv)
   | Ointconst n => nil
   | Olongconst n => nil
   | Ofloatconst n => nil

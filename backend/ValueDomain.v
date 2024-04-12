@@ -3859,6 +3859,17 @@ Qed.
 (*   repeat constructor; congruence. *)
 (* Qed. *)
 
+Lemma welldefined_copy_sound :
+  forall ty v av vres (MATCH: vmatch v av),
+  Val.welldefined v ty = Some vres ->
+  vmatch vres (copy av).
+Proof.
+  intros.
+  unfold Val.welldefined in H.
+  destruct v, ty in H; inv H; try (constructor; fail).
+  all: destruct (negb _) in H1; inv H1; constructor.
+Qed.
+
 (** Bitwise conversion between floating-point values and integers *)
 
 Definition bits_of_single (v : aval) : aval :=
@@ -5937,6 +5948,6 @@ Global Hint Resolve cnot_sound symbol_address_sound
        maskzero_sound
        bits_of_single_sound bits_of_float_sound
        single_of_bits_sound float_of_bits_sound
-       copy_sound
+       copy_sound welldefined_copy_sound
        canary_aval_sound
        vundef_ntop1 vundef_ntop2 : va.

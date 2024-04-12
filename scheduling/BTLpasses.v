@@ -69,6 +69,16 @@ End BTL_ExpansionsOracle.
 
 Module BTL_Expansions := BTL_BlockSimulationComp BTL_ExpansionsOracle.
 
+(** Insertion of countermeasures on basic blocks *)
+Module BTL_SecuCMOracle <: BTL_BlockSimulationCompConfig.
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_secu_cm_oracle".
+  Definition btl_rrules (_ : unit) := RRnone.
+  Definition analyse := ipass_refl (sem AnnotTrap).
+End BTL_SecuCMOracle. 
+
+Module BTL_SecuCM := BTL_BlockSimulationComp BTL_SecuCMOracle.
+
 (** Int promotion pass *)
 
 Module BTL_IntPromotionOracle <: BTL_BlockSimulationCompConfig.
@@ -229,7 +239,8 @@ Module BTL_BBpassesproof := IPassProofModule BTL_BBpasses.
 Module BTL_SBpasses <: IPassModule.
   Definition ipass :=
     RTLtoBTL_SuperBlocks.ipass :::
-    BTL_Scheduling.ipass :::
+    ipass_opt Compopts.optims_scheduling BTL_Scheduling.ipass :::
+    ipass_opt Compopts.secu_cms BTL_SecuCM.ipass :::
     BTLtoRTL_Classic.ipass.
 
   Definition transf_program (p : RTL.program) : res RTL.program

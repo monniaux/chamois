@@ -18,10 +18,14 @@ Require Import BTL BTL_SEtheory BTL_SEsimuref BTL_SEsimplify ImpHCons.
 Require Import IntPromotionCommon.
 Require Import FunInd.
 
+Import Notations.
 Import SvalNotations.
 Import PureComparisons.
 
+Local Open Scope impure_scope.
+
 (** * Proofs for affine operations *)
+(*{{{*)
 
 (** Theory of affine values *)
 
@@ -457,7 +461,27 @@ Proof.
   apply (find_term_const_rescale_correct s0 s); auto.
 Qed.
 
+Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
+   (H: op_strength_reduction op lsv = Some fsv)
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args),
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
+Proof.
+  unfold op_strength_reduction; simpl.
+  destruct op; try congruence.
+  - eapply sr_addl_correct; eauto.
+  - eapply sr_addlimm_correct; eauto.
+  - eapply sr_mull_correct; eauto.
+  - eapply sr_shllimm_correct; eauto.
+Qed.
+Global Opaque op_strength_reduction.
+Local Hint Resolve op_strength_reduction_correct: core.
+
+(*}}}*)
+
 (** * Auxiliary lemmas on comparisons *)
+(*{{{*)
 
 (** ** Signed ints *)
 
@@ -721,7 +745,10 @@ Proof.
 Qed.
 Local Hint Resolve optbool_mktotal: core.
 
+(*}}}*)
+
 (** * Intermediates lemmas on each expanded instruction *)
+(*{{{*)
 
 Lemma simplify_ccomp_correct (ctx: iblock_common_context) c s s0 v v0: forall
   (OKv1 : eval_sval ctx s = Some v)
@@ -1521,76 +1548,10 @@ Proof.
     reflexivity.
 Qed.
 
-(** * Main proof of simplification *)
+(*}}}*)
 
-Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
-   (H: target_op_expanse op lsv = Some fsv)
-   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
-   (ELSVEQ: list_sval_equiv ctx l hlsv)
-   (OK: eval_list_sval ctx hlsv = Some args),
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
-Proof.
-  functional inversion 1.
-  1-12:
-    try_simplify_someHyps;
-    try (destruct (eval_sval ctx sv1) eqn:OKv1; try congruence);
-    try (destruct (eval_sval ctx sv2) eqn:OKv2; try congruence);
-    intros; inv ELSVEQ.
-  13-27: inversion 1.
-  28-30: solve [eapply simplify_shrximm_correct;  subst; eauto].
-  28-30: solve [eapply simplify_shrxlimm_correct; subst; eauto].
-  (* Ocmp expansions *)
-  - eapply simplify_ccomp_correct; eauto.
-  - eapply simplify_ccompu_correct; eauto.
-  - eapply simplify_ccompimm_correct; eauto.
-  - eapply simplify_ccompuimm_correct; eauto.
-  - eapply simplify_ccompl_correct; eauto.
-  - eapply simplify_ccomplu_correct; eauto.
-  - eapply simplify_ccomplimm_correct; eauto.
-  - eapply simplify_ccompluimm_correct; eauto.
-  - eapply simplify_ccompf_correct; eauto.
-  - eapply simplify_cnotcompf_correct; eauto.
-  - eapply simplify_ccompfs_correct; eauto.
-  - eapply simplify_cnotcompfs_correct; eauto.
-  (* Op expansions *)
-  - eapply simplify_floatconst_correct; eauto. 
-  - eapply simplify_singleconst_correct; eauto. 
-  - eapply simplify_intconst_correct; eauto.
-  - eapply simplify_longconst_correct; eauto.
-  - eapply simplify_addimm_correct; eauto.
-  - eapply simplify_addlimm_correct; eauto.
-  - eapply simplify_andimm_correct; eauto.
-  - eapply simplify_andlimm_correct; eauto.
-  - eapply simplify_orimm_correct; eauto.
-  - eapply simplify_orlimm_correct; eauto.
-  - eapply simplify_xorimm_correct; eauto.
-  - eapply simplify_xorlimm_correct; eauto.
-  - eapply simplify_cast8signed_correct; eauto.
-  - eapply simplify_cast16signed_correct; eauto.
-  - eapply simplify_cast32unsigned_correct; eauto.
-  Qed.
-Global Opaque target_op_expanse.
-Local Hint Resolve target_op_expanse_correct: core.
-
-Lemma op_strength_reduction_correct ctx op lsv l hlsv fsv args: forall
-   (H: op_strength_reduction op lsv = Some fsv)
-   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
-   (ELSVEQ: list_sval_equiv ctx l hlsv)
-   (OK: eval_list_sval ctx hlsv = Some args),
-   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
-Proof.
-  unfold op_strength_reduction; simpl.
-  destruct op; try congruence.
-  - eapply sr_addl_correct; eauto.
-  - eapply sr_addlimm_correct; eauto.
-  - eapply sr_mull_correct; eauto.
-  - eapply sr_shllimm_correct; eauto.
-Qed.
-Global Opaque op_strength_reduction.
-Local Hint Resolve op_strength_reduction_correct: core.
-
-
-(** Rewriting promotions *)
+(** * Rewriting promotions *)
+(*{{{*)
 
 Lemma promote_sval_correct ctx sgn sv:
   eval_sval ctx (promote_sval sgn sv) = option_map (promote_val sgn) (eval_sval ctx sv).
@@ -1683,6 +1644,89 @@ Qed.
 Global Opaque unpromote_op.
 Local Hint Resolve unpromote_op_correct: core.
 
+Lemma unpromote_condition_correct ctx cond args iinfo cond0 args0 pre
+  (UNP : unpromote_condition cond args iinfo = Some ((cond0, args0), pre))
+  (PRE : Forall (eval_okclause ctx) pre):
+  eval_scondition ctx cond0 args0 = eval_scondition ctx cond (lsv_of_list args).
+Proof.
+  revert UNP; unfold unpromote_condition.
+  repeat autodestruct.
+  intros UNP _ CONDP _; injection 1 as ?; subst.
+  unfold eval_scondition.
+  inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & EARGS & (PROM & CARGS)).
+  exploit unpromote_args_correct; eauto.
+    { erewrite lmap_sv_eq, map_opt_tot, map_id; reflexivity. }
+    { rewrite EARGS. apply CARGS. }
+  rewrite EARGS; simpl.
+  intro ARGS_EQ; rewrite ARGS_EQ.
+  assert (L: length argsv = length args). {
+    apply eval_list_sval_length in EARGS as <-.
+    apply unpromote_args_length in UNP; exact UNP.
+  }
+  replace (map (promote_valb sgn) (combine (map (fun _ => true) args) argsv))
+     with (map (promote_val sgn) argsv). 2:{
+    revert L; clear; revert args; induction argsv; intros [|]; try discriminate 1; simpl.
+    - reflexivity.
+    - injection 1 as ?; f_equal. apply IHargsv; auto.
+  }
+  specialize (PROM sgn); rewrite CONDP in PROM.
+  symmetry. exact PROM.
+Qed.
+Global Opaque unpromote_condition.
+
+(*}}}*)
+
+(** * Main proof for the expansions of operations *)
+(*{{{*)
+
+Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
+   (H: target_op_expanse op lsv = Some fsv)
+   (LMAP: lmap_sv (fun sv => Some sv) lsv = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args),
+   eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
+Proof.
+  functional inversion 1.
+  1-12:
+    try_simplify_someHyps;
+    try (destruct (eval_sval ctx sv1) eqn:OKv1; try congruence);
+    try (destruct (eval_sval ctx sv2) eqn:OKv2; try congruence);
+    intros; inv ELSVEQ.
+  13-27: inversion 1.
+  28-30: solve [eapply simplify_shrximm_correct;  subst; eauto].
+  28-30: solve [eapply simplify_shrxlimm_correct; subst; eauto].
+  (* Ocmp expansions *)
+  - eapply simplify_ccomp_correct; eauto.
+  - eapply simplify_ccompu_correct; eauto.
+  - eapply simplify_ccompimm_correct; eauto.
+  - eapply simplify_ccompuimm_correct; eauto.
+  - eapply simplify_ccompl_correct; eauto.
+  - eapply simplify_ccomplu_correct; eauto.
+  - eapply simplify_ccomplimm_correct; eauto.
+  - eapply simplify_ccompluimm_correct; eauto.
+  - eapply simplify_ccompf_correct; eauto.
+  - eapply simplify_cnotcompf_correct; eauto.
+  - eapply simplify_ccompfs_correct; eauto.
+  - eapply simplify_cnotcompfs_correct; eauto.
+  (* Op expansions *)
+  - eapply simplify_floatconst_correct; eauto. 
+  - eapply simplify_singleconst_correct; eauto. 
+  - eapply simplify_intconst_correct; eauto.
+  - eapply simplify_longconst_correct; eauto.
+  - eapply simplify_addimm_correct; eauto.
+  - eapply simplify_addlimm_correct; eauto.
+  - eapply simplify_andimm_correct; eauto.
+  - eapply simplify_andlimm_correct; eauto.
+  - eapply simplify_orimm_correct; eauto.
+  - eapply simplify_orlimm_correct; eauto.
+  - eapply simplify_xorimm_correct; eauto.
+  - eapply simplify_xorlimm_correct; eauto.
+  - eapply simplify_cast8signed_correct; eauto.
+  - eapply simplify_cast16signed_correct; eauto.
+  - eapply simplify_cast32unsigned_correct; eauto.
+  Qed.
+Global Opaque target_op_expanse.
+Local Hint Resolve target_op_expanse_correct: core.
 
 Theorem rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args
    (H: rewrite_ops RRULES op lsv iinfo = Some (fsv, pre))
@@ -1697,6 +1741,10 @@ Proof.
   try_simplify_someHyps.
 Qed.
 
+(*}}}*)
+
+(** * Main proof for the expansions of branches *)
+(*{{{*)
 
 Lemma loadimm32_correct ctx n:
   eval_sval ctx (loadimm32 n) = Some (Vint n).
@@ -1766,37 +1814,6 @@ Qed.
 Global Opaque target_cbranch_expanse.
 Local Hint Resolve target_cbranch_expanse_correct: core.
 
-Lemma unpromote_condition_correct ctx cond args iinfo cond0 args0 pre
-  (UNP : unpromote_condition cond args iinfo = Some ((cond0, args0), pre))
-  (PRE : Forall (eval_okclause ctx) pre):
-  eval_scondition ctx cond0 args0 = eval_scondition ctx cond (lsv_of_list args).
-Proof.
-  revert UNP; unfold unpromote_condition.
-  repeat autodestruct.
-  intros UNP _ CONDP _; injection 1 as ?; subst.
-  unfold eval_scondition.
-  inversion_clear PRE as [|? ? PROM _]; case PROM as (argsv & EARGS & (PROM & CARGS)).
-  exploit unpromote_args_correct; eauto.
-    { erewrite lmap_sv_eq, map_opt_tot, map_id; reflexivity. }
-    { rewrite EARGS. apply CARGS. }
-  rewrite EARGS; simpl.
-  intro ARGS_EQ; rewrite ARGS_EQ.
-  assert (L: length argsv = length args). {
-    apply eval_list_sval_length in EARGS as <-.
-    apply unpromote_args_length in UNP; exact UNP.
-  }
-  replace (map (promote_valb sgn) (combine (map (fun _ => true) args) argsv))
-     with (map (promote_val sgn) argsv). 2:{
-    revert L; clear; revert args; induction argsv; intros [|]; try discriminate 1; simpl.
-    - reflexivity.
-    - injection 1 as ?; f_equal. apply IHargsv; auto.
-  }
-  specialize (PROM sgn); rewrite CONDP in PROM.
-  symmetry. exact PROM.
-Qed.
-Global Opaque unpromote_condition.
-
-
 Theorem rewrite_cbranches_correct RRULES c1 l1 iinfo ctx c2 l2 pre: forall
   (H     : rewrite_cbranches RRULES c1 l1 iinfo = Some ((c2, l2), pre))
   (PRE   : Forall (eval_okclause ctx) pre)
@@ -1809,3 +1826,63 @@ Proof.
     injection 2 as ?; subst. eauto.
   - eauto using unpromote_condition_correct.
 Qed.
+
+(*}}}*)
+
+(** * Proofs of branch pruning rewrites *)
+(*{{{*)
+
+Lemma prunable_inequality_spec ctx cond sv v hid1 hid2 hid3
+  (EVAL: eval_sval ctx sv= Some v)
+  (PRUNE: prunable_inequality cond sv = true)
+  : eval_scondition ctx cond
+      (Scons sv (Scons sv (Snil hid1) hid2) hid3)= Some false.
+Proof.
+  unfold eval_scondition. simpl.
+  rewrite !EVAL.
+  functional inversion PRUNE; subst; clear PRUNE.
+  revert EVAL; simpl. repeat autodestruct; intros; subst.
+  2,3: inv EVAL.
+  apply Val.welldefined_type in EVAL as TYPE.
+  functional inversion H2; subst; simpl in *; inv H2; inv H4.
+  all: destruct ty1; inv H; functional inversion EVAL; subst; simpl.
+  - (* Ccompu *) rewrite Int.eq_true; auto.
+  - (* Ccompl *) rewrite Int64.eq_true; auto.
+  - (* Ccompf *)
+    destruct (Floats.Float.cmp _ _ _); inv H3. reflexivity.
+  - (* Ccompnotf *)
+    rewrite <- Floats.Float.cmp_ne_eq.
+    destruct (Floats.Float.cmp _ _ _); inv H3. reflexivity.
+  - (* Ccompfs *)
+    destruct (Floats.Float32.cmp _ _ _); inv H3. reflexivity.
+  - (* Ccompnotfs *)
+    rewrite <- Floats.Float32.cmp_ne_eq.
+    destruct (Floats.Float32.cmp _ _ _); inv H3. reflexivity.
+Qed.
+
+Lemma branch_pruning_no_true ctx cond lsv
+  (ALIVE: alive (eval_list_sval ctx lsv)):
+  WHEN branch_pruning cond lsv ~> ob THEN
+  ob <> Some true.
+Proof.
+  wlp_simplify; try discriminate.
+Qed.
+
+Lemma branch_pruning_some_false ctx cond lsv
+  (ALIVE: alive (eval_list_sval ctx lsv)):
+  WHEN branch_pruning cond lsv ~> ob THEN
+  ob = Some false ->
+  eval_scondition ctx cond lsv = Some false.
+Proof.
+  wlp_simplify; try discriminate.
+  clear H3. apply bool_eq_ok in H1; subst.
+  exploit H0; auto; intro; subst.
+  clear H0 Hexta. destruct a; simpl in H1; subst.
+  apply lsv_len_two_correct in H as (hid1 & hid2 & hid3 & LEQ); subst.
+  simpl in ALIVE. destruct (eval_sval ctx s0) eqn:EVAL; try congruence.
+  simpl in H2.
+  eapply prunable_inequality_spec; eauto.
+Qed.
+Global Opaque branch_pruning.
+
+(*}}}*)

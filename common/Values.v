@@ -21,7 +21,8 @@ Require Import Coqlib.
 Require Import AST.
 Require Import Integers.
 Require Import Floats.
-Require Import Lia.
+From Flocq Require Import Binary.
+Require Import Lia FunInd.
 
 Definition block : Type := positive.
 Definition eq_block := peq.
@@ -941,6 +942,47 @@ Definition sign_ext_l (nbits: Z) (v: val) : val :=
   | _ => Vundef
   end.
 
+(** Normalize a value to the given type, turning it into Vundef if it does not
+    match the type. *)
+
+Definition normalize (v: val) (ty: typ) : val :=
+  match v, ty with
+  | Vundef, _ => Vundef
+  | Vint _, Tint => v
+  | Vlong _, Tlong => v
+  | Vfloat _, Tfloat => v
+  | Vsingle _, Tsingle => v
+  | Vptr _ _, (Tint | Tany32) => if Archi.ptr64 then Vundef else v
+  | Vptr _ _, Tlong => if Archi.ptr64 then v else Vundef
+  | (Vint _ | Vsingle _), Tany32 => v
+  | _, Tany64 => v
+  | _, _ => Vundef
+  end.
+
+Lemma normalize_type:
+  forall v ty, has_type (normalize v ty) ty.
+Proof.
+  intros; destruct v; simpl.
+- auto.
+- destruct ty; exact I.
+- destruct ty; exact I.
+- destruct ty; exact I.
+- destruct ty; exact I.
+- unfold has_type; destruct ty, Archi.ptr64; auto.
+Qed.
+
+Lemma normalize_idem:
+  forall v ty, has_type v ty -> normalize v ty = v.
+Proof.
+  unfold has_type, normalize; intros. destruct v.
+- auto.
+- destruct ty; intuition auto.
+- destruct ty; intuition auto.
+- destruct ty; intuition auto.
+- destruct ty; intuition auto.
+- destruct ty, Archi.ptr64; intuition congruence.
+Qed.
+
 (** Comparisons *)
 
 Section COMPARISONS.
@@ -1097,6 +1139,35 @@ Definition maskzero_bool (v: val) (mask: int): option bool :=
 
 End COMPARISONS.
 
+(* Filter for undefined *)
+Function welldefined (v: val) (ty: typ): option val :=
+  match v, ty with
+  | Vundef, _ | Vptr _ _, _ => None
+  | Vfloat f, (Tfloat | Tany64) =>
+      if negb (Float.cmp Cne f f) then Some v
+      else None
+  | Vsingle f, (Tsingle | Tany32 | Tany64) =>
+      if negb (Float32.cmp Cne f f) then Some v
+      else None
+(* TODO in the future?
+  | Vptr b ofs =>
+      if weak_valid_ptr b (Ptrofs.unsigned ofs) then Some v
+   else None*)
+  | Vint _, (Tint | Tany32 | Tany64) => Some v
+  | Vlong _, (Tlong | Tany64) => Some v
+  | _, _ => None
+  end.
+
+Lemma welldefined_type v v' ty:
+  Val.welldefined v ty = Some v' ->
+  has_type v' ty.
+Proof.
+  destruct ty, v; simpl.
+  10,23,29,34,35:
+    destruct (negb _).
+  all: intros H; inv H; simpl; auto.
+Qed.
+
 (** Add the given offset to the given pointer. *)
 
 Definition offset_ptr (v: val) (delta: ptrofs) : val :=
@@ -1104,49 +1175,6 @@ Definition offset_ptr (v: val) (delta: ptrofs) : val :=
   | Vptr b ofs => Vptr b (Ptrofs.add ofs delta)
   | _ => Vundef
   end.
-
-(** Normalize a value to the given type, turning it into Vundef if it does not *)
-(*     match the type. *)
-
-Definition normalize (v: val) (ty: typ) : val :=
-  match v, ty with
-  | Vundef, _ => Vundef
-  | Vint _, Tint => v
-  | Vlong _, Tlong => v
-  | Vfloat _, Tfloat => v
-  | Vsingle _, Tsingle => v
-  | Vptr _ _, (Tint | Tany32) => if Archi.ptr64 then Vundef else v
-  | Vptr _ _, Tlong => if Archi.ptr64 then v else Vundef
-  | (Vint _ | Vsingle _), Tany32 => v
-  | _, Tany64 => v
-  | _, _ => Vundef
-  end.
-
-Lemma normalize_type:
-  forall v ty, has_type (normalize v ty) ty.
-Proof.
-  intros; destruct v; simpl.
-- auto.
-- destruct ty; exact I.
-- destruct ty; exact I.
-- destruct ty; exact I.
-- destruct ty; exact I.
-- unfold has_type; destruct ty, Archi.ptr64; auto.
-Qed.
-
-Lemma normalize_idem:
-  forall v ty, has_type v ty -> normalize v ty = v.
-Proof.
-  unfold has_type, normalize; intros. destruct v.
-- auto.
-- destruct ty; intuition auto.
-- destruct ty; intuition auto.
-- destruct ty; intuition auto.
-- destruct ty; intuition auto.
-- destruct ty, Archi.ptr64; intuition congruence.
-Qed.
-
-(** Select between two values based on the result of a comparison. *)
 
 Definition select (cmp: option bool) (v1 v2: val) :=
   match cmp with
@@ -2774,6 +2802,17 @@ Proof.
 - constructor.
 Qed.
 
+Lemma normalize_inject_noundef:
+  forall v v' ty, normalize v ty <> Vundef -> inject f v v' ->
+  normalize v' ty <> Vundef.
+Proof.
+  destruct v, v'; simpl; auto.
+  all: intros ty NU INJ; inv INJ.
+  all: destruct ty; auto.
+  all: destruct Archi.ptr64; auto.
+  all: congruence.
+Qed.
+
 Lemma select_inject:
   forall ob ob' v1 v1' v2 v2',
   ob = None \/ ob = ob' ->
@@ -2785,6 +2824,17 @@ Proof.
 - subst ob'; destruct ob as [[]|]; auto.
 Qed.
 
+Lemma welldefined_inject v1 v2 v3 ty
+  (H : inject f v1 v2):
+  welldefined v1 ty = Some v3 ->
+  exists v4, welldefined v2 ty = Some v4 /\
+  inject f v3 v4.
+Proof.
+  destruct ty, v1; inv H; simpl; intros H; inv H.
+  all: try destruct (negb _); try inv H1; simpl;
+       eexists; eauto.
+Qed.
+   
 End VAL_INJ_OPS.
 
 (* Specializations of cmpu_bool, cmpu, cmplu_bool, and cmplu for maximal pointer validity *)

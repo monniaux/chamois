@@ -123,6 +123,9 @@ Parameter aarch64_has_pac : unit -> bool.
 (** fexpanse-rtlcond \/ fexpanse-others *)
 Parameter optims_expanse : unit -> bool.
 
+(** Flag for countermeasures insertion *)
+Parameter secu_cms : unit -> bool.
+
 (* flct *)
 Parameter optim_lct : unit -> bool.
 
@@ -132,10 +135,13 @@ Parameter optim_lct_promote : unit -> bool.
 (* fstore-motion *)
 Parameter optim_store_motion : unit -> bool.
 
+(* optims_scheduling = freg-renaming \/ fif-lift \/ fprepass *)
+Parameter optims_scheduling : unit -> bool.
+
 (* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.
 
-(* btl_sb = freg-renaming \/ fif-lift \/ fprepass *)
+(* btl_sb = optims_scheduling \/ secu_cms *)
 Parameter btl_sb : unit -> bool.
 
 Parameter lct_tun : unit -> bool.

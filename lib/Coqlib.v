@@ -1425,13 +1425,6 @@ Proof.
   - rewrite !list_forall2_cons_iff, IH; reflexivity.
 Qed.
 
-Lemma list_forall2_same [A] (P : A -> A -> Prop) u:
-  Forall (fun x => P x x) u -> list_forall2 P u u.
-Proof.
-  intros * F.
-  induction F; constructor; auto.
-Qed.
-
 (** Dropping the first N elements of a list. *)
 
 Fixpoint list_drop (A: Type) (n: nat) (x: list A) {struct n} : list A :=

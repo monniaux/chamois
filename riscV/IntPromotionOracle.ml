@@ -440,8 +440,7 @@ end (* promote_btl *)
 
 let int_promotion_oracle (btl : BTL.code) (entry : RTL.node) (params : reg list)
   : BTL.code * gluemap =
-  let need_dce = BTL_Liveness.update_liveness_btl btl in
-  let btl = if need_dce then BTL_Liveness.btl_simple_dead_code_elimination btl else btl in
+  let btl = BTL_Liveness.btl_dead_code_elim btl in
   BTL_Renumber.recompute_inumbs btl entry;
   let g = build_graph btl entry params in
   PromotionGraph.propagate PHconvertible g;

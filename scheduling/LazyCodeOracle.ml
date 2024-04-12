@@ -1413,10 +1413,6 @@ let rec lazy_optim (btl : code ref) (entry : P.t) (blk_tools : blk_tools_t) :
         rewrite_graph btl blk_tools ckey cand;
         (ckey, cand) :: lazy_optim btl entry blk_tools l)
 
-let liveness_and_dce (btl : code) : code =
-  let need_dce = update_liveness_btl btl in
-  if need_dce then btl_simple_dead_code_elimination btl else btl
-
 (** Launch according to cli args. *)
 let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
   (*let open LazyCodeExamples in*)
@@ -1434,7 +1430,7 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
       (btl, lcandidates, false)
   in
   llog 1 "Start build_invariants...\n";
-  let btl_dce = liveness_and_dce btl_optim in
+  let btl_dce = btl_dead_code_elim btl_optim in
   let gm_seq =
     if ok_lazy_optim then build_invariants btl_dce gm entry blk_tools lcandidates else gm
   in

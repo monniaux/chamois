@@ -31,6 +31,7 @@ open BTL_BlockOptimizeraux
 open BTL_IfLiftingOracle
 open LazyCodeOracle
 open BTL_SyntheticNodes
+open SecuCMOracle
 module IM = Map.Make (Int)
 
 (*
@@ -107,10 +108,7 @@ let btl_expansions_oracle f =
   let elts = PTree.elements btl in
   find_last_reg_btl elts;
   let btl_exp = apply_optims expanse btl f.fn_info elts in
-  let need_dce = update_liveness_btl btl_exp in
-  let btl_dce =
-    if need_dce then btl_simple_dead_code_elimination btl_exp else btl_exp
-  in
+  let btl_dce = btl_dead_code_elim btl_exp in
   let gm = build_liveness_invariants elts PTree.empty in
   ((btl_dce, f.fn_info), gm)
 
@@ -134,10 +132,7 @@ let btl_lazy_code_oracle f =
   ((btl_nosynth, f.fn_info), gm)
 
 let btl_scheduling_oracle f =
-  let need_dce = update_liveness_btl f.fn_code in
-  let btl_dce =
-    if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code
-  in
+  let btl_dce = btl_dead_code_elim f.fn_code in
   let elts = PTree.elements btl_dce in
   find_last_reg_btl elts;
   let btl_optim = apply_optims (schedule_tf !Clflags.option_fprepass_alias_abs) btl_dce f.fn_info elts in
@@ -145,15 +140,25 @@ let btl_scheduling_oracle f =
   if BTL_IfLiftingOracle.save_stats then BTL_IfLiftingOracle.write_stats ();
   ((btl_optim, f.fn_info), gm)
 
+let btl_secu_cm_oracle f =
+  let btl = f.fn_code in
+  let elts = PTree.elements btl in
+  find_last_reg_btl elts;
+  find_last_node elts;
+  (* debug_flag := true; *)
+  let btl_dce = btl_dead_code_elim btl in
+  let btl_sec = cm_protect_loads btl_dce in
+  print_btl_code stderr btl;
+  print_btl_code stderr btl_sec;
+  (* debug_flag := false; *)
+  let gm = build_liveness_invariants elts PTree.empty in
+  ((btl_sec, f.fn_info), gm)
+
 module StoreMotionOracle1 = StoreMotionOracle.Make(StoreMotionOracle.StTotal)
 module StoreMotionOracle2 = StoreMotionOracle.Make(StoreMotionOracle.StPartial)
 
 let btl_store_motion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
-  let need_dce = update_liveness_btl f.fn_code in
-  let f =
-    if need_dce then {f with fn_code = btl_simple_dead_code_elimination f.fn_code}
-    else f
-  in
+  let f = {f with fn_code = btl_dead_code_elim f.fn_code} in
   let btl_optim, gm =
     if !Clflags.option_fstore_motion_alias_abs >= 2
     then StoreMotionOracle2.transfer f

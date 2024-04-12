@@ -156,3 +156,7 @@ let btl_simple_dead_code_elimination btl =
     (PTree.elements btl);
   debug "btl_simple_dead_code_elimination: dce made %d operations\n" !count_dce;
   !new_code
+
+let btl_dead_code_elim btl =
+  let need_dce = update_liveness_btl btl in
+  if need_dce then btl_simple_dead_code_elimination btl else btl

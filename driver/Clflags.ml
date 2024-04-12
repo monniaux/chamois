@@ -57,7 +57,7 @@ let option_mcpu = ref "cortex-a53"
 (* Scheduling *)
 let option_mtune = ref ""
 
-let option_fprepass = ref true
+let option_fprepass = ref false
 let option_fprepass_sched = ref "regpres"
 let option_fprepass_alias_rel = ref true
 let option_fprepass_alias_abs = ref true
@@ -67,8 +67,11 @@ let option_fprepass_print_makespan = ref false
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 
+(* Countermeasures insertion *)
+let option_fcm_loads = ref true
+
 (* Lazy code motion *)
-let option_flct = ref true
+let option_flct = ref false
 let option_flct_trap = ref true
 let option_flct_sr = ref true
 let option_flct_tlimit = ref 0
@@ -133,8 +136,8 @@ let option_fmadd = ref true
 let option_div_i32 = ref "inline-fp"
 let option_div_i64 = ref "inline-fp" 
 let option_fcoalesce_mem = ref true
-let option_fexpanse_rtlcond = ref true
-let option_fexpanse_others = ref true
+let option_fexpanse_rtlcond = ref false
+let option_fexpanse_others = ref false
 let option_fforward_moves = ref true
 let option_reg_renaming_opt = ref "backward"
 let option_reg_renaming = ref false
@@ -159,8 +162,10 @@ let option_aarch64_has_pac = ref false
 let option_ffinal_renumber = ref true
 let option_fmax_alloc_rounds = ref 40
 let get_optims_expanse () = !option_fexpanse_rtlcond || !option_fexpanse_others
+let get_secu_cms () = !option_fcm_loads
+let get_optims_scheduling () = !option_reg_renaming || !option_if_lift || !option_fprepass
 let get_btl_bb () = get_optims_expanse() || !option_flct || !option_fstore_motion
-let get_btl_sb () = !option_reg_renaming || !option_if_lift || !option_fprepass
+let get_btl_sb () = get_optims_scheduling () || get_secu_cms()
 let option_va_strict = ref false
 let option_stack_protector =
   ref (match Configuration.system, Configuration.arch with

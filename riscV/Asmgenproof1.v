@@ -1140,6 +1140,22 @@ Opaque Int.eq.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
   (* move *)
   { destruct (preg_of res) eqn:RES, (preg_of m0) eqn: REG; inv TR; TranslOpSimpl. }
+  (* Owelldef *)
+  { eexists. split.
+    { apply exec_straight_one. reflexivity. reflexivity. }
+    split.
+    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
+      unfold Val.welldefined in EV.
+      destruct (rs _), ty eqn:N in EV; inv EV.
+      6-10: simpl; destruct (negb _) eqn:F; try (inv H1; fail).
+      all: simpl; auto.
+    }
+    split.
+    { intros.
+      apply nextinstr_inv1. assumption.
+    }
+    apply nextinstr_inv. congruence.
+  }
   (* intconst *)
   { exploit loadimm32_correct; eauto.
     intros (rs' & A & B & C).

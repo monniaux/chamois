@@ -39,6 +39,8 @@ Require Import Unityping.
 
 Set Implicit Arguments.
 
+Local Open Scope option_monad_scope.
+
 (** Conditions (boolean-valued operators). *)
 
 (** Type to modelize the use of a special register in arith operations *)
@@ -93,6 +95,7 @@ Inductive operation : Type :=
   | Omove                    (**r [rd = r1] *)
   | Ocopy
   | Ocopyimm (uid : int)
+  | Owelldef (ty : typ)
   | Ointconst (n: int)       (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
@@ -376,6 +379,7 @@ Definition eval_operation
   | Omove, v1::nil => Some v1
   | Ocopy, v1::v2::nil => Some v1
   | Ocopyimm _, v1::nil => Some v1
+  | (Owelldef ty), v1::nil => Val.welldefined v1 ty
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -606,6 +610,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Ocopy => (Tint :: Tint :: nil, Tint)
   | Ocopyimm uid => (Tint :: nil, Tint)
   (* regular instructions *)
+  | Owelldef ty => (ty :: nil, ty)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -879,6 +884,8 @@ Lemma type_of_operation_sound:
 Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   intros.
   destruct op; simpl; simpl in H0; FuncInv; subst; simpl in *; try congruence.
+  (* welldef *)
+  - apply Val.welldefined_type with (v:=v0); assumption.
   (* intconst, longconst, floatconst, singleconst *)
   - exact I.
   - exact I.
@@ -1161,6 +1168,7 @@ Qed.
 Definition is_trapping_op (op : operation) :=
   match op with
   | Omove => false
+  | Owelldef _ => true
   | _ => false
   end.
 
@@ -1757,6 +1765,8 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
+  (* welldef *)
+  - apply Val.welldefined_inject with (v1:=v); auto.
   (* addrsymbol *)
   - apply GL; simpl; auto.
   (* addrstack *)

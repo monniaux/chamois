@@ -254,14 +254,16 @@ Global Opaque
 
 (** Two-address operations.  Return [true] if the first argument and
   the result must be in the same location *and* are unconstrained
-  by [mregs_for_operation].  There are two: the pseudo [Ocast32signed],
+  by [mregs_for_operation].  There are five: the pseudo [Ocast32signed],
   because it expands to a no-op owing to the representation of 32-bit
-  integers as their 64-bit sign extension; and [Ocast32unsigned],
-  because it builds on the same magic no-op. *)
+  integers as their 64-bit sign extension; [Ocast32unsigned],
+  because it builds on the same magic no-op;
+  the [Ocopy], [Ocopyimm], and [Owelldef] pseudo instructions that also
+  expand to a no-op. *)
 
 Definition two_address_op (op: operation) : bool :=
   match op with
-  | Ocopy | Ocopyimm _
+  | Ocopy | Ocopyimm _ | Owelldef _
   | Ocast32signed | Ocast32unsigned => true
   | _ => false
   end.

@@ -495,8 +495,8 @@ module Target : TARGET =
   
       (* Countermeasure triggered *)
       | Pcm_catch ->
-         fprintf oc " li	x10,21\n";
-         fprintf oc " call	exit@plt\n"
+         fprintf oc "	li	x10,21\n";
+         fprintf oc "	call	exit@plt\n"
 
       (* Pseudo-instructions expanded in Asmexpand *)
       | Pselectl(_, _, _, _) ->

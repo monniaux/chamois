@@ -314,6 +314,23 @@ let builtins_generic = {
         (TInt(IULongLong, []), [TInt(IULongLong, []); TInt(IInt, [])], false);
     "__builtin_copy_ptr",
         (TPtr(TVoid([]), []), [TPtr(TVoid([]), []); TInt(IInt, [])], false);
+  (* Security features: force welldefinedness of values *)
+    "__builtin_secu_wd_int",
+        (TInt(IUInt, []), [TInt(IInt, [])], false);
+    "__builtin_secu_wd_uint",
+        (TInt(IUInt, []), [TInt(IUInt, [])], false);
+    "__builtin_secu_wd_long",
+        (TInt(IULong, []), [TInt(ILong, [])], false);
+    "__builtin_secu_wd_ulong",
+        (TInt(IULong, []), [TInt(IULong, [])], false);
+    "__builtin_secu_wd_llong",
+        (TInt(IULong, []), [TInt(ILongLong, [])], false);
+    "__builtin_secu_wd_ullong",
+        (TInt(IULong, []), [TInt(IULongLong, [])], false);
+    "__builtin_secu_wd_float",
+        (TFloat(FFloat, []), [TFloat(FFloat, [])], false);
+    "__builtin_secu_wd_double",
+        (TFloat(FDouble, []), [TFloat(FDouble, [])], false);
   (* Optimization hints *)
     "__builtin_unreachable",
         (TVoid [], [], false);

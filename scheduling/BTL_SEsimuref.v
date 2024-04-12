@@ -16,13 +16,14 @@
     in order to introduce (and prove correct) a lower-level specification of the simulation test.
 *)
 
-Require Import Coqlib Maps Floats.
+Require Import FunInd Coqlib Maps Floats.
 Require Import Classes.RelationClasses.
 Require Import AST Integers Values Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 Require Import OptionMonad BTL BTL_SEtheory.
 Require Import ValueDomain.
 Require Import IntPromotionCommon.
+
 Import ListNotations.
 Import SvalNotations.
 Import HConsing.
@@ -219,6 +220,21 @@ Proof.
   destruct x, y; inversion 1; subst; simpl; auto.
 Qed.
 Global Hint Resolve okclause_set_hid_correct: core.
+
+(* Auxiliary tools used in the simplify module *)
+
+Function lsv_len_two lsv: option (sval * sval) :=
+  match lsv with
+  | Scons sv1 (Scons sv2 (Snil _) _) _ => Some (sv1, sv2)
+  | _ => None
+  end.
+
+Lemma lsv_len_two_correct lsv sv1 sv2:
+  lsv_len_two lsv = Some (sv1, sv2) ->
+  exists hid1 hid2 hid3, lsv = Scons sv1 (Scons sv2 (Snil hid1) hid2) hid3.
+Proof.
+  functional inversion 1; intuition eauto.
+Qed.
 
 (** * refined (symbolic) internal state and abstract operators over states *)
 

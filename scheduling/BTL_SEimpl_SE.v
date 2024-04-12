@@ -13,11 +13,12 @@
 (* *************************************************************)
 
 (* This module implements the symbolic execution of BTL blocks: [sexec]. *)
-Require Import Coqlib AST.
+Require Import Coqlib AST Integers.
 Require Import Op Registers.
 Require Import BTL.
 Require Import BTL_SEsimuref BTL_SEtheory OptionMonad.
 Require Import BTL_SEsimplify BTL_SEsimplifyproof BTL_SEsimplifyMem BTL_SEimpl_prelude.
+Require Import Values FunInd.
 
 Import Notations.
 Import HConsing.
@@ -128,6 +129,15 @@ Proof.
   - reflexivity.
 Qed.
 Global Opaque cbranch_expanse.
+
+(* TODO remove *)
+Lemma bits_of_float_would_work:
+  forall (f: Floats.float),
+  Int64.cmpu Cne (Floats.Float.to_bits f) (Floats.Float.to_bits f) = false.
+Proof.
+  intros f. simpl.
+  rewrite Int64.eq_true. auto.
+Qed.
 
 (** ** Assignment of memory *)
 
@@ -326,14 +336,24 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
       hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
   | Bcond cond args ifso ifnot iinfo =>
       DO lsv  <~ @hrs_lr_get HCF hrs args;;
-      DO ok   <~ adp_cond_okset cond lsv iinfo;;
-      DO hrs1 <~ hrs_add_okset m false hrs ok;;
-      DO res  <~ cbranch_expanse cond lsv iinfo;;
-      let '(cond, vargs, pre) := res in
-      DO hrs2  <~ hrs_add_okset m true hrs1 pre;;
-      DO ifso  <~ hrexec_rec m ifso  hrs2 k;;
-      DO ifnot <~ hrexec_rec m ifnot hrs2 k;;
-      RET (Scond cond vargs ifso ifnot)
+      DO prune <~ branch_pruning cond lsv;;
+      match prune with
+      | Some b =>
+          if b then hrexec_rec m ifso  hrs k
+          else (
+            if is_Some (is_promotable_cond iinfo.(inst_promotion)) then
+              FAILWITH "hrexec_rec: promotable cond found while pruning (this should never happen)"
+            else hrexec_rec m ifnot hrs k)
+      | None =>
+          DO ok   <~ adp_cond_okset cond lsv iinfo;;
+          DO hrs1 <~ hrs_add_okset m false hrs ok;;
+          DO res  <~ cbranch_expanse cond lsv iinfo;;
+          let '(cond, vargs, pre) := res in
+          DO hrs2  <~ hrs_add_okset m true hrs1 pre;;
+          DO ifso  <~ hrexec_rec m ifso  hrs2 k;;
+          DO ifnot <~ hrexec_rec m ifnot hrs2 k;;
+          RET (Scond cond vargs ifso ifnot)
+      end
   end.
 
 Definition hrexec m ib hrinit :=
@@ -364,11 +384,22 @@ Proof.
   - (* Bstore *)
     exploit hrexec_store_rel; eauto using RRL_OK.
   - (* Bcond *)
-    apply hrs_add_okset_rel in Hexta1, Hexta3.
+    apply hrs_add_okset_rel in Hexta2, Hexta4;
     destruct eval_scondition as [[|]|] in ROUT;
       [ rename H into HB | rename H0 into HB
       | injection ROUT as ?; subst; apply ris_error_not_ok in ROK as [ ]];
-    apply Hexta3 in HB; eauto; apply Hexta1 in HB; eauto.
+    apply Hexta4 in HB; eauto; apply Hexta2 in HB; eauto.
+Qed.
+
+Lemma add_pre_adp_cond_noprom iinfo cond lsv ctx
+  (NOPROM: is_Some (is_promotable_cond (inst_promotion iinfo)) = false)
+  (ALIVE: alive (eval_list_sval ctx lsv))
+  : ` (adp_cond_okpred cond lsv iinfo) ctx.
+Proof.
+  unfold adp_cond_okpred, adp_cond.
+  simpl. unfold ex_Some; autodestruct.
+  intros _. destruct (is_promotable_cond _); try discriminate NOPROM.
+  simpl; trivial.
 Qed.
 
 Lemma hrexec_rec_spec m ctx ib hrs sis:
@@ -389,7 +420,7 @@ Lemma hrexec_rec_spec m ctx ib hrs sis:
   WHEN hrexec_rec m ib hrs rk ~> rst THEN
   rst_refines m ctx rst (sexec_rec ib sis k).
 Proof.
-  pattern ib, hrs, sis; match goal with |- ?G ib hrs sis => set (Goal := G) end; revert ib hrs sis.
+  pattern ib, hrs, sis. match goal with |- ?G ib hrs sis => set (Goal := G) end; revert ib hrs sis.
   assert (INTRO: forall ib hrs sis, (ris_refines_ok ctx hrs sis -> Goal ib hrs sis) -> Goal ib hrs sis). {
     (* We handle here the case when [ris_ok ctx hrs] does not hold using [ris_refines_step]. *)
     intros ib hrs sis C_OK rk k ? ? ? RR ? EXEC.
@@ -453,47 +484,62 @@ Proof.
     + intros sis1 ? ?; apply sexec_rec_rel; eauto.
     + intros; apply IHib2; auto.
   - (* Bcond *)
-    intros lsv LSV ok OK hrs1 ADD1 ((cond0, vargs), pre) BRANCH; wlp_seq;
-    intros hrs2 ADD2 ifso0 RECso ifnot0 RECnot.
+    intros lsv LSV b PRUNE; destruct b as [[ ]|];
     eapply hrs_lr_get_spec_alive in LSV as (lsv' & -> & LSV_EQ & AARG); eauto.
-    set (sis1 := add_pre _ sis).
-    (* add pre *)
-    assert (RR1: ris_refines m ctx hrs1 sis1). {
-      eapply hrs_add_okset_pre_correct in ADD1.
-      refine (ris_refines_morph _ ADD1).
-      all:eauto; cycle 1.
-      - apply adp_cond_okset_correct; eauto.
-      - apply add_pre_morph; simpl; rewrite ?LSV_EQ; reflexivity.
-    }
-    clear RR.
-    (* add hyp *)
-    apply hrs_add_okset_impl with (ctx := ctx) in ADD2 as PRE.
-    assert (RR2 : ris_refines m ctx hrs2 sis1). {
-      apply (ris_refines_step RR1).
-        { apply hrs_add_okset_rel in ADD2; apply ADD2. }
-        { reflexivity. }
-      clear RR1; intro RR1.
-      eapply hrs_add_okset_rhy_correct in ADD2; eauto.
-    }
-    (* condition *)
-    apply (ris_refines_step_rst RR2).
-      { simpl. case eval_scondition as [[|]|]; intro ROK;
-        [ rename RECso into RECb | rename RECnot into RECb
-        | apply ris_error_not_ok in ROK as [ ] ];
-        destruct get_routcome eqn:GET in ROK;
-        eapply hrexec_rec_okpreserv in RECb; eauto. }
-      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
-        all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
-    clear RR1 RR2; intro RR2.
-    eapply cbranch_expanse_spec in BRANCH; eauto.
-    unfold rst_refines; simpl; rewrite BRANCH; auto.
-      2:{ apply PRE; apply RR2. }
-    replace (eval_scondition _ _ lsv') with (eval_scondition ctx cond lsv)
-      by (unfold eval_scondition; rewrite LSV_EQ; reflexivity).
-    case eval_scondition as [[|]|] in |-*.
-    * eapply IHib1; eauto.
-    * eapply IHib2; eauto.
-    * apply rout_refines_error. apply RR2.
+    + eapply branch_pruning_no_true in PRUNE; eauto.
+      contradiction.
+    + eapply branch_pruning_some_false in PRUNE; eauto.
+      unfold rst_refines; subst; simpl.
+      replace (eval_scondition _ _ lsv') with (eval_scondition ctx cond lsv)
+        by (unfold eval_scondition; rewrite LSV_EQ; reflexivity).
+      rewrite PRUNE; auto.
+      wlp_simplify.
+      eapply IHib2; eauto.
+      apply wref; inv RR; constructor; auto.
+      apply ok_add_pre; split; auto.
+      unfold adp_cond_okpred; simpl.
+      apply add_pre_adp_cond_noprom; auto.
+      rewrite <- LSV_EQ; exact AARG.
+    + wlp_seq. intros ok OK hrs1 ADD1 ((cond0, vargs), pre) BRANCH. wlp_seq.
+      intros hrs2 ADD2 ifso0 RECso ifnot0 RECnot.
+      set (sis1 := add_pre _ sis).
+      (* add pre *)
+      assert (RR1: ris_refines m ctx hrs1 sis1). {
+        eapply hrs_add_okset_pre_correct in ADD1.
+        refine (ris_refines_morph _ ADD1).
+        all:eauto; cycle 1.
+        - apply adp_cond_okset_correct; eauto.
+        - apply add_pre_morph; simpl; rewrite ?LSV_EQ; reflexivity.
+      }
+      clear RR.
+      (* add hyp *)
+      apply hrs_add_okset_impl with (ctx := ctx) in ADD2 as PRE.
+      assert (RR2 : ris_refines m ctx hrs2 sis1). {
+        apply (ris_refines_step RR1).
+          { apply hrs_add_okset_rel in ADD2; apply ADD2. }
+          { reflexivity. }
+        clear RR1; intro RR1.
+        eapply hrs_add_okset_rhy_correct in ADD2; eauto.
+      }
+      (* condition *)
+      apply (ris_refines_step_rst RR2).
+        { simpl. case eval_scondition as [[|]|]; intro ROK;
+          [ rename RECso into RECb | rename RECnot into RECb
+          | apply ris_error_not_ok in ROK as [ ] ];
+          destruct get_routcome eqn:GET in ROK;
+          eapply hrexec_rec_okpreserv in RECb; eauto. }
+        { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
+          all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
+      clear RR1 RR2; intro RR2.
+      eapply cbranch_expanse_spec in BRANCH; eauto.
+      unfold rst_refines; simpl; rewrite BRANCH; auto.
+        2:{ apply PRE; apply RR2. }
+      replace (eval_scondition _ _ lsv') with (eval_scondition ctx cond lsv)
+        by (unfold eval_scondition; rewrite LSV_EQ; reflexivity).
+      case eval_scondition as [[|]|] in |-*.
+      * eapply IHib1; eauto.
+      * eapply IHib2; eauto.
+      * apply rout_refines_error. apply RR2.
 Qed.
 Global Opaque hrexec_rec.
 

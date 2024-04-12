@@ -536,7 +536,7 @@ let cmdline_actions =
   Exact "-all", Unit (fun () -> Interp.mode := Interp.All);
   Exact "-main", String (fun s -> main_function_name := s)
  ]
-(* Optimization options *)
+(* Optimization and security options *)
 (* -f options: come in -f and -fno- variants *)
   @ f_opt "tailcalls" option_ftailcalls
   @ f_opt "tailrec" option_ftailrec
@@ -556,6 +556,7 @@ let cmdline_actions =
   @ f_opt "redundancy" option_fredundancy
   @ [ Exact "-mtune", String (fun s -> option_mtune := s);
       Exact "-mcpu", String (fun s -> option_mcpu := s) ]
+  @ f_opt "secu-cm-loads" option_fcm_loads
   @ f_opt "lct" option_flct
   @ f_opt "lct-trap" option_flct_trap
   @ f_opt "lct-sr" option_flct_sr

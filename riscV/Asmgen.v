@@ -489,6 +489,9 @@ Definition transl_op
   | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
+  | Owelldef _, a1 :: nil =>
+      assertion (mreg_eq res a1);
+      OK (Pnop false :: k)
   | Ointconst n, nil =>
       do rd <- ireg_of res;
       OK (loadimm32 rd n k)
