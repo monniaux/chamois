@@ -431,10 +431,7 @@ Fixpoint size_blocks (l: bblocks): Z :=
 
 Lemma to_nat_pos : forall z:Z, (Z.to_nat z > 0)%nat -> z > 0.
 Proof.
-  intros. destruct z; auto.
-  - contradict H. cbn. apply gt_irrefl.
-  - apply Zgt_pos_0.
-  - contradict H. cbn. apply gt_irrefl.
+  lia.
 Qed.
 
 Lemma size_positive (b:bblock): size b > 0.

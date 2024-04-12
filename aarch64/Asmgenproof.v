@@ -510,7 +510,7 @@ Proof.
   erewrite equal_body_size; eauto.
   rewrite list_length_z_nat.
   repeat (rewrite app_length).
-  rewrite plus_assoc. auto.
+  rewrite Nat.add_assoc. auto.
 Qed.
 
 Lemma size_of_blocks_max_pos_aux:
@@ -1666,7 +1666,7 @@ Lemma asm_label_pos_header: forall z a x0 x1 lbl
 Proof.
   intros.
   unfold size.
-  rewrite <- plus_assoc. rewrite Nat2Z.inj_add.
+  rewrite <- Nat.add_assoc. rewrite Nat2Z.inj_add.
   rewrite list_length_z_nat.
   replace (z + (Z.of_nat (Datatypes.length (header a)) + Z.of_nat (Datatypes.length (body a) + length_opt (exit a)))) with (z + Z.of_nat (Datatypes.length (header a)) + Z.of_nat (Datatypes.length (body a) + length_opt (exit a))) by lia.
   eapply (label_pos_body (body a) x0 x1 (z + Z.of_nat (Datatypes.length (header a))) (exit a) lbl). auto.
