@@ -1261,11 +1261,13 @@ Module PTree <: TREE.
     - inv H; inv H0.
     - destruct (Node l o r); try (inv H0; inv H1; fail).
       unfold combine_mostdef_r in H0.
-      eapply gmay_map_filter1 with (i0:=i) in H0.
+      eapply gmay_map_filter1 with (i0:=i) in H0 || (* compat hack *)
+      eapply gmay_map_filter1 with (i:=i) in H0.
       generalize H0; clear H0; unfold f_mostdef; repeat autodestruct.
     - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
       unfold combine_mostdef_l in H0.
-      eapply gmay_map_filter1 with (i0:=i) in H0.
+      eapply gmay_map_filter1 with (i0:=i) in H0 || (* compat hack *)
+      eapply gmay_map_filter1 with (i:=i) in H0.
       generalize H0; clear H0; unfold f_mostdef; repeat autodestruct.
     - unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
       generalize H1; clear H1; do 3 autodestruct; intros. inv H1.
