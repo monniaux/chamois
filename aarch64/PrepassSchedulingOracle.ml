@@ -626,6 +626,7 @@ let schedule_sequence seqa olast live_regs_entry live_regs_exit typing va refcou
      print_problem stdout problem);
   match prepass_scheduler_by_name !Clflags.option_fprepass_sched problem seqa olast live_regs_exit with
   | Some (times, renmap) ->
+      (* translating pos -> reg map to inumn -> reg map *)
       let renaming = 
         match renmap with
         | None -> None

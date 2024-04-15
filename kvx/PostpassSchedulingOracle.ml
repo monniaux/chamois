@@ -942,7 +942,7 @@ let do_schedule bb =
   let solution = scheduler_by_name (!Clflags.option_fpostpass_sched) problem
   in match solution with
   | None -> failwith "Could not find a valid schedule"
-  | Some sol ->
+  | Some (sol, _) ->
      ((if debug then print_schedule sol);
      let bundles = bundlize_solution bb sol in 
       (if debug then
