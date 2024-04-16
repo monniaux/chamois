@@ -4,7 +4,7 @@
 (*                                                             *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -69,6 +69,17 @@ let print_aenv oc ae =
      print_list oc "{ " "; " " }"
        (fun (n, av) ->
          fprintf oc "v%d: %a"n print_aval av) items;;
+
+let print_rm oc rm =
+   let items =
+       PTree.elements rm |>
+       List.map (fun (n, v) -> ((P.to_int n), v)) |>
+       List.sort (fun (n1, _) (n2, _) -> n1 - n2) in
+     print_list oc "{ " "; " " }"
+       (fun (n, av) ->
+         match av with
+         | Some _ -> fprintf oc "v%d: Some" n
+         | None -> fprintf oc "v%d: None"n) items;;
         
 let print_va oc va =
   match va with

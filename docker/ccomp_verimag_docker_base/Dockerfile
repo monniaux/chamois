@@ -37,11 +37,11 @@ RUN set -x \
 	&& cd ccg && git checkout $CCGCOMMIT && make
 
 # ------ Intel Software Dev. Emulator tests ------
-ARG SDETXZ="sde-external-9.14.0-2022-10-25-lin.tar.xz"
+ARG SDETXZ="sde-external-9.33.0-2024-01-07-lin.tar.xz"
 
 RUN set -x \
   && mkdir sde && cd sde \
-  && curl -L -o $SDETXZ https://downloadmirror.intel.com/751535/$SDETXZ \
+  && curl -L -o $SDETXZ https://downloadmirror.intel.com/813591/$SDETXZ \
   && tar --strip-components=1 --xz -xf $SDETXZ
 
 # ------ Give permissions ------

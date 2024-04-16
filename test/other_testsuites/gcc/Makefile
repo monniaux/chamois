@@ -1,4 +1,4 @@
-
+TAR=tar
 CCOMP=../../../ccomp -stdlib ../../../runtime -fall -U __SIZEOF_INT128__ $(CCOMPOPTS)
 EXECUTE=
 
@@ -11,7 +11,7 @@ all: download
 .PHONY: all
 
 download: gcc.tar.xz
-	tar --strip-components=4 --xz -xf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
+	$(TAR) --strip-components=4 --xz -xf $< gcc-12.2.0/gcc/testsuite/gcc.c-torture/compile gcc-12.2.0/gcc/testsuite/gcc.c-torture/execute
 .PHONY: download
 
 gcc.tar.xz.sig:

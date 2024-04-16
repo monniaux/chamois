@@ -262,7 +262,7 @@ let update_pot_rep_basic inst insta stype =
   | Pcvtx2w rd ->
       pot_rep := affect_symb_mem (dreg_of_ireg rd) insta !pot_rep stype;
       pot_rep := read_symb_mem (dreg_of_ireg rd) insta !pot_rep stype
-  | Pnop _ -> ());
+  | Pnop _ | Pcfi_rel_offset _ -> ());
   Hashtbl.replace symb_mem stype pot_rep
 
 (* This is useful to manage the case were the immofs

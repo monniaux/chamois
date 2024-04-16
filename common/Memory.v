@@ -1296,7 +1296,40 @@ Proof.
     reflexivity.
   }
 Qed.
-    
+
+Lemma store_needs_Writable chunk m0 b ofs v m1:
+  store chunk m0 b ofs v = Some m1 ->
+  perm m0 b ofs Max Writable.
+Proof.
+  unfold store.
+  destruct (valid_access_dec _) as [[PERM H2]|H]; intros X; inv X.
+  exploit (PERM ofs).
+  - generalize (size_chunk_pos chunk); lia.
+  - apply perm_cur_max.
+Qed.
+
+Lemma load_store_readonly chunk0 m0 b0 ofs0 chunk1 m1 b1 ofs1 v1:
+  store chunk1 m0 b1 ofs1 v1 = Some m1 ->
+  (forall ofs : Z, ~perm m0 b0 ofs Max Writable) ->
+  load chunk0 m1 b0 ofs0 = load chunk0 m0 b0 ofs0.
+Proof.
+  intros STORE READONLY; eapply load_store_other; eauto.
+  left. intros X; subst.
+  exploit store_needs_Writable; eauto.
+  intros; exploit READONLY; eauto.
+Qed.
+
+Lemma store_preserv_valid chunk m1 v b1 ofs1 b2 ofs2 m2:
+  store chunk m1 b1 ofs1 v = Some m2 -> valid_pointer m1 b2 ofs2 = valid_pointer m2 b2 ofs2.
+Proof.
+  intros STORE.
+  cut (valid_pointer m1 b2 ofs2 = true <-> valid_pointer m2 b2 ofs2 = true).
+  { destruct (valid_pointer _ _ _), (valid_pointer _ _ _); intuition congruence. }
+  rewrite! valid_pointer_valid_access. split.
+  - intros; eapply store_valid_access_1; eauto.
+  - intros; eapply store_valid_access_2; eauto.
+Qed.
+
 Section STOREV.
 Variable chunk: memory_chunk.
 Variable m1: mem.
@@ -1316,12 +1349,8 @@ Qed.
 Theorem storev_preserv_valid (b : block) (ofs: Z): valid_pointer m1 b ofs = valid_pointer m2 b ofs.
 Proof.
   unfold storev in STORE.
-  cut (valid_pointer m1 b ofs = true <-> valid_pointer m2 b ofs = true).
-  { destruct (valid_pointer _ _ _), (valid_pointer _ _ _); intuition congruence. }
   destruct addr; try congruence.
-  rewrite! valid_pointer_valid_access. split.
-  - intros; eapply store_valid_access_1; eauto.
-  - intros; eapply store_valid_access_2; eauto.
+  eapply store_preserv_valid; eauto.
 Qed.
 
 End STOREV.
@@ -1820,6 +1849,63 @@ Proof.
   unfold storev, Val.add. rewrite H0.
   rewrite addressing_int64_split; auto.
   exploit store_valid_access_3. eexact H2. intros [P Q]. exact Q.
+Qed.
+
+Lemma storebytes_preserv_valid m1 b ofs bytes m2:
+       storebytes m1 b ofs bytes = Some m2 ->
+       forall (b : block) (ofs : Z),
+       valid_pointer m1 b ofs = valid_pointer m2 b ofs.
+Proof.
+  intros H b0 z; cut (valid_pointer m2 b0 z = true <-> valid_pointer m1 b0 z = true).
+  { destruct (valid_pointer _ _ _), (valid_pointer _ _ _); intuition congruence. }
+  rewrite! valid_pointer_valid_access. split.
+  + intros; eapply storebytes_valid_access_2; eauto.
+  + intros; eapply storebytes_valid_access_1; eauto.
+Qed.
+
+Lemma storebytes_needs_Writable m1 b ofs bytes m2:
+  bytes <> nil ->
+  storebytes m1 b ofs bytes = Some m2 ->
+  perm m1 b ofs Max Writable.
+Proof.
+  intro Hbytes; unfold storebytes.
+  destruct (range_perm_dec _) as [PERM|H]; intros X; inv X.
+  exploit (PERM ofs).
+  - assert (Z.of_nat (Datatypes.length bytes) <> 0).
+    { destruct bytes; simpl in *; congruence. }
+    lia.
+  - apply perm_cur_max.
+Qed.
+
+Lemma storebytes_equiv chunk m0 b ofs m1 b0 ofs0:
+  storebytes m0 b ofs nil = Some m1 ->
+  load chunk m1 b0 ofs0 = load chunk m0 b0 ofs0.
+Proof.
+  unfold load.
+  destruct (valid_access_dec m1) as [PERM1|H].
+  - destruct (valid_access_dec m0) as [PERM0|H].
+    + unfold storebytes; destruct (range_perm_dec _) as [PERM|H]; intros X; inv X.
+      simpl.
+      rewrite PMap.gsident; auto.
+    + intros; destruct H.
+      eapply storebytes_valid_access_2; eauto.
+  - intros; destruct (valid_access_dec m0) as [PERM0|PERM0]; auto.
+    intros; destruct H.
+    eapply storebytes_valid_access_1; eauto.
+Qed.
+
+Lemma load_storebytes_readonly chunk0 m0 b0 ofs0 m1 b1 ofs1 bytes:
+  storebytes m0 b1 ofs1 bytes = Some m1 ->
+  (forall ofs : Z, ~perm m0 b0 ofs Max Writable) ->
+  load chunk0 m1 b0 ofs0 = load chunk0 m0 b0 ofs0.
+Proof.
+  intros STORE READONLY.
+  destruct bytes eqn: Hbytes.
+  - eapply storebytes_equiv; eauto.
+  - exploit storebytes_needs_Writable; eauto.
+    + congruence.
+    + intros; eapply load_storebytes_other; eauto.
+      left. intro; subst. exploit READONLY; eauto.
 Qed.
 
 (** ** Properties related to [alloc]. *)
@@ -3418,6 +3504,23 @@ Qed.
 (** The following lemmas establish the absence of machine integer overflow
   during address computations. *)
 
+Lemma address_inject_gen:
+  forall f m1 m2 b1 ofs1 b2 delta p,
+  inject f m1 m2 ->
+  perm m1 b1 (Ptrofs.unsigned ofs1) Cur p \/ perm m1 b1 (Ptrofs.unsigned ofs1 - 1) Cur p ->
+  f b1 = Some (b2, delta) ->
+  Ptrofs.unsigned (Ptrofs.add ofs1 (Ptrofs.repr delta)) = Ptrofs.unsigned ofs1 + delta.
+Proof.
+  intros.
+  assert (perm m1 b1 (Ptrofs.unsigned ofs1) Max Nonempty
+       \/ perm m1 b1 (Ptrofs.unsigned ofs1 - 1) Max Nonempty)
+  by (destruct H0; eauto with mem).
+  exploit mi_representable; eauto. intros [A B].
+  assert (0 <= delta <= Ptrofs.max_unsigned).
+    generalize (Ptrofs.unsigned_range ofs1). lia.
+  unfold Ptrofs.add. repeat rewrite Ptrofs.unsigned_repr; lia.
+Qed.
+
 Lemma address_inject:
   forall f m1 m2 b1 ofs1 b2 delta p,
   inject f m1 m2 ->
@@ -3425,8 +3528,18 @@ Lemma address_inject:
   f b1 = Some (b2, delta) ->
   Ptrofs.unsigned (Ptrofs.add ofs1 (Ptrofs.repr delta)) = Ptrofs.unsigned ofs1 + delta.
 Proof.
+  intros; eapply address_inject_gen; eauto.
+Qed.
+
+Lemma address_inject_1:
+  forall f m1 m2 b1 ofs1 b2 delta p,
+  inject f m1 m2 ->
+  perm m1 b1 (Ptrofs.unsigned ofs1 - 1) Cur p ->
+  f b1 = Some (b2, delta) ->
+  Ptrofs.unsigned (Ptrofs.add ofs1 (Ptrofs.repr delta)) = Ptrofs.unsigned ofs1 + delta.
+Proof.
   intros.
-  assert (perm m1 b1 (Ptrofs.unsigned ofs1) Max Nonempty) by eauto with mem.
+  assert (perm m1 b1 (Ptrofs.unsigned ofs1 - 1) Max Nonempty) by eauto with mem.
   exploit mi_representable; eauto. intros [A B].
   assert (0 <= delta <= Ptrofs.max_unsigned).
     generalize (Ptrofs.unsigned_range ofs1). lia.

@@ -47,12 +47,6 @@ Proof.
   all: apply al_of_aptr_bounded.
 Qed.
 
-Lemma al_of_opt_aval_bounded: forall a, (al_of_opt_aval a <= 3)%nat.
-Proof.
-  destruct a; cbn; try lia.
-  apply al_of_aval_bounded.
-Qed.
-
 Definition match_prog (prog tprog: program) :=
   match_program (fun cu f tf => tf = transf_fundef (romem_for cu) f) eq prog tprog.
 
@@ -365,7 +359,7 @@ Qed.
 Lemma transf_instr_at:
   forall rm f pc i,
   f.(fn_code)!pc = Some i ->
-  (transf_function rm f).(fn_code)!pc = Some(transf_instr f (analyze rm f) rm pc i).
+  (transf_function rm f).(fn_code)!pc = Some(transf_instr f (analyze vrelax rm f) rm pc i).
 Proof.
   intros. simpl. rewrite PTree.gmap. rewrite H. auto.
 Qed.
@@ -373,28 +367,17 @@ Qed.
 Ltac TransfInstr :=
   match goal with
   | H1: (PTree.get ?pc (fn_code ?f) = Some ?instr),
-    H2: (analyze ?rm ?f)#?pc = VA.State ?ae ?am |- _ =>
+    H2: (analyze ?vrelax ?rm ?f)#?pc = VA.State ?ae ?am |- _ =>
       generalize (transf_instr_at rm _ _ _ H1); unfold transf_instr; rewrite H2
   end.
 
 (** The proof of simulation proceeds by case analysis on the transition
   taken in the source code. *)
-
-Lemma builtin_arg_get_correct: forall bc sp rs m ae ba v av
-  (EM : ematch bc rs ae)
-  (EVAL : eval_builtin_arg ge (fun r : positive => rs # r) 
-                           (Vptr sp Ptrofs.zero) m ba v)
-  (GET : (builtin_arg_get ba ae) = Some av),
-    (vmatch bc v av).
-Proof.
-  intros ; inv EVAL; cbn; inv GET; try constructor.
-  apply areg_sound; assumption.
-Qed.
-                 
+              
 Lemma transf_step_correct:
   forall s1 t s2,
   step ge s1 t s2 ->
-  forall n1 s1' (SS: sound_state prog s1) (MS: match_states n1 s1 s1'),
+  forall n1 s1' (SS: sound_state vrelax prog s1) (MS: match_states n1 s1 s1'),
   (exists n2, exists s2', step tge s1' t s2' /\ match_states n2 s2 s2')
   \/ (exists n2, n2 < n1 /\ t = E0 /\ match_states n2 s2 s1')%nat.
 Proof.
@@ -616,28 +599,28 @@ Opaque builtin_strength_reduction.
     set (al' := (Z.max al
                   (two_power_nat
                      (Z_power2_min
-                        (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
-                           (al_of_opt_aval (builtin_arg_get src ae))) sz)))) in *.
+                        (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
+                           (al_of_aval (abuiltin_arg ae am rm src))) sz)))) in *.
     rename H0 into EVAL.
     assert (external_call (EF_memcpy sz al') ge vargs m t vres m') as EXTCALL.
     { assert (forall x y, Z.max x y = x \/ Z.max x y = y) as MAX_CASES by lia.
       pose proof (MAX_CASES al
-           (two_power_nat
-              (Z_power2_min
-                 (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
-                          (al_of_opt_aval (builtin_arg_get src ae))) sz))) as CASES.
+                   (two_power_nat
+                     (Z_power2_min
+                        (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
+                           (al_of_aval (abuiltin_arg ae am rm src))) sz))) as CASES.
       fold al' in CASES.
       destruct CASES as [EQ | EQ]; rewrite EQ. assumption.
       pose proof (Z_power2_min_min
-        (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
-                 (al_of_opt_aval (builtin_arg_get src ae))) sz) as MIN.
+        (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
+                 (al_of_aval (abuiltin_arg ae am rm src))) sz) as MIN.
       inv EVAL. inv H6. inv H8.
       inv H1. econstructor; eauto.
-      - set (k := (Nat.min (al_of_opt_aval (builtin_arg_get dst ae))
-                           (al_of_opt_aval (builtin_arg_get src ae)))) in *.
+      - set (k := (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
+                           (al_of_aval (abuiltin_arg ae am rm src)))) in *.
         assert (k <= 3)%nat as RANGE.
-        { pose proof (al_of_opt_aval_bounded (builtin_arg_get dst ae)).
-          pose proof (al_of_opt_aval_bounded (builtin_arg_get src ae)).
+        { pose proof (al_of_aval_bounded (abuiltin_arg ae am rm dst)).
+          pose proof (al_of_aval_bounded (abuiltin_arg ae am rm src)).
           unfold k. lia.
         }
         pose proof (Z_power2_min_min k sz) as MINksz.
@@ -648,23 +631,17 @@ Opaque builtin_strength_reduction.
       - intro SZ.
         apply Z.divide_trans with
           (m := (two_power_nat
-                   (al_of_opt_aval (builtin_arg_get src ae)))).
+                   (al_of_aval (abuiltin_arg ae am rm src)))).
         + apply power2_less. lia.
-        + destruct (builtin_arg_get src ae) eqn:GET.
-          * exploit builtin_arg_get_correct; try eassumption.
-            intro VMATCH.
-            eapply al_of_aval_sound. exact VMATCH.
-          * cbn. apply Z.divide_1_l.
+        + eapply al_of_aval_sound.
+          eapply abuiltin_arg_sound; eassumption.
       - intro SZ.
         apply Z.divide_trans with
           (m := (two_power_nat
-                   (al_of_opt_aval (builtin_arg_get dst ae)))).
+                   (al_of_aval (abuiltin_arg ae am rm dst)))).
         + apply power2_less. lia.
-        + destruct (builtin_arg_get dst ae) eqn:GET.
-          * exploit builtin_arg_get_correct; try exact H4; try eassumption.
-            intro VMATCH.
-            eapply al_of_aval_sound. exact VMATCH.
-          * cbn. apply Z.divide_1_l.
+        + eapply al_of_aval_sound.
+          eapply abuiltin_arg_sound; eassumption.
     }
     destruct (builtin_strength_reduction_correct _ _ _ _ _ _ _ _ _ _ _ EM EVAL EXTCALL) as (red_vargs & red_EVAL & red_EXTCALL).
     destruct (eval_builtin_args_lessdef _ REGS MEM red_EVAL) as (vargs' & EVAL' & LESSDEF').
@@ -777,13 +754,13 @@ Qed.
 Theorem transf_program_correct:
   forward_simulation (RTL.semantics prog) (RTL.semantics tprog).
 Proof.
-  apply Forward_simulation with lt (fun n s1 s2 => sound_state prog s1 /\ match_states n s1 s2); constructor.
+  apply Forward_simulation with lt (fun n s1 s2 => sound_state vrelax prog s1 /\ match_states n s1 s2); constructor.
 - apply lt_wf.
 - simpl; intros. exploit transf_initial_states; eauto. intros (n & st2 & A & B).
   exists n, st2; intuition. eapply sound_initial; eauto.
 - simpl; intros. destruct H. eapply transf_final_states; eauto.
 - simpl; intros. destruct H0.
-  assert (sound_state prog s1') by (eapply sound_step; eauto).
+  assert (sound_state true prog s1') by (eapply sound_step; eauto).
   fold ge; fold tge.
   exploit transf_step_correct; eauto.
   intros [ [n2 [s2' [A B]]] | [n2 [A [B C]]]].

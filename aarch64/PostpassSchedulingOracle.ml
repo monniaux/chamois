@@ -4,10 +4,9 @@
 (*                                                             *)
 (*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
-(*           Cyril Six          Kalray                         *)
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -233,6 +232,9 @@ let freeframe_rec i sz linkofs =
 let nop_rec i =
   { inst = i; write_locs = []; read_locs = []; is_control = false }
 
+let cfi_rel_offset_rec i =
+  { inst = i; write_locs = []; read_locs = [Mem]; is_control = false }
+
 let ppac_rec i =
   { inst = PBasic (PArith (PPAC i));
     write_locs = [ reg_of_ireg Asm.X30 ];
@@ -289,6 +291,7 @@ let basic_rec i =
       cvtuw2x_rec (PBasic i) (reg_of_ireg rd) (reg_of_ireg r1)
   | Pcvtx2w rd -> cvtx2w_rec (PBasic i) (reg_of_ireg rd)
   | Pnop _ -> nop_rec (PBasic i)
+  | Pcfi_rel_offset _ -> cfi_rel_offset_rec (PBasic i)
 
 let builtin_rec i ef args res =
   { inst = i; write_locs = [ Mem ]; read_locs = [ Mem ]; is_control = true }

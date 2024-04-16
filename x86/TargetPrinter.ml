@@ -135,7 +135,10 @@ module ELF_System : SYSTEM =
     let name_of_section = function
       | Section_text -> ".text"
       | Section_data(i, true) ->
-         failwith "_Thread_local unsupported on this platform"
+         variable_section
+           ~sec:".section     .tdata,\"awT\",@progbits"
+           ~bss:".section     .tbss,\"awT\",@nobits" i
+           ~common: false
       | Section_data(i, false) | Section_small_data i ->
           variable_section ~sec:".data" ~bss:".bss" i
       | Section_const i | Section_small_const i ->
@@ -166,8 +169,22 @@ module ELF_System : SYSTEM =
 
     let print_mov_rs oc rd id =
       if Archi.ptr64
-      then fprintf oc "	movq    %a@GOTPCREL(%%rip), %a\n" symbol id ireg64 rd
-      else fprintf oc "	movl	$%a, %a\n" symbol id ireg32 rd
+      then
+        begin
+          if C2C.atom_is_thread_local id
+          then
+            fprintf oc "	movq    %%fs:0, %a\n	addq	$%a@tpoff, %a\n" ireg64 rd symbol id ireg64 rd       
+          else
+            fprintf oc "	movq    %a@GOTPCREL(%%rip), %a\n" symbol id ireg64 rd
+        end
+      else
+        begin
+          if C2C.atom_is_thread_local id
+          then 
+            fprintf oc "	movl    %%gs:0, %a\n	addl	$%a@ntpoff, %a\n" ireg rd symbol id ireg rd       
+          else
+            fprintf oc "	movl	$%a, %a\n" symbol id ireg32 rd
+          end
 
     let print_fun_info = elf_print_fun_info
 
@@ -380,12 +397,19 @@ module Target(System: SYSTEM):TARGET =
       | Datatypes.Coq_inl n ->
           fprintf oc "%s" (Z.to_string n)
       | Datatypes.Coq_inr(id, ofs) ->
-          if Archi.ptr64 then begin
+         if Archi.ptr64 then
+           begin
             (* RIP-relative addressing *)
-            let ofs' = Z.to_int64 ofs in
-            if ofs' = 0L
-            then fprintf oc "%a(%%rip)" symbol id
-            else fprintf oc "(%a + %Ld)(%%rip)" symbol id ofs'
+             let ofs' = Z.to_int64 ofs in
+             if C2C.atom_is_thread_local id
+             then
+               failwith "can't generate addressing mode to thread-local storage"
+             else
+               begin
+                 if ofs' = 0L
+                 then fprintf oc "%a(%%rip)" symbol id
+                 else fprintf oc "(%a + %Ld)(%%rip)" symbol id ofs'
+               end
           end else begin
             (* Absolute addressing *)
             let ofs' = Z.to_int32 ofs in
@@ -962,9 +986,6 @@ module Target(System: SYSTEM):TARGET =
       else System.print_comm_decl oc name sz align
 
     let name_of_section = name_of_section
-
-    let cfi_startproc = cfi_startproc
-    let cfi_endproc = cfi_endproc
 
     let print_instructions oc fn =
       current_function_sig := fn.fn_sig;

@@ -82,6 +82,7 @@ let expand_annot_val kind txt targ args res =
 (* The ARM has strict alignment constraints for 2 and 4 byte accesses.
    8-byte accesses must be 4-aligned. *)
 
+(* TODO why -128..128 ?! *)
 let memcpy_small_arg sz arg tmp =
   let offset_in_range ofs =
     let n = camlint_of_coqint ofs in n <= 128l && n >= -128l in
@@ -93,12 +94,24 @@ let memcpy_small_arg sz arg tmp =
       && offset_in_range (Int.add ofs (Int.repr (Z.of_uint sz)))
       then (IR13, ofs)
       else begin expand_addimm tmp IR13 ofs; (tmp, _0) end
+  | BA_addptr (BA (IR r), (BA_int ofs)) ->
+      if offset_in_range ofs
+      && offset_in_range (Int.add ofs (Int.repr (Z.of_uint sz)))
+      then (r, ofs)
+      else begin expand_addimm tmp r ofs; (tmp, _0) end
   | _ ->
       assert false
 
-let expand_builtin_memcpy_small sz al src dst =
-  let tsrc = if dst <> BA (IR IR2) then IR2 else IR3 in
-  let tdst = if src <> BA (IR IR3) then IR3 else IR2 in
+let base_reg arg =
+  match arg with
+  | BA (IR r) -> r
+  | BA_addrstack _ -> IR13
+  | BA_addptr (BA (IR r), (BA_int _)) -> r
+  | _ -> assert false;;
+
+let expand_builtin_memcpy_small sz al (src : Asm.preg AST.builtin_arg) (dst : Asm.preg AST.builtin_arg) =
+  let tsrc = if (base_reg dst) <> IR2 then IR2 else IR3 in
+  let tdst = if (base_reg src) <> IR3 then IR3 else IR2 in
   let (rsrc, osrc) = memcpy_small_arg sz src tsrc in
   let (rdst, odst) = memcpy_small_arg sz dst tdst in
   let rec copy osrc odst sz  =
@@ -127,6 +140,8 @@ let memcpy_big_arg arg tmp =
       if r <> tmp then emit (Pmov(tmp, SOreg r))
   | BA_addrstack ofs ->
       expand_addimm tmp IR13 ofs
+  | BA_addptr (BA (IR r), (BA_int ofs)) ->
+      expand_addimm tmp r ofs
   | _ ->
       assert false
 
@@ -134,7 +149,7 @@ let expand_builtin_memcpy_big sz al src dst =
   assert (sz >= al);
   assert (sz mod al = 0);
   let (s, d) =
-    if dst <> BA (IR IR2) then (IR2, IR3) else (IR3, IR2) in
+    if (base_reg dst) <> IR2 then (IR2, IR3) else (IR3, IR2) in
   memcpy_big_arg src s;
   memcpy_big_arg dst d;
   let (load, store, chunksize) =
@@ -530,9 +545,11 @@ module FixupHF = struct
       end;
       fixup_outgoing act
     | (fr, Single, sr) :: act ->
-      let fr = freg_param fr
-      and sr = sreg_param sr in
-      emit (Pfcpy_sf (sr, fr));
+      if (2 * fr) <> sr then begin
+        let fr = freg_param fr
+        and sr = sreg_param sr in
+        emit (Pfcpy_sf (sr, fr))
+      end;
       fixup_outgoing act
 
   let rec fixup_incoming = function

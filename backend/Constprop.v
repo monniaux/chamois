@@ -175,12 +175,7 @@ Definition al_of_aval (av : aval) :=
   | _ => 0%nat
   end.
 
-Definition al_of_opt_aval (o : option aval) :=
-  match o with
-  | Some a => al_of_aval a
-  | None => 0%nat
-  end.
-
+(*
 Definition builtin_arg_get arg ae :=
   match arg with
   | BA r => Some (areg ae r)
@@ -190,6 +185,7 @@ Definition builtin_arg_get arg ae :=
   | BA_single s => Some (FS s)
   | _ => None
   end.
+ *)
 
 Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
                         (pc: node) (instr: instruction) :=
@@ -239,10 +235,10 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
               then
                 match args with
                 | dst :: src :: nil =>
-                    let adst := builtin_arg_get dst ae in
-                    let asrc := builtin_arg_get src ae in
-                    let al' := Z_power2_min (Nat.min (al_of_opt_aval adst)
-                                                     (al_of_opt_aval asrc))
+                    let adst := abuiltin_arg ae am rm dst in
+                    let asrc := abuiltin_arg ae am rm src in
+                    let al' := Z_power2_min (Nat.min (al_of_aval adst)
+                                                     (al_of_aval asrc))
                                             sz in
                     Ibuiltin (EF_memcpy sz (Z.max al (two_power_nat al'))) red_args res s
                 | _ => dfl
@@ -286,8 +282,10 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
       end
   end.
 
+Definition vrelax := true. (* relaxation in analyze *)
+
 Definition transf_function (rm: romem) (f: function) : function :=
-  let an := ValueAnalysis.analyze rm f in
+  let an := ValueAnalysis.analyze vrelax rm f in
   mkfunction
     f.(fn_sig)
     f.(fn_params)

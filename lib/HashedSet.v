@@ -816,7 +816,7 @@ Definition elements (m : pset) := xelements m xH nil.
     unfold elements. intros m i H.
     destruct (in_xelements m 1 i H) as [j [P Q]].
     rewrite prev_append_prev in P. change i with (prev_append 1 i) in P.
-    replace j with i in * by (apply prev_append_inj; auto).
+    apply prev_append_inj in P. subst.
     assumption.
   Qed.
 

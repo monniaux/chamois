@@ -162,7 +162,11 @@ let get_optims_expanse () = !option_fexpanse_rtlcond || !option_fexpanse_others
 let get_btl_bb () = get_optims_expanse() || !option_flct || !option_fstore_motion
 let get_btl_sb () = !option_reg_renaming || !option_if_lift || !option_fprepass
 let option_va_strict = ref false
-let option_stack_protector = ref true
+let option_stack_protector =
+  ref (match Configuration.system, Configuration.arch with
+       | "linux", ("arm"|"x86"|"riscV"|"kvx"|"aarch64")
+       | "macos", "aarch64" -> true
+       | _, _ -> false)
 let option_stack_protector_all = ref false
 let option_fast_jumptables = ref true
 let option_binary_cmov = ref true

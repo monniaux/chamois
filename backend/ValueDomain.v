@@ -16,7 +16,7 @@ Require Import Compopts AST.
 Require Import Values Memory Globalenvs Builtins Events.
 Require Import Registers RTL.
 Require Import Lia.
-  
+
 (** The abstract domains for value analysis *)
 
 Inductive block_class : Type :=
@@ -403,7 +403,7 @@ Lemma pincl_sound:
 Proof.
   intros. eapply pmatch_ge; eauto. apply pincl_ge; auto.
 Qed.
-              
+
 Definition padd (p: aptr) (n: ptrofs) : aptr :=
   match p with
   | Gl id ofs => Gl id (Ptrofs.add ofs n)
@@ -4794,16 +4794,26 @@ Proof.
   intros. eapply vmatch_ge; eauto. apply vnormalize_monotone. apply vge_lub_r.
 Qed.
 
-(** * Abstracting read-only global variables *)
+(** * Abstracting read-only global variables
 
-Definition romem := PTree.t ablock.
+Given a [rm] of type [romem] below,
+ - [rom!id] is [Some oab] iff identifier [id] names a read-only (non volatile) global variable, i.e. a true constant !
+ - then, [oab] is [None] iff the constant is [extern] (unknown definition)
+ - and, [ab] is [Some ab] iff the constant definition is abstracted as [ab]
 
+*)
+
+Definition romem := PTree.t (option ablock).
+
+Definition robmatch (m: mem) (b:block) (oab: option ablock): Prop :=
+ forall ab, oab = Some ab -> pge Glob ab.(ab_summary) /\ bmatch m b ab.
+
+(* [romatch] gives the semantics of rm wrt to concrete memory [m] and the block classification [bc] *)
 Definition romatch  (m: mem) (rm: romem) : Prop :=
-  forall b id ab,
+  forall b id oab,
   bc b = BCglob id ->
-  rm!id = Some ab ->
-  pge Glob ab.(ab_summary)
-  /\ bmatch m b ab
+  rm!id = Some oab ->
+     robmatch m b oab
   /\ forall ofs, ~Mem.perm m b ofs Max Writable.
 
 Lemma romatch_store:
@@ -4812,13 +4822,14 @@ Lemma romatch_store:
   romatch m rm ->
   romatch m' rm.
 Proof.
-  intros; red; intros. exploit H0; eauto. intros (A & B & C). split; auto. split.
-- exploit Mem.store_valid_access_3; eauto. intros [P _].
-  apply bmatch_inv with m; auto.
-+ intros. eapply Mem.loadbytes_store_other; eauto.
-  left. red; intros; subst b0. elim (C ofs). apply Mem.perm_cur_max.
-  apply P. generalize (size_chunk_pos chunk); lia.
-- intros; red; intros; elim (C ofs0). eauto with mem.
+  intros; red; intros. exploit H0; eauto. intros (A & C). split.
+  - intros ab X. destruct (A _ X) as [A0 B]; eauto. split; auto.
+    exploit Mem.store_valid_access_3; eauto. intros [P _].
+    apply bmatch_inv with m; auto.
+    intros. eapply Mem.loadbytes_store_other; eauto.
+    left. red; intros; subst b0. elim (C ofs). apply Mem.perm_cur_max.
+    apply P. generalize (size_chunk_pos chunk); lia.
+  - intros; red; intros; elim (C ofs0). eauto with mem.
 Qed.
 
 Lemma romatch_storebytes:
@@ -4827,8 +4838,9 @@ Lemma romatch_storebytes:
   romatch m rm ->
   romatch m' rm.
 Proof.
-  intros; red; intros. exploit H0; eauto. intros (A & B & C). split; auto. split.
-- apply bmatch_inv with m; auto.
+  intros; red; intros. exploit H0; eauto. intros (A & C). split.
+- intros ab X. destruct (A _ X) as [A0 B]; eauto. split; auto.
+  apply bmatch_inv with m; auto.
   intros. eapply Mem.loadbytes_storebytes_disjoint; eauto.
   destruct (eq_block b0 b); auto. subst b0. right; red; unfold Intv.In; simpl; red; intros.
   elim (C x). apply Mem.perm_cur_max. eapply Mem.storebytes_range_perm; eauto.
@@ -4842,10 +4854,11 @@ Lemma romatch_ext:
   (forall b id ofs p, bc b = BCglob id -> Mem.perm m' b ofs Max p -> Mem.perm m b ofs Max p) ->
   romatch m' rm.
 Proof.
-  intros; red; intros. exploit H; eauto. intros (A & B & C).
-  split. auto.
-  split. apply bmatch_ext with m; auto. intros. eapply H0; eauto.
-  intros; red; intros. elim (C ofs). eapply H1; eauto.
+  intros; red; intros. exploit H; eauto. intros (A & C).
+  split.
+- intros ab X. destruct (A _ X) as [A0 B]; eauto. split; auto.
+  apply bmatch_ext with m; auto. intros. eapply H0; eauto.
+- intros; red; intros. elim (C ofs). eapply H1; eauto.
 Qed.
 
 Lemma romatch_free:
@@ -4909,13 +4922,29 @@ Definition minit (p: aptr) :=
 Definition mbot := minit Pbot.
 Definition mtop := minit Ptop.
 
+Definition is_ro_ptr (rm: romem) (p: aptr): bool :=
+  match p with
+  | Gl id _ =>
+      match rm!id with
+      | Some _ => true
+      | None => false
+      end
+  | Glo id =>
+      match rm!id with
+      | Some _ => true
+      | None => false
+      end
+  | Pbot => va_strict tt (* ? *)
+  | _ => false
+  end.
+
 Definition load (chunk: memory_chunk) (rm: romem) (m: amem) (p: aptr) : aval :=
   match p with
   | Pbot => if va_strict tt then Vbot else Vtop
   | Gl id ofs =>
       match rm!id with
-      | Some ab => ablock_load chunk ab (Ptrofs.unsigned ofs)
-      | None =>
+      | Some (Some ab) => ablock_load chunk ab (Ptrofs.unsigned ofs)
+      | _ =>
           match m.(am_glob)!id with
           | Some ab => ablock_load chunk ab (Ptrofs.unsigned ofs)
           | None => vnormalize chunk (Ifptr m.(am_nonstack))
@@ -4923,8 +4952,8 @@ Definition load (chunk: memory_chunk) (rm: romem) (m: amem) (p: aptr) : aval :=
       end
   | Glo id =>
       match rm!id with
-      | Some ab => ablock_load_anywhere chunk ab
-      | None =>
+      | Some (Some ab) => ablock_load_anywhere chunk ab
+      | _ =>
           match m.(am_glob)!id with
           | Some ab => ablock_load_anywhere chunk ab
           | None => vnormalize chunk (Ifptr m.(am_nonstack))
@@ -4973,8 +5002,8 @@ Definition loadbytes (m: amem) (rm: romem) (p: aptr) : aptr :=
   | Pbot => if va_strict tt then Pbot else Ptop
   | Gl id _ | Glo id =>
       match rm!id with
-      | Some ab => ablock_loadbytes ab
-      | None =>
+      | Some (Some ab) => ablock_loadbytes ab
+      | _ =>
           match m.(am_glob)!id with
           | Some ab => ablock_loadbytes ab
           | None => m.(am_nonstack)
@@ -5011,6 +5040,16 @@ Definition storebytes (m: amem) (dst: aptr) (sz: Z) (p: aptr) : amem :=
      am_top := plub p m.(am_top)
   |}.
 
+Lemma is_ro_ptr_sound rm m p b ofs0
+  (ROHYP: romatch m rm):
+  pmatch b ofs0 p ->
+  is_ro_ptr rm p = true ->
+  (forall ofs : Z, ~ Mem.perm m b ofs Max Writable).
+Proof.
+  unfold is_ro_ptr; destruct 1; simpl; try discriminate;
+  destruct (rm!id) eqn: A1; try discriminate; exploit ROHYP; intuition eauto.
+Qed.
+
 Theorem load_sound:
   forall chunk m b ofs v rm am p,
   Mem.load chunk m b (Ptrofs.unsigned ofs) = Some v ->
@@ -5021,17 +5060,23 @@ Theorem load_sound:
 Proof.
   intros. unfold load. inv H2.
 - (* Gl id ofs *)
-  destruct (rm!id) as [ab|] eqn:RM.
-  eapply ablock_load_sound; eauto. eapply H0; eauto.
-  destruct (am_glob am)!id as [ab|] eqn:AM.
-  eapply ablock_load_sound; eauto. eapply mmatch_glob; eauto.
-  eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
+  destruct (rm!id) as [[ab|]|] eqn:RM.
+  + eapply ablock_load_sound; eauto. eapply H0; eauto.
+  + destruct (am_glob am)!id as [ab|] eqn:AM.
+    eapply ablock_load_sound; eauto. eapply mmatch_glob; eauto.
+    eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
+  + destruct (am_glob am)!id as [ab|] eqn:AM.
+    eapply ablock_load_sound; eauto. eapply mmatch_glob; eauto.
+    eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
 - (* Glo id *)
-  destruct (rm!id) as [ab|] eqn:RM.
-  eapply ablock_load_anywhere_sound; eauto. eapply H0; eauto.
-  destruct (am_glob am)!id as [ab|] eqn:AM.
-  eapply ablock_load_anywhere_sound; eauto. eapply mmatch_glob; eauto.
-  eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
+  destruct (rm!id) as [[ab|]|] eqn:RM.
+  + eapply ablock_load_anywhere_sound; eauto. eapply H0; eauto.
+  + destruct (am_glob am)!id as [ab|] eqn:AM.
+    eapply ablock_load_anywhere_sound; eauto. eapply mmatch_glob; eauto.
+    eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
+  + destruct (am_glob am)!id as [ab|] eqn:AM.
+    eapply ablock_load_anywhere_sound; eauto. eapply mmatch_glob; eauto.
+    eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto; congruence.
 - (* Glob *)
   eapply vnormalize_cast; eauto. eapply mmatch_nonstack; eauto. congruence. congruence.
 - (* Stk ofs *)
@@ -5144,17 +5189,28 @@ Theorem loadbytes_sound:
 Proof.
   intros. unfold loadbytes; inv H2.
 - (* Gl id ofs *)
-  destruct (rm!id) as [ab|] eqn:RM.
-  exploit H0; eauto. intros (A & B & C). eapply ablock_loadbytes_sound; eauto.
-  destruct (am_glob am)!id as [ab|] eqn:GL.
-  eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
-  eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
+  destruct (rm!id) as [[ab|]|] eqn:RM.
+  + exploit H0; eauto. intros (A & B). (* intros ((A&B) & C); eauto. *)
+    destruct (A ab eq_refl).
+    eapply ablock_loadbytes_sound; eauto.
+  + destruct (am_glob am)!id as [ab|] eqn:GL.
+    eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
+    eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
+  + destruct (am_glob am)!id as [ab|] eqn:GL.
+    eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
+    eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
 - (* Glo id *)
-  destruct (rm!id) as [ab|] eqn:RM.
-  exploit H0; eauto. intros (A & B & C). eapply ablock_loadbytes_sound; eauto.
-  destruct (am_glob am)!id as [ab|] eqn:GL.
-  eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
-  eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
+  destruct (rm!id) as [[ab|]|] eqn:RM.
+  + exploit H0; eauto.
+    intros (A & B).
+    destruct (A ab eq_refl).
+    eapply ablock_loadbytes_sound; eauto.
+  + destruct (am_glob am)!id as [ab|] eqn:GL.
+    eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
+    eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
+  + destruct (am_glob am)!id as [ab|] eqn:GL.
+    eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
+    eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
 - (* Glob *)
   eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
 - (* Stk ofs *)
@@ -5369,9 +5425,9 @@ Lemma romatch_exten:
   (forall b id, bc2 b = BCglob id <-> bc1 b = BCglob id) ->
   romatch bc2 m rm.
 Proof.
-  intros; red; intros. rewrite H0 in H1. exploit H; eauto. intros (A & B & C).
-  split; auto. split; auto.
-  assert (PM: forall b ofs p, pmatch bc1 b ofs p -> pmatch bc1 b ofs (ab_summary ab) -> pmatch bc2 b ofs p).
+  intros; red; intros. rewrite H0 in H1. exploit H; eauto. intros (A & C). split; auto.
+  intros ab X. destruct (A _ X) as [A0 B]; eauto. split; auto.
+    assert (PM: forall b ofs p, pmatch bc1 b ofs p -> pmatch bc1 b ofs (ab_summary ab) -> pmatch bc2 b ofs p).
   {
     intros.
     assert (pmatch bc1 b0 ofs Glob) by (eapply pmatch_ge; eauto).
@@ -5384,9 +5440,9 @@ Proof.
     intros. inv H3; constructor; auto; inv H4; eapply PM; eauto.
   }
   destruct B as [[B1 B2] B3]. split. split.
-- intros. apply VM; eauto.
-- intros. apply PM; eauto.
-- intros. apply VM; eauto.
+  - intros. apply VM; eauto.
+  - intros. apply PM; eauto.
+  - intros. apply VM; eauto.
 Qed.
 
 Definition bc_incr (bc1 bc2: block_classification) : Prop :=
@@ -5549,6 +5605,28 @@ Proof.
   - apply SM; auto.
   - apply SM; auto.
   - red; intros. eapply Mem.valid_block_inject_1. eapply inj_of_bc_valid; eauto. eauto.
+Qed.
+
+
+Lemma pmatch_mmatch_valid b bc i p m am
+  (PM: pmatch bc b i p)
+  (MM: mmatch bc m am):
+  Mem.valid_block m b.
+Proof.
+  exploit (mmatch_below bc m am MM b); eauto.
+  inv PM; try congruence.
+Qed.
+
+Lemma pmatch_preserv b (bc bc': block_classification) i p m am
+  (PM: pmatch bc b i p)
+  (MM: mmatch bc m am)
+  (BCP: forall b, Plt b (Mem.nextblock m) -> bc' b = bc b):
+  pmatch bc' b i p.
+Proof.
+  exploit pmatch_mmatch_valid; eauto.
+  intros VALIDB.
+  exploit BCP; eauto. clear BCP.
+  intros X; inv PM; try (econstructor; rewrite <- X in *; eauto).
 Qed.
 
 Definition vdisjoint (v1: aval) (sz1: Z) (v2: aval) (sz2: Z) :=

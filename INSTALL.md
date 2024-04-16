@@ -12,10 +12,13 @@ sudo <pkg-manager> install -y mercurial darcs ocaml bubblewrap opam
 ## OpenBSD or other BSD systems
 
 Use `gmake` instead of `make`.
+Coq itself needs `bash` to be installed, otherwise compilation fails.
 
 If your system does not have `gcc`, replace `gcc` with `cc` or `clang` in `compcert.ini` and `Makefile.config`.
 
-Note: Coq itself needs `bash` to be installed, otherwise compilation fails.
+OpenBSD 7.4 sets text segments to be execute-only. CompCert stores constants in text segments. Use `cc -Wl,--no-execute-only` for linking in `compcert.ini` and `Makefile.config`.
+
+Compiling programs using certain headers (e.g. `signal.h`) with CompCert may entail using `-D_ANSI_LIBRARY`.
 
 ## Pre-install (all unix based systems)
 

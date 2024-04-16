@@ -1,5 +1,5 @@
 TARGET_CCOMP=../../../ccomp
-TARGET_CC=gcc
+TARGET_CC=cc
 #EXECUTE=kvx-cluster -- 
 
 all:
@@ -19,8 +19,8 @@ endif
 MAX=129
 PREFIX=ran%06.f
 
-TARGET_CFLAGS=-static
-CCOMPOPTS=-static
+TARGET_CFLAGS=
+CCOMPOPTS=
 CCOMPFLAGS+= -funprototyped -fbitfields -fno-cse2 -stdlib ../../../runtime
 
 TESTS_C=$(shell seq --format $(PREFIX)/func.c 1 $(MAX)) \
@@ -73,7 +73,7 @@ tests_O3: $(TESTS_CMP_O3)
 	$(TARGET_CCOMP) $(CCOMPOPTS) $(CCOMPFLAGS) -S -o $@ $< 2> $*.ccomp.target.log
 
 %.gcc.target.s : %.c
-	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $< 2> $*.gcc.target.s
+	$(TARGET_CC) $(TARGET_CFLAGS) -S -o $@ $< 2> $*.gcc.target.log
 
 %.gcc_O3.target.s : %.c
 	$(TARGET_CC) $(TARGET_CFLAGS) -O3 -S -o $@ $<
@@ -122,10 +122,14 @@ ran%/example.target.cmp_O3 : ran%/example.gcc.target.out ran%/example.gcc_O3.tar
 ran%/example.host_target.cmp : ran%/example.gcc.host.out ran%/example.ccomp.target.out
 	cmp $+ > $@
 
-yarpgen:
+# On MacOS X, g++ is clang++, it issues warnings and -Werror stops compilation, thus we remove that option.
+yarpgen_v1.1.tar.gz:
 	curl -L -o yarpgen_v1.1.tar.gz https://github.com/intel/yarpgen/archive/v1.1.tar.gz
+
+yarpgen: yarpgen_v1.1.tar.gz
 	tar xfz yarpgen_v1.1.tar.gz
-	$(MAKE) CXX=g++ -C yarpgen-1.1
+	sed -i -e 's/-Werror//' yarpgen-1.1/Makefile
+	$(MAKE) CXX=c++ -C yarpgen-1.1
 	cp yarpgen-1.1/yarpgen $@
 
 .PHONY: all clean tests_c tests_c

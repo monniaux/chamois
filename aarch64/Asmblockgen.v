@@ -6,9 +6,8 @@
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*           Xavier Leroy       INRIA Paris-Rocquencourt       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
-(*           Cyril Six          Kalray                         *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -1267,7 +1266,9 @@ Program Definition make_prologue (f:  Machblock.function) (k:bblocks) :=
   {| header := nil; body :=
     pac ::bi
     Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
-      ((PSt_rs_a Pstrx RA) (ADimm XSP (Ptrofs.to_int64 (f.(fn_retaddr_ofs))))) ::bi nil;
+      ((PSt_rs_a Pstrx RA)
+       (ADimm XSP (Ptrofs.to_int64 (f.(fn_retaddr_ofs))))) ::bi
+       (Pcfi_rel_offset (Ptrofs.to_int f.(fn_retaddr_ofs))) ::bi nil;
       exit := None |} :: k.
   
 Definition transl_function (f: Machblock.function) : res Asmblock.function :=

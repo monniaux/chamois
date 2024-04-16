@@ -1042,7 +1042,7 @@ Definition is_trivial_op (op: operation) : bool :=
   | _ => false
   end.
 
-Definition is_cheaper_than (op1 op2: operation) : bool := false.
+Definition is_cheaper_than (op1 op2: operation) : bool := true.
 Opaque is_cheaper_than.
 
 (** Operations that depend on the memory state. *)

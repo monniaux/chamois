@@ -9,7 +9,7 @@ endif
 TARGET_CCOMP=../../../ccomp
 
 ifndef TARGET_CC
-TARGET_CC=gcc
+TARGET_CC=cc
 endif
 
 ifndef EXECUTE
@@ -31,7 +31,7 @@ MAX=500
 PREFIX=ran%06.f
 
 # CCOMPOPTS=-Wl,--defsym=USER_STACK_SIZE=0x80000
-CCOMPFLAGS+=-stdlib ../../../runtime -static
+CCOMPFLAGS+=-stdlib ../../../runtime
 CCOMPFLAGS+=-fstruct-passing -fbitfields
 # CCOMPFLAGS+=  -fno-cse2 -fno-cse -fno-cse3
 # CCOMPFLAGS+= -flct -fforward-moves -fno-lct-trap -flct-nlimit 300
@@ -128,4 +128,4 @@ csmith-2.3.0.tar.gz:
 
 csmith/bin/csmith: csmith-2.3.0.tar.gz
 	tar xfz csmith-2.3.0.tar.gz
-	WD=`pwd` && cd csmith-2.3.0 && ./configure --prefix=$$WD/csmith && make install
+	WD=`pwd` && cd csmith-csmith-2.3.0 && ./configure --prefix=$$WD/csmith && $(MAKE) install

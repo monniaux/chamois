@@ -532,15 +532,18 @@ Section SOUNDNESS.
     - intro IMPLIES.
       split;
         intros i eq CONTAINS;
-        specialize IMPLIES with (i:=i) (eq0:=eq);
+        (specialize IMPLIES with (i:=i) (eq0:=eq) ||
+         specialize IMPLIES with (i:=i) (eq:=eq)); (* compat hack *)
         rewrite PSet.gunion in IMPLIES;
         rewrite orb_true_iff in IMPLIES;
         intuition.
     - intros (IMPLIES1 & IMPLIES2) i eq.
       rewrite PSet.gunion.
       rewrite orb_true_iff.
-      specialize IMPLIES1 with (i:=i) (eq0:=eq).
-      specialize IMPLIES2 with (i:=i) (eq0:=eq).
+      specialize IMPLIES1 with (i:=i) (eq0:=eq) ||
+      specialize IMPLIES1 with (i:=i) (eq:=eq) .
+      specialize IMPLIES2 with (i:=i) (eq0:=eq) ||
+      specialize IMPLIES2 with (i:=i) (eq:=eq) .
       intuition.
   Qed.
 
@@ -583,7 +586,8 @@ Section SOUNDNESS.
     unfold sem_rel, sem_eq, sem_rhs, kill_reg.
     intros until v.
     intros REL i eq.
-    specialize REL with (i := i) (eq0 := eq).
+    specialize REL with (i := i) (eq0 := eq) ||
+    specialize REL with (i := i) (eq := eq).
     destruct eq as [lhs sop args | cond args]; simpl.
   * specialize ctx_kill_reg_has_lhs with (lhs := lhs) (sop := sop) (args := args) (j := i).
     specialize ctx_kill_reg_has_arg with (lhs := lhs) (sop := sop) (args := args) (j := i) (arg := dst).
@@ -643,7 +647,8 @@ Section SOUNDNESS.
     unfold sem_rel, sem_eq, sem_rhs, kill_reg.
     intros until dst.
     intros REL i eq.
-    specialize REL with (i := i) (eq0 := eq).
+    specialize REL with (i := i) (eq0 := eq) ||
+    specialize REL with (i := i) (eq := eq).
     destruct eq as [lhs sop args | cond args]; simpl.
   * specialize ctx_kill_reg_has_lhs with (lhs := lhs) (sop := sop) (args := args) (j := i).
     specialize ctx_kill_reg_has_arg with (lhs := lhs) (sop := sop) (args := args) (j := i) (arg := dst).
@@ -687,7 +692,8 @@ Section SOUNDNESS.
     2: reflexivity.
     destruct (eq_catalog ctx r) as [eq | ] eqn:CATALOG.
     2: reflexivity.
-    specialize REL with (i := r) (eq0 := eq).
+    specialize REL with (i := r) (eq0 := eq) ||
+    specialize REL with (i := r) (eq := eq).
     destruct eq as [lhs sop args | cond args]; cbn in *; trivial.
     destruct (is_smove sop) as [MOVE | ].
     2: reflexivity.
@@ -731,14 +737,16 @@ Section SOUNDNESS.
     unfold sem_rel, sem_eq, sem_rhs, kill_mem.
     intros until m'.
     intros REL i eq.
-    specialize REL with (i := i) (eq0 := eq).
+    specialize REL with (i := i) (eq0 := eq) ||
+    specialize REL with (i := i) (eq := eq).
     intros SUBTRACT CATALOG.
     rewrite PSet.gsubtract in SUBTRACT.
     rewrite andb_true_iff in SUBTRACT.
     intuition.
     destruct eq as [lhs sop args | cond args] eqn:EQ.
   * destruct sop as [op | chunk addr] eqn:OP.
-    - specialize ctx_kill_mem_has_depends_on_mem with (eq0 := eq) (j := i).
+    - specialize ctx_kill_mem_has_depends_on_mem with (eq0 := eq) (j := i) ||
+      specialize ctx_kill_mem_has_depends_on_mem with (eq := eq) (j := i).
       rewrite EQ in ctx_kill_mem_has_depends_on_mem.
       unfold eq_cond_depends_on_mem in ctx_kill_mem_has_depends_on_mem.
       rewrite (op_depends_on_memory_correct genv sp op) with (m2 := m).
@@ -746,12 +754,14 @@ Section SOUNDNESS.
       destruct (op_depends_on_memory op) in *; trivial.
       rewrite ctx_kill_mem_has_depends_on_mem in H0; trivial.
       discriminate H0.
-    - specialize ctx_kill_mem_has_depends_on_mem with (eq0 := eq) (j := i).
+    - specialize ctx_kill_mem_has_depends_on_mem with (eq0 := eq) (j := i) ||
+      specialize ctx_kill_mem_has_depends_on_mem with (eq := eq) (j := i).
       rewrite EQ in ctx_kill_mem_has_depends_on_mem.
       rewrite negb_true_iff in H0.
       intuition.
       congruence.
-  * specialize ctx_kill_mem_has_depends_on_mem with (eq0 := eq) (j := i).
+  * specialize ctx_kill_mem_has_depends_on_mem with (eq0 := eq) (j := i) ||
+    specialize ctx_kill_mem_has_depends_on_mem with (eq := eq) (j := i).
     rewrite EQ in ctx_kill_mem_has_depends_on_mem.
     unfold eq_cond_depends_on_mem in ctx_kill_mem_has_depends_on_mem.
     rewrite (cond_depends_on_memory_correct cond) with (m2 := m).
@@ -793,7 +803,8 @@ Section SOUNDNESS.
     unfold sem_rel, sem_eq, sem_rhs, kill_store.
     intros until v.
     intros REL STORE i eq.
-    specialize REL with (i := i) (eq0 := eq).
+    specialize REL with (i := i) (eq0 := eq) ||
+    specialize REL with (i := i) (eq := eq).
     intros SUBTRACT CATALOG.
     rewrite PSet.gsubtract in SUBTRACT.
     rewrite andb_true_iff in SUBTRACT.
@@ -803,7 +814,8 @@ Section SOUNDNESS.
     - rewrite op_valid_pointer_eq with (m2 := m).
       assumption.
       eapply store_preserves_validity; eauto.
-    - specialize ctx_kill_store_has_depends_on_store with (eq0 := eq) (j := i).
+    - specialize ctx_kill_store_has_depends_on_store with (eq := eq) (j := i) ||
+      specialize ctx_kill_store_has_depends_on_store with (eq0 := eq) (j := i).
       rewrite EQ in ctx_kill_store_has_depends_on_store.
       rewrite negb_true_iff in H0.
       intuition.
@@ -866,6 +878,7 @@ Section SOUNDNESS.
     rewrite andb_true_iff in SOURCE.
     destruct (eq_catalog ctx src') as [eq | ] eqn:CATALOG.
     2: discriminate.
+    specialize REL with (i := src') (eq := eq) ||
     specialize REL with (i := src') (eq0 := eq).
     destruct eq as [eq_lhs eq_sop eq_args | eq_cond eq_args] eqn:EQ.
     2: discriminate.
@@ -928,7 +941,8 @@ Section SOUNDNESS.
     intros REL RHS NOTIN FIND i eq CONTAINS CATALOG.
     destruct (peq i eqno).
     - subst i.
-      rewrite eq_find_sound with (no := no) (eq0 := Equ dst sop args) in CATALOG by exact FIND.
+      (rewrite eq_find_sound with (no := no) (eq0 := Equ dst sop args) in CATALOG by exact FIND) ||
+      (rewrite eq_find_sound with (no := no) (eq := Equ dst sop args) in CATALOG by exact FIND).                   
       clear FIND.
       inv CATALOG.
       unfold sem_eq.
@@ -1044,7 +1058,8 @@ Section SOUNDNESS.
     intro REL.
     unfold sem_rel, sem_eq, sem_rhs in *.
     intros.
-    specialize REL with (i:=i) (eq0:=eq).
+    specialize REL with (i:=i) (eq0:=eq) ||
+    specialize REL with (i:=i) (eq:=eq).
     destruct eq as [lhs sop args | cond args] eqn:EQ.
   * rewrite Regmap.gsident.
     replace ((rs # r <- (rs # r)) ## args) with
@@ -1152,7 +1167,8 @@ Section SOUNDNESS.
     2: discriminate.
     rewrite CATALOG in CONTAINS.
     unfold sem_rel in REL.
-    specialize REL with (i := i) (eq0 := eq).
+    specialize REL with (i := i) (eq0 := eq) ||
+    specialize REL with (i := i) (eq := eq).
     destruct eq as [eq_lhs eq_sop eq_args | eq_cond eq_args]; simpl in *.
   * unfold sem_eq in *.
     simpl in *.
@@ -1209,7 +1225,8 @@ Section SOUNDNESS.
     intros i eq CONTAINS CATALOG.
     destruct (peq i eq_id).
     { subst i.
-      rewrite eq_find_sound with (no:=no) (eq0:=Equ src (SLoad chunk addr) args) in CATALOG; trivial.
+      (rewrite eq_find_sound with (no:=no) (eq0:=Equ src (SLoad chunk addr) args) in CATALOG ||
+       rewrite eq_find_sound with (no:=no) (eq:=Equ src (SLoad chunk addr) args) in CATALOG); trivial.
       inv CATALOG.
       unfold sem_eq.
       simpl.

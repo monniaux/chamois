@@ -261,14 +261,14 @@ let rec reserve_public env = function
             | Storage_default  | Storage_thread_local
             | Storage_extern   | Storage_thread_local_extern ->
                enter_public env id
-            | Storage_static -> env
+            | Storage_static | Storage_thread_local_static -> env
             | _ -> assert false
             end
         | Gfundef f ->
             begin match f.fd_storage with
             | Storage_default | Storage_extern
               -> enter_public env f.fd_name
-            | Storage_static -> env
+            | Storage_static | Storage_thread_local_static -> env
             | _ -> assert false
             end
         | _ -> env in

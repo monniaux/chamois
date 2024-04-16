@@ -292,13 +292,13 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit).
   Proof.
     intros; red; intros.
-    exploit (ValueAnalysis.romem_for_consistent cunit); eauto. intros (v & DM & RO & VO & DEFN & AB).
+    exploit (ValueAnalysis.romem_for_consistent cunit); eauto.
+    intros (v & DM & RO & VO & AB).
     destruct (prog_defmap_linkorder _ _ _ _ LINK DM) as (gd & P & Q).
-    assert (gd = Gvar v).
-    { inv Q. inv H1. simpl in *. f_equal. f_equal.
-      destruct info1, info2; auto.
-      inv H2; auto; discriminate. }
-    subst gd. exists v; auto.
+    inv Q. exists v2.
+    split; auto.
+    inv H1; simpl in *.
+    inv H2; simpl in *; intuition (auto with *).
   Qed.
 
   Theorem initial_mem_matches (prog : program) m
@@ -324,7 +324,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     assert (B: ValueAnalysis.romem_consistent (prog_defmap prog) (ValueAnalysis.romem_for cunit))
         by (apply romem_for_consistent_2; auto).
     red; intros.
-    exploit B; eauto. intros (v & DM & RO & NVOL & DEFN & EQ).
+    exploit B; eauto. intros (v & DM & RO & NVOL & EQ).
     rewrite Genv.find_def_symbol in DM. destruct DM as (b1 & FS & FD).
     rewrite <- Genv.find_var_info_iff in FD.
     assert (b1 = b).
@@ -332,12 +332,17 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       congruence.
     }
     subst b1.
-    split. subst ab. apply ValueAnalysis.store_init_data_list_summary. constructor.
-    split. subst ab. eapply A; eauto.
-    exploit Genv.init_mem_characterization; eauto.
-    intros (P & Q & R).
-    intros; red; intros. exploit Q; eauto. intros [U V].
-    unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
+    split. destruct oab.
+    - destruct EQ as (DEFN & X); [congruence | inv X].
+      intros ab X. inv X. split.
+      * apply ValueAnalysis.store_init_data_list_summary. constructor.
+      * split. { eapply A; eauto. }
+        intros; eapply ablock_load_sound; eauto.
+    - intros ab X; inv X.
+    - intros; exploit Genv.init_mem_characterization; eauto.
+      intros (P & Q & R1 & R2).
+      red; intros. exploit Q; eauto. intros [U V].
+      unfold Genv.perm_globvar in V; rewrite RO, NVOL in V. inv V.
   Qed.
 
   Lemma initial_valid_callstate prog b f m cu:
@@ -571,7 +576,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       intros bc_ce1 m' vres [] [].
       ecase (ValueAnalysis.return_from_private_call ge)
         with (caller := gh) (callee := bc_ce1) (bound := Mem.nextblock m) (m := m') (am := am0)
-        as (bc_cr1 & H & I & J & K & L & M & N);
+        as (bc_cr1 & H & I & J & K & L & M & N & _);
         eauto using mmatch_below.
        { rewrite SC_BC; eauto. }
        { intros. rewrite SC_BC, C by assumption. reflexivity. }
@@ -595,7 +600,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       intros bc_ce1 m' vres [] [].
       ecase (ValueAnalysis.return_from_public_call ge)
         with (caller := gh) (callee := bc_ce1) (bound := Mem.nextblock m) (m := m')
-        as (bc_cr1 & H & I & J & K & L & M & N);
+        as (bc_cr1 & H & I & J & K & L & M & N & _);
         eauto using mmatch_below.
        { rewrite SC_BC; eauto. }
        { intros. rewrite SC_BC, C by assumption. reflexivity. }
