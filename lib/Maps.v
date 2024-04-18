@@ -1764,16 +1764,16 @@ Module PTree <: TREE.
               match o with None => nil | Some x => (prev j, x) :: nil end ++
               l1);
       exists l2; split.
-      rewrite EQ, ! app_ass. auto.
-      rewrite EQ', ! app_ass. auto.
+      * rewrite EQ, ! app_assoc. auto.
+      * rewrite EQ', ! app_assoc. auto.
     + destruct (IHm i (xO j) H0) as (l1 & l2 & EQ & EQ').
       exists l1;
       exists (l2 ++
               match o with None => nil | Some x => (prev j, x) :: nil end ++
               xelements r (xI j));
       split.
-      rewrite EQ, ! app_ass. auto.
-      rewrite EQ', ! app_ass. auto.
+      * rewrite EQ, <- ! app_assoc. auto.
+      * rewrite EQ', <- ! app_assoc. auto.
     + subst o. exists (xelements l (xO j)); exists (xelements r (xI j)); split.
       rewrite prev_append_prev. auto.
       auto.
