@@ -1,0 +1,23 @@
+include ../../Makefile.config
+
+CCOMP=../../ccomp
+CCOMPFLAGS=$(CCOMPOPTS) -stdlib ../../runtime -dasm
+
+all: \
+	test1.load.exe test2.load.exe \
+	test1.cfc.exe test2.cfc.exe \
+	test1.ipcfc.exe test2.ipcfc.exe
+
+%.load.exe: %.load.c
+	$(CCOMP) $(CCOMPFLAGS) -fsecu-dup-loads -o $@ $^
+
+%.ipcfc.exe: %.ipcfc.c
+	$(CCOMP) $(CCOMPFLAGS) -fsecu-ip-cfc -o $@ $^
+
+%.exe: %.c
+	$(CCOMP) $(CCOMPFLAGS) -o $@ $^
+
+clean:
+	rm -rf *.o *.s *.exe
+
+.PHONY: clean all
