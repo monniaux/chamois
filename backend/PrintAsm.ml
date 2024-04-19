@@ -63,8 +63,10 @@ module Printer(Target:TARGET) =
 
     let get_section_names name =
       match C2C.atom_sections name with
+      | [Section_text;l;j] when !Clflags.option_function_sections ->
+        (Section_text_function name, Section_literal 0, Section_jumptable)
       | [t;l;j] -> (t, l, j)
-      |    _    -> (Section_text, Section_literal 0, Section_jumptable)
+      | _ -> (Section_text, Section_literal 0, Section_jumptable)
 
     let print_function oc name fn =
       Hashtbl.clear current_function_labels;

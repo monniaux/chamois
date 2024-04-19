@@ -82,6 +82,9 @@ module Target : TARGET =
 
     let name_of_section = function
       | Section_text         -> ".text"
+      | Section_text_function name ->
+        Printf.sprintf ".section .text.%s" (* ,\"ax\",@progbits" *)
+          (PrintAST.name_of_qualident name)
       | Section_data(i, true) ->
          failwith "_Thread_local unsupported on this platform"
       | Section_data(i, false) | Section_small_data i ->

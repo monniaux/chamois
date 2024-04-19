@@ -333,6 +333,7 @@ Processing options:
     -falign-functions <n>  Set alignment (in bytes) of function entry points
     -falign-branch-targets <n>  Set alignment (in bytes) of branch targets
     -falign-cond-branches <n>  Set alignment (in bytes) of conditional branches
+    -ffunction-sections  Separate each function in its own section and GC unused sections
 |} ^
  chamois_codegen_opts ^
  target_help ^
@@ -479,7 +480,11 @@ let cmdline_actions =
   Exact "-ffloat-const-prop", Integer(fun n -> option_ffloatconstprop := n); 
   Exact "-falign-functions", Integer(fun n -> check_align n; option_falignfunctions := Some n);
   Exact "-falign-branch-targets", Integer(fun n -> check_align n; option_falignbranchtargets := n);
-  Exact "-falign-cond-branches", Integer(fun n -> check_align n; option_faligncondbranchs := n);] @
+  Exact "-falign-cond-branches", Integer(fun n -> check_align n; option_faligncondbranchs := n);
+  Exact "-ffunction-sections", Unit (fun () ->
+      option_function_sections := true;
+      (* push_linker_arg "-ffunction-sections"; *)
+      push_linker_arg "-Wl,--gc-sections")] @
       f_opt "common" option_fcommon @
 (* Target processor options *)
   (if Configuration.arch = "arm" then

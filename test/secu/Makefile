@@ -12,7 +12,7 @@ all: \
 	$(CCOMP) $(CCOMPFLAGS) -fsecu-dup-loads -o $@ $^
 
 %.ipcfc.exe: %.ipcfc.c
-	$(CCOMP) $(CCOMPFLAGS) -fsecu-ip-cfc -o $@ $^
+	$(CCOMP) $(CCOMPFLAGS) -fsecu-ip-cfc -ffunction-sections -o $@ $^
 
 %.exe: %.c
 	$(CCOMP) $(CCOMPFLAGS) -o $@ $^

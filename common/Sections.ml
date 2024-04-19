@@ -23,6 +23,7 @@ type initialized =
 
 type section_name =
   | Section_text
+  | Section_text_function of AST.qualident
   | Section_data of initialized * bool (* true = thread local ? *)
   | Section_small_data of initialized
   | Section_const of initialized

@@ -179,3 +179,4 @@ let option_binary_cmov = ref true
 let option_bitfield_ops = ref true
 let option_reduce_memcpy = ref true
 let main_function_name = ref "main"
+let option_function_sections = ref false
