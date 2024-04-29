@@ -105,11 +105,22 @@ Definition filter_condition (cond: condition) (regs: list reg) (ae : aenv) : aen
 
 Definition transfer_condition (cond : condition) (args : list reg) ae am : VA.t * VA.t :=
   match eval_static_condition cond (aregs ae args) with
-  | Bnone => (VA.Bot, VA.Bot)
-  | (Just true | Maybe true) =>
+  | Bnone =>
+      if Compopts.va_strict tt
+      then (VA.Bot, VA.Bot)
+      else (VA.State ae am, VA.State ae am)
+  | Just true =>
       (VA.State ae am, VA.Bot)
-  | (Just false | Maybe false) =>
+  | Maybe true =>
+      if Compopts.va_strict tt
+      then (VA.State ae am, VA.Bot)
+      else (VA.State ae am, VA.State ae am)
+  | Just false =>
       (VA.Bot, VA.State ae am)
+  | Maybe false =>
+      if Compopts.va_strict tt
+      then (VA.Bot, VA.State ae am)
+      else (VA.State ae am, VA.State ae am)
   | Btop =>
       (VA.State (filter_condition cond args ae) am,
         VA.State (filter_condition (negate_condition cond) args ae) am)
@@ -1656,7 +1667,7 @@ Proof.
   pose proof (eval_static_condition_sound bc cond (rs ## args) m (aregs ae args) AMATCH) as SOUND.
   rewrite EVAL in SOUND. inv SOUND; cbn.
   - eexists; eauto.
-  - eexists; eauto.
+  - destruct (va_strict tt); cbn; eexists; eauto.
   - eexists. split. reflexivity.
     apply filter_condition_sound with (m := m); assumption.
 Qed.
@@ -1675,7 +1686,7 @@ Proof.
   pose proof (eval_static_condition_sound bc cond (rs ## args) m (aregs ae args) AMATCH) as SOUND.
   rewrite EVAL in SOUND. inv SOUND; cbn.
   - eexists; eauto.
-  - eexists; eauto.
+  - destruct (va_strict tt); cbn ; eexists; eauto.
   - eexists. split. reflexivity.
     apply filter_condition_sound with (m := m). assumption.
     rewrite eval_negate_condition. rewrite EVAL. reflexivity.
