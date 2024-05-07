@@ -581,14 +581,14 @@ let zigzag_scheduler problem early_ones =
         { problem with latency_constraints = !constraints' }
   | None -> None
 
-let prepass_scheduler_by_name name problem seqa olast live_regs_exit =
+let prepass_scheduler_by_name name problem seqa olast =
   match name with
   | "zigzag" ->
       let early_ones = Array.map (fun (inst, _) ->
         match inst with Bcond (_, _, _, _, _) -> true | _ -> false) seqa in
       zigzag_scheduler problem early_ones
-  | "mris" -> mris_scheduler problem problem.live_regs_entry live_regs_exit true
-  | "mris_nor" -> mris_scheduler problem problem.live_regs_entry live_regs_exit false
+  | "mris" -> mris_scheduler problem problem.live_regs_entry true
+  | "mris_nor" -> mris_scheduler problem problem.live_regs_entry false
   | _ -> scheduler_by_name name problem
 
 let makespan_of_solution sol = sol.((Array.length sol) - 1);;
@@ -612,7 +612,7 @@ let compute_greedy_makespan opweights seqa =
   | None -> failwith "compute_makespan fails?!"
   | Some (sol, _) -> makespan_of_solution sol;;
 
-let schedule_sequence seqa olast live_regs_entry live_regs_exit typing va refcount ifliftopt =
+let schedule_sequence seqa olast live_regs_entry typing va refcount ifliftopt =
   let opweights = OpWeights.get_opweights () in
   let nr_instructions = Array.length seqa in
   if nr_instructions <= 1 then None else
@@ -623,7 +623,7 @@ let schedule_sequence seqa olast live_regs_entry live_regs_exit typing va refcou
   if !Clflags.option_debug_compcert > 7 then
     (print_sequence stdout seqa;
      print_problem stdout problem);
-  match prepass_scheduler_by_name !Clflags.option_fprepass_sched problem seqa olast live_regs_exit with
+  match prepass_scheduler_by_name !Clflags.option_fprepass_sched problem seqa olast with
   | Some (times, renmap) ->
       (* translating pos -> reg map to inumn -> reg map *)
       let renaming = 

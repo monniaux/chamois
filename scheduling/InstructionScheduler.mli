@@ -51,10 +51,14 @@ val get_nr_instructions : problem -> int;;
 (** Get the number of resources in a problem *)
 val get_nr_resources : problem -> int;;
 
-(** TODO *)
+(** A reg -> reg map that can be returned by scheduling oracles. It defines the register renaming from defined registers
+ *  of source block to the new target block. The mappin can be applied to the target block with the help of the
+ *  register renaming oracle in BTL_RegisterRenaming *)
 type ren_map = (Registers.reg * Registers.reg) Map.Make(Int).t;;
 
-(** Scheduling solution. For {i n} instructions to schedule, and 0≤{i i}<{i n}, position {i i} contains the time to which instruction {i i} should be scheduled. Position {i n} contains the final output latency. Optionally returns a new register mapping. *)
+(** Scheduling solution. For {i n} instructions to schedule, and 0≤{i i}<{i n}, position {i i} contains the time to which
+ *  instruction {i i} should be scheduled. Position {i n} contains the final output latency.
+ *  Optionally returns a new register mapping. *)
 type solution = (int array * ren_map option);;
               
 (** A scheduling algorithm.
@@ -84,11 +88,10 @@ Once a clock tick is full go to the next.
 val list_scheduler : problem -> solution option
 
 
-(** WIP : Same as list_scheduler, but schedules instructions which decrease
+(** Same as list_scheduler, but schedules instructions which decrease
 register pressure when it gets too high. *)
 val regpres_scheduler : problem -> solution option
 val reg_pres_scheduler_old : problem -> solution option
-
 val reg_pres_scheduler_bis : problem -> solution option
   
 (** Schedule the problem using the order of instructions without any reordering. DOES NOT COMPUTE A CORRECT MAKESPAN, the "times" are logical not cycles. *)
@@ -140,7 +143,7 @@ val ilp_print_problem : out_channel -> problem -> pseudo_boolean_problem_type ->
 
 val ilp_scheduler : pseudo_boolean_problem_type -> problem -> solution option;;
 
-val mris_scheduler: problem -> Registers.Regset.t -> Registers.Regset.t -> bool -> solution option;;
+val mris_scheduler: problem -> Registers.Regset.t -> bool -> solution option;;
 
 (** Schedule a problem using a scheduler given by a string name *)
 val scheduler_by_name : string -> problem -> solution option;;

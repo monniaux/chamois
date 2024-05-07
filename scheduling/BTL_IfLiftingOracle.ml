@@ -53,7 +53,7 @@ let write_stats () =
 
 let schedule_get_positions seqa olast btl ibf typing va ifliftopt =
   let refcount = reference_counting seqa olast ibf.binfo.s_output_regs typing in
-  schedule_sequence seqa btl ibf.binfo.input_regs ibf.binfo.s_output_regs typing va refcount ifliftopt
+  schedule_sequence seqa btl ibf.binfo.input_regs typing va refcount ifliftopt
 
 let compute_compense_makespan bseq =
   let opweights = OpWeights.get_opweights () in
@@ -259,8 +259,7 @@ let if_lift n btl typing va ren_map =
             let bseq, olast = flatten_blk_basics ibf in
             let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
             let refcount = reference_counting seqa olast ibf.binfo.s_output_regs typing in
-            match schedule_sequence seqa olast ibf.binfo.input_regs ibf.binfo.s_output_regs
-                                    typing va refcount Default with
+            match schedule_sequence seqa olast ibf.binfo.input_regs typing va refcount Default with
             | Some (positions, _) ->
                 apply_schedule bseq olast positions
             | None -> b

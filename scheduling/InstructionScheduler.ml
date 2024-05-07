@@ -380,7 +380,7 @@ module Lineage =
           make (List.concat (List.map to_list (x :: l))) x.reg_class
   end
 
-let mris_scheduler (problem : problem) live_regs_entry live_regs_exit rename_opt: solution option =
+let mris_scheduler (problem : problem) live_regs_entry rename_opt: solution option =
   let nr_instructions = get_nr_instructions problem
   and nr_liveins = List.length (Regset.elements live_regs_entry)
   and successors = get_successors problem in

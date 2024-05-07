@@ -172,9 +172,9 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
       retr.(i) <- retr.(i) @ (List.map (fun r -> (r, Live)) (Regset.elements liveins)))
     seqa;
   (* add mention information about olast *)
-  let olast_mention = 
-    let map_arg = List.map (fun reg -> (reg, Arg)) in
+  let olast_mention =
     let map_def = List.map (fun reg -> (reg, Def)) in
+    let map_arg = List.map (fun reg -> (reg, Arg)) in
     let ld, la = get_olast_dest_args olast in
     map_def ld @ map_arg la in
   List.iter (fun (reg, _) -> add_reg reg) olast_mention;

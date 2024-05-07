@@ -44,7 +44,7 @@ let simple_schedule n btl typing va =
   print_btl_block stderr (get_some @@ (PTree.get n btl)) n;
   (*debug_flag := false;*)
   match
-    schedule_sequence seqa olast live_regs_entry live_regs_exit typing va refcount Default with
+    schedule_sequence seqa olast live_regs_entry typing va refcount Default with
   | Some (positions, Some renaming) ->
       let scheduled_ib = apply_schedule bseq olast positions in
       let scheduled_ibf = mk_ibinfo scheduled_ib ibf.binfo in
