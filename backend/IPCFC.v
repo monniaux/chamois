@@ -10,25 +10,23 @@
 (*                                                            *)
 (**************************************************************)
 
-Require Import Coqlib Maps List Integers Errors HashedSet.
+Require Import Coqlib Maps List Integers HashedSet.
 Import ListNotations.
 Require Import AST.
 Require Import Op Registers.
 Require Import RTL RTLtyping.
-Require Import CFC. (* Because we use the state monad from CFC *)
+Require Import CounterMeasures.
+Require Import Errors.
+Open Scope error_monad_scope.
 
 Definition transf_sig sig :=
   mksignature (Tptr::Tint::sig_args sig) (sig_res sig) (sig_cc sig).
-
-Definition mk_xor := Iop Oxor.
-
-Definition mk_cond := Icond (Ccomp Cne).
 
 Parameter ipcfc_pre: ident.
 Parameter hash_entry_sig : qualident -> int.
 Parameter hash_exit_sig : qualident -> int.
 
-Definition harden_name qi := Errors.bind (prefix_qualident ipcfc_pre qi) (fun qi => OK (proj1_sig qi)).
+Definition harden_name qi := bind (prefix_qualident ipcfc_pre qi) (fun qi => OK (proj1_sig qi)).
 
 Lemma harden_name_not_twice : forall qi1 qi2 qi3,
     harden_name qi1 = OK qi2 ->
@@ -44,7 +42,7 @@ Lemma harden_name_qualident_prefix : forall id id',
     ~qualident_not_prefix id' ipcfc_pre.
 Proof.
   intros * HARD PREF.
-  unfold harden_name in *. Errors.monadInv1 HARD.
+  unfold harden_name in *. monadInv1 HARD.
   destruct x as [[](?&?)]; simpl in *; subst.
   unfold qualident_not_prefix in PREF; simpl in *. congruence.
 Qed.
@@ -55,65 +53,15 @@ Lemma harden_name_inj : forall id1 id2 id',
     id1 = id2.
 Proof.
   intros * HARD1 HARD2.
-  unfold harden_name in *. Errors.monadInv1 HARD1. Errors.monadInv1 HARD2.
+  unfold harden_name in *. monadInv1 HARD1. monadInv1 HARD2.
   destruct x as [[](?&?)], x0 as [[](?&?)]; simpl in *; subst. inv H0.
   destruct id1, id2; simpl in *; subst. f_equal. apply QualIdent.bounded_length_proofs_unicity.
 Qed.
-
-(* Combining error monad with CFC state monad *)
-
-Definition mon (A: Type) : Type := forall (s: state), Errors.res (@res A s).
-
-(** Operations on this monad. *)
-
-Definition ret {A: Type} (x: A): mon A :=
-  fun s => OK (R x s (sincr_refl s)).
-
-Definition bind {A B: Type} (x: mon A) (f: A -> mon B): mon B :=
-  fun s1 => match x s1 with
-         | OK (R vx s2 I1) =>
-             match f vx s2 with
-             | OK (R vy s3 I2) => OK (R vy s3 (sincr_trans s1 s2 s3 I1 I2))
-             | Error e => Error e
-             end
-         | Error e => Error e
-         end.
-
-Definition ptree_mfold {A: Type} (f: positive -> A -> mon unit) (t: PTree.t A): mon unit :=
-    PTree.fold (fun m k v => bind m (fun _ => f k v)) t (ret tt).
-
-Notation "'do' X <- A ; B" := (bind A (fun X => B))
-   (at level 200, X ident, A at level 100, B at level 200).
-
-(* Liftings *)
-
-Definition lift_error {A} (k: Errors.res A) : mon A :=
-  match k with
-  | OK v => ret v
-  | Error e => fun _ => Error e
-  end.
-
-Definition lift_state {A} (k: CFC.mon A) : mon A :=
-  fun st => OK (k st).
-
-Definition harden_name' f := lift_error (harden_name f).
-
-Definition add_instr' i := lift_state (add_instr i).
-Definition set_instr' pc i := lift_state (set_instr pc i).
-Definition insert_abort_blk' := lift_state insert_abort_blk.
 
 Section transfer_function.
 
 Variable protected : QITree.t unit.
 Variable fid : qualident.
-
-(* Definition transf_ros (ros: reg + qualident) := *)
-(*   match ros with *)
-(*   | inl r => Errors.OK (inl r) *)
-(*   | inr f => *)
-(*       Errors.bind (harden_name f) (fun f => Errors.OK (inr f)) *)
-(*   end. *)
-(* Definition transf_ros' ros := lift_error (transf_ros ros). *)
 
 Section transfer_instruction.
 
@@ -121,60 +69,48 @@ Variable fid' : qualident.
 Variable gsr gsrv rts tmp1 tmp2 : reg.
 Variable abort : node.
 
-Definition set_entry_sig (id: qualident) (rd: reg) (pcnext: node) :=
-  add_instr' (Iop (Ointconst (hash_entry_sig id)) [] rd pcnext).
+Definition set_entry_sig {e} (id: qualident) (rd: reg) : _ -> seqinstr e :=
+  Ssinstr (Iop (Ointconst (hash_entry_sig id)) [] rd).
 
-Definition set_exit_sig (id: qualident) (rd: reg) (pcnext: node) :=
-  add_instr' (Iop (Ointconst (hash_exit_sig id)) [] rd pcnext).
+Definition set_exit_sig {e} (id: qualident) (rd: reg) : _ -> seqinstr e :=
+  Ssinstr (Iop (Ointconst (hash_exit_sig id)) [] rd).
 
-Definition transf_call pc sig id args r l :=
-  do id' <- harden_name' id;
-  do pcstore <- add_instr' (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv l);
-  do pccheck <- add_instr' (mk_cond [tmp1; gsrv] abort pcstore (Some false));
-  do pcxor2 <- add_instr' (mk_xor [tmp1; tmp2] tmp1 pccheck);
-  do pcexit <- set_exit_sig id' tmp2 pcxor2;
-  do pcload <- add_instr' (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] tmp1 pcexit);
+Definition transf_call' {e} sig id args r : res (seqinstr e -> seqinstr e) :=
+  do id' <- harden_name id;
   let args' := gsr::tmp1::args in
-  do pccall <- add_instr' (Icall (transf_sig sig) (inr id') args' r pcload);
-  do pcxor1 <- add_instr' (mk_xor [gsrv; tmp1] tmp1 pccall);
-  do pcentry <- set_entry_sig id' tmp1 pcxor1;
-  set_instr' pc (Inop pcentry).
+  OK (fun seq =>
+        set_entry_sig id' tmp1;;
+        Ssinstr (Iop Oxor [gsrv; tmp1] tmp1);;
+        Ssinstr (Icall (transf_sig sig) (inr id') args' r);;
+        Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] tmp1);;
+        set_exit_sig id' tmp2;;
+        Ssinstr (Iop Oxor [tmp1; tmp2] tmp1);;
+        Sscond2 (Ccomp Cne) [tmp1; gsrv] Secatch (Seinstr Inop) (Some false);;
+        Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);; seq).
 
-Definition transf_return pc o :=
-  do pcret <- add_instr' (Ireturn o);
-  do pcstore <- add_instr' (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] rts pcret);
-  do pcxor2 <- add_instr' (mk_xor [tmp1; rts] rts pcstore);
-  do pcexit <- set_exit_sig fid' tmp1 pcxor2;
-  set_instr' pc (mk_xor [rts; gsrv] rts pcexit).
-
-Definition transf_instr_prot (pc : node) (i : instruction) :=
-  match i with
-  (* | Iop (Oaddrsymbol x off) rs r next => *)
-  (*     do x <- harden_name' x; *)
-  (*     set_instr' pc (Iop (Oaddrsymbol x off) rs r next) *)
-  | Icall sig (inr id) args r l =>
+Definition transf_call sig ros args r (_ : node) :=
+  match ros with
+  | inr id =>
       match protected!.id with
-      | Some _ => transf_call pc sig id args r l
-      | _ => ret tt
+      | Some _ => do seq <- transf_call' sig id args r; OK (seq;; Seinstr Inop)
+      | None => OK (Seinstr (Icall sig ros args r))
       end
-  | Itailcall _ _ _ => fun _ => Error (msg "IPCFC does not support tail calls")
-  | Ireturn o => transf_return pc o
-  | _ => ret tt
+  | _ => OK (Seinstr (Icall sig ros args r))
   end.
+
+Definition transf_return o :=
+  OK (Ssinstr (Iop Oxor [rts; gsrv] rts);;
+      set_exit_sig fid' tmp1;;
+      Ssinstr (Iop Oxor [tmp1; rts] rts);;
+      Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] rts);;
+      Sereturn (Ireturn o)).
 
 End transfer_instruction.
 
 (* Transform the init_prot function *)
 Section transfer_function_init_prot.
 
-Definition init_gsr gsrv gsrp stacksize pcnext :=
-  do pcgsr <- add_instr' (Iop (Oaddrstack stacksize) [] gsrp pcnext);
-  do pcstore <- add_instr' (Istore Mint32 (Ainstack stacksize) [] gsrv pcgsr);
-  add_instr' (Iop (Ointconst (hash_entry_sig fid)) [] gsrv pcstore).
-
-(* Just call the transformed function and return the result *)
-Definition transf_function_init_prot (f : function) : Errors.res function :=
-  let initstate := mkstate (Pos.succ (Pos.max (max_pc_function f) (fn_entrypoint f))) (fn_code f) in
+Definition transf_init_prot f :=
   let maxr := max_reg_function f in
   let gsr := Pos.succ maxr in
   let gsrv := Pos.succ gsr in
@@ -182,16 +118,23 @@ Definition transf_function_init_prot (f : function) : Errors.res function :=
   let tmp1 := Pos.succ rts in
   let tmp2 := Pos.succ tmp1 in
   let oret := match sig_res (fn_sig f) with Tvoid => None | _ => Some tmp2 end in
-  match
-    (do abort <- insert_abort_blk';
-     do pcgsr <- init_gsr gsrv gsr Ptrofs.zero (fn_entrypoint f);
-     do pcret <- add_instr' (Ireturn oret);
-     do dco <- transf_call gsr gsrv rts tmp1 abort
-                (fn_entrypoint f) (fn_sig f) fid
-                (fn_params f) tmp2 pcret;
-     ret pcgsr) initstate
-  with
-  | OK (R entry st _) => OK (mkfunction (fn_sig f) (fn_params f) (Memdata.size_chunk Mint32) st.(st_code) entry (fn_attr f))
+  do call <- transf_call' gsr gsrv rts tmp1 (fn_sig f) fid (fn_params f) tmp2;
+  OK (Ssinstr (Iop (Ointconst (hash_entry_sig fid)) [] gsrv);;
+      Ssinstr (Istore Mint32 (Ainstack Ptrofs.zero) [] gsrv);;
+      Ssinstr (Iop (Oaddrstack Ptrofs.zero) [] gsr);;
+      call;;
+      Sereturn (Ireturn oret)).
+
+(* Just call the transformed function and return the result *)
+Definition transf_function_init_prot (f : function) : Errors.res function :=
+  let initstate := mkstate (Pos.succ (Pos.max (max_pc_function f) (fn_entrypoint f))) (fn_code f) in
+  match transf_init_prot f with
+  | OK seq =>
+      let '(R _ st _) :=
+        (CounterMeasures.bind add_abort_blk
+           (fun abort => (CounterMeasures.bind (concretize_seq (fn_entrypoint f) seq CNoExit) (add_seq abort)))
+        ) initstate in
+      OK (mkfunction (fn_sig f) (fn_params f) (Memdata.size_chunk Mint32) st.(st_code) (fn_entrypoint f) (fn_attr f))
   | Error e => Error e
   end.
 
@@ -199,6 +142,14 @@ End transfer_function_init_prot.
 
 (* Transform the protected of the function *)
 Section transfer_function_prot.
+
+Definition prot_prologue gsr gsrv rts tmp1 fid' :=
+  Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
+  Ssinstr (Iop Oxor [gsrv; rts] gsrv);;
+  Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
+  set_entry_sig fid' tmp1;;
+  Sscond2 (Ccomp Cne) [gsrv; tmp1] Secatch (Seinstr Inop) (Some false);;
+  Seinstr Inop.
 
 Definition transf_function_prot (f : function) : Errors.res function :=
   let initstate := mkstate (Pos.succ (max_pc_function f)) (fn_code f) in
@@ -209,17 +160,19 @@ Definition transf_function_prot (f : function) : Errors.res function :=
   let tmp1 := Pos.succ rts in
   let tmp2 := Pos.succ tmp1 in
   match
-    (do fid'   <- harden_name' fid;
-     do abort  <- insert_abort_blk';
-     do dco    <- ptree_mfold (fun pc i => transf_instr_prot fid' gsr gsrv rts tmp1 tmp2 abort pc i) (fn_code f);
-     do pccheck<- add_instr' (mk_cond [gsrv; tmp1] abort (fn_entrypoint f) (Some false));
-     do pcsig  <- set_entry_sig fid' tmp1 pccheck;
-     do pcstore<- add_instr' (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv pcsig);
-     do pcxor  <- add_instr' (mk_xor [gsrv; rts] gsrv pcstore);
-     do pcload <- add_instr' (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv pcxor);
-     ret pcload) initstate
+      (do fid' <- harden_name fid;
+       transf_partial_function
+         (prot_prologue gsr gsrv rts tmp1 fid')
+         transf_partial_nop_default transf_partial_op_default
+         transf_partial_load_default transf_partial_store_default
+         (transf_call gsr gsrv tmp1 tmp2)
+         (fun _ _ _ => Errors.Error (msg "IPCFC: tail calls are not allowed"))
+         transf_partial_builtin_default
+         transf_partial_cond_default transf_partial_jumptable_default
+         (transf_return fid' gsr gsrv rts tmp1)
+         f)
   with
-  | OK (R entry st _) => OK (mkfunction (transf_sig (fn_sig f)) (gsr::rts::fn_params f) (fn_stacksize f) st.(st_code) entry (fn_attr f))
+  | OK (code, entry) => OK (mkfunction (transf_sig (fn_sig f)) (gsr::rts::fn_params f) (fn_stacksize f) code entry (fn_attr f))
   | Error e => Error e
   end.
 

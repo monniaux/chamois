@@ -151,8 +151,9 @@ BACKEND=\
   Allnontrap.v Allnontrapproof.v \
   RTLpast.v RTLfault.v \
   Canary.v Canaryproof.v \
-  CFC.v CFCspec.v CFCproof.v CFCsecurity.v \
-  IPCFC.v IPCFCspec.v IPCFCproof.v \
+  CounterMeasures.v \
+  CFC.v CFCproof.v CFCsecurity.v \
+  IPCFC.v IPCFCproof.v \
   Allocation.v Allocationproof.v \
   LTLTunneling.v LTLTunnelingproof.v \
   RTLTunneling.v RTLTunnelingproof.v \

@@ -46,11 +46,13 @@ Qed.
 Definition predecessors' code :=
   make_predecessors code successors_instr.
 
+Definition is_predecessor code p pc := In p ((predecessors' code)!!!pc).
+
 Definition one_predecessor code pc p :=
-  forall p', In p' ((predecessors' code)!!!pc) -> p' = p.
+  forall p', is_predecessor code p' pc -> p' = p.
 
 Definition two_predecessors code pc p1 p2 :=
-  forall p', In p' ((predecessors' code)!!!pc) -> p' = p1 \/ p' = p2.
+  forall p', is_predecessor code p' pc -> p' = p1 \/ p' = p2.
 
 (** Prev states *)
 
@@ -93,8 +95,7 @@ Ltac falsify_callstate :=
   exfalso;
   match goal with
   | STEP: step _ (RTL.Callstate _ _ _ _) _ _ |- _ =>
-      eapply prev_state_not_callstate in STEP; eauto;
-      intros ?; subst; congruence
+      eapply prev_state_not_callstate in STEP; eauto; try extlia; congruence
   end.
 
 Ltac simplify_predecessors :=
@@ -103,11 +104,11 @@ Ltac simplify_predecessors :=
   | IN: In _ match ?preds with Some _ => _ | None => [] end |- _ =>
       destruct preds eqn:?PRED; [|inv IN]
   | IN: In _ ?preds, PREDS:(make_predecessors _ _)!?pc = Some _, ONE:one_predecessor _ ?pc _ |- _ =>
-      unfold one_predecessor, predecessors', successors_list in ONE;
+      unfold one_predecessor, is_predecessor, predecessors', successors_list in ONE;
       rewrite PREDS in ONE;
       apply ONE in IN; subst
   | IN: In _ ?preds, PREDS:(make_predecessors _ _)!?pc = Some _, TWO:two_predecessors _ ?pc _ _ |- _ =>
-      unfold two_predecessors, predecessors', successors_list in TWO;
+      unfold two_predecessors, is_predecessor, predecessors', successors_list in TWO;
       rewrite PREDS in TWO;
       apply TWO in IN; subst
   | H: _ \/ _ |- _ => destruct H; subst; auto
@@ -140,8 +141,7 @@ Ltac step_back' :=
       repeat simplify_predecessors;
       inv STEP; try congruence
   | STEP: step _ ?st1 _ _ |- _ =>
-      destruct st1;
-      [|try now falsify_callstate|try now falsify_returnstate]; [idtac]
+      destruct st1; [|now falsify_callstate|now falsify_returnstate]
   | STEPS: star' step _ ?st0 _ _, INIT: RTL.initial_state _ ?st0 |- _ =>
       inv STEPS; [now inv INIT|]
   end.

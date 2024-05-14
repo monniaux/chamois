@@ -15,7 +15,7 @@ Import ListNotations.
 Require Import AST Linking Smallstep.
 Require Import Globalenvs Values.
 Require Import Op Registers Memory RTL.
-Require Import CFC CFCspec.
+Require Import CounterMeasures CFC.
 
 Definition match_prog (prog tprog: program) :=
   match_program (fun cunit f tf => tf = transf_fundef f) eq prog tprog.
@@ -25,6 +25,8 @@ Lemma transf_program_match:
 Proof.
   intros. subst. eapply match_transform_program; eauto.
 Qed.
+
+Global Hint Unfold transf_cond set_xor_gsr add_test : rtlcm.
 
 Section CFC.
 
@@ -107,6 +109,49 @@ Proof.
   eapply functions_translated_inv; eauto.
   rewrite <-symbols_preserved. destruct (Genv.find_symbol tge id); try congruence.
   eapply function_ptr_translated_inv; eauto.
+Qed.
+
+Lemma transf_code_non_cond:
+  forall f pc i,
+    f.(fn_code)!pc = Some i ->
+    (forall c rs d1 d2 pred, i <> Icond c rs d1 d2 pred) ->
+    (transf_function f).(fn_code)!pc = Some i.
+Proof.
+  intros * FIND NOTCOND; simpl.
+  destruct (in_dec _ _); auto.
+  destruct (CounterMeasures.transf_function) eqn:TR; simpl.
+  eapply transf_function_correct in TR; eauto.
+  destruct i; simpl in *; inv_seq; auto.
+  congruence.
+Qed.
+
+Ltac TRANSF := apply transf_code_non_cond; [eauto|congruence].
+
+Definition gsr f := Pos.succ (max_reg_function f).
+Definition rts f := Pos.succ (Pos.succ (max_reg_function f)).
+
+Lemma transf_function_entry :
+  forall f,
+    In (Harden CFC) (fn_attr f) ->
+    let f' := transf_function f in
+    exists i, (fn_code f')!(fn_entrypoint f') = Some (Iop (Ointconst i) [] (gsr f) (fn_entrypoint f)).
+Proof.
+  intros * FIND NOTCOND; simpl.
+  destruct (in_dec _ _); auto; [|congruence].
+  destruct (CounterMeasures.transf_function) eqn:TR; simpl.
+  eapply transf_function_entry in TR; eauto; inv_seq; eauto.
+Qed.
+
+Lemma transf_code_cond:
+  forall f pc c rs d1 d2 pred,
+    In (Harden CFC) (fn_attr f) ->
+    f.(fn_code)!pc = Some (Icond c rs d1 d2 pred) ->
+    exists abort, spec_seq abort (fn_code (transf_function f)) pc (transf_cond (gsr f) (rts f) c rs d1 d2 pred) (CTwoExits d1 d2).
+Proof.
+  intros * FIND NOTCOND; simpl.
+  destruct (in_dec _ _); auto; [|congruence].
+  destruct (CounterMeasures.transf_function) eqn:TR; simpl.
+  eapply transf_function_correct in TR; eauto; simpl in TR; destruct_conjs; eauto.
 Qed.
 
 (** Simulation invariant *)
@@ -324,10 +369,10 @@ Proof.
     }
     (* the transformation happens here *)
     assert (FIND:=H).
-    eapply transf_code_cond in H as (_&_&?&?&?&?&?&?&?&?&?&?&PCOND&XORI1&XORI2&COND&XOR1&XOR2&TEST1&TEST2&_); eauto.
+    eapply transf_code_cond in H; eauto. inv_seq.
     destruct REGS as (REGS1 & (?&REGS3)); auto.
     eexists. split; [|econstructor; [|eauto]].
-    + do 4 (try (eapply plus_left'; eauto using Eapp_E0)). 5:apply plus_one.
+    + plus_step 6; try apply plus_one.
       * (* Duplicated condition *)
         eapply exec_Icond; eauto.
         rewrite EQARGS; eauto.
@@ -349,9 +394,12 @@ Proof.
       * (* Test *)
         instantiate (1:=if b then _ else _).
         destruct b; eapply exec_Icond; eauto; simpl.
-        1,3:rewrite Regmap.gss, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l; simpl.
+        1,2:rewrite Regmap.gss, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l; simpl.
         1,2:rewrite Int.eq_true; reflexivity.
-        1,2:reflexivity.
+      * instantiate (1:=if b then _ else _).
+        destruct b; simpl; eapply exec_Inop; eauto.
+      * instantiate (1:=if b then _ else _).
+        destruct b; simpl; eapply exec_Inop; eauto.
     + split; auto.
       * intros * Lt.
         destruct b; rewrite ? Regmap.gso; eauto.
@@ -388,7 +436,7 @@ Proof.
 
     destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f)).
     (* change of entrypoint *)
-    + eapply transf_function_entrypoint in i as (?&ENTRY).
+    + eapply transf_function_entry in i as (?&ENTRY).
       eexists. split; [eapply plus_two|econstructor]; eauto using Eapp_E0.
       * apply exec_function_internal; eauto.
       * eapply exec_Iop; eauto.

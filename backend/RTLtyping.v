@@ -1055,3 +1055,26 @@ Proof.
   - destruct (Genv.find_symbol _ _); [|congruence].
     apply Genv.find_funct_ptr_inversion in FIND; auto.
 Qed.
+
+Ltac by_wt SOME :=
+  eapply wt_instrs in SOME; eauto; inv SOME;
+  repeat match goal with | H: valid_successor _ _ |- _ => inv H end.
+
+Lemma max_pc_function_sound_successors f env : forall pc i pc',
+    wt_function f env ->
+    (fn_code f) ! pc = Some i ->
+    In pc' (successors_instr i) ->
+    (pc' <= max_pc_function f)%positive.
+Proof.
+  intros * WT FIND SUCC.
+  by_wt WT; simpl in *.
+  all:repeat
+        match goal with
+        | H: _ \/ _ |- _ =>
+            destruct H; subst; auto
+        | H: False |- _ => inv H
+        | H: forall (s : node), In s _ -> valid_successor _ _, IN: In _ _ |- _ =>
+    apply H in IN; inv IN
+  end.
+  all:now (eapply max_pc_function_sound; eauto).
+Qed.
