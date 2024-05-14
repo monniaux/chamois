@@ -6,7 +6,7 @@ Require Import Memory Registers Op RTL Maps.
 Require Import Globalenvs Values.
 Require Import Linking Values Memory Globalenvs Events Smallstep.
 Require Import Registers Op RTL.
-Require Import Canary.
+Require Import CounterMeasures Canary.
 
 Lemma cmp_canary_ok: forall m,
   eval_condition canary_cmp ((canary_val tt) :: (canary_val tt) :: nil) m = Some true.
@@ -99,290 +99,13 @@ Qed.
 
 Ltac mylia := unfold Mem.valid_block, node, Ple, Plt in *; cbn in *; lia.
 
-Lemma code_append_remain: forall pc' (st : code * node) fop (LT: Plt pc' (snd st)),
-    (fst (code_append st fop)) ! pc' = (fst st) ! pc'.
-Proof.
-  unfold code_append, Plt. intros.
-  destruct st as (co, pc). cbn in *.
-  apply PTree.gso. lia.
-Qed.
-
-Lemma code_append_incr: forall (st : code * node) fop,
-    (snd (code_append st fop)) = Pos.succ (snd st).
-Proof.
-  unfold code_append. intros.
-  destruct st as (co, pc). reflexivity.
-Qed.
-
-Lemma code_append_set: forall st fop pc (EQ : pc = (snd st)),
-    (fst (code_append st fop)) ! pc = Some (fop pc).
-Proof.
-  unfold code_append. intros. cbn.
-  destruct st. cbn in *. subst. apply PTree.gss.
-Qed.
-
-Ltac rew_code_append_remain := rewrite code_append_remain by (repeat rewrite code_append_incr ; unfold Plt in *; cbn; unfold node in *; lia).
-
-Lemma entry_sequence_remain: forall pc' entrypoint offset tmpreg st
-  (LT: Plt pc' (snd st)),
-    (fst (entry_sequence entrypoint offset tmpreg st)) ! pc' = (fst st) ! pc'.
-Proof.
-  intros. unfold entry_sequence.
-  destruct getcanary. 2: reflexivity.
-  repeat rew_code_append_remain.
-  reflexivity.
-Qed.
-
-Lemma entry_sequence_incr: forall entrypoint offset tmpreg (st: code*node),
-    Ple (snd st) (snd (entry_sequence entrypoint offset tmpreg st)).
-Proof.
-  intros. unfold entry_sequence.
-  destruct getcanary. 2: apply Ple_refl.
-  repeat rewrite code_append_incr.
-  mylia.
-Qed.
-
-Lemma entry_sequence_incr2: forall entrypoint offset tmpreg st,
-    getcanary <> None ->
-    Ple ((snd st)+3)%positive (snd (entry_sequence entrypoint offset tmpreg st)).
-Proof.
-  intros. unfold entry_sequence.
-  destruct getcanary. 2: contradiction.
-  repeat rewrite code_append_incr.
-  mylia.
-Qed.
-
-Lemma crash_sequence_remain: forall pc' st (LT: Plt pc' (snd st)),
-    (fst (crash_sequence st)) ! pc' = (fst st) ! pc'.
-Proof.
-  intros. unfold crash_sequence.
-  repeat rew_code_append_remain. reflexivity.
-Qed.
-
-Lemma crash_sequence_incr: forall st,
-    Plt (snd st) (snd (crash_sequence st)).
-Proof.
-  unfold crash_sequence. intros.
-  repeat rewrite code_append_incr. mylia.
-Qed.
-
-Lemma check_sequence_incr:
-  forall crash_pc offset tmpreg code insn,
-    Ple (snd code) (snd (check_sequence crash_pc offset tmpreg insn code)).
-Proof.
-  intros. unfold check_sequence.
-  destruct getcanary as [canary_op | ]. 2: apply Ple_refl.
-  repeat rewrite code_append_incr. mylia.
-Qed.
-
-Lemma check_sequence_remain:
-  forall crash_pc offset tmpreg code insn pc (LT : Plt pc (snd code)),
-    (fst (check_sequence crash_pc offset tmpreg insn code)) ! pc =
-      (fst code) ! pc.
-Proof.
-  intros. unfold check_sequence.
-  destruct getcanary. 2: reflexivity.
-  repeat rewrite code_append_remain. reflexivity.
-  all: repeat rewrite code_append_incr; mylia.
-Qed.
-
-Lemma apply_check_incr:
-  forall crash_pc offset tmpreg code at_pc insn,
-    Ple (snd code) (snd (apply_check crash_pc offset tmpreg code at_pc insn)).
-Proof.
-  intros. unfold apply_check.
-  destruct (check_insn insn). 2: apply Ple_refl.
-  Local Opaque check_sequence. cbn.
-  apply check_sequence_incr.
-Qed.
-
-Lemma apply_check_remain1:
-  forall crash_pc offset tmpreg code at_pc insn pc
-    (NOT_INSN: check_insn insn = false),
-    (fst (apply_check crash_pc offset tmpreg code at_pc insn)) ! pc =
-      (fst code) ! pc.
-Proof.
-  intros. unfold apply_check. rewrite NOT_INSN. reflexivity.
-Qed.
-
-Lemma apply_check_remain2:
-  forall crash_pc offset tmpreg code at_pc insn pc
-    (LT: Plt pc (snd code)) (NEQ: pc <> at_pc),
-    (fst (apply_check crash_pc offset tmpreg code at_pc insn)) ! pc =
-      (fst code) ! pc.
-Proof.
-  intros. unfold apply_check. destruct (check_insn insn); cbn.
-  - rewrite PTree.gso by congruence.
-    apply check_sequence_remain. assumption.
-  - reflexivity.
-Qed.
-  
-Lemma apply_checks_list_incr:
-  forall l crash_pc offset tmpreg code,
-  Ple (snd code)
-    (snd
-       (fold_left
-          (fun (a : RTL.code * node) (p : positive * instruction) =>
-           apply_check crash_pc offset tmpreg a (fst p) (snd p))
-          l code)).
-Proof.
-  induction l; intros; cbn. apply Ple_refl.
-  eapply Ple_trans.
-  - apply apply_check_incr.
-  - apply IHl.
-Qed.
-  
-Lemma apply_checks_list_remain:
-  forall l crash_pc offset tmpreg code pc
-    (LT: Plt pc (snd code))
-    (NOT_INSN: forall insn, In (pc, insn) l -> check_insn insn = false),
-    (fst
-       (fold_left
-          (fun (a : RTL.code * node) (p : positive * instruction) =>
-           apply_check crash_pc offset tmpreg a (fst p) (snd p))
-          l code)) ! pc = (fst code) ! pc.
-Proof.
-  induction l; intros; cbn. reflexivity.
-  rewrite IHl; cycle 1.
-  { pose proof (apply_check_incr crash_pc offset tmpreg code (fst a) (snd a)).
-    mylia. }
-  { intros. apply NOT_INSN. right. assumption. }
-  destruct (peq pc (fst a)).
-  { subst.
-    apply apply_check_remain1.
-    apply NOT_INSN. left. destruct a. reflexivity. }
-  apply apply_check_remain2; assumption.
-Qed.
-
-Lemma apply_checks_incr:
-  forall crash_pc offset tmpreg original_code code,
-    Ple (snd code) (snd (apply_checks crash_pc offset tmpreg original_code code)).
-Proof.
-  intros. unfold apply_checks. rewrite PTree.fold_spec.
-  apply apply_checks_list_incr.
-Qed.
-
-Lemma apply_checks_remain:
-  forall crash_pc offset tmpreg original_code code pc
-    (LT: Plt pc (snd code))
-    (NOT_INSN: forall insn, original_code ! pc = Some insn ->
-                            check_insn insn = false),
-    (fst (apply_checks crash_pc offset tmpreg original_code code)) ! pc =
-      (fst code) ! pc.
-Proof.
-  intros. unfold apply_checks. rewrite PTree.fold_spec.
-  apply apply_checks_list_remain. assumption.
-  intros. apply NOT_INSN.
-  apply PTree.elements_complete. assumption.
-Qed.
-
-Local Opaque canary_needed entry_sequence crash_sequence.
-
-Ltac use_entry_sequence_incr :=
-  match goal with | |- context [ entry_sequence ?a ?b ?c ?d ] =>
-                        pose proof (entry_sequence_incr a b c d) end.
-
-Ltac use_crash_sequence_incr :=
-  match goal with | |- context [ crash_sequence ?a ] =>
-                        pose proof (crash_sequence_incr a) end.
-
-Local Transparent canary_needed.
-Lemma canary_exists_if_needed: forall f, canary_needed f = true -> (getcanary <> None).
-Proof.
-  unfold canary_needed. intros. destruct getcanary; discriminate.
-Qed.
-
-Ltac use_entry_sequence_incr2 :=
-  match goal with | NEEDED: canary_needed ?f = true
-               |- context [ entry_sequence ?a ?b ?c ?d ] =>
-                        pose proof (entry_sequence_incr2 a b c d (canary_exists_if_needed _ NEEDED)) as ENTRY_INCR end.
-
-Lemma transf_code:
-  forall f pc i,
-  f.(fn_code)!pc = Some i -> ((check_insn i) && (canary_needed f) = false) ->
-  (transf_function f).(fn_code)!pc = Some i.
-Proof.
-  intros.
-  assert (Ple pc (max_pc_function f)) as LE.
-  { eapply max_pc_function_sound; eassumption. }
-  unfold transf_function.
-  destruct canary_needed; cbn. 2: assumption.
-  rewrite apply_checks_remain.
-  - rewrite crash_sequence_remain.
-    + rewrite entry_sequence_remain; cbn. assumption. mylia.
-    + use_entry_sequence_incr. mylia.
-  - use_crash_sequence_incr. use_entry_sequence_incr. mylia.
-  - intros.
-    replace i with insn in H0 by congruence.
-    rewrite andb_true_r in H0. assumption.
-Qed.
-
-Record has_check_sequence f pc code' (chk_pc' : node) : Prop :=
-  {  chk_crash_pc : node;
-     chk_tmpreg : positive;
-     chk_canary_op : operation;
-     tmp_reg_ok : Plt (max_reg_function f) chk_tmpreg;
-     chk_canary_op_ok : getcanary = Some chk_canary_op;
-     chk_jump: code' ! pc = Some (Inop chk_pc');
-     chk_load: code' ! chk_pc' =
-        Some (Iload TRAP canary_chunk (Ainstack (Ptrofs.repr (canary_offset f)))
-          nil chk_tmpreg (Pos.succ chk_pc'));
-     chk_canary: code' ! (Pos.succ chk_pc') =
-        Some (Iop chk_canary_op nil (Pos.succ chk_tmpreg) (chk_pc' + 2)%positive);
-     chk_cond: code' ! (chk_pc' + 2)%positive =
-        Some (Icond (negate_condition canary_cmp)
-                       (chk_tmpreg :: (Pos.succ chk_tmpreg) :: nil)
-                      chk_crash_pc (chk_pc' + 3)%positive (Some false)) ;
-     chk_insn: code' ! (chk_pc' + 3)%positive =
-                 f.(fn_code) ! pc
-  }.
-
-Ltac use_apply_check_incr :=
-  match goal with
-  | |- context[apply_check ?a ?b ?c ?d ?e ?f] =>
-      pose proof (apply_check_incr a b c d e f)
+Definition check_insn insn :=
+  match insn with
+  | Ireturn _ | Itailcall _ _ _ => true
+  | _ => false
   end.
-         
-Lemma apply_check_has:
-  forall f crash_pc tmpreg code at_pc insn canary_op
-    (AT_CODE: f.(fn_code) ! at_pc = Some insn)
-    (AT_PC: Plt at_pc (snd code))
-    (TMPREG: Plt (max_reg_function f) tmpreg)
-    (CANARY_OP : getcanary = Some canary_op)
-    (CHECK_INSN: check_insn insn = true),
-    has_check_sequence f at_pc
-      (fst (apply_check crash_pc (canary_offset f) tmpreg code at_pc insn))
-      (snd code).
-Proof.
-  intros.
-  unfold apply_check. rewrite CHECK_INSN.
-  Local Transparent check_sequence.
-  unfold check_sequence. rewrite CANARY_OP.
 
-  apply Build_has_check_sequence with (chk_pc' := (snd code))
-        (chk_crash_pc := crash_pc) (chk_tmpreg := tmpreg)
-        (chk_canary_op := canary_op); trivial; cbn.
-  { apply PTree.gss. }
-  all: rewrite PTree.gso by mylia.
-  - rewrite code_append_remain.
-    rewrite code_append_remain.
-    rewrite code_append_remain.
-    { rewrite code_append_set; reflexivity. }
-    all: repeat rewrite code_append_incr; mylia.
-  - rewrite code_append_remain.
-    rewrite code_append_remain.
-    { rewrite code_append_set.
-      - repeat f_equal. lia.
-      - rewrite code_append_incr. reflexivity. }
-    all: repeat rewrite code_append_incr; mylia.
-  - rewrite code_append_remain.
-    { rewrite code_append_set.
-      - repeat f_equal. lia.
-      - repeat rewrite code_append_incr. mylia. }
-    all: repeat rewrite code_append_incr; mylia.
-  - rewrite code_append_set. congruence.
-    repeat rewrite code_append_incr; mylia.
-Qed.
+Opaque CounterMeasures.transf_function.
 
 Lemma norepet_noway:
   forall {A B : Type} a b (l : list (A*B))
@@ -410,115 +133,7 @@ Qed.
 
 Local Opaque getcanary.
 
-Lemma apply_checks_has_list:
-  forall l f crash_pc tmpreg code at_pc insn canary_op
-         (IN_LIST: In (at_pc, insn) l)
-         (NOREPET: list_norepet (map fst l))
-         (LOW: Forall (fun pc => Ple pc (max_pc_function f)) (map fst l))
-    (AT_CODE: f.(fn_code) ! at_pc = Some insn)
-    (AT_PC: Plt (max_pc_function f) (snd code))
-    (TMPREG: Plt (max_reg_function f) tmpreg)
-    (CANARY_OP : getcanary = Some canary_op)
-    (CHECK_INSN: check_insn insn = true),
-    exists pc',
-    has_check_sequence f at_pc
-      (fst
-       (fold_left
-          (fun (a : RTL.code * node) (p : positive * instruction) =>
-           apply_check crash_pc (canary_offset f) tmpreg a (fst p) (snd p))
-          l code)) pc'.
-Proof.
-  induction l; cbn; intros. exfalso. assumption.
-  destruct IN_LIST.
-  - subst a. cbn.
-    assert (AT_PC' : Plt at_pc (snd code)).
-    { pose proof (max_pc_function_sound _ _ _ AT_CODE). mylia. }
-    destruct (apply_check_has f crash_pc tmpreg code at_pc insn canary_op AT_CODE AT_PC' TMPREG CANARY_OP CHECK_INSN).
-    exists (snd code).
-    eapply (Build_has_check_sequence f at_pc); try eassumption.
-    + rewrite apply_checks_list_remain.
-      * eassumption.
-      * use_apply_check_incr. mylia.
-      * intros. eapply norepet_noway; eassumption.
-    + rewrite apply_checks_list_remain.
-      * eassumption.
-      * unfold apply_check. rewrite CHECK_INSN. cbn.
-        unfold check_sequence. rewrite CANARY_OP. cbn.
-        repeat rewrite code_append_incr. mylia.
-      * inv LOW. intros.
-        eapply correct_positions. 2: exact H2. all: eassumption.
-    + rewrite apply_checks_list_remain.
-      * eassumption.
-      * unfold apply_check. rewrite CHECK_INSN. cbn.
-        unfold check_sequence. rewrite CANARY_OP. cbn.
-        repeat rewrite code_append_incr. mylia.
-      * inv LOW. intros.
-        eapply correct_positions. 2: exact H2. 2: eassumption.
-        mylia.
-    + rewrite apply_checks_list_remain.
-      * eassumption.
-      * unfold apply_check. rewrite CHECK_INSN. cbn.
-        unfold check_sequence. rewrite CANARY_OP. cbn.
-        repeat rewrite code_append_incr. mylia.
-      * inv LOW. intros.
-        eapply correct_positions. 2: exact H2. 2: eassumption.
-        mylia.
-    + rewrite apply_checks_list_remain.
-      * eassumption.
-      * unfold apply_check. rewrite CHECK_INSN. cbn.
-        unfold check_sequence. rewrite CANARY_OP. cbn.
-        repeat rewrite code_append_incr. mylia.
-      * inv LOW. intros.
-        eapply correct_positions. 2: exact H2. 2: eassumption.
-        mylia.
-        
-  - apply IHl with (canary_op := canary_op) (insn := insn); trivial.
-    { inv NOREPET. assumption. }
-    { inv LOW. assumption. }
-    use_apply_check_incr. mylia.
-Qed.
-
-Lemma apply_checks_has:
-  forall f crash_pc tmpreg code at_pc insn canary_op
-    (AT_CODE: f.(fn_code) ! at_pc = Some insn)
-    (AT_PC: Plt (max_pc_function f) (snd code))
-    (TMPREG: Plt (max_reg_function f) tmpreg)
-    (CANARY_OP : getcanary = Some canary_op)
-    (CHECK_INSN: check_insn insn = true),
-    exists pc',
-    has_check_sequence f at_pc
-                       (fst (apply_checks crash_pc (canary_offset f) tmpreg f.(fn_code) code)) pc'.
-Proof.
-  intros. unfold apply_checks. rewrite PTree.fold_spec.
-  apply apply_checks_has_list with (insn:=insn) (canary_op:=canary_op); trivial.
-  - apply PTree.elements_correct. assumption.
-  - apply PTree.elements_keys_norepet.
-  - rewrite Forall_forall. intros.
-    destruct (list_in_map_inv _ _ _ H) as ((x0,y0) & FST & IN).
-    apply max_pc_function_sound with (i := y0).
-    apply PTree.elements_complete. subst. exact IN.
-Qed.
- 
-Lemma transf_code_chk:
-  forall f pc insn
-         (AT_CODE : f.(fn_code)!pc = Some insn)
-         (INSERTED: ((check_insn insn) && (canary_needed f) = true)),
-    exists pc',
-  has_check_sequence f pc (transf_function f).(fn_code) pc'.
-Proof.
-  intros.
-  pose proof (max_pc_function_sound _ _ _ AT_CODE).
-  rewrite andb_true_iff in INSERTED.
-  destruct INSERTED as (CHECK & NEEDED).
-  unfold transf_function.
-  rewrite NEEDED. cbn.
-  unfold canary_needed in *.
-  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: discriminate.
-  apply apply_checks_has with (insn:=insn) (canary_op:=canary_op); trivial.
-  - use_crash_sequence_incr.
-    use_entry_sequence_incr. mylia.
-  - mylia.
-Qed.
+Global Hint Unfold transf_tailcall transf_return check_sequence : rtlcm.
 
 Local Transparent canary_needed getcanary.
 Lemma extra_canary_size_0_if_incorrect_size: forall f,
@@ -580,6 +195,19 @@ Proof.
   eapply functions_translated; eauto.
   rewrite symbols_preserved. destruct (Genv.find_symbol ge id); try congruence.
   eapply function_ptr_translated; eauto.
+Qed.
+
+Lemma find_function_lessdef:
+  forall ros rs rs' fd,
+    find_function ge ros rs = Some fd ->
+    (forall r, ros = inl r -> Val.lessdef rs#r rs'#r) ->
+    find_function ge ros rs' = Some fd.
+Proof.
+  intros [] * FIND LESS; simpl in *; auto.
+  specialize (LESS _ eq_refl).
+  apply Genv.find_funct_inv in FIND as EQ. destruct EQ as (?&EQ); rewrite EQ in *.
+  inv LESS. simpl in *.
+  auto.
 Qed.
 
 Definition match_regs (fn : function) (rs rs' : regset) :=
@@ -1067,87 +695,6 @@ Proof.
     constructor.
 Qed.
 
-Lemma entry_sequence0: forall f
-    (NEEDED: canary_needed f = true),
-    exists canary_op, getcanary = Some canary_op /\
-    (transf_function f).(fn_code) ! ((transf_function f).(fn_entrypoint)) = Some
-               (Iop canary_op nil (Pos.succ (max_reg_function f))
-                          ((max_pc_function f) + 2)%positive).
-Proof.
-  intros. unfold transf_function. rewrite NEEDED. cbn.
-  pose proof (canary_exists_if_needed f NEEDED) as CANARY.
-  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
-  clear CANARY.
-  exists canary_op. split. reflexivity.
-  rewrite apply_checks_remain.
-  - rewrite crash_sequence_remain.
-    + Local Transparent entry_sequence.
-      unfold entry_sequence. rewrite CANARY_OP.
-      rewrite code_append_remain. rewrite code_append_remain.
-      { rewrite code_append_set. repeat f_equal. lia. reflexivity. }
-      all: repeat rewrite code_append_incr; mylia.
-    + use_entry_sequence_incr. mylia.
-  - use_entry_sequence_incr. use_crash_sequence_incr. mylia.
-  - intros insn ABSURD. exfalso.
-    pose proof (max_pc_function_sound _ _ _ ABSURD). mylia.
-Qed.
-
-Local Transparent canary_needed.
-Local Opaque code_append entry_sequence.
-
-Lemma entry_sequence1: forall f
-    (NEEDED: canary_needed f = true),
-    (transf_function f).(fn_code) ! (max_pc_function f + 2)%positive = Some
-      (Istore canary_chunk (Ainstack (Ptrofs.repr (canary_offset f))) nil
-         (Pos.succ (max_reg_function f)) ((max_pc_function f) + 3)%positive).
-Proof.
-  intros. unfold transf_function. rewrite NEEDED. cbn.
-  pose proof (canary_exists_if_needed f NEEDED) as CANARY.
-  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
-  clear CANARY.
-  Local Transparent entry_sequence.
-  unfold entry_sequence. rewrite CANARY_OP.
-  rewrite apply_checks_remain.
-  - rewrite crash_sequence_remain.
-    + rewrite code_append_remain.
-      { rewrite code_append_set. repeat f_equal. lia.
-        rewrite code_append_incr. cbn. lia. }
-      repeat rewrite code_append_incr. mylia.
-    + repeat rewrite code_append_incr. mylia.
-  - repeat rewrite code_append_incr.
-    use_crash_sequence_incr.
-    repeat rewrite code_append_incr in H. mylia.
-  - intros insn ABSURD. exfalso.
-    pose proof (max_pc_function_sound _ _ _ ABSURD). mylia.
-Qed.
-
-Local Transparent canary_needed.
-Local Opaque code_append entry_sequence clearcanary.
-
-Lemma entry_sequence2: forall f
-    (NEEDED: canary_needed f = true),
-    (transf_function f).(fn_code) ! (max_pc_function f + 3)%positive = Some
-               (Iop clearcanary nil (Pos.succ (max_reg_function f))
-                          (f.(fn_entrypoint))).
-Proof.
-  intros. unfold transf_function. rewrite NEEDED. cbn.
-  pose proof (canary_exists_if_needed f NEEDED) as CANARY.
-  destruct getcanary as [canary_op | ] eqn:CANARY_OP. 2: contradiction.
-  clear CANARY.
-  Local Transparent entry_sequence.
-  unfold entry_sequence. rewrite CANARY_OP.
-  rewrite apply_checks_remain.
-  - rewrite crash_sequence_remain.
-    { rewrite code_append_set. reflexivity.
-      repeat rewrite code_append_incr. cbn. lia. }
-    repeat rewrite code_append_incr. mylia.
-  - repeat rewrite code_append_incr.
-    use_crash_sequence_incr.
-    repeat rewrite code_append_incr in H. mylia.
-  - intros insn ABSURD. exfalso.
-    pose proof (max_pc_function_sound _ _ _ ABSURD). mylia.
-Qed.
-
 Lemma params_preserved: forall f,
     (fn_params (transf_function f)) = fn_params f.
 Proof.
@@ -1251,61 +798,35 @@ Proof.
   - apply REGS2. assumption.
 Qed.
 
-Local Opaque canary_cmp.
-Lemma has_check_sequence_exec:
-  forall stk stk' f sp pc rs rs' m m'
-         (insn : instruction)
-         (AT_PC: f.(fn_code) ! pc = Some insn)
-         (MATCH: match_states (State stk f sp pc rs m)
-                              (State stk' (transf_function f) sp pc rs' m')),
-    check_sequence_passthrough stk' f sp pc rs rs' m'.
-Proof.
-  intros.
-  pose proof (transf_code f pc insn AT_PC) as TRANSF.
-  pose proof (transf_code_chk f pc insn AT_PC) as TRANSF_CHK.
-  inv MATCH.
-  destruct (check_insn insn && canary_needed f) eqn:TRIG; cycle 1.
-  { pose proof (TRANSF eq_refl) as TRANSF'.
-    exists pc. exists rs'. split. apply star_refl.
-    split. assumption. congruence.
-  }
-  rewrite andb_true_iff in TRIG.
-  destruct TRIG as (CHECK_INSN & NEEDED).
-  destruct (TRANSF_CHK eq_refl) as (pc' & HAS_CHECK).
-  destruct HAS_CHECK.
-  unfold check_sequence_passthrough.
-  eexists. eexists. split. apply plus_star.
-  eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
-  { apply exec_Inop. eassumption. }
-  eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
-  { eapply exec_Iload with (v:=canary_val tt). eassumption.
-    eapply has_loaded_normal.
-    { reflexivity. }
-    cbn. rewrite Ptrofs.add_zero_l.
-    rewrite Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
-    exact (CANARY_PRESENT NEEDED).
-  }
-  eapply plus_left' with (t1:=E0) (t2:=E0). 3: reflexivity.
-  { eapply exec_Iop with (v:=canary_val tt). eassumption.
-    apply eval_getcanary. assumption. }
-  eapply plus_one.
-  { eapply exec_Icond. eassumption.
-    {
-      rewrite eval_negate_condition. cbn.
-      rewrite Regmap.gso by lia. rewrite Regmap.gss.
-      rewrite Regmap.gss.
-      rewrite cmp_canary_ok. reflexivity.
-    }
-    reflexivity.
-  }
-  split.
-  { apply match_regs_above. 2: mylia.
-    apply match_regs_above. 2: mylia.
-    assumption. }
-  assumption.
-Qed.
+Ltac take_step :=
+  match goal with
+  | H: _!?pc = Some (Inop _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Inop; eauto
+  | H: _!?pc = Some (Iop _ _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Iop; eauto
+  | H: _!?pc = Some (Iload _ _ _ _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Iload; eauto
+  | H: _!?pc = Some (Istore _ _ _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Istore; eauto
+  | H: _!?pc = Some (Icond _ _ _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Icond; eauto
+  | H: _!?pc = Some (Ijumptable _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Ijumptable; eauto
+  | H: _!?pc = Some (Ireturn _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Ireturn; eauto
+  | _ => idtac
+  end.
 
-Ltac TRANSF := apply transf_code; (eassumption || reflexivity).
+Ltac transf f :=
+  assert (transf_function f = transf_function f) as TR by reflexivity;
+  unfold transf_function in TR at 2;
+  destruct (canary_needed f) eqn:CANARY;
+  [destruct CounterMeasures.transf_function eqn:TR1;
+   eapply transf_function_correct in TR1; eauto; simpl in *; inv_seq|].
+
+Ltac one_step TR :=
+  do 2 esplit;
+  [apply plus_one; rewrite TR; take_step|try rewrite <-TR].
 
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
@@ -1315,26 +836,18 @@ Proof.
   intros. inv STEP; inv MS.
 
   (* Inop *)
-  - eexists. split.
-    + apply plus_one. apply exec_Inop.
-      TRANSF.
-    + constructor; auto.
-      
+  - transf f; one_step TR; econstructor; eauto.
+
   (* Iop *)
   - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
     { apply match_regs_args with (f := f). assumption.
       intros r IN. eapply max_reg_function_use. eassumption. exact IN. }
     destruct (eval_operation_lessdef _ _ _ ARGS_LESSDEF MEM H0) as
       (v' & EVAL' & RES_LESSDEF).
-    eexists. split.
-    + apply plus_one.
-      apply exec_Iop with (op := op) (args := args).
-      TRANSF.
-      rewrite eval_operation_preserved with (ge1 := ge) by apply symbols_preserved.
-      exact EVAL'.
-    + constructor; trivial.
-      apply match_regs_assign; trivial.
-      eapply max_reg_function_def. eassumption. reflexivity.
+    transf f; one_step TR.
+    1,3:rewrite eval_operation_preserved with (ge1 := ge) by apply symbols_preserved; eauto.
+    1,2:econstructor; eauto.
+    1,2:eapply match_regs_assign; eauto; eapply max_reg_function_def; eauto.
 
   (* Iload *)
   - rename stk' into s'.
@@ -1346,51 +859,25 @@ Proof.
         (a' & EVAL' & ADDR_LESSDEF).
       destruct (Mem.loadv_extends _ _ _ _ _ _ MEM LOAD ADDR_LESSDEF)
              as (v' & LOAD' & LOAD_LESSDEF).
-      eexists. split.
-      * apply plus_one.
-        apply exec_Iload with (trap:=trap) (chunk:=chunk) (addr:=addr) (args:=args).
-        TRANSF.
-        eapply has_loaded_normal.
-        -- rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
-           eassumption.
-        -- eassumption.
-      * constructor; trivial.
-        apply match_regs_assign; trivial.
-        eapply max_reg_function_def. eassumption. reflexivity.
-        
+      transf f; one_step TR.
+      1,3:(eapply has_loaded_normal; eauto;
+           rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved; eauto).
+      1,2:econstructor; eauto.
+      1,2:eapply match_regs_assign; eauto; eapply max_reg_function_def; eauto.
+
     + destruct (eval_addressing tge (Vptr sp0 Ptrofs.zero) addr rs' ## args) as [a' | ] eqn:ADDR'.
       * destruct (Mem.loadv chunk m' a') as [v' | ] eqn:LOAD'.
-        -- eexists. split.
-           ++ apply plus_one.
-              apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
-              TRANSF.
-              apply has_loaded_normal with (a:=a'). assumption.
-              eassumption.
-           ++ constructor; trivial.
-              apply match_regs_assign; trivial.
-              eapply max_reg_function_def. eassumption. reflexivity.
-        -- eexists. split.
-           ++ apply plus_one.
-              apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
-              TRANSF.
-              apply has_loaded_default.
-              ** intros a'2 ADDR'2. congruence.
-              ** reflexivity.
-           ++ constructor; trivial.
-              apply match_regs_assign; trivial.
-              eapply max_reg_function_def. eassumption. reflexivity.
-              
-      * eexists. split.
-        -- apply plus_one.
-           apply exec_Iload with (trap:=NOTRAP) (chunk:=chunk) (addr:=addr) (args:=args).
-           TRANSF.
-           apply has_loaded_default.
-           { intros a' ADDR'2. congruence. }
-           reflexivity.
-        -- constructor; trivial.
-           apply match_regs_assign; trivial.
-           eapply max_reg_function_def. eassumption. reflexivity.
-           
+        1,2:transf f; one_step TR.
+        1,3:eapply has_loaded_normal; eauto.
+        3,5:eapply has_loaded_default; eauto; intros; congruence.
+        1-4:econstructor; eauto.
+        1-4:eapply match_regs_assign; eauto; eapply max_reg_function_def; eauto.
+
+      * transf f; one_step TR.
+        1,3:eapply has_loaded_default; eauto; intros; congruence.
+        1,2:econstructor; eauto.
+        1,2:eapply match_regs_assign; eauto; eapply max_reg_function_def; eauto.
+
   (* Istore *)
   - rename H0 into ADDR.
     rename H1 into STORE.
@@ -1407,48 +894,26 @@ Proof.
       eapply max_reg_function_use. eassumption.
       left. reflexivity. }
     destruct (Mem.storev_extends _ _ _ _ _ _ _ _ MEM STORE ADDR_LESSDEF SRC_LESSDEF) as (m2' & STORE' & EXTENDS').
-    eexists. split.
-    + apply plus_one.
-      apply exec_Istore with (chunk:=chunk) (addr:=addr) (args:=args) (src:=src) (a:=a').
-      TRANSF.
-      rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved.
-      assumption. eassumption.
-    + constructor; trivial.
-      * eapply mem_storev_valid_block_1; eassumption.
-      * eapply canary_perm_storev; eassumption.
-      * eapply f_out_of_bounds_storev; eassumption.
-      * eapply canary_present_storev. exact MEM. exact ADDR_LESSDEF.
-        all: eassumption.
-      * eapply match_stacks_storev. exact MEM. exact ADDR_LESSDEF.
-        all: eassumption.
-        
+    transf f; one_step TR.
+    1,3:(rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved; eauto).
+    1,2:econstructor; eauto.
+    1,6:eapply mem_storev_valid_block_1; eassumption.
+    1,5:eapply canary_perm_storev; eassumption.
+    1,4:eapply f_out_of_bounds_storev; eassumption.
+    1,3:eapply canary_present_storev; [exact MEM|exact ADDR_LESSDEF| | | |]; eauto.
+    1,2:eapply match_stacks_storev; [exact MEM|exact ADDR_LESSDEF| | |]; eauto.
+
   (* Icall *)
   - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
-    { apply match_regs_args with (f := f). assumption.
-      intros r IN. eapply max_reg_function_use. eassumption.
-      cbn. destruct ros ; [right ; assumption | assumption]. }
-    eexists. split.
-    + apply plus_one.
-      apply exec_Icall with (sig:=(funsig fd)) (ros:=ros).
-      3: apply sig_preserved.
-      TRANSF.
-      destruct ros; simpl in *.
-      * apply functions_translated.
-        assert (REG_OK : (r <= max_reg_function f)%positive).
-        { eapply max_reg_function_use. eassumption. simpl.
-          left. reflexivity. }
-        destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
-        destruct REGS as (REGS1 & REGS2).
-        pose proof (REGS1 r REG_OK) as LESSDEF.
-        rewrite PTR in LESSDEF. rewrite PTR in H0.
-        inv LESSDEF. assumption.
-      * rewrite symbols_preserved.
-        destruct (Genv.find_symbol ge q). 2: discriminate.
-        apply function_ptr_translated. exact H0.
-    + apply match_callstates; trivial.
-      constructor; trivial.
-      eapply max_reg_function_def. eassumption. reflexivity.
-        
+    { apply match_regs_args with (f := f); auto.
+      intros r IN. eapply max_reg_function_use; eauto.
+      destruct ros; simpl; auto. }
+    transf f; one_step TR.
+    1,3:eapply exec_Icall with (fd:=transf_fundef fd); eauto using sig_preserved.
+    1,2:(eapply find_function_translated, find_function_lessdef; eauto;
+         intros; subst; eapply REGS, max_reg_function_use; eauto; simpl; auto).
+    1,2:rewrite <-TR; do 2 (econstructor; eauto); eapply max_reg_function_def; eauto.
+
   (* Itailcall *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H2 into FREE.
@@ -1456,38 +921,43 @@ Proof.
     assert (match_states (State s f (Vptr stk Ptrofs.zero) pc rs m)
                          (State s' (transf_function f) (Vptr stk Ptrofs.zero) pc rs' m')) as MS.
     { constructor; assumption. }
-    destruct (has_check_sequence_exec s s' f _ pc rs rs' m m' _ H MS) as (pc' & rs2' & STAR & REGS' & CODE).
-    assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs2' ## args)).
-    { apply match_regs_args with (f := f). assumption.
-      intros r IN. eapply max_reg_function_use. eassumption.
-      cbn. destruct ros ; [right ; assumption | assumption]. }
-    eexists. split.
-    + eapply plus_right with (t1:=E0) (t2:=E0). 3: reflexivity.
-      exact STAR.
-      apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros) (args:=args).
-      3: apply sig_preserved.
-      * congruence.
-      * destruct ros; simpl in *.
-        -- apply functions_translated.
-           assert (REG_OK : (r <= max_reg_function f)%positive).
-           { eapply max_reg_function_use. eassumption. simpl.
-             left. reflexivity. }
-           destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
-           destruct REGS' as (REGS1 & REGS2).
-           pose proof (REGS1 r REG_OK) as LESSDEF.
-           rewrite PTR in LESSDEF. rewrite PTR in H0.
-           inv LESSDEF. assumption.
-        -- rewrite symbols_preserved.
-           destruct (Genv.find_symbol ge q). 2: discriminate.
-           apply function_ptr_translated. exact H0.
-      * eassumption.
-    + constructor; trivial.
-      apply match_stacks_advance with (bound := stk).
-      { erewrite Mem.nextblock_free by eassumption.
-        unfold Mem.valid_block, Ple, Plt in *. lia. }
-      eapply match_stacks_free; try eassumption.
-      apply Ple_refl.
-        
+    assert ((stk <= Mem.nextblock m2)%positive) as LE.
+    { erewrite Mem.nextblock_free by eassumption.
+      unfold Mem.valid_block in *. extlia. }
+    transf f.
+    + (* with canary *)
+      do 2 esplit. plus_step 4; try apply plus_one.
+      all:try rewrite TR; take_step.
+      * econstructor; simpl; eauto. simpl.
+        rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
+        eauto.
+      * simpl; eauto.
+      * simpl. rewrite Regmap.gso, 2 Regmap.gss; try lia.
+        rewrite eval_negate_condition, cmp_canary_ok; simpl; auto.
+      * take_step.
+      * eapply exec_Itailcall with (fd:=transf_fundef fd); eauto.
+        -- eapply find_function_translated, find_function_lessdef; eauto.
+           intros; subst.
+           assert (r <= max_reg_function f)%positive as ?LE.
+           { eapply max_reg_function_use; eauto; simpl; auto. }
+           rewrite 2 Regmap.gso; try lia. eapply REGS; eauto.
+        -- rewrite sig_preserved; eauto.
+      * constructor; eauto.
+        -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
+        -- apply match_regs_args with (f := f); auto.
+           2:(intros r IN; eapply max_reg_function_use; eauto; destruct ros; simpl; auto).
+           repeat (apply match_regs_above; auto); extlia.
+    + (* without canary *)
+      one_step TR. eapply exec_Itailcall with (fd:=transf_fundef fd); eauto.
+      * eapply find_function_translated, find_function_lessdef; eauto.
+        intros; subst; eapply REGS, max_reg_function_use; eauto; simpl; auto.
+      * apply sig_preserved.
+      * econstructor; eauto.
+        -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
+        -- apply match_regs_args with (f := f); auto.
+           intros r IN. eapply max_reg_function_use; eauto.
+           destruct ros; simpl; auto.
+
   (* Ibuiltin *)
   - rename m' into m2. rename m'0 into m'.
     rename H0 into ARGS. rename H1 into CALL.
@@ -1501,78 +971,61 @@ Proof.
              as (vargs' & ARGS' & LESSDEF_ARGS).
     destruct (external_call_mem_extends ef _ _ _ _ CALL MEM LESSDEF_ARGS) as
       (vres' & m2' & CALL' & LESSDEF_RES & EXTENDS2 & UNCHANGED).
-    eexists. split.
-    + apply plus_one.
-      apply exec_Ibuiltin with (ef:=ef) (args:=args) (vargs:=vargs').
-      * TRANSF.
-      * apply eval_builtin_args_preserved with (ge1:=ge).
-        -- apply symbols_preserved.
-        -- assumption.
-      * apply external_call_symbols_preserved with (ge1:=ge).
-        { apply senv_preserved. }
-        eassumption.
-    + constructor; trivial.
-      * pose proof (external_call_nextblock _ _ _ _ _ _ _ CALL).
-        unfold Mem.valid_block, Ple, Plt in *. lia.
-      * destruct UNCHANGED.
-        unfold canary_perm in *.
-        intros ofs RANGE.
-        apply unchanged_on_perm.
-        -- apply OUT_OF_BOUNDS. lia.
-        -- erewrite <- Mem.valid_block_extends; eassumption.
-        -- apply CANARY_PERM ; assumption.
-      * unfold f_out_of_bounds in *.
-        intros ofs RANGE.
-        unfold loc_out_of_bounds in *.
-        intro PERM2. apply (OUT_OF_BOUNDS ofs RANGE).
-        eapply external_call_max_perm. exact CALL.
-        assumption. assumption.
-      * eapply canary_present_external_call; try eassumption.
-        erewrite <- Mem.valid_block_extends; eassumption.
-      * (* regmap_setres *)
-        split; intros.
-        -- apply set_res_lessdef. assumption.
-           exact LESSDEF_REGS.
-        -- pose proof (max_reg_function_def f pc _ r H) as REMAIN.
-           destruct REGS as (REGS1 & REGS2).
-           destruct res; cbn in *.
-           { destruct (peq x r).
-              - subst. unfold Ple in *.
-                pose proof (REMAIN (eq_refl (Some r))). lia.
-              - rewrite Regmap.gso by congruence.
-                apply REGS2; assumption.
-           }
-           all: apply REGS2; assumption.
+    assert (canary_perm m2' f sp0) as PERM.
+    { destruct UNCHANGED.
+      unfold canary_perm in *.
+      intros ofs RANGE.
+      apply unchanged_on_perm; auto using CANARY_PERM.
+      - apply OUT_OF_BOUNDS. lia.
+      - erewrite <- Mem.valid_block_extends; eassumption. }
+    assert (f_out_of_bounds m2 f sp0) as OUT.
+    { unfold f_out_of_bounds in *.
+      intros ofs RANGE.
+      unfold loc_out_of_bounds in *.
+      intro PERM2. apply (OUT_OF_BOUNDS ofs RANGE).
+      eapply external_call_max_perm; eauto. }
+    assert (canary_present m2' f sp0) as PRESENT.
+    { eapply canary_present_external_call with (m1:=m); eauto.
+      erewrite <- Mem.valid_block_extends; eassumption. }
+    assert (Mem.valid_block m2 sp0) as VALID.
+    { pose proof (external_call_nextblock _ _ _ _ _ _ _ CALL).
+      unfold Mem.valid_block in *. extlia. }
+    assert (match_regs f (regmap_setres res vres rs) (regmap_setres res vres' rs')) as REGS'.
+    { split; intros.
+      - apply set_res_lessdef; auto.
+      - pose proof (max_reg_function_def f pc _ r H) as REMAIN.
+        destruct REGS as (REGS1 & REGS2).
+        destruct res; cbn in *; auto.
+        destruct (peq x r).
+        + subst. specialize (REMAIN eq_refl). extlia.
+        + rewrite Regmap.gso by congruence. auto. }
 
-      * eapply match_stacks_external_call with (m1:=m) (m1':=m'); eassumption.
-        
+    transf f; one_step TR.
+    1,3:eapply exec_Ibuiltin with (m':=m2'); eauto using sig_preserved.
+    1,3:eapply eval_builtin_args_preserved with (ge1:=ge); eauto using symbols_preserved.
+    1,2:eapply external_call_symbols_preserved with (ge1:=ge); eauto using senv_preserved.
+    1,2:rewrite <-TR; econstructor; eauto using match_stacks_external_call.
+
   (* Icond *)
   - rename H0 into COND.
     assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
     { apply match_regs_args with (f := f). assumption.
-      intros r IN. eapply max_reg_function_use. eassumption.
-      cbn. assumption. }
-    exists (State stk' (transf_function f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'). split.
-    + apply plus_one.
-      apply exec_Icond with (cond:=cond) (args:=args) (ifso:=ifso) (ifnot:=ifnot) (predb:=predb) (b:=b).
-      TRANSF.
-      apply (eval_condition_lessdef _ ARGS_LESSDEF MEM COND).
-      reflexivity.
-    + constructor; trivial.
-      
+      intros r IN. eapply max_reg_function_use; eauto. }
+    transf f; [|one_step TR].
+    exists (State stk' (transf_function f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m').
+    split; [eapply plus_two; try rewrite TR; take_step; simpl; eauto|].
+    1,4:eapply eval_condition_lessdef; eauto.
+    destruct b; take_step.
+    1,2:econstructor; eauto.
+
   (* Ijumptable *) 
-  - eexists. split.
-    + apply plus_one.
-      apply exec_Ijumptable with (arg:=arg) (tbl:=tbl) (n:=n).
-      TRANSF.
-      assert (arg <= max_reg_function f)%positive as REG_OK.
-      { eapply max_reg_function_use. eassumption. constructor. reflexivity. }
-      destruct REGS as (REGS1 & REGS2).
-      pose proof (REGS1 arg REG_OK) as LESSDEF.
-      rewrite H0 in LESSDEF.
-      inv LESSDEF. reflexivity.
-      eassumption.
-    + constructor; trivial.
+  - transf f; (one_step TR; [|econstructor; eauto]).
+    1,2:(assert (arg <= max_reg_function f)%positive as REG_OK
+            by (eapply max_reg_function_use; eauto; constructor; auto);
+         destruct REGS as (REGS1 & REGS2);
+         pose proof (REGS1 arg REG_OK) as LESSDEF;
+         rewrite H0 in LESSDEF;
+         inv LESSDEF; auto).
 
   (* Ireturn *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
@@ -1581,32 +1034,33 @@ Proof.
     assert (match_states (State s f (Vptr stk Ptrofs.zero) pc rs m)
                          (State s' (transf_function f) (Vptr stk Ptrofs.zero) pc rs' m')) as MS.
     { constructor; assumption. }
-    destruct (has_check_sequence_exec s s' f _ pc rs rs' m m' _ H MS) as (pc' & rs2' & STAR & REGS' & CODE).
-    eexists. split.
-    + eapply plus_right with (t1:=E0) (t2:=E0). 3: reflexivity.
-      exact STAR.
-      apply exec_Ireturn with (or := or).
-      congruence.
-      eassumption.
-    + constructor; trivial.
-      * apply match_stacks_advance with (bound := stk).
-        { erewrite Mem.nextblock_free by eassumption.
-          unfold Mem.valid_block, Ple, Plt in *. lia. }
-        eapply match_stacks_free; try eassumption.
-        apply Ple_refl.
-      * destruct or; cbn. 2: constructor.
-        destruct REGS' as (REGS1 & REGS2).
-        apply (REGS1 r).
-        eapply max_reg_function_use. eassumption. constructor. reflexivity.
-
-  (* Iassert *)
-  - do 2 esplit.
-    + eapply eval_assert_args_preserved with (ge2:=tge),
-       eval_assert_args_lessdef with (rs2:=rs') in H0 as (?&?&?); eauto using symbols_preserved.
-      2:{ intros. eapply REGS. eapply max_reg_function_use; eauto. }
-      eapply plus_one, exec_Iassert; eauto. try TRANSF.
-      eapply eval_condition_lessdef; eauto.
-    + econstructor; eauto.
+    assert ((stk <= Mem.nextblock m2)%positive) as LE.
+    { erewrite Mem.nextblock_free by eassumption.
+      unfold Mem.valid_block in *. extlia. }
+    transf f.
+    + (* with canary *)
+      do 2 esplit. plus_step 4; try apply plus_one.
+      all:try rewrite TR; take_step.
+      * econstructor; simpl; eauto. simpl.
+        rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
+        eauto.
+      * simpl; eauto.
+      * simpl. rewrite Regmap.gso, 2 Regmap.gss; try lia.
+        rewrite eval_negate_condition, cmp_canary_ok; simpl; auto.
+      * take_step.
+      * take_step.
+      * constructor; eauto.
+        -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
+        -- destruct or; auto. simpl.
+           eapply max_reg_function_use in H as ?LE; simpl; eauto.
+           rewrite 2 Regmap.gso; try extlia.
+           eapply REGS, max_reg_function_use; eauto. simpl; auto.
+    + (* without canary *)
+      one_step TR.
+      econstructor; eauto.
+      * eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
+      * destruct or; auto. simpl.
+        eapply REGS, max_reg_function_use; eauto. simpl; auto.
 
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
@@ -1615,8 +1069,12 @@ Proof.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
-    destruct (canary_needed f) eqn:NEEDED.
-    + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
+
+    assert (TR : transf_function f = transf_function f) by reflexivity.
+    unfold transf_function in TR at 2; destruct (canary_needed f) eqn:CANARY.
+    + destruct CounterMeasures.transf_function eqn:TR1.
+      eapply transf_function_entry in TR1 as (?&SPEC); eauto. inv_seq.
+
       assert (Mem.range_perm m2' stk (canary_offset f)
         (canary_offset f +
             Z.of_nat (Datatypes.length (encode_val canary_chunk (canary_val tt))))
@@ -1627,9 +1085,9 @@ Proof.
         cbn in ALLOC'.
         apply Mem.perm_implies with (p1 := Freeable). 2: constructor.
         eapply Mem.perm_alloc_2. eassumption.
-        unfold extra_canary_size. rewrite NEEDED.
+        unfold extra_canary_size. rewrite CANARY.
         unfold canary_offset in RANGE.
-        pose proof (no_negative_stacksize _ NEEDED).
+        pose proof (no_negative_stacksize _ CANARY).
         pose proof (f_padding_nonneg f).
         lia.
       }
@@ -1639,27 +1097,14 @@ Proof.
         apply canary_offset_correct.
       }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
-      eexists. split.
-      * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
-        { constructor. eassumption. }
-        eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
-        { eapply exec_Iop.
-          exact OP0.
-          apply eval_getcanary. assumption.
-        }
-        eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
-        { eapply exec_Istore.
-          { apply entry_sequence1. assumption. }
-          reflexivity. cbn.
-          rewrite Ptrofs.add_zero_l.
-          rewrite Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
-          rewrite Regmap.gss. exact STORE'.
-        }
-        eapply star_one.
-        eapply exec_Iop.
-        { apply entry_sequence2. assumption. } cbn.
-        exact CLEAR.
-      * constructor.
+      do 2 esplit. plus_step 3; try apply plus_one.
+      * econstructor; eauto.
+      * rewrite TR. simpl. take_step. simpl; eauto.
+      * take_step; simpl; eauto. simpl.
+        rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
+        rewrite Regmap.gss. eauto.
+      * take_step.
+      * rewrite <-TR. constructor.
         -- eapply Mem.valid_new_block. exact ALLOC.
         -- eapply canary_perm_store. 2: exact STORE'.
            intros ofs RANGE.
@@ -1680,7 +1125,6 @@ Proof.
         -- unfold match_regs. split.
            ++ intros.
               repeat rewrite Regmap.gso by lia.
-              rewrite params_preserved.
               apply init_regs_lessdef; assumption.
            ++ intros. apply init_regs_undef. intros r' IN.
               pose proof (max_reg_function_params f r' IN).
@@ -1695,17 +1139,12 @@ Proof.
         -- eapply match_stacks_create_frame.
            apply Ple_refl.
            { rewrite (Mem.alloc_result _ _ _ _ _ ALLOC).
-             exact STACKS.
-           }
-           exact ALLOC.
-           exact ALLOC'.
-           exact MEM.
-           exact EXTENDS'.
-           exact STORE'.
-    + eexists. split.
+             exact STACKS. }
+           all:eauto.
+    + do 2 esplit; eauto.
       * apply plus_one. apply exec_function_internal. eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
-        { unfold transf_function. rewrite NEEDED. reflexivity. }
+        { unfold transf_function. rewrite CANARY. reflexivity. }
         rewrite ENTRYPOINT.
         apply match_regular_states; trivial.
         -- eapply Mem.valid_new_block; eassumption.
@@ -1730,7 +1169,7 @@ Proof.
            subst stk.
            eapply match_stacks_alloc. 2,3,4: eassumption.
            apply Ple_refl.
-    
+
   (* external call *)
   - rename m' into m2. rename m'0 into m'. rename s into stk.
     destruct (external_call_mem_extends _ _ _ _ _ H MEM ARGS) as (v' & m2' & CALL' & LESSDEF2 & EXTENDS2 & UNCHANGED).
