@@ -385,7 +385,7 @@ let reg_pres_scheduler (problem : problem) : solution option =
       let classe = Machregsaux.class_of_type ty in
                    available_regs.(classe)
                    <- available_regs.(classe) -
-                      (RTLcommonaux.multiplicity_of_type ty);
+                      (RTLcommonaux.multiplicity_of_type ty); 
                    Hashtbl.add live_regs r classe)
     (Registers.Regset.elements live_regs_entry);
 
@@ -1766,7 +1766,7 @@ let cascaded_scheduler (problem : problem) =
 (**
 fail if the given schedulers give different awnsers
 *)
-let debug_comp_scheduler sh1 sh2 problem : solution option =
+let _debug_comp_scheduler sh1 sh2 problem : solution option =
   let res1 = Option.get (sh1 problem) in
   let res2 = Option.get (sh2 problem) in
   if Array.for_all2 (fun a b -> a=b) res1 res2 then
@@ -1780,37 +1780,54 @@ let debug_comp_scheduler sh1 sh2 problem : solution option =
 let scheduler_by_name name =
   match name with
   | "ilp" -> validated_scheduler cascaded_scheduler
-  | "list" -> validated_scheduler list_scheduler
+  | "list" -> flush stdout;validated_scheduler list_scheduler
   | "revlist" -> validated_scheduler reverse_list_scheduler
   | "regpres" -> validated_scheduler reg_pres_scheduler
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
   | "greedy" -> greedy_scheduler
-  | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler
-  | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler
-  | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler
-  | "PERF_bnb" -> (*-fpostpass= PERF_bnb*)
+  (* | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler *)
+  (* | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler *)
+  (* | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler *)
+  | "bnb" -> (fun problem -> 
+    let module BnB = BranchAndBound in
+    let (problem,preprocess) = PreprocessProblem.compute problem in
+    let greedy_heuristic_sol = Greedy.compute @@ Greedy.init ~preprocess problem in
+    match greedy_heuristic_sol with
+    | None -> failwith "greedy should not return None"
+    | Some greedy_s -> 
+      let greedy_makespan = greedy_s.(Array.length greedy_s - 1) in
+      let interupter = BNB_tools.Interupter.time 1. in
+      match BnB.compute @@ BnB.init ~preprocess ~interupter problem [||] greedy_makespan with
+      | BnB.Proven_Optimal (s,_) | BnB.Unkown_Possible (s,_) -> Some (ExportProblem.to_solution s)
+      | BnB.Proven_Impossible | BnB.Unkown -> Some greedy_s
+    )
+  | "PERF_bnb" -> (*-fprepass= PERF_bnb*)
       (fun problem -> 
-        (* let makespan tab = tab.(Array.length tab - 1) in *)
-        
         (*save the problem*)
-        InstructionSchedulerOR.save_problem "bench/benchmark_" problem;
+        let id = ExportProblem.adv_id () in
+        Printf.printf "%d " id;
+        
+        (* make sure registers that are written but no read appear in the Hashtable *)
+        (
+          match problem.reference_counting with
+          | None -> ()
+          | Some (by_r,by_i) ->
+            Array.iteri (fun i rl -> 
+              List.iter (fun (r,is_read) -> 
+                match Hashtbl.find_opt by_r r with
+                | Some _ -> ()
+                | None -> 
+                  Hashtbl.add by_r r (Machregsaux.class_of_type (problem.typing r),0);
+                  ()
+              ) rl
+            ) by_i
+        );
+        
+        ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
 
-        (*WARNING don't call BnB*)
-        (* Printf.fprintf Out_channel.stdout ("%d : ") (Array.length problem.instruction_usages);
-        Out_channel.flush stdout; *)
 
-        let heuristic = InstructionSchedulerOR.CriticalPathHeuristic.create problem in
-        (* let max_cp = Array.fold_left (fun acc v -> max acc v) 0 (InstructionSchedulerOR.CriticalPathHeuristic.critical_path heuristic) in *)
-        let res_cp = InstructionSchedulerOR.CriticalPathHeuristic.schedule heuristic in
 
-        (* Printf.fprintf Out_channel.stdout ("%d %d ") (max_cp) (makespan res_cp);
-        Out_channel.flush stdout;
-
-        let res_bnb = Option.get (InstructionSchedulerOR.BranchAndBound.scheduler problem) in
-        Printf.fprintf Out_channel.stdout ("%d\n") (makespan res_bnb);
-        Out_channel.flush stdout; *)
-
-        Some res_cp
+        greedy_scheduler problem
       )
       
   | s -> failwith ("unknown scheduler: " ^ s);;

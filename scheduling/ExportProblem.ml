@@ -1,0 +1,141 @@
+open InstructionSchedulerTypes
+open Tools.Adv_string_conversion
+
+(*global id, not reset from one execution to the other*)
+let id = ref 0
+
+let file_metadata_id = "TMP_Scheduler_perf_metadata.txt"
+let adv_id () =
+  let _ = Sys.command ("touch "^file_metadata_id) in
+  let in_c = In_channel.open_text file_metadata_id  in
+  let nb = match In_channel.input_line in_c with
+    |None -> 0
+    |Some b -> int_of_string b
+  in
+  In_channel.close in_c;
+  let out_c = Out_channel.open_text file_metadata_id in
+  Out_channel.output_string out_c (string_of_int (nb+1));
+  Out_channel.close out_c;
+  id := nb;
+  nb
+
+let reset_id () =
+  Sys.remove file_metadata_id
+
+let to_DOT name problem =
+  let file = Out_channel.open_gen [Open_wronly;Open_creat;Open_text;Open_trunc] 0o666 (name^".dot") in
+  (*
+    colorscheme=prgn11
+    colorscheme=pastel28
+    aliceblue
+  *)
+  Printf.fprintf file "digraph mygraph{\nnode [style=filled] [colorscheme=pastel28] [fontcolor=black]\n";
+  let last_c = ref 1 in
+  let color_map = Hashtbl.create 101 in
+  List.iter (fun i -> 
+    let c = (
+    match Hashtbl.find_opt color_map problem.instruction_usages.(i) with
+    |None -> 
+        let c = !last_c in
+        last_c := c + 1;
+        Hashtbl.add color_map problem.instruction_usages.(i) c;
+        c
+    |Some c -> c)  in           
+    Printf.fprintf file "i%d [color=\"%d\"]\n" i c
+  ) (List.init (Array.length problem.instruction_usages) (fun i->i));
+  List.iter (fun lc -> 
+    (* Printf.printf "%d %d %d\n" lc.instr_from lc.instr_to lc.latency *)
+    (* Printf.printf "%d-(%d)>%d\n" lc.instr_from lc.latency lc.instr_to *)
+    Printf.fprintf file "i%d -> i%d [label=%d]\n" lc.instr_from lc.instr_to lc.latency
+  ) problem.latency_constraints;
+
+  (*legend*)
+  Printf.fprintf file "subgraph legend {\n";
+  let pred = ref ("r"^(string_of_int_array ~sep:"_" problem.resource_bounds)) in
+  Printf.fprintf file "R%s [shape=box]\n" !pred;
+  Hashtbl.iter (fun usage color -> 
+    let current = (string_of_int_array ~sep:"_" usage) in
+    Printf.fprintf file "R%s [shape=box][color=\"%d\"]\n" current color;
+    Printf.fprintf file "R%s -> R%s [color=white]\n" !pred current;
+    pred := current
+  ) color_map;
+  Printf.fprintf file "}";
+
+  Printf.fprintf file "}";
+  Out_channel.close file
+
+let to_json name problem nr_regs =
+  let file = Out_channel.open_gen [Open_wronly;Open_creat;Open_text;Open_trunc] 0o666 (name^".json") in
+
+  let sorted_latency_constraints = List.sort (fun c1 c2 -> 
+    match c1,c2 with
+    | _ when c1.instr_from <> c2.instr_from -> c1.instr_from - c2.instr_from
+    | _ when c1.instr_to <> c2.instr_to -> c1.instr_to - c2.instr_to 
+    | _ -> c1.latency - c2.latency
+  ) problem.latency_constraints in
+
+  Printf.fprintf file "{";
+    Printf.fprintf file "\"resource_bounds\": [  %s ]," (string_of_int_array ~sep:", " problem.resource_bounds);
+    Printf.fprintf file "\"instruction_usages\" : [";
+        Array.iteri (fun i l -> 
+          Printf.fprintf file "[ %s ]\n" (string_of_int_array ~sep:", " l);
+          if (i != Array.length problem.instruction_usages - 1) then
+              Printf.fprintf file ","
+        ) problem.instruction_usages; 
+    Printf.fprintf file "],";
+    Printf.fprintf file "\"latency_constraints\":[";
+    (match sorted_latency_constraints with
+    | e::next -> 
+        List.iter (fun lc -> 
+          Printf.fprintf file "{\"instr_from\":%d,\"instr_to\":%d,\"latency\":%d},\n" lc.instr_from lc.instr_to lc.latency
+        ) next;
+        Printf.fprintf file "{\"instr_from\":%d,\"instr_to\":%d,\"latency\":%d}]" e.instr_from e.instr_to e.latency
+    | [] -> Printf.fprintf file "]");
+    
+    Printf.fprintf file ",\n";
+
+    (match problem.reference_counting with
+    | None -> ()
+    | Some (registers,instructions) -> 
+        let reg_counter = ref 0 in
+        let reg_set = Hashtbl.create 101 in
+        let find_or_new (r:Registers.reg) : int = 
+          match Hashtbl.find_opt reg_set r with
+          | Some v -> v
+          | None -> 
+              let v = !reg_counter in 
+              reg_counter := !reg_counter + 1;
+              v
+        in
+
+        Printf.fprintf file " \"reference_counting\": {";
+        Printf.fprintf file " \"registers\": [";
+        Hashtbl.iter (fun r (clas, nb_read) -> 
+          Hashtbl.add reg_set r !reg_counter;
+          Printf.fprintf file "{\
+              \"key\":%d,\
+              \"class\":%d,\
+              \"nb_read\":%d}," !reg_counter clas nb_read;
+          reg_counter := !reg_counter + 1;
+        ) registers;
+        Printf.fprintf file "{\"empty\":\"\"}";(*AAAAAAAAAAAAAAAAAAAAAAAAAAAAA*)
+        Printf.fprintf file "],\n";
+
+        Printf.fprintf file "\"instructions\" : [%s]"
+          (string_of_array_adv ~sep:", " instructions (fun l ->
+              "[" ^ (string_of_list_adv ~sep:", " l (fun (r,b) -> "[" ^ (string_of_int (find_or_new r)) ^ "," ^ (string_of_bool b) ^ "]")) ^ "]"
+          ))
+        ;
+        Printf.fprintf file "},\n";
+
+        let live_regs_entry_int_list = List.map (Hashtbl.find reg_set) @@ Registers.Regset.elements problem.live_regs_entry in
+        Printf.fprintf file "\"live_regs_entry\": [  %s ],\n" (string_of_list_adv ~sep:", " live_regs_entry_int_list (string_of_int));
+        Printf.fprintf file "\"nr_regs\": [  %s ]" (string_of_array_adv ~sep:", " nr_regs (string_of_int));
+    );
+
+  Printf.fprintf file "}";
+  Out_channel.close file
+
+let to_solution (schedule:int array) = 
+  let makespan = 1 + Array.fold_left (max) 0 schedule in
+  Array.append schedule [|makespan|]

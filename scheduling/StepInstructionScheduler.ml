@@ -1,0 +1,189 @@
+open InstructionSchedulerTypes
+
+module type T = sig
+  type t 
+
+  (********)
+
+  val current_time : t -> int
+  val current_resource_usage : t -> int array
+  val current_schedule : t -> int array
+  val current_regpress : t -> int array
+
+  (********)
+
+  val init : InstructionSchedulerTypes.problem -> int array -> t
+  val copy : t -> t
+
+  (********)
+
+  val compute_cp : t -> int array 
+  (** compute and return the critical path of all instructions. Note that the critical path does not change during execution *)
+
+  (* val compute_min_latency_delay : t -> int array  *)(* compute and return then minimum delay before execution (according to latency) for all instructions *)
+
+  val compute_delay : t -> int array 
+  (** compute and return the delay before execution for all variables with regard to already schedule instruction*)
+
+  val compute_advance_delay : t -> int array 
+  (** extention of [compute_delay] taking into account direct latency. (compute_advance_delay s).(i) = max (compute_delay s).(i) (max (latency_entering).(i)) *)
+
+  (********)
+
+  val total_makespan : t -> int option (* None if not finish, else Some m with m the total makespan *)
+  val possible : t -> bool array option (* Imediately schedulable instructions*)
+  val advance_time : t -> unit 
+  val schedule_instruction : t -> int -> unit
+
+end
+
+module Base : T = struct
+  open BNB_base_scheduler
+  type t = BNB_base_scheduler.t
+  let current_time self = self.state.time
+  let current_resource_usage self = self.state.resources_usage
+  let current_schedule self = self.state.schedule
+  let current_regpress _ = failwith "TODOs"
+  (**************)
+  let init (problem) _ = 
+    let nb_instruction = Array.length problem.instruction_usages in
+    let succ = Array.make nb_instruction [] in 
+    let pred = Array.make nb_instruction [] in 
+    List.iter (fun lc ->
+      succ.(lc.instr_from) <- (lc.instr_to,lc.latency)::succ.(lc.instr_from);
+      pred.(lc.instr_to) <- (lc.instr_from,lc.latency)::pred.(lc.instr_to);
+    ) problem.latency_constraints;
+    init_raw succ pred problem.resource_bounds problem.instruction_usages
+  let copy = copy
+  (**************)
+  let compute_cp = compute_cp
+  let compute_advance_delay        = compute_advance_delay
+  let compute_delay                = compute_delay
+  let total_makespan               = total_makespan
+  let possible                     = possible
+  let advance_time                 = advance_time
+  let schedule_instruction         = schedule_instruction
+end
+
+module BaseRC : T= struct
+  (* open Base_scheduler *)
+  type t = {
+    regpress : int array;
+    reference_counting : ((Registers.reg, int * int) Hashtbl.t * ((Registers.reg * bool) list array));
+    self : BNB_base_scheduler.t
+  }
+  let current_time {self;_} = BNB_base_scheduler.(self.state.time)
+  let current_resource_usage {self;_} = BNB_base_scheduler.(self.state.resources_usage)
+  let current_schedule {self;_} = BNB_base_scheduler.(self.state.schedule)
+  let current_regpress {regpress;_} = regpress
+
+  (**************)
+  let init (problem) init_regpress = 
+    let nb_instruction = Array.length problem.instruction_usages in
+    let succ = Array.make nb_instruction [] in 
+    let pred = Array.make nb_instruction [] in 
+    List.iter (fun lc ->
+      succ.(lc.instr_from) <- (lc.instr_to,lc.latency)::succ.(lc.instr_from);
+      pred.(lc.instr_to) <- (lc.instr_from,lc.latency)::pred.(lc.instr_to);
+    ) problem.latency_constraints;
+    let rc = match problem.reference_counting with None -> failwith "reference counting is None for a scheduler using rc" | Some s -> s in
+    let rc_reg = Hashtbl.copy (fst rc) in
+    {
+      self = BNB_base_scheduler.init_raw succ pred problem.resource_bounds problem.instruction_usages;
+      reference_counting = (rc_reg,snd rc);
+      regpress = Array.copy init_regpress;
+    }
+  let copy {self;reference_counting;regpress} = {
+    self = BNB_base_scheduler.copy self; 
+    reference_counting = (Hashtbl.copy (fst reference_counting),snd reference_counting);
+    regpress = Array.copy regpress}
+  (**************)
+  let compute_cp {self;_} = BNB_base_scheduler.compute_cp self
+  let compute_advance_delay {self;_} = BNB_base_scheduler.compute_advance_delay self
+  let compute_delay {self;_} = BNB_base_scheduler.compute_delay self
+  let total_makespan {self;_} = BNB_base_scheduler.total_makespan self
+  let possible {self;_} = BNB_base_scheduler.possible self
+  let advance_time {self;_} = BNB_base_scheduler.advance_time self
+  let schedule_instruction {self;reference_counting;regpress} i = 
+    let (by_reg,by_i) = reference_counting in
+    List.iter (fun (reg,is_arg) -> 
+      let (reg_t, reg_nb_read) = match Hashtbl.find_opt by_reg reg with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
+      match is_arg, reg_nb_read with
+      (* register created & conssume by i (possible ?)*)
+      | (false,0) -> ()
+      (* register conssume by i*)
+      | (true,1) -> regpress.(reg_t) <- regpress.(reg_t) - 1
+      (* register used by i*)
+      | (true,_) when reg_nb_read > 0 -> Hashtbl.replace by_reg reg (reg_t,reg_nb_read - 1);
+      (* register created by i*)
+      | (false,_) when reg_nb_read > 0 -> regpress.(reg_t) <- regpress.(reg_t) + 1
+      (* incoherence *)
+      | (true,0) -> failwith "incoherent read number 0 when reading"
+      | (_,_) -> failwith "incoherent read number : negative"
+    ) by_i.(i);
+    BNB_base_scheduler.schedule_instruction self i
+
+  (* let _ = (
+    let dummy_scheduler = BNB_base_scheduler.init_raw [||] [||] [||] [|[||];[||];[||];[||]|] in
+    let reg_table = Hashtbl.create 10 in
+    Hashtbl.add reg_table (Registers.adp_create 0) (0,0);
+    Hashtbl.add reg_table (Registers.adp_create 1) (1,1);
+    Hashtbl.add reg_table (Registers.adp_create 2) (2,2);
+    Hashtbl.add reg_table (Registers.adp_create 3) (0,1);
+    let i_table = [|
+      [ (Registers.adp_create 0 , false) ;
+        (Registers.adp_create 1 , false) ];
+      [ (Registers.adp_create 1 , true) ;
+        (Registers.adp_create 2 , false);
+        (Registers.adp_create 3 , false) ];
+      [ (Registers.adp_create 2 , true);
+        (Registers.adp_create 3 , true) ];
+      [ (Registers.adp_create 2 , true) ]
+    |] in
+    let s = {self=dummy_scheduler;reference_counting=(reg_table,i_table);regpress=[|0;0;0|]} in 
+    schedule_instruction s 0;
+    assert (current_regpress s = [|0;1;0|]);
+    schedule_instruction s 1;
+    assert (current_regpress s = [|1;0;1|]);
+    schedule_instruction s 2;
+    assert (current_regpress s = [|0;0;1|]);
+    schedule_instruction s 3;
+    assert (current_regpress s = [|0;0;0|]);
+  ) *)
+
+end
+
+module TC : T = struct
+  open BNB_tc_scheduler
+  type t = BNB_tc_scheduler.t
+
+  let current_time self = self.state.time
+  let current_resource_usage self = self.state.resources_usage
+  let current_schedule self = self.state.schedule.a
+  let current_regpress _ = failwith "TODOs"
+
+  let init (problem) _ =
+    Tools.Log.once (fun () -> Printf.fprintf stderr "WARNING : step scheduler assume transitive closure\n");
+    let nb_instruction = Array.length problem.instruction_usages in
+    let latencys = Array.init nb_instruction (fun _ -> Array.make nb_instruction (-1)) in
+    List.iter (fun {instr_from;instr_to;latency} -> latencys.(instr_to).(instr_from) <- latency) problem.latency_constraints;
+    init_raw latencys problem.resource_bounds problem.instruction_usages
+
+  (********)
+
+  let copy                         = copy
+  let compute_cp                   = compute_cp
+  (* let compute_prefer_instruction   = compute_prefer_instruction
+  let critical_instruction         = critical_instruction *)
+
+  (* let do_dominate                  = do_dominate *)
+  let compute_advance_delay        = compute_min_latency_delay
+  let compute_delay                = compute_delay
+  let total_makespan               = total_makespan
+  (* let next                         = next *)
+  let possible                     = compute_possible
+  let advance_time                 = advance_time
+  let schedule_instruction         = schedule_instruction
+
+  (* let runtime_dominance            = do_dominate *)
+end
