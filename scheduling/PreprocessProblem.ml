@@ -232,6 +232,46 @@ let minimize (p:problem) : problem * t =
     let dominance p i j =
     in
     p *)
+let add_register_latency (p:problem) : problem * t =
+  match p.reference_counting with
+  | None -> p,(fun a -> a)
+  | Some (by_r,by_i) -> 
+    (* 
+      (r , (write,read)) 
+      write : Register.reg option = the eventual instruction creating the register (None iff r is a live register ?)
+      read : Register.reg list = exostive list of instruction reading r 
+    *)
+    let reg_tbl = Hashtbl.create 101 in
+    Seq.iter (fun r -> 
+      match Hashtbl.find_opt reg_tbl r with
+      | Some _ -> ()
+      | None -> Hashtbl.add reg_tbl r (None,[])
+    ) @@ Hashtbl.to_seq_keys by_r;
+    
+    Array.iteri (fun i rl ->
+      List.iter (fun (r,do_read) ->
+        let (write,read) = Hashtbl.find reg_tbl r in
+        match do_read with
+        | true -> Hashtbl.replace reg_tbl r (write,i::read)
+        | false -> 
+          match write with
+          | Some _ -> failwith "pseudo register define multiple time"
+          | None -> Hashtbl.replace reg_tbl r (Some i,read)
+      ) rl
+    ) by_i;
+
+    let new_latency_constraints = ref p.latency_constraints in
+    Hashtbl.iter (fun _ (write,read) -> 
+      match write,read with
+      | (_, []) -> ()
+      | (None, _) -> ()
+      | (Some rw, rl) -> 
+        List.iter ( fun rr ->
+          new_latency_constraints := {instr_from=rw;instr_to=rr;latency=0}::!new_latency_constraints
+        ) rl
+    ) reg_tbl;
+
+    {p with latency_constraints = !new_latency_constraints},(fun a -> a)
 
 let compute p : problem * t = 
     (* Printf.printf "calling preprocess...\n"; *)

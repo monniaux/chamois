@@ -1822,7 +1822,7 @@ let scheduler_by_name name =
               ) rl
             ) by_i
         );
-        
+        let (problem,_) = PreprocessProblem.add_register_latency problem in
         ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
 
 

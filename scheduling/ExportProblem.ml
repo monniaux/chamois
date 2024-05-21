@@ -64,6 +64,27 @@ let to_DOT name problem =
   Printf.fprintf file "}";
   Out_channel.close file
 
+(* let check_table_validity problem =
+  match problem.reference_counting with
+  | None -> ()
+  | Some (by_r,by_i) -> 
+    (*nb read*)
+    let read_tbl = Hashtbl.copy by_r in
+    let write_tbl = Hashtbl.copy by_r in
+    Array.iteri (fun i lr -> 
+      List.iter (fun (r,do_read) -> 
+        match do_read with
+        | false -> 
+          let (t,nb_r) = Hashtbl.find read_tbl r in
+          Hashtbl.replace read_tbl r (t,nb_r-1)
+        | true -> 
+          let (t,nb_r) = Hashtbl.find read_tbl r in
+          Hashtbl.replace read_tbl r (t,nb_r-1)
+      ) lr
+    ) by_i;
+    Hashtbl.iter (fun _ (_,nb_r) -> assert (nb_r >= 0);(* Printf.fprintf stderr "%d " nb_r *)  ) read_tbl;    
+    () *)
+
 let to_json name problem nr_regs =
   let file = Out_channel.open_gen [Open_wronly;Open_creat;Open_text;Open_trunc] 0o666 (name^".json") in
 
@@ -97,33 +118,37 @@ let to_json name problem nr_regs =
     (match problem.reference_counting with
     | None -> ()
     | Some (registers,instructions) -> 
+
+        (* check_table_validity problem; *)
+        
         let reg_counter = ref 0 in
         let reg_set = Hashtbl.create 101 in
-        let find_or_new (r:Registers.reg) : int = 
-          match Hashtbl.find_opt reg_set r with
-          | Some v -> v
+                
+        Seq.iter (fun r -> 
+          match Hashtbl.find_opt reg_set r with (* in case multiple binding use this key*)
+          | Some _ -> ()
           | None -> 
-              let v = !reg_counter in 
-              reg_counter := !reg_counter + 1;
-              v
-        in
+            let (_,_) = Hashtbl.find registers r in
+            Hashtbl.add reg_set r !reg_counter;
+            reg_counter := !reg_counter + 1;
+            ()
+        ) @@ Hashtbl.to_seq_keys registers;
 
         Printf.fprintf file " \"reference_counting\": {";
         Printf.fprintf file " \"registers\": [";
-        Hashtbl.iter (fun r (clas, nb_read) -> 
-          Hashtbl.add reg_set r !reg_counter;
-          Printf.fprintf file "{\
-              \"key\":%d,\
-              \"class\":%d,\
-              \"nb_read\":%d}," !reg_counter clas nb_read;
-          reg_counter := !reg_counter + 1;
-        ) registers;
+        (* Hashtbl.iter (fun r (clas, nb_read) -> 
+          Printf.fprintf file "{\"key\":%d,\"class\":%d,\"nb_read\":%d},\n" (Hashtbl.find reg_set r) clas nb_read;
+        ) registers; *)
+        Seq.iter (fun r -> 
+          let (clas, nb_read) = Hashtbl.find registers r in
+          Printf.fprintf file "{\"key\":%d,\"class\":%d,\"nb_read\":%d},\n" (Hashtbl.find reg_set r) clas nb_read;
+        ) @@ Hashtbl.to_seq_keys reg_set;
         Printf.fprintf file "{\"empty\":\"\"}";(*AAAAAAAAAAAAAAAAAAAAAAAAAAAAA*)
         Printf.fprintf file "],\n";
 
         Printf.fprintf file "\"instructions\" : [%s]"
-          (string_of_array_adv ~sep:", " instructions (fun l ->
-              "[" ^ (string_of_list_adv ~sep:", " l (fun (r,b) -> "[" ^ (string_of_int (find_or_new r)) ^ "," ^ (string_of_bool b) ^ "]")) ^ "]"
+          (string_of_array_adv ~sep:", \n" instructions (fun l ->
+              "[" ^ (string_of_list_adv ~sep:", " l (fun (r,b) -> "[" ^ (string_of_int (Hashtbl.find reg_set r)) ^ "," ^ (string_of_bool b) ^ "]")) ^ "]"
           ))
         ;
         Printf.fprintf file "},\n";
