@@ -3,6 +3,7 @@
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
 (*           Léo Gourdin        VERIMAG, UGA                   *)
+(*           Rozeanne Madondo   VERIMAG, UGA                   *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
@@ -18,7 +19,7 @@ Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 Require Import Asmgen.
 Require Import OptionMonad ImpHCons.
-Require Import IntPromotionCommon.
+Require Import IntPromotionCommon IntPromotion. 
 Require Import FunInd.
 
 Import SvalNotations.
@@ -216,6 +217,58 @@ Definition op_strength_reduction (op: operation) (lsv: list sval) :=
 
 Local Close Scope positive_scope.
 
+(** Rewriting promotions *)
+
+
+Definition promote_sval (sgn : bool) (sv : sval) : sval :=
+  fSop (Oextend (if sgn then Xsgn32 else Xuns32) (mk_amount64 Int.zero)) (fScons sv fSnil).
+
+Definition promote_svalb (sgn : bool) (sv : sval) (b : bool) : sval :=
+  if b then promote_sval sgn sv else sv.
+
+Definition ok_cast_sgn (sgn ceq sgn' : bool) : bool :=
+  ceq || bool_eq sgn' sgn.
+
+
+Definition unpromote_arg (sgn ceq : bool) (arg : sval) (prom : bool) : option sval :=
+  if prom
+  then match arg with
+       | Sop (Oextend sign {| a64_amount := shift |}) (Scons arg (Snil _) _) _ =>
+          if Int.eq_dec shift Int.zero
+          then ASSERT (ok_cast_sgn sgn ceq (testsign sign)) IN Some arg
+          else None
+       | _ => None
+       end
+  else Some arg.
+
+Fixpoint unpromote_args (sgn : bool) (args : list sval) (pargs : list bool) (cargs : list bool)
+  : option (list_sval) :=
+  match args, pargs, cargs with
+  | nil, nil, nil => Some fSnil
+  | arg :: args, prom :: pargs, ceq :: cargs =>
+      SOME r0 <- unpromote_arg  sgn ceq arg prom     IN
+      SOME rs <- unpromote_args sgn args pargs cargs IN
+      Some (fScons r0 rs)
+  | _, _, _ => None
+  end.
+
+Definition unpromote_op (op : operation) (args : list sval) (iinfo : option inst_info):
+  option (sval * list okclause) :=
+  SOME iinfo <- iinfo IN
+  match iinfo.(inst_promotion) with
+  | IPromotedOp op0 prom sgn ret_sgn =>
+      (* In this case, we should always return Some (None means that there is a bug somewhere) *)
+      SOME op' <- op_prom_sgb sgn prom                                IN
+      ASSERT (eq_operation op' op)                                    IN
+      ASSERT (ok_cast_sgn sgn prom.(op_prom_res_eq) ret_sgn)          IN
+      SOME args0 <- unpromote_args sgn args
+                        prom.(op_prom_args) prom.(op_prom_args_eq)    IN
+      let sv0 := fSop op0 args0                                       in
+      let okc := fOKpromotableOp op0 prom args0                       in
+      Some (promote_svalb ret_sgn sv0 prom.(op_prom_res), okc :: nil)
+  | _ => None
+  end.
+
 (** Choosing what to do according to rewriting rules set *)
 
 Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : option BTL.inst_info)
@@ -223,9 +276,28 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (ii
   match RRULES with
   | RRlct true _ => SOME sv <- op_strength_reduction op lsv IN
                     Some (sv, nil)
+  | RRpromotion  => unpromote_op op lsv iinfo
   | _ => None
   end.
 
+Definition unpromote_condition (cond : condition) (args : list sval) (iinfo : inst_info)
+  : option (condition * list_sval * list okclause) :=
+  match iinfo.(inst_promotion) with
+  | IPromotedCond cond0 prom sgn =>
+      (* In this case, we should always return Some *)
+      SOME cond' <- cond_prom_sgb sgn prom                                  IN
+      ASSERT (eq_condition cond' cond)                                      IN
+      SOME args0 <- unpromote_args sgn args
+                        (map (fun _ => true) args) prom.(cond_prom_args_eq) IN
+      let okc := fOKpromotableCond cond0 prom args0                         in
+      Some (cond0, args0, okc :: nil)
+  | _ => None
+  end.
+
+
 Definition rewrite_cbranches (RRULES: rrules_set)
   (cond: condition) (args: list sval) (iinfo : BTL.inst_info) : option (condition * list_sval * list okclause) :=
-  None.
+  match RRULES with
+  | RRpromotion => unpromote_condition cond args iinfo
+  | _ => None
+  end.

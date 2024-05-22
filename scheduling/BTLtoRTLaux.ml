@@ -33,8 +33,8 @@ let translate_function btl entry =
     rtl_code := PTree.set inumb inst !rtl_code
   in
   let rec translate_btl_block ib k =
-    debug "Entering translate_btl_block...\n";
-    print_btl_inst stderr ib;
+    (*debug "Entering translate_btl_block...\n";*)
+    (*print_btl_inst stderr ib;*)
     match ib with
     | Bcond (cond, lr, ib1, Bnop None, iinfo) ->
         translate_btl_block ib1 None;
