@@ -183,6 +183,22 @@ End BTL_IntPromotionpasses.
 
 Module BTL_IntPromotionpassesproof := IPassProofModule BTL_IntPromotionpasses.
 
+(** Superblocks security composed passes:
+    RTL -> BTL (superblocks) -> BTL (secured) -> RTL
+ *)
+Module BTL_SBsecupasses <: IPassModule.
+  Definition ipass :=
+    RTLtoBTL_SuperBlocks.ipass :::
+    ipass_opt Compopts.secu_cms BTL_SecuCM.ipass :::
+    BTLtoRTL_Classic.ipass.
+
+  Definition transf_program (p : RTL.program) : res RTL.program
+    := Eval cbn in ipass_impl ipass p.
+  Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
+  Global Opaque transf_program.
+End BTL_SBsecupasses.
+
+Module BTL_SBsecupassesproof := IPassProofModule BTL_SBsecupasses.
 
 (** Basic-blocks transformations composed passes:
     If Compopts.btl_bb is false, the pass is not called;
@@ -240,7 +256,6 @@ Module BTL_SBpasses <: IPassModule.
   Definition ipass :=
     RTLtoBTL_SuperBlocks.ipass :::
     ipass_opt Compopts.optims_scheduling BTL_Scheduling.ipass :::
-    ipass_opt Compopts.secu_cms BTL_SecuCM.ipass :::
     BTLtoRTL_Classic.ipass.
 
   Definition transf_program (p : RTL.program) : res RTL.program

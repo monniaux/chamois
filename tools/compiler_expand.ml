@@ -20,6 +20,8 @@ let rtl_passes =
 [|
 TOTAL, Always, Require, (Some "Control Flow Checking"), "CFC";
 PARTIAL, (Option "ip_cfc"), Require, (Some "Inter-Procedural Control Flow Checking"), "IPCFC";
+TOTAL, (Option "dup_loads"), NoRequire, (Some "Renumbering pre BTL (SB secu)"), "Renumber";
+PARTIAL, (Option "dup_loads"), NoRequire, (Some "Duplicate Loads"), "BTL_SBsecupasses";
 TOTAL, (Option "optim_tailcalls"), Require, (Some "Tail calls"), "Tailcall";
 PARTIAL, (Option "optim_tailrec"), Require, (Some "Tail recursion"), "Tailrec";
 PARTIAL, Always, Require, (Some "Inlining"), "Inlining";
@@ -51,15 +53,11 @@ TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 TOTAL, (Option "stack_protector"), Require, (Some "Canary"), "Canary";
 TOTAL, (Option "stack_protector"), Require, (Some "Post-canary renumber"), "Renumber";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
-|];;
-
-let btl_passes =
-[|
-  TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
-  PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
-  PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
-  TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
-  PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
+TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
+PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
+PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
+TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
+PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
 |];;
 
 let post_btl_passes =
@@ -81,7 +79,6 @@ let add_printer_to_passes printer_string parray offset =
 let all_passes =
   Array.concat
     [add_printer_to_passes "RTL %d" rtl_passes 0;
-     add_printer_to_passes "RTL %d" btl_passes (Array.length rtl_passes);
      post_btl_passes];;
 
 let totality = function TOTAL -> "total" | PARTIAL -> "partial";;
@@ -199,8 +196,6 @@ let filename_in = Sys.argv.(1) and filename_out = Sys.argv.(2) in
              ((Array.length all_passes) + 7)
         | "EXPAND_RTL_FORWARD_SIMULATIONS" ->
            print_forward_simulations oc rtl_passes
-        | "EXPAND_BTL_FORWARD_SIMULATIONS" ->
-           print_forward_simulations oc btl_passes
         | line -> (output_string oc line;
                    output_char oc '\n')
       done

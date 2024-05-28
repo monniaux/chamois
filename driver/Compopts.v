@@ -156,6 +156,9 @@ Parameter final_renumber : unit -> bool.
 Parameter stack_protector : unit -> bool.
 Parameter stack_protector_all : unit -> bool.
 
+(* Load protection *)
+Parameter dup_loads : unit -> bool.
+
 (* Inter-procedural control-flow checking *)
 Parameter ip_cfc : unit -> bool.
 

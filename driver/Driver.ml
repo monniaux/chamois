@@ -627,7 +627,7 @@ let cmdline_actions =
   @ f_opt "va-strict" option_va_strict
   @ f_opt "stack-protector" option_stack_protector
   @ f_opt "stack-protector-all" option_stack_protector_all
-  @ f_opt "secu-dup-loads" option_fcm_loads
+  @ f_opt "secu-dup-loads" option_dup_loads
   @ f_opt "secu-ip-cfc" option_ip_cfc
   @ f_opt "fast-jumptables" option_fast_jumptables
   @ f_opt "binary-cmov" option_binary_cmov
