@@ -56,7 +56,6 @@ End transfer_instruction.
 Definition transf_function (f : function) : function :=
   let res :=
     if in_dec eq_function_attr (Harden CFC) (fn_attr f) then
-      let initstate := mkstate (Pos.succ (max_pc_function f)) (fn_code f) in
       let maxr := max_reg_function f in
       let gsr := Pos.succ maxr in
       let rts := Pos.succ gsr in

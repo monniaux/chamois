@@ -1,7 +1,7 @@
 include ../../Makefile.config
 
 CCOMP=../../ccomp
-CCOMPFLAGS=$(CCOMPOPTS) -stdlib ../../runtime -dasm
+CCOMPFLAGS=$(CCOMPOPTS) -O0 -stdlib ../../runtime -dasm
 
 all: \
 	test1.load.exe test2.load.exe \

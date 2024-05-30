@@ -21,7 +21,7 @@ Definition match_prog (prog tprog: program) :=
   match_program (fun cunit f tf => tf = transf_fundef f) eq prog tprog.
 
 Lemma transf_program_match:
-  forall prog tprog, transf_program prog = tprog -> match_prog prog tprog.
+  forall prog, match_prog prog (transf_program prog).
 Proof.
   intros. subst. eapply match_transform_program; eauto.
 Qed.

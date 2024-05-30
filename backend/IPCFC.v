@@ -152,7 +152,6 @@ Definition prot_prologue gsr gsrv rts tmp1 fid' :=
   Seinstr Inop.
 
 Definition transf_function_prot (f : function) : Errors.res function :=
-  let initstate := mkstate (Pos.succ (max_pc_function f)) (fn_code f) in
   let maxr := max_reg_function f in
   let gsr := Pos.succ maxr in
   let gsrv := Pos.succ gsr in
