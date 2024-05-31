@@ -587,8 +587,9 @@ let prepass_scheduler_by_name name problem seqa olast =
       let early_ones = Array.map (fun (inst, _) ->
         match inst with Bcond (_, _, _, _, _) -> true | _ -> false) seqa in
       zigzag_scheduler problem early_ones
-  | "mris" -> mris_scheduler problem problem.live_regs_entry true
-  | "mris_nor" -> mris_scheduler problem problem.live_regs_entry false
+  | "mris" -> mris_scheduler problem false false
+  | "mris_agg" -> mris_scheduler problem false true 
+  | "mris_ren" -> mris_scheduler problem true false
   | _ -> scheduler_by_name name problem
 
 let makespan_of_solution sol = sol.((Array.length sol) - 1);;
