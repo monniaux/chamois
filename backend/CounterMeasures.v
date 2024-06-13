@@ -227,8 +227,8 @@ Inductive seqinstr : exits -> Type :=
 | Secatch : seqinstr NoExit
 (* Sequencing cases *)
 | Ssinstr {e} : (node -> instruction) -> seqinstr e -> seqinstr e
-| Sscond1 {e} : condition -> list reg -> seqinstr OneExit -> seqinstr OneExit -> option bool -> seqinstr e -> seqinstr e
-| Sscond2 {e} : condition -> list reg -> seqinstr NoExit -> seqinstr OneExit -> option bool -> seqinstr e -> seqinstr e
+| Ssmerge2 {e} : condition -> list reg -> seqinstr OneExit -> seqinstr OneExit -> option bool -> seqinstr e -> seqinstr e
+| Ssmerge1 {e} : condition -> list reg -> seqinstr NoExit -> option bool -> seqinstr e -> seqinstr e
 .
 
 (** *** Good formation of seqinstr wrt the successors_instr fun *)
@@ -249,14 +249,14 @@ Inductive wf_seq : forall {e}, seqinstr e -> Prop :=
     (forall pc, successors_instr (i pc) = [pc]) ->
     wf_seq seq ->
     wf_seq (Ssinstr i seq)
-| wfs_scond1 {e} : forall c rs seq1 seq2 pred (seq: seqinstr e),
+| wfs_smerge2 {e} : forall c rs seq1 seq2 pred (seq: seqinstr e),
     wf_seq seq1 -> wf_seq seq2 ->
     wf_seq seq ->
-    wf_seq (Sscond1 c rs seq1 seq2 pred seq)
-| wfs_scond2 {e} : forall c rs seq1 seq2 pred (seq: seqinstr e),
-    wf_seq seq1 -> wf_seq seq2 ->
+    wf_seq (Ssmerge2 c rs seq1 seq2 pred seq)
+| wfs_smerge1 {e} : forall c rs seq1 pred (seq: seqinstr e),
+    wf_seq seq1 ->
     wf_seq seq ->
-    wf_seq (Sscond2 c rs seq1 seq2 pred seq).
+    wf_seq (Ssmerge1 c rs seq1 pred seq).
 Global Hint Constructors wf_seq : rtlcm.
 
 Ltac inv_wf_seq :=
@@ -267,8 +267,8 @@ Ltac inv_wf_seq :=
   | H: wf_seq (Sejumptable _) |- _ => inv H
   | H: wf_seq Secatch |- _ => inv H
   | H: wf_seq (Ssinstr _ _) |- _ => inv H
-  | H: wf_seq (Sscond1 _ _ _ _ _ _) |- _ => inv H
-  | H: wf_seq (Sscond2 _ _ _ _ _ _) |- _ => inv H
+  | H: wf_seq (Ssmerge2 _ _ _ _ _ _) |- _ => inv H
+  | H: wf_seq (Ssmerge1 _ _ _ _ _) |- _ => inv H
   end.
 
 (* Continuation *)
@@ -316,8 +316,8 @@ Section cseq.
   | Cejumptable : reg -> list node -> cseqinstr NExits
   | Cecatch : cseqinstr NoExit
   | Csinstr {e} : instruction -> cseq e -> cseqinstr e
-  | Cscond1 {e} : condition -> list reg -> cseq OneExit -> cseq OneExit -> option bool -> cseq e -> cseqinstr e
-  | Cscond2 {e} : condition -> list reg -> cseq NoExit -> cseq OneExit -> option bool -> cseq e -> cseqinstr e
+  | Csmerge2 {e} : condition -> list reg -> cseq OneExit -> cseq OneExit -> option bool -> cseq e -> cseqinstr e
+  | Csmerge1 {e} : condition -> list reg -> cseq NoExit -> option bool -> cseq e -> cseqinstr e
 
   with cseq : exits -> Type :=
   | Cseq {e} : node -> cseqinstr e -> node -> cseq e.
@@ -335,10 +335,10 @@ Section cseq.
     Hypothesis Hecatch : forall pc pcl, P (Cseq pc Cecatch pcl).
     Hypothesis Hsinstr : forall {e} pc i (s: cseq e) pcl,
         P s -> P (Cseq pc (Csinstr i s) pcl).
-    Hypothesis Hscond1 : forall {e} pc c rs s1 s2 pred (s3: cseq e) pcl,
-        P s1 -> P s2 -> P s3 -> P (Cseq pc (Cscond1 c rs s1 s2 pred s3) pcl).
-    Hypothesis Hscond2 : forall {e} pc c rs s1 s2 pred (s3: cseq e) pcl,
-        P s1 -> P s2 -> P s3 -> P (Cseq pc (Cscond2 c rs s1 s2 pred s3) pcl).
+    Hypothesis Hsmerge2 : forall {e} pc c rs s1 s2 pred (s3: cseq e) pcl,
+        P s1 -> P s2 -> P s3 -> P (Cseq pc (Csmerge2 c rs s1 s2 pred s3) pcl).
+    Hypothesis Hsmerge1 : forall {e} pc c rs s1 pred (s3: cseq e) pcl,
+        P s1 -> P s3 -> P (Cseq pc (Csmerge1 c rs s1 pred s3) pcl).
 
     Lemma cseq_ind2 : forall {e} (s: cseq e), P s.
     Proof.
@@ -350,8 +350,8 @@ Section cseq.
       - apply Hejumptable.
       - apply Hecatch.
       - apply Hsinstr; auto.
-      - apply Hscond1; auto.
-      - apply Hscond2; auto.
+      - apply Hsmerge2; auto.
+      - apply Hsmerge1; auto.
     Qed.
   End cseq_ind2.
 
@@ -379,22 +379,20 @@ Section cseq.
       in_cseq pc i (Cseq pc (Csinstr i s) pcl)
   | in_sinstr_2 {e} : forall pc i i' (s: cseq e) pcf pcl,
       in_cseq pc i s -> in_cseq pc i (Cseq pcf (Csinstr i' s) pcl)
-  | in_scond1_1 {e} : forall pc c rs pred s1 s2 (s: cseq e) pcl,
-      in_cseq pc (Icond c rs (cseq_pc s1) (cseq_pc s2) pred) (Cseq pc (Cscond1 c rs s1 s2 pred s) pcl)
-  | in_scond1_2 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
-      in_cseq pc i s1 -> in_cseq pc i (Cseq pcf (Cscond1 c rs s1 s2 pred s) pcl)
-  | in_scond1_3 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
-      in_cseq pc i s2 -> in_cseq pc i (Cseq pcf (Cscond1 c rs s1 s2 pred s) pcl)
-  | in_scond1_4 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
-      in_cseq pc i s -> in_cseq pc i (Cseq pcf (Cscond1 c rs s1 s2 pred s) pcl)
-  | in_scond2_1 {e} : forall pc c rs pred s1 s2 (s: cseq e) pcl,
-      in_cseq pc (Icond c rs (cseq_pc s1) (cseq_pc s2) pred) (Cseq pc (Cscond2 c rs s1 s2 pred s) pcl)
-  | in_scond2_2 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
-      in_cseq pc i s1 -> in_cseq pc i (Cseq pcf (Cscond2 c rs s1 s2 pred s) pcl)
-  | in_scond2_3 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
-      in_cseq pc i s2 -> in_cseq pc i (Cseq pcf (Cscond2 c rs s1 s2 pred s) pcl)
-  | in_scond2_4 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
-      in_cseq pc i s -> in_cseq pc i (Cseq pcf (Cscond2 c rs s1 s2 pred s) pcl).
+  | in_smerge2_1 {e} : forall pc c rs pred s1 s2 (s: cseq e) pcl,
+      in_cseq pc (Icond c rs (cseq_pc s1) (cseq_pc s2) pred) (Cseq pc (Csmerge2 c rs s1 s2 pred s) pcl)
+  | in_smerge2_2 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
+      in_cseq pc i s1 -> in_cseq pc i (Cseq pcf (Csmerge2 c rs s1 s2 pred s) pcl)
+  | in_smerge2_3 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
+      in_cseq pc i s2 -> in_cseq pc i (Cseq pcf (Csmerge2 c rs s1 s2 pred s) pcl)
+  | in_smerge2_4 {e} : forall pc i c rs pred s1 s2 (s: cseq e) pcf pcl,
+      in_cseq pc i s -> in_cseq pc i (Cseq pcf (Csmerge2 c rs s1 s2 pred s) pcl)
+  | in_smerge1_1 {e} : forall pc c rs pred s1 (s: cseq e) pcl,
+      in_cseq pc (Icond c rs (cseq_pc s1) (cseq_pc s) pred) (Cseq pc (Csmerge1 c rs s1 pred s) pcl)
+  | in_smerge1_2 {e} : forall pc i c rs pred s1 (s: cseq e) pcf pcl,
+      in_cseq pc i s1 -> in_cseq pc i (Cseq pcf (Csmerge1 c rs s1 pred s) pcl)
+  | in_smerge1_4 {e} : forall pc i c rs pred s1 (s: cseq e) pcf pcl,
+      in_cseq pc i s -> in_cseq pc i (Cseq pcf (Csmerge1 c rs s1 pred s) pcl).
 
   Local Hint Constructors in_cseq : rtlcm.
 
@@ -433,7 +431,7 @@ Section cseq.
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq -> ~In (cseq_pc seq) (successors_instr i1)) ->
       wf_cseq m seq ->
       wf_cseq m (Cseq pcf (Csinstr i seq) pcl)
-  | wf_scond1 {e} : forall pcf c rs seq1 seq2 pred (seq: cseq e) pcl,
+  | wf_smerge2 {e} : forall pcf c rs seq1 seq2 pred (seq: cseq e) pcl,
       (forall i, ~in_cseq pcf i seq1) ->
       (forall i, ~in_cseq pcf i seq2) ->
       (forall i, ~in_cseq pcf i seq) ->
@@ -452,27 +450,18 @@ Section cseq.
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq1 -> In (cseq_pc seq) (successors_instr i1) -> pc1 = cseq_last seq1) ->
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq2 -> In (cseq_pc seq) (successors_instr i1) -> pc1 = cseq_last seq2) ->
       wf_cseq m seq1 -> wf_cseq m seq2 -> wf_cseq m seq ->
-      wf_cseq m (Cseq pcf (Cscond1 c rs seq1 seq2 pred seq) pcl)
-  | wf_scond2 {e} : forall pcf c rs seq1 seq2 pred (seq: cseq e) pcl,
+      wf_cseq m (Cseq pcf (Csmerge2 c rs seq1 seq2 pred seq) pcl)
+  | wf_smerge1 {e} : forall pcf c rs seq1 pred (seq: cseq e) pcl,
       (forall i, ~in_cseq pcf i seq1) ->
-      (forall i, ~in_cseq pcf i seq2) ->
       (forall i, ~in_cseq pcf i seq) ->
-      (forall pc i1 i2, in_cseq pc i1 seq1 -> in_cseq pc i2 seq2 -> False) ->
       (forall pc i1 i2, in_cseq pc i1 seq1 -> in_cseq pc i2 seq -> False) ->
-      (forall pc i1 i2, in_cseq pc i1 seq2 -> in_cseq pc i2 seq -> False) ->
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq1 -> ~In (cseq_pc seq1) (successors_instr i1)) ->
-      (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq2 -> ~In (cseq_pc seq2) (successors_instr i1)) ->
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq -> ~In (cseq_pc seq) (successors_instr i1)) ->
-      (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq1 -> forall pc2 i2, In pc2 (successors_instr i1) -> ~in_cseq pc2 i2 seq2) ->
-      (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq2 -> forall pc2 i2, In pc2 (successors_instr i1) -> ~in_cseq pc2 i2 seq1) ->
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq -> forall pc2 i2, In pc2 (successors_instr i1) -> ~in_cseq pc2 i2 seq1) ->
-      (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq -> forall pc2 i2, In pc2 (successors_instr i1) -> ~in_cseq pc2 i2 seq2) ->
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq1 -> forall pc2 i2, In pc2 (successors_instr i1) -> in_cseq pc2 i2 seq -> pc2 = cseq_pc seq) ->
-      (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq2 -> forall pc2 i2, In pc2 (successors_instr i1) -> in_cseq pc2 i2 seq -> pc2 = cseq_pc seq) ->
       (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq1 -> In (cseq_pc seq) (successors_instr i1) -> False) ->
-      (m = Pred -> forall pc1 i1, in_cseq pc1 i1 seq2 -> In (cseq_pc seq) (successors_instr i1) -> pc1 = cseq_last seq2) ->
-      wf_cseq m seq1 -> wf_cseq m seq2 -> wf_cseq m seq ->
-      wf_cseq m (Cseq pcf (Cscond2 c rs seq1 seq2 pred seq) pcl).
+      wf_cseq m seq1 ->  wf_cseq m seq ->
+      wf_cseq m (Cseq pcf (Csmerge1 c rs seq1 pred seq) pcl).
 
 End cseq.
 
@@ -484,8 +473,8 @@ Ltac inv_in_cseq :=
   | H: in_cseq _ _ _ (Cseq _ (Cejumptable _ _) _) |- _ => inv H
   | H: in_cseq _ _ _ (Cseq _ Cecatch _) |- _ => inv H
   | H: in_cseq _ _ _ (Cseq _ (Csinstr _ _) _) |- _ => inv H
-  | H: in_cseq _ _ _ (Cseq _ (Cscond1 _ _ _ _ _ _) _) |- _ => inv H
-  | H: in_cseq _ _ _ (Cseq _ (Cscond2 _ _ _ _ _ _) _) |- _ => inv H
+  | H: in_cseq _ _ _ (Cseq _ (Csmerge2 _ _ _ _ _ _) _) |- _ => inv H
+  | H: in_cseq _ _ _ (Cseq _ (Csmerge1 _ _ _ _ _) _) |- _ => inv H
   end; try inv_existT_eq.
 
 (** ** Concretize a sequence of instructions *)
@@ -517,7 +506,7 @@ Section conc_seq.
           do pc1 <- fresh_pc;
           do cseq1 <- concretize_seq pc1 seq1 k;
           ret (Cseq pc (Csinstr (i pc1) cseq1) (cseq_last cseq1))
-    | Sscond1 c rs seq1 seq2 pred seq3 =>
+    | Ssmerge2 c rs seq1 seq2 pred seq3 =>
         fun k =>
           do pc1 <- fresh_pc;
           do pc2 <- fresh_pc;
@@ -525,16 +514,15 @@ Section conc_seq.
           do cseq1 <- concretize_seq pc1 seq1 (COneExit pc3);
           do cseq2 <- concretize_seq pc2 seq2 (COneExit pc3);
           do cseq3 <- concretize_seq pc3 seq3 k;
-          ret (Cseq pc (Cscond1 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3))
-    | Sscond2 c rs seq1 seq2 pred seq3 =>
+          ret (Cseq pc (Csmerge2 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3))
+    | Ssmerge1 c rs seq1 pred seq3 =>
         fun k =>
           do pc1 <- fresh_pc;
           do pc2 <- fresh_pc;
           do pc3 <- fresh_pc;
           do cseq1 <- concretize_seq pc1 seq1 CNoExit;
-          do cseq2 <- concretize_seq pc2 seq2 (COneExit pc3);
           do cseq3 <- concretize_seq pc3 seq3 k;
-          ret (Cseq pc (Cscond2 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3))
+          ret (Cseq pc (Csmerge1 c rs cseq1 pred cseq3) (cseq_last cseq3))
     end.
 
   (** *** Concretization relation *)
@@ -556,18 +544,17 @@ Section conc_seq.
   | conc_sinstr {e} : forall pc i seq (k: cont e) pc1 cseq,
       concretized pc1 seq k cseq ->
       concretized pc (Ssinstr i seq) k (Cseq pc (Csinstr (i pc1) cseq) (cseq_last cseq))
-  | conc_scond1 {e} : forall pc c rs seq1 seq2 pred seq3 (k: cont e) pc1 pc2 next cseq1 cseq2 cseq3,
+  | conc_smerge2 {e} : forall pc c rs seq1 seq2 pred seq3 (k: cont e) pc1 pc2 next cseq1 cseq2 cseq3,
       concretized pc1 seq1 (COneExit next) cseq1 ->
       concretized pc2 seq2 (COneExit next) cseq2 ->
       concretized next seq3 k cseq3 ->
-      concretized pc (Sscond1 c rs seq1 seq2 pred seq3) k
-        (Cseq pc (Cscond1 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3))
-  | conc_scond2 {e} : forall pc c rs seq1 seq2 pred seq3 (k: cont e) pc1 pc2 next cseq1 cseq2 cseq3,
+      concretized pc (Ssmerge2 c rs seq1 seq2 pred seq3) k
+        (Cseq pc (Csmerge2 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3))
+  | conc_smerge1 {e} : forall pc c rs seq1 pred seq3 (k: cont e) pc1 next cseq1 cseq3,
       concretized pc1 seq1 CNoExit cseq1 ->
-      concretized pc2 seq2 (COneExit next) cseq2 ->
       concretized next seq3 k cseq3 ->
-      concretized pc (Sscond2 c rs seq1 seq2 pred seq3) k
-        (Cseq pc (Cscond2 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3)).
+      concretized pc (Ssmerge1 c rs seq1 pred seq3) k
+        (Cseq pc (Csmerge1 c rs cseq1 pred cseq3) (cseq_last cseq3)).
 
   (** *** Correctness *)
 
@@ -589,9 +576,9 @@ Section conc_seq.
       dependent destruction k. repeat monadInv. constructor.
     - (* Ssinstr *)
       repeat monadInv. constructor; eauto.
-    - (* Sscond1 *)
+    - (* Ssmerge2 *)
       repeat monadInv. econstructor; eauto.
-    - (* Sscond2 *)
+    - (* Ssmerge1 *)
       repeat monadInv. econstructor; eauto.
   Qed.
 
@@ -723,7 +710,6 @@ Section conc_seq.
     - erewrite H2, concretize_seq_cseq_pc; eauto.
     - erewrite concretize_seq_cseq_pc; eauto.
     - erewrite concretize_seq_cseq_pc; eauto.
-    - erewrite concretize_seq_cseq_pc; eauto.
   Qed.
 
 End conc_seq.
@@ -754,15 +740,14 @@ Section add_seq.
     | Cseq pc (Csinstr i seq) _ =>
         do tt <- set_instr pc i;
         add_seq seq
-    | Cseq pc (Cscond1 c rs seq1 seq2 pred seq) _ =>
+    | Cseq pc (Csmerge2 c rs seq1 seq2 pred seq) _ =>
         do tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred);
         do tt <- add_seq seq1;
         do tt <- add_seq seq2;
         add_seq seq
-    | Cseq pc (Cscond2 c rs seq1 seq2 pred seq) _ =>
-        do tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred);
+    | Cseq pc (Csmerge1 c rs seq1 pred seq) _ =>
+        do tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq) pred);
         do tt <- add_seq seq1;
-        do tt <- add_seq seq2;
         add_seq seq
     end.
 
@@ -788,7 +773,7 @@ Section add_seq.
         /\ (m = Pred -> one_predecessor code (cseq_pc seq) pc)
         /\ spec_cseq Pnode m code seq
         /\ Pnode (cseq_pc seq)
-    | Cseq pc (Cscond1 c rs seq1 seq2 pred seq) _ =>
+    | Cseq pc (Csmerge2 c rs seq1 seq2 pred seq) _ =>
         code!pc = Some (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred)
         /\ (m = Pred -> one_predecessor code (cseq_pc seq1) pc)
         /\ (m = Pred -> one_predecessor code (cseq_pc seq2) pc)
@@ -797,15 +782,13 @@ Section add_seq.
         /\ (m = Pred -> two_predecessors code (cseq_pc seq) (cseq_last seq1) (cseq_last seq2))
         /\ spec_cseq Pnode m code seq
         /\ Pnode (cseq_pc seq1) /\ Pnode (cseq_pc seq2) /\ Pnode (cseq_pc seq)
-    | Cseq pc (Cscond2 c rs seq1 seq2 pred seq) _ =>
-        code!pc = Some (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred)
+    | Cseq pc (Csmerge1 c rs seq1 pred seq) _ =>
+        code!pc = Some (Icond c rs (cseq_pc seq1) (cseq_pc seq) pred)
         /\ (m = Pred -> one_predecessor code (cseq_pc seq1) pc)
-        /\ (m = Pred -> one_predecessor code (cseq_pc seq2) pc)
+        /\ (m = Pred -> one_predecessor code (cseq_pc seq) pc)
         /\ spec_cseq Pnode m code seq1
-        /\ spec_cseq Pnode m code seq2
-        /\ (m = Pred -> one_predecessor code (cseq_pc seq) (cseq_last seq2))
         /\ spec_cseq Pnode m code seq
-        /\ Pnode (cseq_pc seq1) /\ Pnode (cseq_pc seq2) /\ Pnode (cseq_pc seq)
+        /\ Pnode (cseq_pc seq1) /\ Pnode (cseq_pc seq)
     end.
 
   Definition spec_seq {e} code pc (seq: seqinstr e) cont :=
@@ -889,7 +872,7 @@ Section add_seq.
         intros. eapply CODE2; eauto.
         edestruct (@cseq_pc_in abort e); eauto with rtlcm.
       + eapply IHs; eauto. 1,2:intros; destruct_conjs; eauto with rtlcm.
-    - (* Sscond1 *)
+    - (* Ssmerge2 *)
       repeat esplit; eauto with rtlcm.
       1,2:(intros; eapply one_predecessor_code; eauto;
            intros; eapply CODE2; eauto;
@@ -900,21 +883,16 @@ Section add_seq.
         intros. eapply CODE2; eauto.
         edestruct (@cseq_pc_in abort e); eauto with rtlcm.
       + eapply IHs3; eauto. 1,2:intros; destruct_conjs; eauto with rtlcm.
-    - (* Sscond2 *)
+    - (* Ssmerge1 *)
       repeat esplit; eauto with rtlcm.
       + intros; eapply one_predecessor_code; eauto.
         intros; eapply CODE2; eauto.
         edestruct (@cseq_pc_in abort NoExit); eauto with rtlcm.
       + intros; eapply one_predecessor_code; eauto.
         intros; eapply CODE2; eauto.
-        edestruct (@cseq_pc_in abort OneExit); eauto with rtlcm.
+        edestruct (@cseq_pc_in abort e); eauto with rtlcm.
       + eapply IHs1; eauto. 1,2:intros; destruct_conjs; eauto with rtlcm.
       + eapply IHs2; eauto. 1,2:intros; destruct_conjs; eauto with rtlcm.
-      + intros. eapply one_predecessor_code; eauto.
-        intros. eapply CODE2; eauto.
-        edestruct (@cseq_pc_in abort e); eauto with rtlcm.
-      + eapply IHs3; eauto. 1,2:intros; destruct_conjs; eauto with rtlcm.
-        Unshelve. all:exact xH.
   Qed.
 
   Lemma spec_cseq_implies {e} : forall (P1 P2: node -> Prop) m code (s: cseq e),
@@ -956,15 +934,14 @@ Section add_seq.
       repeat monadInv.
       erewrite <-IHs with (st':=st'); eauto with rtlcm; simpl.
       rewrite PTree.gso; eauto with rtlcm. reflexivity.
-    - (* Sscond1 *)
+    - (* Ssmerge2 *)
       repeat monadInv.
       rewrite <-IHs3 with (st':=st'), <-IHs2 with (st':=x4), <-IHs1 with (st':=x2); eauto with rtlcm; simpl.
       rewrite PTree.gso; eauto with rtlcm. reflexivity.
-    - (* Sscond2 *)
+    - (* Ssmerge1 *)
       repeat monadInv.
-      rewrite <-IHs3 with (st':=st'), <-IHs2 with (st':=x4), <-IHs1 with (st':=x2); eauto with rtlcm; simpl.
+      rewrite <-IHs2 with (st':=st'), <-IHs1 with (st':=x2); eauto with rtlcm; simpl.
       rewrite PTree.gso; eauto with rtlcm. reflexivity.
-      Unshelve. all:eapply xH.
   Qed.
 
   Local Ltac my_split :=
@@ -1008,15 +985,14 @@ Section add_seq.
       add_seq_inv.
       eapply IHs in MON0 as [|(?&?)]; eauto with rtlcm.
       add_seq_inv.
-    - (* Sscond1 *)
+    - (* Ssmerge2 *)
       add_seq_inv.
       eapply IHs3 in MON2 as [|(?&?)]; eauto with rtlcm.
       eapply IHs2 in MON1 as [|(?&?)]; eauto with rtlcm.
       eapply IHs1 in MON0 as [|(?&?)]; eauto with rtlcm.
       add_seq_inv.
-    - (* Sscond2 *)
+    - (* Ssmerge1 *)
       add_seq_inv.
-      eapply IHs3 in MON2 as [|(?&?)]; eauto with rtlcm.
       eapply IHs2 in MON1 as [|(?&?)]; eauto with rtlcm.
       eapply IHs1 in MON0 as [|(?&?)]; eauto with rtlcm.
       add_seq_inv.
@@ -1120,7 +1096,7 @@ Section add_seq.
       + edestruct (cseq_pc_in abort s).
         edestruct PNODE with (pc:=cseq_pc s); eauto with rtlcm; subst.
         add_seq_correct.
-    - (* Sscond1 *)
+    - (* Ssmerge2 *)
       add_seq_correct.
       + do 3 (erewrite <- add_seq_preserves; eauto; add_seq_correct).
       + edestruct (cseq_pc_in abort s1) as (?&?).
@@ -1180,20 +1156,20 @@ Section add_seq.
       + edestruct (cseq_pc_in abort s3).
         edestruct PNODE with (pc:=cseq_pc s3); eauto with rtlcm; subst.
         add_seq_correct.
-    - (* Sscond2 *)
+    - (* Ssmerge1 *)
       add_seq_correct.
       + do 3 (erewrite <- add_seq_preserves; eauto; add_seq_correct).
       + edestruct (cseq_pc_in abort s1) as (?&?).
-        do 3 (eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto; add_seq_correct).
+        do 2 (eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto; add_seq_correct).
         edestruct (cseq_pc_in abort s1) as (?&?). eapply NSUCC in H; eauto with rtlcm; subst.
         add_seq_correct.
       + edestruct (cseq_pc_in abort s2) as (?&?).
-        do 3 (eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto; add_seq_correct).
+        do 2 (eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto; add_seq_correct).
         edestruct (cseq_pc_in abort s2) as (?&?). eapply NSUCC in H; eauto with rtlcm; subst.
         add_seq_correct.
       + eapply IHs1, spec_cseq_code in MON0; eauto; add_seq_correct.
-        * intros * ??. erewrite <- 2 add_seq_preserves; eauto.
-          1,2:(intros * ??; subst; eauto).
+        * intros * ??. erewrite <- add_seq_preserves; eauto.
+          intros * ??; subst; eauto.
         * intros * SUCC ? (?&?) * FIND.
           do 2 (eapply add_seq_inv in FIND as [IN|(FIND&_)]; [| |eauto]; add_seq_correct).
         * intros * FIND * SUCC IN. add_seq_correct.
@@ -1203,31 +1179,10 @@ Section add_seq.
         * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + eapply IHs2, spec_cseq_code in MON1; eauto; add_seq_correct.
-        * intros * ??. erewrite <- add_seq_preserves; eauto.
-          intros * ??; subst; eauto.
-        * intros * SUCC ? (?&?) * FIND.
-          do 2 (eapply add_seq_inv in FIND as [IN|(FIND&_)]; [| |eauto]; add_seq_correct).
         * intros * FIND * SUCC IN.
           do 1 (eapply add_seq_inv in FIND as [?IN|(FIND&_)]; [| |eauto]; add_seq_correct).
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s1); add_seq_correct.
-          -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
-          add_seq_correct.
-      + edestruct (cseq_pc_in abort s1) as (?&IN1).
-        edestruct (cseq_pc_in abort s2) as (?&IN2).
-        edestruct (cseq_pc_in abort s3) as (?&IN3).
-        repeat (eapply add_seq_inv in FIND as [IN|(FIND&_)]; [| |now eauto]); eauto; add_seq_correct.
-        * exfalso.
-          destruct H as [EQ|[EQ|]]; auto; rewrite EQ in *; eauto.
-        * eapply NSUCC in FIND; eauto with rtlcm. subst.
-          contradict IN3; eauto.
-      + eapply IHs3 in MON2; eauto; add_seq_correct.
-        * intros * FIND * SUCC IN.
-          repeat (eapply add_seq_inv in FIND as [?IN|(FIND&_)]; [| |now eauto]; add_seq_correct).
-          -- destruct SUCC as [|[|[]]]; subst; auto.
-             ++ edestruct (cseq_pc_in abort s1); add_seq_correct.
-             ++ edestruct (cseq_pc_in abort s2); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
         * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
           add_seq_correct.
@@ -1236,9 +1191,6 @@ Section add_seq.
         add_seq_correct.
       + edestruct (cseq_pc_in abort s2).
         edestruct PNODE with (pc:=cseq_pc s2); eauto with rtlcm; subst.
-        add_seq_correct.
-      + edestruct (cseq_pc_in abort s3).
-        edestruct PNODE with (pc:=cseq_pc s3); eauto with rtlcm; subst.
         add_seq_correct.
   Qed.
 

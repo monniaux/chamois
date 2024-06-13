@@ -85,7 +85,7 @@ Definition transf_call' {e} sig id args r : res (seqinstr e -> seqinstr e) :=
         Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] tmp1);;
         set_exit_sig id' tmp2;;
         Ssinstr (Iop Oxor [tmp1; tmp2] tmp1);;
-        Sscond2 (Ccomp Cne) [tmp1; gsrv] Secatch (Seinstr Inop) (Some false);;
+        Ssmerge1 (Ccomp Cne) [tmp1; gsrv] Secatch (Some false);;
         Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);; seq).
 
 Definition transf_call sig ros args r (_ : node) :=
@@ -148,7 +148,7 @@ Definition prot_prologue gsr gsrv rts tmp1 fid' :=
   Ssinstr (Iop Oxor [gsrv; rts] gsrv);;
   Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
   set_entry_sig fid' tmp1;;
-  Sscond2 (Ccomp Cne) [gsrv; tmp1] Secatch (Seinstr Inop) (Some false);;
+  Ssmerge1 (Ccomp Cne) [gsrv; tmp1] Secatch (Some false);;
   Seinstr Inop.
 
 Definition transf_function_prot (f : function) : Errors.res function :=

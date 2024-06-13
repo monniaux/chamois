@@ -372,7 +372,7 @@ Proof.
     eapply transf_code_cond in H; eauto. inv_seq.
     destruct REGS as (REGS1 & (?&REGS3)); auto.
     eexists. split; [|econstructor; [|eauto]].
-    + plus_step 6; try apply plus_one.
+    + plus_step 5; try apply plus_one.
       * (* Duplicated condition *)
         eapply exec_Icond; eauto.
         rewrite EQARGS; eauto.
@@ -396,8 +396,6 @@ Proof.
         destruct b; eapply exec_Icond; eauto; simpl.
         1,2:rewrite Regmap.gss, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l; simpl.
         1,2:rewrite Int.eq_true; reflexivity.
-      * instantiate (1:=if b then _ else _).
-        destruct b; simpl; eapply exec_Inop; eauto.
       * instantiate (1:=if b then _ else _).
         destruct b; simpl; eapply exec_Inop; eauto.
     + split; auto.

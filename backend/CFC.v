@@ -24,14 +24,14 @@ Variable gsr rts : reg.
 Variable abort : node.
 
 Definition set_xor_gsr {e} c rs sig1 sig2 pred : _ -> seqinstr e :=
-  Sscond1 c rs
-          (Seinstr (Iop (Oxorimm sig1) [gsr] rts))
-          (Seinstr (Iop (Oxorimm sig2) [gsr] rts))
-          pred.
+  Ssmerge2 c rs
+    (Seinstr (Iop (Oxorimm sig1) [gsr] rts))
+    (Seinstr (Iop (Oxorimm sig2) [gsr] rts))
+    pred.
 
 Definition add_test {e} sig next : seqinstr e :=
   Ssinstr (Iop Oxor [gsr;rts] gsr) ;;
-  Sscond2 (Ccompimm Cne sig) [gsr] Secatch (Seinstr Inop) (Some false) ;;
+  Ssmerge1 (Ccompimm Cne sig) [gsr] Secatch (Some false) ;;
   next.
 
 Parameter hash_signature : node -> int.

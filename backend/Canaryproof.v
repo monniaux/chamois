@@ -926,7 +926,7 @@ Proof.
       unfold Mem.valid_block in *. extlia. }
     transf f.
     + (* with canary *)
-      do 2 esplit. plus_step 4; try apply plus_one.
+      do 2 esplit. plus_step 3; try apply plus_one.
       all:try rewrite TR; take_step.
       * econstructor; simpl; eauto. simpl.
         rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
@@ -934,7 +934,6 @@ Proof.
       * simpl; eauto.
       * simpl. rewrite Regmap.gso, 2 Regmap.gss; try lia.
         rewrite eval_negate_condition, cmp_canary_ok; simpl; auto.
-      * take_step.
       * eapply exec_Itailcall with (fd:=transf_fundef fd); eauto.
         -- eapply find_function_translated, find_function_lessdef; eauto.
            intros; subst.
@@ -1039,7 +1038,7 @@ Proof.
       unfold Mem.valid_block in *. extlia. }
     transf f.
     + (* with canary *)
-      do 2 esplit. plus_step 4; try apply plus_one.
+      do 2 esplit. plus_step 3; try apply plus_one.
       all:try rewrite TR; take_step.
       * econstructor; simpl; eauto. simpl.
         rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
@@ -1047,7 +1046,6 @@ Proof.
       * simpl; eauto.
       * simpl. rewrite Regmap.gso, 2 Regmap.gss; try lia.
         rewrite eval_negate_condition, cmp_canary_ok; simpl; auto.
-      * take_step.
       * take_step.
       * constructor; eauto.
         -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.

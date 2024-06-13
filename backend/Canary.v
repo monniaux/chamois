@@ -52,7 +52,7 @@ Definition check_sequence offset tmpreg insn :=
       let tmpreg2 := Pos.succ tmpreg in
       Ssinstr (Iload TRAP canary_chunk (Ainstack (Ptrofs.repr offset)) nil tmpreg);;
       Ssinstr (Iop canary_op nil tmpreg2);;
-      Sscond2 (negate_condition canary_cmp) (tmpreg :: tmpreg2 :: nil) Secatch (Seinstr Inop) (Some false);;
+      Ssmerge1 (negate_condition canary_cmp) (tmpreg :: tmpreg2 :: nil) Secatch (Some false);;
       Sereturn insn
   end.
 
