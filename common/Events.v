@@ -70,7 +70,7 @@ Inductive eventval: Type :=
   | EVptr_global: qualident -> ptrofs -> eventval.
 
 Inductive fault: Type :=
-  | Fault_invertcond: fault.
+  | Fault_invertcond {F} (f: F).
 
 Inductive event: Type :=
   | Event_syscall: string -> list eventval -> eventval -> event

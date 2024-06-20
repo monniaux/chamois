@@ -44,7 +44,7 @@ Inductive fstep: fstate -> trace -> fstate -> Prop :=
     eval_condition cond rs##args m = Some b ->
     pc' = (if b then ifnot else ifso) -> (* The test result was inverted by a fault *)
     fstep (Valid (State s f sp pc rs m))
-      [Event_fault Fault_invertcond]
+      [Event_fault (Fault_invertcond f)]
       (Valid (State s f sp pc' rs m))
 .
 
