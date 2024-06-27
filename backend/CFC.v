@@ -10,23 +10,94 @@
 (*                                                            *)
 (**************************************************************)
 
-Require Import Coqlib Maps List Integers.
+Require Import Coqlib Maps List Integers Errors.
 Import ListNotations.
 Require Import AST.
-Require Import RTL Op Registers.
+Require Import RTL RTLpast Op Registers.
 Require Import CounterMeasures.
 
-(** This pass adds intra-procedural control-flow checking *)
+Open Scope error_monad_scope.
+
+(** ** Add intra-procedural control-flow checking *)
+
+Parameter ext_compute_sigs : code -> (PTree.t int * PTree.t unit).
+
+(** Analyse the graph to create signatures *)
+Section compute_sigs.
+
+  (** Defensive validator *)
+
+  Definition is_join joins pc :=
+    match joins!pc with Some tt => true | _ => false end.
+
+  Definition correct_sigs (cfg: code) (sigs: PTree.t int) (joins: PTree.t unit) : Errors.res unit :=
+    PTree.fold
+      (fun acc pc i =>
+         do tt <- acc;
+         match i with
+         | Inop pc1 | Iop _ _ _ pc1
+         | Iload _ _ _ _ _ pc1 | Istore _ _ _ _ pc1
+         | Icall _ _ _ _ pc1 | Ibuiltin _ _ _ pc1
+         | Iassert _ _ pc1 =>
+             if is_join joins pc1 then OK tt
+             else match sigs!pc, sigs!pc1 with
+                  | None, None => OK tt
+                  | Some sig1, Some sig2 =>
+                      if Int.eq_dec sig1 sig2 then OK tt
+                      else Error [MSG "signature mismatch: l"; POS pc; MSG " and l"; POS pc1]
+                  | _, _ => Error [MSG "signature mismatch: l"; POS pc; MSG " and l"; POS pc1]
+                  end
+         | Ijumptable _ pcs => Error (msg "TODO jumptables not supported")
+         | Icond _ _ _ _ _  | Itailcall _ _ _ | Ireturn _ => OK tt
+         end) cfg (OK tt).
+
+  Definition robust_sigs (cfg: code) (sigs: PTree.t int) : Errors.res unit :=
+    PTree.fold
+      (fun acc pc i =>
+         do tt <- acc;
+         match i with
+         | Icond _ _ pc1 pc2 _ =>
+             match sigs!pc1, sigs!pc2 with
+             | Some sig1, Some sig2 =>
+                 if peq pc1 pc2 || negb (Int.eq_dec sig1 sig2) then OK tt
+                 else Error [MSG "same signatures for cond: l"; POS pc1; MSG ", l"; POS pc2]
+             | _, _ => Error [MSG "missing signature for cond: l"; POS pc1; MSG ", l"; POS pc2]
+             end
+         | _ => OK tt
+         end) cfg (OK tt).
+
+  Definition compute_sigs f :=
+    let (sigs, joins) := ext_compute_sigs (fn_code f) in
+    do tt <- correct_sigs (fn_code f) sigs joins;
+    do tt <- robust_sigs (fn_code f) sigs;
+    OK (sigs, joins).
+
+End compute_sigs.
+
+(** Actually transform the graph *)
 
 Section transfer_instruction.
 
+Variable sigs : PTree.t int.
+Variable joins : PTree.t unit.
 Variable gsr rts : reg.
-Variable abort : node.
 
-Definition set_xor_gsr {e} c rs sig1 sig2 pred : _ -> seqinstr e :=
+Definition get_sig pc :=
+  match sigs!pc with
+  | Some sig => sig
+  | None => Int.zero
+  end.
+
+(** Transfer join point *)
+Definition transf_join pc1 pc2 (i: node -> instruction) : seqinstr OneExit :=
+  if is_join joins pc2 then
+    Ssinstr i;; Seinstr (Iop (Oxorimm (Int.xor (get_sig pc1) (get_sig pc2))) [gsr] gsr)
+  else Seinstr i.
+
+Definition set_xor_gsr {e} c rs sig sig1 sig2 pred : _ -> seqinstr e :=
   Ssmerge2 c rs
-    (Seinstr (Iop (Oxorimm sig1) [gsr] rts))
-    (Seinstr (Iop (Oxorimm sig2) [gsr] rts))
+    (Seinstr (Iop (Ointconst (Int.xor sig sig1)) [] rts))
+    (Seinstr (Iop (Ointconst (Int.xor sig sig2)) [] rts))
     pred.
 
 Definition add_test {e} sig next : seqinstr e :=
@@ -34,44 +105,51 @@ Definition add_test {e} sig next : seqinstr e :=
   Ssmerge1 (Ccompimm Cne sig) [gsr] Secatch (Some false) ;;
   next.
 
-Parameter hash_signature : node -> int.
-
-Definition mk_signatures (d1 d2 : node) :=
-  let s1 := hash_signature d1 in
-  let s2 := hash_signature d2 in
-  if Int.eq s1 s2 then
-    if Int.eq s1 Int.zero then (Int.one, s2) else (Int.zero, s2)
-  else (s1, s2).
-
-Definition transf_cond c rs d1 d2 pred :=
-  let sigs := mk_signatures d1 d2 in
-  set_xor_gsr c rs (fst sigs) (snd sigs) pred;;
+Definition transf_cond pc c rs pc1 pc2 pred :=
+  let sig1 := get_sig pc1 in
+  let sig2 := get_sig pc2 in
+  Ssinstr (Iassert (Ccompimm Ceq (get_sig pc)) [gsr]);;
+  set_xor_gsr c rs (get_sig pc) sig1 sig2 pred;;
   Second c rs
-    (add_test (fst sigs) (Seinstr Inop))
-    (add_test (snd sigs) (Seinstr Inop))
+    (add_test sig1 (Seinstr Inop))
+    (add_test sig2 (Seinstr Inop))
     pred.
+
+Definition transf_nop pc pc1 :=
+  transf_join pc pc1 Inop.
+Definition transf_op pc op rs r pc1 :=
+  transf_join pc pc1 (Iop op rs r).
+Definition transf_load pc trp chk addr rs r pc1 :=
+  transf_join pc pc1 (Iload trp chk addr rs r).
+Definition transf_store pc chk addr rs r pc1 :=
+  transf_join pc pc1 (Istore chk addr rs r).
+Definition transf_call pc sig ros rs r pc1 :=
+  transf_join pc pc1 (Icall sig ros rs r).
+Definition transf_builtin pc ef rs r pc1 :=
+  transf_join pc pc1 (Ibuiltin ef rs r).
 
 End transfer_instruction.
 
-Definition transf_function (f : function) : function :=
-  let res :=
+Definition transf_function (f : function) :=
+  do res <-
     if in_dec eq_function_attr (Harden CFC) (fn_attr f) then
       let maxr := max_reg_function f in
       let gsr := Pos.succ maxr in
       let rts := Pos.succ gsr in
-      transf_function
-        (Seinstr (Iop (Ointconst (Int.repr 42)) [] gsr))
-        transf_nop_default transf_op_default
-        transf_load_default transf_store_default
-        transf_call_default transf_tailcall_default transf_builtin_default
-        (transf_cond gsr rts)
-        transf_jumptable_default transf_return_default
-        f
-    else (fn_code f, fn_entrypoint f)
-  in mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (fst res) (snd res) (fn_attr f).
+      do (sigs, joins) <- compute_sigs f;
+      OK (transf_function
+            (Seinstr (Iop (Ointconst (get_sig sigs (fn_entrypoint f))) [] gsr))
+            (transf_nop sigs joins gsr) (transf_op sigs joins gsr)
+            (transf_load sigs joins gsr) (transf_store sigs joins gsr)
+            (transf_call sigs joins gsr) transf_tailcall_default (transf_builtin sigs joins gsr)
+            (transf_cond sigs gsr rts)
+            transf_jumptable_default transf_return_default
+            f)
+    else OK (fn_code f, fn_entrypoint f);
+  OK (mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (fst res) (snd res) (fn_attr f)).
 
-Definition transf_fundef (fd: fundef) : fundef :=
-  AST.transf_fundef transf_function fd.
+Definition transf_fundef (fd: fundef) :=
+  AST.transf_partial_fundef transf_function fd.
 
-Definition transf_program (p: program): program :=
-  AST.transform_program transf_fundef p.
+Definition transf_program (p: program) :=
+  AST.transform_partial_program transf_fundef p.

@@ -12,7 +12,7 @@
 
 (** Proof of security of the CFC counter-measure *)
 
-Require Import Coqlib List Maps Integers.
+Require Import Coqlib List Maps Integers Errors.
 Import ListNotations.
 Require Import AST Linking Smallstep Events.
 Require Import Globalenvs Values Kildall.
@@ -20,94 +20,70 @@ Require Import Op Registers Memory RTL.
 Require Import CounterMeasures CFC CFCproof.
 Require Import RTLtyping RTLpast RTLfault.
 
+(** Robustness of signatures *)
+
+Section compute_sigs.
+
+  Lemma compute_sigs_robust f : forall sigs joins pc c rs pc1 pc2 pred,
+      compute_sigs f = OK (sigs, joins) ->
+      (fn_code f)!pc = Some (Icond c rs pc1 pc2 pred) ->
+      pc1 <> pc2 ->
+      get_sig sigs pc1 <> get_sig sigs pc2.
+  Proof.
+    intros * SIGS FIND NEQ. unfold compute_sigs, robust_sigs in *.
+    destruct ext_compute_sigs. repeat monadInv. clear EQ. destruct x0.
+    revert EQ1 FIND.
+    eapply PTree_Properties.fold_rec.
+    - intros * EQ. rewrite EQ; auto.
+    - intros * _ EMPTY.
+      rewrite PTree.gempty in EMPTY. congruence.
+    - intros * NONE FIND IND MON SET.
+      repeat monadInv. destruct x0; subst.
+      rewrite PTree.gsspec in SET. destruct (peq _ _); [inv SET|].
+      + unfold get_sig. cases_eq; repeat monadInv.
+        apply Bool.orb_true_iff in EQ2 as [EQ2|EQ2].
+        * destruct (peq pc1 pc2); inv EQ2; congruence.
+        * apply Bool.negb_true_iff in EQ2. destruct Int.eq_dec; inv EQ2; auto.
+      + apply IND; auto.
+  Qed.
+
+End compute_sigs.
+
 (** Static specification *)
 
-Global Hint Unfold transf_cond set_xor_gsr add_test : rtlcm.
-
 Ltac extlia := unfold rts, gsr in *; Coqlib.extlia.
-
-Lemma transf_code_load_inv : forall f env pc trap chunk addr args res pc',
-    wt_function f env ->
-    (fn_code (transf_function f)) ! pc = Some (Iload trap chunk addr args res pc') ->
-    exists pc, (fn_code f) ! pc = Some (Iload trap chunk addr args res pc').
-Proof.
-  intros * WT. unfold transf_function; simpl.
-  destruct (in_dec _ _); eauto. intros FIND.
-  destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
-  2-12:intros; repeat constructor.
-  inv_transf_function.
-Qed.
-
-Lemma transf_code_builtin_inv : forall f env pc ef args res pc',
-    wt_function f env ->
-    (fn_code (transf_function f)) ! pc = Some (Ibuiltin ef args (BR res) pc') ->
-    exists pc, (fn_code f) ! pc = Some (Ibuiltin ef args (BR res) pc').
-Proof.
-  intros * WT. unfold transf_function; simpl.
-  destruct (in_dec _ _); eauto. intros FIND.
-  destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
-  2-12:intros; repeat constructor.
-  inv_transf_function.
-Qed.
-
-Lemma transf_code_call_inv : forall f env pc sig fid args res pc',
-    wt_function f env ->
-    (fn_code (transf_function f)) ! pc = Some (Icall sig fid args res pc') ->
-    exists pc, (fn_code f) ! pc = Some (Icall sig fid args res pc').
-Proof.
-  intros * WT. unfold transf_function; simpl.
-  destruct (in_dec _ _); eauto. intros FIND.
-  destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
-  2-12:intros; repeat constructor.
-  inv_transf_function.
-Qed.
 
 Ltac destruct_disjs :=
   repeat match goal with H: _ \/ _ |- _ => destruct H end.
 
-Lemma transf_code_set_gsr_inv f env : forall pc op rs d,
+Lemma transf_code_cond_inv f tf env : forall pc c rs pc1 pc2 pred,
     wt_function f env ->
+    transf_function f = OK tf ->
     In (Harden CFC) (fn_attr f) ->
-    let code := fn_code (transf_function f) in
-    code!pc = Some (Iop op rs (gsr f) d) ->
-    (op = (Ointconst (Int.repr 42)) /\ rs = [])
-    \/ (exists abort c rs' pcf pc1 pc2 pred,
-          spec_seq_inv (fun pc => pc <> fn_entrypoint (transf_function f)) abort code
-            pc (Iop op rs (gsr f) d)
-            pcf (transf_cond (gsr f) (rts f) c rs' pc1 pc2 pred) (CTwoExits pc1 pc2)).
-Proof.
-  intros * WT HARDEN ? FIND; subst code. unfold transf_function in *; simpl in *.
-  destruct (in_dec _ _); try contradiction.
-  destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
-  2-12:intros; repeat constructor.
-  destruct TR as (?&?&?). simpl in *. destruct_disjs; destruct_conjs; eauto 12.
-  all:inv_transf_function.
-  - eapply max_reg_function_def in H0; simpl; eauto. extlia.
-Qed.
-
-Lemma transf_code_cond_inv f env : forall pc c rs pc1 pc2 pred,
-    wt_function f env ->
-    In (Harden CFC) (fn_attr f) ->
-    let code := fn_code (transf_function f) in
+    let code := fn_code tf in
     code!pc = Some (Icond c rs pc1 pc2 pred) ->
-    (exists abort pcf c' rs' pc1' pc2' pred',
+    (exists sigs joins abort pcf c' rs' pc1' pc2' pred',
         (fn_code f)!pcf = Some (Icond c' rs' pc1' pc2' pred')
-        /\ spec_seq_inv (fun pc => pc <> fn_entrypoint (transf_function f)) abort code
+        /\ compute_sigs f = OK (sigs, joins)
+        /\ spec_seq_inv (fun pc => pc <> fn_entrypoint tf) abort code
             pc (Icond c rs pc1 pc2 pred)
-            pcf (transf_cond (gsr f) (rts f) c' rs' pc1' pc2' pred') (CTwoExits pc1' pc2')
+            pcf (transf_cond sigs (gsr f) (rts f) pcf c' rs' pc1' pc2' pred') (CTwoExits pc1' pc2')
         /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)).
 Proof.
-  intros * WT HARDEN ? FIND; subst code. unfold transf_function in *; simpl in *.
-  destruct (in_dec _ _); try contradiction.
+  intros * WT TR HARDEN ? FIND; subst code. repeat monadInv.
+  destruct (in_dec _ _); try contradiction. repeat monadInv.
   destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
-  2-12:intros; repeat constructor.
-  destruct TR as (?&?&?). simpl in *. destruct_disjs; destruct_conjs; eauto 12.
-  all:inv_transf_function.
+  2-12:intros; autounfold with rtlcm; try destruct is_join; repeat constructor.
+  destruct TR as (?&?&?). simpl in *. destruct_disjs; destruct_conjs; eauto 14.
+  all:inv_transf_function; destruct is_join; inv_transf_function.
 Qed.
 
-Lemma transf_function_Harden : forall fn,
-    In (Harden CFC) (fn_attr (transf_function fn)) <-> In (Harden CFC) (fn_attr fn).
-Proof. reflexivity. Qed.
+Lemma transf_function_Harden : forall f tf,
+    transf_function f = OK tf ->
+    In (Harden CFC) (fn_attr tf) <-> In (Harden CFC) (fn_attr f).
+Proof.
+  intros. repeat monadInv. reflexivity.
+Qed.
 
 Section CFC.
 
@@ -209,138 +185,7 @@ Ltac simplify_ctx :=
 
 Opaque transf_function.
 
-(** Necessary invariant : the value in GSR is always an integer *)
-
-Section gsr_state.
-
-(* Variable gsr : function -> reg. *)
-Definition pgsr fn :=
-  match (fn_code fn) ! (fn_entrypoint fn) with
-  | Some (Iop _ _ gsr _) => gsr
-  | _ => xH
-  end.
-
-Definition gsr_reg fn (rs : regset) :=
-  In (Harden CFC) (fn_attr fn) -> exists i, rs#(pgsr fn) = Vint i.
-
-Inductive gsr_stack: list RTL.stackframe -> Prop :=
-| gsr_frames_nil: gsr_stack nil
-| gsr_frames_cons: forall tail res f sp pc rs
-           (REGS: gsr_reg f rs)
-           (TAIL: gsr_stack tail),
-  gsr_stack
-    ((Stackframe res f sp pc rs) :: tail).
-
-Inductive gsr_state: RTL.state -> Prop :=
-| gsr_regular_states: forall stk f sp pc rs m
-        (REG : pc = fn_entrypoint f \/ gsr_reg f rs)
-        (STACK: gsr_stack stk),
-      gsr_state (RTL.State stk f sp pc rs m)
-  | gsr_callstates: forall stk f args m
-      (STACK: gsr_stack stk),
-      gsr_state (RTL.Callstate stk f args m)
-  | gsr_returnstates: forall stk v m
-    (STACK: gsr_stack stk),
-      gsr_state (RTL.Returnstate stk v m).
-
-Lemma pgsr_is_gsr :
-  forall b ros fn,
-    In (Harden CFC) (fn_attr fn) ->
-    find_function ge b ros = Some (Internal fn) ->
-    pgsr (transf_function fn) = gsr fn.
-Proof.
-  intros. unfold pgsr.
-  edestruct transf_function_entry as (?&EQ2); [eauto|now rewrite EQ2].
-Qed.
-
-Lemma steps_gsr_state : forall st0 t st,
-    RTL.initial_state tprog st0 ->
-    star step tge st0 t st ->
-    gsr_state st.
-Proof.
-  intros * INIT STAR.
-  rewrite star_star' in STAR.
-  induction STAR; subst.
-  - inv INIT. repeat constructor.
-  - specialize (IHSTAR INIT).
-    inv H; inv IHSTAR.
-    1-10:econstructor; eauto. 5:econstructor; eauto.
-    1-8:destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f)); [|try right; intros; congruence].
-    all:rewrite <-star_star' in STAR.
-    all:try (eapply steps_has_function in STAR as STEPS; eauto; [|now (simpl; eauto 7)];
-             destruct STEPS as (?&?&FIND);
-             eapply find_function_translated_inv in FIND as (fd'&FIND&EQ); eauto;
-             destruct fd'; inv EQ).
-    all:repeat
-          match goal with
-          | H: ?pc = _ \/ _ |- _ => destruct H; subst
-          | H: In (Harden CFC) (fn_attr (transf_function _)) |- _ =>
-              rewrite transf_function_Harden in H
-          | EQ: (fn_code _) ! (fn_entrypoint _) = _ |- _ =>
-              edestruct transf_function_entry as (?&EQ2); [eauto|]; rewrite EQ2 in EQ; inv EQ
-          | _ => now (constructor; eauto)
-          end.
-    2-6:assert (exists env, wt_function f0 env) as (env&WTF) by
-        (eapply find_function_inversion in FIND as (?&IN); eapply WT in IN; inv IN; eauto).
-    + (* entrypoint *)
-      simpl in *. inv H1.
-      right. intros _. erewrite pgsr_is_gsr, Regmap.gss; eauto.
-    + (* Iop *)
-      right. intros HARD'. specialize (H HARD') as (?&GSR).
-      rewrite Regmap.gsspec. destruct (peq _ _); subst; eauto.
-      erewrite pgsr_is_gsr in *; eauto.
-      eapply transf_code_set_gsr_inv in H0 as [(?&?)|(?&?)]; eauto; subst.
-      * (* entrypoint *)
-        simpl in *. inv H1; eauto.
-      * (* set gsr later *)
-        assert (gsr f0 <> rts f0) as NEQ by (unfold gsr, rts; lia).
-        inv_transf_function; try extlia.
-        1,2:simpl in *; inv H1; rewrite GSR.
-        1,2:do 3 step_back; repeat simplify_ctx; eauto.
-    + (* Iload *)
-      right. intros ?. rewrite Regmap.gso; auto.
-      erewrite pgsr_is_gsr; eauto. intros ?; subst.
-      eapply transf_code_load_inv in H0 as (?&FIND'); eauto. eapply max_reg_function_def in FIND'; simpl; eauto.
-      unfold gsr, Ple in *. lia.
-    + (* Callstate *)
-      auto.
-    + (* Ibuiltin *)
-      right.
-      destruct res; simpl; auto.
-      unfold gsr_reg. rewrite Regmap.gso; eauto.
-      erewrite pgsr_is_gsr; eauto. intros ?; subst.
-      eapply transf_code_builtin_inv in H0 as (?&FIND'); eauto. eapply max_reg_function_def in FIND'; simpl; eauto.
-      unfold gsr, Ple in *. lia.
-    + (* Returnstate *)
-      inv STACK.
-      econstructor; eauto. right.
-      intros ?. rewrite Regmap.gso; eauto.
-      erewrite pgsr_is_gsr; eauto. intros ?; subst.
-      eapply star_star', return_has_predecessor_call in STAR as (?&?&?&?&CALL); eauto.
-      eapply transf_code_call_inv in CALL as (?&FIND'); eauto. eapply max_reg_function_def in FIND'; simpl; eauto.
-      unfold gsr, Ple in *. lia.
-Qed.
-
-End gsr_state.
-
 (** Actual security proof. First, handle the fault step *)
-
-Lemma mk_signatures_neq : forall d1 d2,
-    fst (mk_signatures d1 d2) <> snd (mk_signatures d1 d2).
-Proof.
-  unfold mk_signatures. intros.
-  destruct (Int.eq _ _) eqn:?EQ; simpl.
-  destruct (Int.eq _ Int.zero) eqn:?EQ; simpl.
-  all:repeat
-        match goal with
-        | H: Int.eq _ _ = true |- _ => apply Int.same_if_eq in H; subst
-        end.
-  - rewrite <- EQ, EQ0. apply Int.one_not_zero.
-  - intros * EQ1; rewrite EQ, EQ1, Int.eq_true in EQ0; inv EQ0.
-  - intros * EQ0; rewrite EQ0, Int.eq_true in EQ; inv EQ.
-Qed.
-
-Opaque mk_signatures.
 
 Lemma fault_step: forall st0 t0 st1 (attacked: function) st2,
     In (Harden CFC) (fn_attr attacked) ->
@@ -360,78 +205,108 @@ Proof.
   { subst tge.
     eapply steps_has_function in STEPS; eauto. simpl; auto. }
   eapply find_function_translated_inv in FIND as (fd&FIND&EQ); eauto.
-  destruct fd; inv EQ.
-  rewrite transf_function_Harden in HARDEN.
+  destruct fd; repeat monadInv.
+  rewrite transf_function_Harden in HARDEN; eauto.
   assert (exists env, wt_function f env) as (env&WTF).
   { eapply find_function_inversion in FIND as (?&IN).
     eapply WT in IN. inv IN. eauto. }
-  eapply transf_code_cond_inv in H1 as COND; eauto.
-  edestruct transf_function_entry as (?&ENTRY); [eauto|].
+  eapply transf_code_cond_inv in H1 as COND; eauto. destruct_conjs.
+  eapply transf_function_entry in HARDEN as ENTRY; eauto. destruct_conjs.
+  rewrite H5 in H0; inv H0.
   assert (gsr f <> rts f) by (unfold gsr, rts; lia).
-  assert (exists i, rs # (gsr f) = Vint i) as (vgsr&GSR).
-  { eapply steps_gsr_state in STEPS; eauto.
-    inv STEPS. destruct REG as [?|REG]; subst.
-    - congruence.
-    - unfold gsr_reg in REG. erewrite pgsr_is_gsr in REG; eauto.
-  }
 
   destruct_conjs.
-  assert (forall r, In r x5 -> r <> rts f) as NORTS.
+  assert (forall r, In r x6 -> r <> rts f) as NORTS.
   { intros.
-    eapply max_reg_function_use in H0; eauto.
-    unfold rts. extlia. }
+    eapply max_reg_function_use in H; eauto. extlia. }
 
   Ltac inv_equalities :=
     match goal with
     | H1: ?x = Some _, H2: ?x = Some _ |- _ => rewrite H2 in H1; inv H1
     end.
 
+  Ltac inv_gsr :=
+    simpl in *;
+    match goal with
+    | H: Val.cmp_bool Ceq ?rs # (gsr ?f) _ = Some true |- _ =>
+        simpl in H; destruct (rs # (gsr f)) eqn:GSR; inversion H as [EQ];
+        apply Int.same_if_eq in EQ; subst; auto
+    end.
+
   inv_transf_function; inv_equalities.
-  - left.
-    star_step 6; repeat do_step; simpl.
-    1,2:repeat simplify_ctx; reflexivity.
-    1,2:rewrite Int.eq_false; eauto using mk_signatures_neq; simpl.
-    all:repeat do_step.
-    Unshelve. auto using Caught.
+  - (* the first test was attacked *)
+    assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
+    { do 1 step_back. inv_gsr. }
+
+    destruct (peq x7 x8); subst; [right|left].
+    + (* same dest *)
+      do 3 esplit; [|split].
+      * star_step 5; repeat do_step; simpl.
+        1,2:repeat simplify_ctx; eauto.
+        all:repeat do_step.
+      * constructor.
+      * star_step 6. 1-5:repeat do_step; simpl.
+        1,2:repeat simplify_ctx; eauto.
+        repeat do_step.
+    + (* different dest *)
+      eapply compute_sigs_robust in n; eauto.
+      star_step 6; repeat do_step; simpl.
+      1,2:repeat simplify_ctx; eauto.
+      all:repeat do_step.
+      Unshelve. auto using Caught.
   - (* the condition was inverted *)
-    assert (rs # (rts f) = Vint (Int.xor vgsr (if b then fst (mk_signatures x6 x7) else snd (mk_signatures x6 x7)))) as RTS.
+    assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
+    { do 3 step_back; repeat simplify_ctx; inv_gsr. }
+    assert (rs # (rts f) = Vint (Int.xor (get_sig x1 x4) (if b then get_sig x1 x7 else get_sig x1 x8))) as RTS.
     { do 2 step_back.
       1,2:repeat simplify_ctx.
       1,2:assert (b0 = b) by (now imply_condition); subst.
       1,2:destruct b; simpl in *; auto; try congruence.
     }
-    left.
-    star_step 4; repeat do_step; simpl.
-    1,2:repeat simplify_ctx; reflexivity.
-    1,2:rewrite Int.eq_false; eauto using mk_signatures_neq; simpl.
-    all:repeat do_step.
-    Unshelve. auto using Caught with bool.
+
+    destruct (peq x7 x8); subst; [right|left].
+    + (* same dest *)
+      do 3 esplit; [|split].
+      * star_step 3; repeat do_step; simpl.
+        1,2:repeat simplify_ctx; eauto.
+        all:repeat do_step.
+      * constructor.
+      * star_step 4. 1-3:repeat do_step; simpl.
+        1,2:repeat simplify_ctx; eauto.
+        repeat do_step.
+    + (* different dest *)
+      eapply compute_sigs_robust in n; eauto.
+      star_step 4; repeat do_step; simpl.
+      1,2:repeat simplify_ctx; reflexivity.
+      all:repeat do_step.
+      Unshelve. auto using Caught with bool.
   - (* the check in the first branch was inverted *)
-    assert (fst (mk_signatures x6 x7) <> snd (mk_signatures x6 x7)) as NEQ by (eauto using mk_signatures_neq).
-    assert (vgsr = fst (mk_signatures x6 x7)); subst.
-    { do 4 step_back.
-      all:destruct b0, b1; try congruence.
-      all:repeat simplify_ctx.
-      all:destruct (rs # (gsr f)); simpl in *; try congruence.
-      all:repeat simplify_ctx; try reflexivity.
-      imply_condition.
-    }
     assert (b = false); subst.
-    { now repeat simplify_ctx. }
+    { do 5 step_back; inv_gsr.
+      all:repeat simplify_ctx; try reflexivity.
+      all:destruct (peq x7 x8); subst; repeat simplify_ctx; auto.
+      exfalso. eapply compute_sigs_robust in n; eauto.
+      imply_condition.
+      destruct b1; subst; try congruence.
+      assert (Int.xor (get_sig x1 x4) (get_sig x1 x7) <> Int.xor (get_sig x1 x4) (get_sig x1 x8)); [|congruence].
+      intros EQ; apply Int.xor_inj_r in EQ; congruence.
+    }
+
     left.
     star_step 2; repeat do_step.
+
   - (* the check in the second branch was inverted *)
-    assert (fst (mk_signatures x6 x7) <> snd (mk_signatures x6 x7)) as NEQ by (eauto using mk_signatures_neq).
-    assert (vgsr = snd (mk_signatures x6 x7)); subst.
-    { do 4 step_back.
-      all:destruct b0, b1; try congruence.
-      all:repeat simplify_ctx.
-      all:destruct (rs # (gsr f)); simpl in *; try congruence.
-      all:repeat simplify_ctx; try reflexivity.
-      imply_condition.
-    }
     assert (b = false); subst.
-    { now repeat simplify_ctx. }
+    { do 5 step_back; inv_gsr.
+      all:repeat simplify_ctx; try reflexivity.
+      all:destruct (peq x7 x8); subst; repeat simplify_ctx; auto.
+      exfalso. eapply compute_sigs_robust in n; eauto.
+      imply_condition.
+      destruct b1; subst; try congruence.
+      assert (Int.xor (get_sig x1 x4) (get_sig x1 x7) <> Int.xor (get_sig x1 x4) (get_sig x1 x8)); [|congruence].
+      intros EQ; apply Int.xor_inj_r in EQ; congruence.
+    }
+
     left.
     star_step 2; repeat do_step.
 Qed.

@@ -56,9 +56,9 @@ Definition check_sequence offset tmpreg insn :=
       Sereturn insn
   end.
 
-Definition transf_return offset tmpreg r :=
+Definition transf_return offset tmpreg (_ : node) r :=
   check_sequence offset tmpreg (Ireturn r).
-Definition transf_tailcall offset tmpreg sig ros rs :=
+Definition transf_tailcall offset tmpreg (_ : node) sig ros rs :=
   check_sequence offset tmpreg (Itailcall sig ros rs).
 
 Definition transf_function (f : function) : function :=

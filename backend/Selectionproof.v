@@ -1168,17 +1168,17 @@ End EXPRESSIONS.
 
 (** Semantic preservation for functions and statements. *)
 
-Inductive match_cont: Cminor.program -> helper_functions -> known_idents -> typenv -> Cminor.cont -> CminorSel.cont -> Prop :=
-  | match_cont_seq: forall cunit hf ki env s s' k k',
-      sel_stmt (prog_defmap cunit) ki env s = OK s' ->
-      match_cont cunit hf ki env k k' ->
-      match_cont cunit hf ki env (Cminor.Kseq s k) (Kseq s' k')
-  | match_cont_block: forall cunit hf ki env k k',
-      match_cont cunit hf ki env k k' ->
-      match_cont cunit hf ki env (Cminor.Kblock k) (Kblock k')
-  | match_cont_other: forall cunit hf ki env k k',
+Inductive match_cont: Cminor.program -> helper_functions -> function_attributes -> known_idents -> typenv -> Cminor.cont -> CminorSel.cont -> Prop :=
+  | match_cont_seq: forall cunit hf attr ki env s s' k k',
+      sel_stmt (prog_defmap cunit) attr ki env s = OK s' ->
+      match_cont cunit hf attr ki env k k' ->
+      match_cont cunit hf attr ki env (Cminor.Kseq s k) (Kseq s' k')
+  | match_cont_block: forall cunit hf attr ki env k k',
+      match_cont cunit hf attr ki env k k' ->
+      match_cont cunit hf attr ki env (Cminor.Kblock k) (Kblock k')
+  | match_cont_other: forall cunit hf attr ki env k k',
       match_call_cont k k' ->
-      match_cont cunit hf ki env k k'
+      match_cont cunit hf attr ki env k k'
 
 with match_call_cont: Cminor.cont -> CminorSel.cont -> Prop :=
   | match_cont_stop:
@@ -1188,7 +1188,7 @@ with match_call_cont: Cminor.cont -> CminorSel.cont -> Prop :=
       helper_functions_declared cunit hf ->
       sel_function (prog_defmap cunit) hf f = OK f' ->
       type_function f = OK env ->
-      match_cont cunit hf (known_id f) env k k' ->
+      match_cont cunit hf (Cminor.fn_attr f) (known_id f) env k k' ->
       env_lessdef e e' ->
       match_call_cont (Cminor.Kcall id f sp e k) (Kcall id f' sp e' k').
 
@@ -1198,8 +1198,8 @@ Inductive match_states: Cminor.state -> CminorSel.state -> Prop :=
         (HF: helper_functions_declared cunit hf)
         (TF: sel_function (prog_defmap cunit) hf f = OK f')
         (TYF: type_function f = OK env)
-        (TS: sel_stmt (prog_defmap cunit) (known_id f) env s = OK s')
-        (MC: match_cont cunit hf (known_id f) env k k')
+        (TS: sel_stmt (prog_defmap cunit) (Cminor.fn_attr f) (known_id f) env s = OK s')
+        (MC: match_cont cunit hf (Cminor.fn_attr f) (known_id f) env k k')
         (LD: env_lessdef e e')
         (ME: Mem.extends m m'),
       match_states
@@ -1226,7 +1226,7 @@ Inductive match_states: Cminor.state -> CminorSel.state -> Prop :=
         (HF: helper_functions_declared cunit hf)
         (TF: sel_function (prog_defmap cunit) hf f = OK f')
         (TYF: type_function f = OK env)
-        (MC: match_cont cunit hf (known_id f) env k k')
+        (MC: match_cont cunit hf (Cminor.fn_attr f) (known_id f) env k k')
         (EA: Cminor.eval_exprlist ge sp e m al args)
         (LDE: env_lessdef e e')
         (ME: Mem.extends m m'),
@@ -1238,7 +1238,7 @@ Inductive match_states: Cminor.state -> CminorSel.state -> Prop :=
         (HF: helper_functions_declared cunit hf)
         (TF: sel_function (prog_defmap cunit) hf f = OK f')
         (TYF: type_function f = OK env)
-        (MC: match_cont cunit hf (known_id f) env k k')
+        (MC: match_cont cunit hf (Cminor.fn_attr f) (known_id f) env k k')
         (LDV: Val.lessdef v v')
         (LDE: env_lessdef (set_optvar optid v e) e')
         (ME: Mem.extends m m'),
@@ -1247,15 +1247,15 @@ Inductive match_states: Cminor.state -> CminorSel.state -> Prop :=
         (State f' Sskip k' sp e' m').
 
 Remark call_cont_commut:
-  forall cunit hf ki env k k',
-  match_cont cunit hf ki env k k' -> match_call_cont (Cminor.call_cont k) (call_cont k').
+  forall cunit hf attr ki env k k',
+  match_cont cunit hf attr ki env k k' -> match_call_cont (Cminor.call_cont k) (call_cont k').
 Proof.
   induction 1; simpl; auto. inversion H; subst; auto.
 Qed.
 
 Remark match_is_call_cont:
-  forall cunit hf ki env k k',
-  match_cont cunit ki env hf k k' -> Cminor.is_call_cont k ->
+  forall cunit hf attr ki env k k',
+  match_cont cunit attr ki env hf k k' -> Cminor.is_call_cont k ->
   match_call_cont k k' /\ is_call_cont k'.
 Proof.
   destruct 1; intros; try contradiction. split; auto. inv H; auto.
@@ -1316,12 +1316,12 @@ Proof.
 Qed. 
 
 Remark find_label_commut:
-  forall cunit hf ki env lbl s k s' k',
-  match_cont cunit hf ki env k k' ->
-  sel_stmt (prog_defmap cunit) ki env s = OK s' ->
+  forall cunit hf attr ki env lbl s k s' k',
+  match_cont cunit hf attr ki env k k' ->
+  sel_stmt (prog_defmap cunit) attr ki env s = OK s' ->
   match Cminor.find_label lbl s k, find_label lbl s' k' with
   | None, None => True
-  | Some(s1, k1), Some(s1', k1') => sel_stmt (prog_defmap cunit) ki env s1 = OK s1' /\ match_cont cunit hf ki env k1 k1'
+  | Some(s1, k1), Some(s1', k1') => sel_stmt (prog_defmap cunit) attr ki env s1 = OK s1' /\ match_cont cunit hf attr ki env k1 k1'
   | _, _ => False
   end.
 Proof.
@@ -1355,9 +1355,9 @@ Proof.
 - apply IHs. constructor; auto. auto.
 (* switch *)
 - destruct b.
-  destruct (validate_switch Int64.modulus n l (compile_switch Int64.modulus n l)); inv SE.
+  destruct (validate_switch Int64.modulus n l (compile_switch attr Int64.modulus n l)); inv SE.
   simpl; auto.
-  destruct (validate_switch Int.modulus n l (compile_switch Int.modulus n l)); inv SE.
+  destruct (validate_switch Int.modulus n l (compile_switch attr Int.modulus n l)); inv SE.
   simpl; auto.
 (* return *)
 - destruct o; inv SE; simpl; auto.
@@ -1483,13 +1483,13 @@ Proof.
   inv H.
 - (* Sswitch *)
   inv H0; simpl in TS.
-+ set (ct := compile_switch Int.modulus default cases) in *.
++ set (ct := compile_switch _ Int.modulus default cases) in *.
   destruct (validate_switch Int.modulus default cases ct) eqn:VALID; inv TS.
   exploit sel_expr_correct; eauto. intros [v' [A B]]. inv B.
   left; econstructor; split.
   apply plus_one; econstructor. eapply sel_switch_int_correct; eauto.
   econstructor; eauto.
-+ set (ct := compile_switch Int64.modulus default cases) in *.
++ set (ct := compile_switch _ Int64.modulus default cases) in *.
   destruct (validate_switch Int64.modulus default cases ct) eqn:VALID; inv TS.
   exploit sel_expr_correct; eauto. intros [v' [A B]]. inv B.
   left; econstructor; split.
@@ -1511,9 +1511,9 @@ Proof.
 - (* Slabel *)
   left; econstructor; split. apply plus_one; constructor. econstructor; eauto.
 - (* Sgoto *)
-  assert (sel_stmt (prog_defmap cunit) (known_id f) env (Cminor.fn_body f) = OK (fn_body f')).
+  assert (sel_stmt (prog_defmap cunit) (Cminor.fn_attr f) (known_id f) env (Cminor.fn_body f) = OK (fn_body f')).
   { monadInv TF; simpl. congruence. }
-  exploit (find_label_commut cunit hf (known_id f) env lbl (Cminor.fn_body f) (Cminor.call_cont k)).
+  exploit (find_label_commut cunit hf (Cminor.fn_attr f) (known_id f) env lbl (Cminor.fn_body f) (Cminor.call_cont k)).
     apply match_cont_other. eapply call_cont_commut; eauto. eauto.
   rewrite H.
   destruct (find_label lbl (fn_body f') (call_cont k'0))

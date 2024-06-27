@@ -296,6 +296,7 @@ OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
 	scheduling/PrintBTL.ml scheduling/StoreMotionOracle.ml \
 	lib/bitv.mli \
 	backend/CSE3analysisaux.ml backend/Duplicateaux.ml \
+	backend/CFCaux.ml \
 	$(ARCH)/LazyCodeBackend.ml $(ARCH)/OpWeights.ml \
 	$(ARCH)/ExpansionOracle.ml $(ARCH)/IntPromotionOracle.ml \
 	$(ARCH)/PrepassSchedulingOracle.ml

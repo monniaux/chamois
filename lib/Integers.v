@@ -1887,7 +1887,17 @@ Proof.
 - predSpec eq eq_spec x y.
 + elim H; subst y; apply xor_idem. 
 + auto.
-Qed. 
+Qed.
+
+Theorem xor_inj_r : forall x y1 y2,
+    xor x y1 = xor x y2 ->
+    y1 = y2.
+Proof.
+  bit_solve.
+  assert (testbit (xor x y1) i = testbit (xor x y2) i) as EQ by congruence.
+  rewrite ? bits_xor in EQ; auto.
+  destruct (testbit x i), (testbit y1 i), (testbit y2 i); auto.
+Qed.
 
 Theorem and_xor_distrib:
   forall x y z,

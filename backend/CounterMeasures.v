@@ -1214,31 +1214,31 @@ Section total.
   Variable prologue : seqinstr OneExit.
 
   (* Specific transformation functions, provided by the programmer *)
-  Variable transf_nop : node -> seqinstr OneExit.
-  Variable transf_op : operation -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_load : trapping_mode -> memory_chunk -> addressing -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_store : memory_chunk -> addressing -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_call : signature -> reg + qualident -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_tailcall : signature -> reg + qualident -> list reg -> seqinstr NoExit.
-  Variable transf_builtin : external_function -> list (builtin_arg reg) -> builtin_res reg -> node -> seqinstr OneExit.
-  Variable transf_cond : condition -> list reg -> node -> node -> option bool -> seqinstr TwoExits.
-  Variable transf_jumptable : reg -> list node -> seqinstr NExits.
-  Variable transf_return : option reg -> seqinstr NoExit.
+  Variable transf_nop : node -> node -> seqinstr OneExit.
+  Variable transf_op : node -> operation -> list reg -> reg -> node -> seqinstr OneExit.
+  Variable transf_load : node -> trapping_mode -> memory_chunk -> addressing -> list reg -> reg -> node -> seqinstr OneExit.
+  Variable transf_store : node -> memory_chunk -> addressing -> list reg -> reg -> node -> seqinstr OneExit.
+  Variable transf_call : node -> signature -> reg + qualident -> list reg -> reg -> node -> seqinstr OneExit.
+  Variable transf_tailcall : node -> signature -> reg + qualident -> list reg -> seqinstr NoExit.
+  Variable transf_builtin : node -> external_function -> list (builtin_arg reg) -> builtin_res reg -> node -> seqinstr OneExit.
+  Variable transf_cond : node -> condition -> list reg -> node -> node -> option bool -> seqinstr TwoExits.
+  Variable transf_jumptable : node -> reg -> list node -> seqinstr NExits.
+  Variable transf_return : node -> option reg -> seqinstr NoExit.
 
   (** *** Rewrite a single instruction *)
 
-  Definition transf_instr i : (sigT (fun e => (seqinstr e * cont e)%type)) :=
+  Definition transf_instr pc i : (sigT (fun e => (seqinstr e * cont e)%type)) :=
     match i with
-    | Inop pc | Iassert _ _ pc => (existT _ _ (transf_nop pc, COneExit pc))
-    | Iop op rs r pc => (existT _ _ (transf_op op rs r pc, COneExit pc))
-    | Iload trap chk addr rs r pc => (existT _ _ (transf_load trap chk addr rs r pc, COneExit pc))
-    | Istore chk addr rs r pc => (existT _ _ (transf_store chk addr rs r pc, COneExit pc))
-    | Icall sig ros rs r pc => (existT _ _ (transf_call sig ros rs r pc, COneExit pc))
-    | Itailcall sig ros rs => (existT _ _ (transf_tailcall sig ros rs, CNoExit))
-    | Ibuiltin ef rs r pc => (existT _ _ (transf_builtin ef rs r pc, COneExit pc))
-    | Icond c rs pc1 pc2 o => (existT _ _ (transf_cond c rs pc1 pc2 o, CTwoExits pc1 pc2))
-    | Ijumptable r pcs => (existT _ _ (transf_jumptable r pcs, CNExits pcs))
-    | Ireturn r => (existT _ _ (transf_return r, CNoExit))
+    | Inop pc1 | Iassert _ _ pc1 => (existT _ _ (transf_nop pc pc1, COneExit pc1))
+    | Iop op rs r pc1 => (existT _ _ (transf_op pc op rs r pc1, COneExit pc1))
+    | Iload trap chk addr rs r pc1 => (existT _ _ (transf_load pc trap chk addr rs r pc1, COneExit pc1))
+    | Istore chk addr rs r pc1 => (existT _ _ (transf_store pc chk addr rs r pc1, COneExit pc1))
+    | Icall sig ros rs r pc1 => (existT _ _ (transf_call pc sig ros rs r pc1, COneExit pc1))
+    | Itailcall sig ros rs => (existT _ _ (transf_tailcall pc sig ros rs, CNoExit))
+    | Ibuiltin ef rs r pc1 => (existT _ _ (transf_builtin pc ef rs r pc1, COneExit pc1))
+    | Icond c rs pc1 pc2 o => (existT _ _ (transf_cond pc c rs pc1 pc2 o, CTwoExits pc1 pc2))
+    | Ijumptable r pcs => (existT _ _ (transf_jumptable pc r pcs, CNExits pcs))
+    | Ireturn r => (existT _ _ (transf_return pc r, CNoExit))
     end.
 
   (** *** Rewrite the whole code *)
@@ -1277,7 +1277,7 @@ Section total.
   Definition transf_code :=
     ptree_mfold
       (fun pc i =>
-         let '(existT _ _ (seq, cont)) := transf_instr i in
+         let '(existT _ _ (seq, cont)) := transf_instr pc i in
          do cs <- concretize_seq pc seq cont;
          add_seq abort cs).
 
@@ -1296,7 +1296,7 @@ Section total.
     eapply ptree_mfold_rec; auto.
     - intros * EQ. now setoid_rewrite EQ.
     - intros * INCR NONE SOME IND * LT1 LT2 FIND.
-      destruct (transf_instr i) as (?&?&?) eqn:TR1.
+      destruct (transf_instr pc i) as (?&?&?) eqn:TR1.
       destruct (bind _ _) eqn:ADD. repeat monadInv.
       erewrite <- add_seq_preserves with (st:=x2); simpl; eauto.
       2:{ intros * IN.
@@ -1311,31 +1311,8 @@ Section total.
 
   Variable m : spec_mode.
 
-  Hypothesis WFNOP : m = Pred -> forall pc, wf_seq (transf_nop pc).
-  Hypothesis WFOP : m = Pred -> forall op rs r pc, wf_seq (transf_op op rs r pc).
-  Hypothesis WFLOAD : m = Pred -> forall trap chk addr rs r pc, wf_seq (transf_load trap chk addr rs r pc).
-  Hypothesis WFSTORE : m = Pred -> forall chk addr rs r pc, wf_seq (transf_store chk addr rs r pc).
-  Hypothesis WFCALL : m = Pred -> forall sig ros rs r pc, wf_seq (transf_call sig ros rs r pc).
-  Hypothesis WFTAILCALL : m = Pred -> forall sig ros rs, wf_seq (transf_tailcall sig ros rs).
-  Hypothesis WFBUILTIN : m = Pred -> forall ef rs r pc, wf_seq (transf_builtin ef rs r pc).
-  Hypothesis WFCOND : m = Pred -> forall c rs l1 l2 pred, wf_seq (transf_cond c rs l1 l2 pred).
-  Hypothesis WFJUMPTABLE : m = Pred -> forall r pcs, wf_seq (transf_jumptable r pcs).
-  Hypothesis WFRETURN : m = Pred -> forall r, wf_seq (transf_return r).
-
-  Lemma transf_instr_wf_seq : forall i e s c,
-      transf_instr i = existT _ e (s, c) ->
-      m = Pred ->
-      wf_seq s.
-  Proof.
-    intros * TR NNP.
-    destruct i; simpl in *;
-      apply EqdepFacts.eq_sigT_fst in TR as ?; subst;
-      apply Eqdep_dec.inj_pair2_eq_dec in TR; auto using exits_eq_dec; inv TR;
-      eauto.
-  Qed.
-
-  Lemma transf_instr_cont_succ : forall i e s c,
-      transf_instr i = existT _ e (s, c) ->
+  Lemma transf_instr_cont_succ : forall pc i e s c,
+      transf_instr pc i = existT _ e (s, c) ->
       forall pc, is_cont c pc -> In pc (successors_instr i).
   Proof.
     intros * TR * CONT.
@@ -1354,7 +1331,7 @@ Section total.
       (forall pc i,
         code!pc = Some i ->
         forall x seq cont,
-          transf_instr i = existT _ x (seq, cont) ->
+          transf_instr pc i = existT _ x (seq, cont) ->
           exists cseq,
             concretized pc seq cont cseq
             /\ (forall pc' i, in_cseq abort pc' i cseq -> pc' = pc \/ st_nextnode st <= pc')
@@ -1369,7 +1346,7 @@ Section total.
       intros * FIND. rewrite PTree.gempty in FIND. inv FIND.
     - intros * INCR NONE SOME (IND1&IND2). split.
       2:{ intros * FIND.
-          destruct (transf_instr i) as (?&?&?) eqn:TR1.
+          destruct (transf_instr pc i) as (?&?&?) eqn:TR1.
           destruct (bind _ _) eqn:ADD; repeat monadInv.
           eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto.
           - eapply concretize_seq_in_inv in IN as [|]; eauto; try extlia.
@@ -1390,7 +1367,7 @@ Section total.
           -- specialize (LT1 _ _ SOME). extlia.
           -- extlia.
       + (* another one *)
-        destruct (transf_instr i) as (?&?&?) eqn:TR2.
+        destruct (transf_instr pc i) as (?&?&?) eqn:TR2.
         specialize (IND1 _ _ FIND). rewrite TR1 in IND1. edestruct IND1 as (?&CONC1&CLT1&SPEC1); eauto.
         destruct (bind _ _) eqn:ADD; repeat monadInv.
         do 3 (esplit; eauto).
@@ -1431,7 +1408,7 @@ Section total.
       transf_function f = (code, entry) ->
       forall pc i,
         (fn_code f)!pc = Some i ->
-        let '(existT _ _ (seq, cont)) := transf_instr i in
+        let '(existT _ _ (seq, cont)) := transf_instr pc i in
         exists abort,
           spec_seq abort code pc seq cont
           /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort).
@@ -1465,21 +1442,7 @@ Section total.
         destruct IN; extlia.
   Qed.
 
-End total.
-
-(** ** Backward spec *)
-Section total_inv.
-  Variable prologue : seqinstr OneExit.
-  Variable transf_nop : node -> seqinstr OneExit.
-  Variable transf_op : operation -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_load : trapping_mode -> memory_chunk -> addressing -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_store : memory_chunk -> addressing -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_call : signature -> reg + qualident -> list reg -> reg -> node -> seqinstr OneExit.
-  Variable transf_tailcall : signature -> reg + qualident -> list reg -> seqinstr NoExit.
-  Variable transf_builtin : external_function -> list (builtin_arg reg) -> builtin_res reg -> node -> seqinstr OneExit.
-  Variable transf_cond : condition -> list reg -> node -> node -> option bool -> seqinstr TwoExits.
-  Variable transf_jumptable : reg -> list node -> seqinstr NExits.
-  Variable transf_return : option reg -> seqinstr NoExit.
+  (** ** Backward spec *)
 
   Definition spec_seq_inv {e} Pnode abort code pc i pcf (seq : seqinstr e) (k : cont e) :=
     exists cseq,
@@ -1488,23 +1451,30 @@ Section total_inv.
       /\ spec_cseq abort Pnode Pred code cseq.
 
   Hypothesis WF_PROLOGUE : wf_seq prologue.
-  Hypothesis WF_NOP : forall pc, wf_seq (transf_nop pc).
-  Hypothesis WF_OP : forall op rs r pc, wf_seq (transf_op op rs r pc).
-  Hypothesis WF_LOAD : forall trp chk addr rs r pc, wf_seq (transf_load trp chk addr rs r pc).
-  Hypothesis WF_STORE : forall chk addr rs r pc, wf_seq (transf_store chk addr rs r pc).
-  Hypothesis WF_CALL : forall sig ros rs r pc, wf_seq (transf_call sig ros rs r pc).
-  Hypothesis WF_TAILCALL : forall sig ros rs, wf_seq (transf_tailcall sig ros rs).
-  Hypothesis WF_BUILTIN : forall ef rs r pc, wf_seq (transf_builtin ef rs r pc).
-  Hypothesis WF_COND : forall c rs pc1 pc2 pred, wf_seq (transf_cond c rs pc1 pc2 pred).
-  Hypothesis WF_JUMPTABLE : forall r pcs, wf_seq (transf_jumptable r pcs).
-  Hypothesis WF_RETURN : forall r, wf_seq (transf_return r).
+  Hypothesis WF_NOP : forall pc pc1, wf_seq (transf_nop pc pc1).
+  Hypothesis WF_OP : forall pc op rs r pc1, wf_seq (transf_op pc op rs r pc1).
+  Hypothesis WF_LOAD : forall pc trp chk addr rs r pc1, wf_seq (transf_load pc trp chk addr rs r pc1).
+  Hypothesis WF_STORE : forall pc chk addr rs r pc1, wf_seq (transf_store pc chk addr rs r pc1).
+  Hypothesis WF_CALL : forall pc sig ros rs r pc1, wf_seq (transf_call pc sig ros rs r pc1).
+  Hypothesis WF_TAILCALL : forall pc sig ros rs, wf_seq (transf_tailcall pc sig ros rs).
+  Hypothesis WF_BUILTIN : forall pc ef rs r pc1, wf_seq (transf_builtin pc ef rs r pc1).
+  Hypothesis WF_COND : forall pc c rs pc1 pc2 pred, wf_seq (transf_cond pc c rs pc1 pc2 pred).
+  Hypothesis WF_JUMPTABLE : forall pc r pcs, wf_seq (transf_jumptable pc r pcs).
+  Hypothesis WF_RETURN : forall pc r, wf_seq (transf_return pc r).
+
+  Lemma transf_instr_wf_seq : forall pc i e s c,
+      transf_instr pc i = existT _ e (s, c) ->
+      wf_seq s.
+  Proof.
+    intros * TR.
+    destruct i; simpl in *;
+      apply EqdepFacts.eq_sigT_fst in TR as ?; subst;
+      apply Eqdep_dec.inj_pair2_eq_dec in TR; auto using exits_eq_dec; inv TR;
+      eauto.
+  Qed.
 
   Fact transf_code_successors_ge : forall abort f env tt st st' sincr,
-      transf_code
-        transf_nop transf_op transf_load transf_store
-        transf_call transf_tailcall transf_builtin
-        transf_cond transf_jumptable transf_return
-        abort (fn_code f) st = R tt st' sincr ->
+      transf_code abort (fn_code f) st = R tt st' sincr ->
       wt_function f env ->
       max_pc_function f < st_nextnode st ->
       abort < st_nextnode st ->
@@ -1515,7 +1485,7 @@ Section total_inv.
     replace st' with (proj_st (R tt st' sincr0)) by auto. rewrite <-TR.
     eapply ptree_mfold_rec; auto.
     - intros * INCR NONE SOME * IND * FIND * SUCC.
-      destruct (transf_instr _ _ _ _ _ _ _ _ _ _ i) as (?&?&?) eqn:TR1.
+      destruct transf_instr as (?&?&?) eqn:TR1.
       destruct (bind _ _) eqn:ADD; repeat monadInv.
       eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto.
       + eapply concretize_seq_successors_inv in IN as [(?&?)|[|]]; eauto; try extlia.
@@ -1528,11 +1498,7 @@ Section total_inv.
   Qed.
 
   Lemma transf_code_inv : forall abort f env tt st st' sincr,
-      transf_code
-        transf_nop transf_op transf_load transf_store
-        transf_call transf_tailcall transf_builtin
-        transf_cond transf_jumptable transf_return
-        abort (fn_code f) st = R tt st' sincr ->
+      transf_code abort (fn_code f) st = R tt st' sincr ->
       wt_function f env ->
       (max_pc_function f < st_nextnode st) ->
       (forall pc i, (fn_code f)!pc = Some i -> pc < st_nextnode st) ->
@@ -1543,11 +1509,7 @@ Section total_inv.
           (st_code st')!pc = Some i ->
           (exists pcf i' e (s: seqinstr e) k cseq,
               (fn_code f)!pcf = Some i'
-              /\ transf_instr
-                  transf_nop transf_op transf_load transf_store
-                  transf_call transf_tailcall transf_builtin
-                  transf_cond transf_jumptable transf_return
-                  i' = existT _ e (s, k)
+              /\ transf_instr pcf i' = existT _ e (s, k)
               /\ pcf <= max_pc_function f
               /\ concretized pcf s k cseq
               (* /\ (forall pc', is_cont k pc' -> pc' <= st_nextnode st) *)
@@ -1564,7 +1526,7 @@ Section total_inv.
     - intros * EQ. setoid_rewrite EQ.
       intros * (IND1&IND2&IND3); eauto.
     - intros * INCR NONE SOME * (IND1&IND2&IND3).
-      destruct (transf_instr _ _ _ _ _ _ _ _ _ _ i) as (?&?&?) eqn:TR1.
+      destruct transf_instr as (?&?&?) eqn:TR1.
       destruct (bind _ _) eqn:ADD; repeat monadInv.
       split; [|split].
       2:{ intros * FIND.
@@ -1636,11 +1598,7 @@ Section total_inv.
   Qed.
 
   Lemma transf_function_inv env : forall f code entry,
-      transf_function prologue
-        transf_nop transf_op transf_load transf_store
-        transf_call transf_tailcall transf_builtin
-        transf_cond transf_jumptable transf_return
-        f = (code, entry) ->
+      transf_function f = (code, entry) ->
       wt_function f env ->
       forall pc i,
         code!pc = Some i ->
@@ -1648,16 +1606,16 @@ Section total_inv.
           code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)
           /\ let spec_seq_inv {e} := @spec_seq_inv e (fun pc => pc <> entry) abort code in
             spec_seq_inv pc i entry prologue (COneExit (fn_entrypoint f))
-            \/ (exists pcf pcl, ((fn_code f)!pcf = Some (Inop pcl) \/ exists cond args, (fn_code f)!pcf = Some (Iassert cond args pcl)) /\ spec_seq_inv pc i pcf (transf_nop pcl) (COneExit pcl))
-            \/ (exists op rs r pcf pcl, (fn_code f)!pcf = Some (Iop op rs r pcl) /\ spec_seq_inv pc i pcf (transf_op op rs r pcl) (COneExit pcl))
-            \/ (exists trp chk addr rs r pcf pcl, (fn_code f)!pcf = Some (Iload trp chk addr rs r pcl) /\ spec_seq_inv pc i pcf (transf_load trp chk addr rs r pcl) (COneExit pcl))
-            \/ (exists chk addr rs r pcf pcl, (fn_code f)!pcf = Some (Istore chk addr rs r pcl) /\ spec_seq_inv pc i pcf (transf_store chk addr rs r pcl) (COneExit pcl))
-            \/ (exists sig ros rs r pcf pcl, (fn_code f)!pcf = Some (Icall sig ros rs r pcl) /\ spec_seq_inv pc i pcf (transf_call sig ros rs r pcl) (COneExit pcl))
-            \/ (exists sig ros rs pcf, (fn_code f)!pcf = Some (Itailcall sig ros rs) /\ spec_seq_inv pc i pcf (transf_tailcall sig ros rs) CNoExit)
-            \/ (exists ef rs r pcf pcl, (fn_code f)!pcf = Some (Ibuiltin ef rs r pcl) /\ spec_seq_inv pc i pcf (transf_builtin ef rs r pcl) (COneExit pcl))
-            \/ (exists c rs pc1 pc2 pred pcf, (fn_code f)!pcf = Some (Icond c rs pc1 pc2 pred) /\ spec_seq_inv pc i pcf (transf_cond c rs pc1 pc2 pred) (CTwoExits pc1 pc2))
-            \/ (exists r pcs pcf, (fn_code f)!pcf = Some (Ijumptable r pcs) /\ spec_seq_inv pc i pcf (transf_jumptable r pcs) (CNExits pcs))
-            \/ (exists r pcf, (fn_code f)!pcf = Some (Ireturn r) /\ spec_seq_inv pc i pcf (transf_return r) CNoExit)
+            \/ (exists pcf pcl, ((fn_code f)!pcf = Some (Inop pcl) \/ exists cond args, (fn_code f)!pcf = Some (Iassert cond args pcl)) /\ spec_seq_inv pc i pcf (transf_nop pcf pcl) (COneExit pcl))
+            \/ (exists op rs r pcf pcl, (fn_code f)!pcf = Some (Iop op rs r pcl) /\ spec_seq_inv pc i pcf (transf_op pcf op rs r pcl) (COneExit pcl))
+            \/ (exists trp chk addr rs r pcf pcl, (fn_code f)!pcf = Some (Iload trp chk addr rs r pcl) /\ spec_seq_inv pc i pcf (transf_load pcf trp chk addr rs r pcl) (COneExit pcl))
+            \/ (exists chk addr rs r pcf pcl, (fn_code f)!pcf = Some (Istore chk addr rs r pcl) /\ spec_seq_inv pc i pcf (transf_store pcf chk addr rs r pcl) (COneExit pcl))
+            \/ (exists sig ros rs r pcf pcl, (fn_code f)!pcf = Some (Icall sig ros rs r pcl) /\ spec_seq_inv pc i pcf (transf_call pcf sig ros rs r pcl) (COneExit pcl))
+            \/ (exists sig ros rs pcf, (fn_code f)!pcf = Some (Itailcall sig ros rs) /\ spec_seq_inv pc i pcf (transf_tailcall pcf sig ros rs) CNoExit)
+            \/ (exists ef rs r pcf pcl, (fn_code f)!pcf = Some (Ibuiltin ef rs r pcl) /\ spec_seq_inv pc i pcf (transf_builtin pcf ef rs r pcl) (COneExit pcl))
+            \/ (exists c rs pc1 pc2 pred pcf, (fn_code f)!pcf = Some (Icond c rs pc1 pc2 pred) /\ spec_seq_inv pc i pcf (transf_cond pcf c rs pc1 pc2 pred) (CTwoExits pc1 pc2))
+            \/ (exists r pcs pcf, (fn_code f)!pcf = Some (Ijumptable r pcs) /\ spec_seq_inv pc i pcf (transf_jumptable pcf r pcs) (CNExits pcs))
+            \/ (exists r pcf, (fn_code f)!pcf = Some (Ireturn r) /\ spec_seq_inv pc i pcf (transf_return pcf r) CNoExit)
             \/ (i = Ibuiltin EF_cm_catch [] BR_none abort).
   Proof.
     intros * TR WT. unfold transf_function, add_prologue, add_abort_blk in TR.
@@ -1720,22 +1678,22 @@ Section total_inv.
         destruct SUCC as [|[]]; extlia.
       + simpl. extlia.
   Qed.
-End total_inv.
+End total.
 
 Global Hint Unfold spec_seq in_seq spec_seq_inv : rtlcm.
 
 (** ** Default total transfer functions *)
 
-Definition transf_nop_default (_ : node) := Seinstr Inop.
-Definition transf_op_default op rs r (_ : node) := Seinstr (Iop op rs r).
-Definition transf_load_default trp chk addr rs r (_ : node) := Seinstr (Iload trp chk addr rs r).
-Definition transf_store_default chk addr rs r (_ : node) := Seinstr (Istore chk addr rs r).
-Definition transf_call_default sig ros rs r (_ : node) := Seinstr (Icall sig ros rs r).
-Definition transf_tailcall_default sig ros rs := Sereturn (Itailcall sig ros rs).
-Definition transf_builtin_default ef rs r (_ : node) := Seinstr (Ibuiltin ef rs r).
-Definition transf_cond_default c rs (_ _ : node) pred := Second c rs (Seinstr Inop) (Seinstr Inop) pred.
-Definition transf_jumptable_default r (_ : list node) := Sejumptable r.
-Definition transf_return_default r := Sereturn (Ireturn r).
+Definition transf_nop_default (_ : node) (_ : node) := Seinstr Inop.
+Definition transf_op_default (_ : node) op rs r (_ : node) := Seinstr (Iop op rs r).
+Definition transf_load_default (_ : node) trp chk addr rs r (_ : node) := Seinstr (Iload trp chk addr rs r).
+Definition transf_store_default (_ : node) chk addr rs r (_ : node) := Seinstr (Istore chk addr rs r).
+Definition transf_call_default (_ : node) sig ros rs r (_ : node) := Seinstr (Icall sig ros rs r).
+Definition transf_tailcall_default (_ : node) sig ros rs := Sereturn (Itailcall sig ros rs).
+Definition transf_builtin_default (_ : node) ef rs r (_ : node) := Seinstr (Ibuiltin ef rs r).
+Definition transf_cond_default (_ : node) c rs (_ _ : node) pred := Second c rs (Seinstr Inop) (Seinstr Inop) pred.
+Definition transf_jumptable_default (_ : node) r (_ : list node) := Sejumptable r.
+Definition transf_return_default (_ : node) r := Sereturn (Ireturn r).
 
 Global Hint Unfold
   transf_nop_default transf_op_default transf_load_default transf_store_default
@@ -1968,8 +1926,11 @@ Ltac inv_seq :=
     | H: exists (pc : node), _ |- _ => destruct H as (?pc&?)
     | H: exists _, _ |- _ => destruct H as (?&?)
     | H: _ /\ _ |- _ => destruct H
+    | H: (_, _) = (_, _) |- _ => inv H
     | H: existT _ ?e _ = existT _ ?e _ |- _ =>
         apply Eqdep.EqdepTheory.inj_pair2 in H; subst; simpl in *
+    | H: existT _ _ _ = existT _ _ _ |- _ =>
+        apply EqdepFacts.eq_sigT_fst in H as ?; subst
     | H: concretized _ _ _ _ |- _ => inv H; [idtac]
     | _ => autounfold with rtlcm in *
     end.

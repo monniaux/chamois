@@ -340,7 +340,7 @@ Definition sel_builtin (optid: option ident) (ef: external_function)
 
 (** Conversion of Cminor [switch] statements to decision trees. *)
 
-Parameter compile_switch: Z -> nat -> table -> comptree.
+Parameter compile_switch: function_attributes -> Z -> nat -> table -> comptree.
 
 Section SEL_SWITCH.
 
@@ -465,6 +465,8 @@ Definition extract_expect (e : Cminor.expr) : option bool :=
 
 (** Conversion from Cminor statements to Cminorsel statements. *)
 
+Variable attr: function_attributes.
+
 Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) : res stmt :=
   match s with
   | Cminor.Sskip => OK Sskip
@@ -501,12 +503,12 @@ Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) : res stmt :
       do body' <- sel_stmt ki env body; OK (Sblock body')
   | Cminor.Sexit n => OK (Sexit n)
   | Cminor.Sswitch false e cases dfl =>
-      let t := compile_switch Int.modulus dfl cases in
+      let t := compile_switch attr Int.modulus dfl cases in
       if validate_switch Int.modulus dfl cases t
       then OK (Sswitch (XElet (sel_expr e) (sel_switch_int O t)))
       else Error (msg "Selection: bad switch (int)")
   | Cminor.Sswitch true e cases dfl =>
-      let t := compile_switch Int64.modulus dfl cases in
+      let t := compile_switch attr Int64.modulus dfl cases in
       if validate_switch Int64.modulus dfl cases t
       then OK (Sswitch (XElet (sel_expr e) (sel_switch_long O t)))
       else Error (msg "Selection: bad switch (long)")
@@ -529,7 +531,7 @@ Definition known_id (f: Cminor.function) : known_idents :=
 Definition sel_function (dm: QITree.t globdef) (hf: helper_functions) (f: Cminor.function) : res function :=
   let ki := known_id f in
   do env <- Cminortyping.type_function f;
-  do body' <- sel_stmt dm ki env f.(Cminor.fn_body);
+  do body' <- sel_stmt dm (Cminor.fn_attr f) ki env f.(Cminor.fn_body);
   OK (mkfunction
         f.(Cminor.fn_sig)
         f.(Cminor.fn_params)

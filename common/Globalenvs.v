@@ -2073,6 +2073,24 @@ Proof.
   intros (cu & tf & P & Q & R); exists tf; auto.
 Qed.
 
+Theorem find_funct_ptr_transf_partial_inv:
+  forall b tf,
+  find_funct_ptr (globalenv tp) b = Some tf ->
+  exists f, find_funct_ptr (globalenv p) b = Some f /\ transf f = OK tf.
+Proof.
+  intros. exploit (find_funct_ptr_match_inv progmatch); eauto.
+  intros (cu & f & P & Q & R). eauto.
+Qed.
+
+Theorem find_funct_transf_partial_inv:
+  forall v tf,
+  find_funct (globalenv tp) v = Some tf ->
+  exists f, find_funct (globalenv p) v = Some f /\ transf f = OK tf.
+Proof.
+  intros. exploit (find_funct_match_inv progmatch); eauto.
+  intros (cu & f & P & Q & R). eauto.
+Qed.
+
 Theorem find_symbol_transf_partial:
   forall (s : qualident),
   find_symbol (globalenv tp) s = find_symbol (globalenv p) s.

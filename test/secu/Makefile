@@ -5,7 +5,7 @@ CCOMPFLAGS=$(CCOMPOPTS) -O0 -stdlib ../../runtime -dasm
 
 all: \
 	test1.load.exe test2.load.exe \
-	test1.cfc.exe test2.cfc.exe \
+	test1.cfc.exe test2.cfc.exe verify_pin.exe \
 	test1.ipcfc.exe test2.ipcfc.exe
 
 %.load.exe: %.load.c
@@ -18,6 +18,6 @@ all: \
 	$(CCOMP) $(CCOMPFLAGS) -o $@ $^
 
 clean:
-	rm -rf *.o *.s *.exe
+	rm -rf *.rtl.* *.o *.s *.exe
 
 .PHONY: clean all
