@@ -534,7 +534,8 @@ Proof.
         + plus_step 6; try apply plus_one.
           * (* Assertion *)
             eapply exec_Iassert; eauto.
-            simpl. rewrite GSR. simpl. now rewrite Int.eq_true.
+            -- repeat (econstructor; eauto).
+            -- simpl. rewrite GSR. simpl. now rewrite Int.eq_true.
           * (* Duplicated condition *)
             eapply exec_Icond; eauto.
             rewrite EQARGS; eauto.
@@ -626,7 +627,12 @@ Proof.
       destruct or; simpl; [|constructor; auto].
       replace (rs' # r) with (rs # r); [constructor; auto|].
       repeat imply.
-    + one_step exec_Iassert; repeat imply.
+    + eapply eval_assert_args_preserved, eval_assert_args_lessdef with (rs2:=rs') in H8 as (?&?&?);
+        eauto using symbols_preserved, Mem.extends_refl.
+      2:{ intros. replace (rs # x) with (rs' # x); eauto using Val.lessdef_refl.
+          eapply REGS, max_reg_function_use; eauto. }
+      one_step exec_Iassert; eauto.
+      eapply eval_condition_lessdef; eauto using Mem.extends_refl.
 
   - (* Callstate *)
     inv STEP; monadInv.

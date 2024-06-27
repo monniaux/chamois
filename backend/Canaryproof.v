@@ -1063,10 +1063,10 @@ Proof.
         eapply REGS, max_reg_function_use; eauto. simpl; auto.
 
   (* Iassert *)
-  - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
-    { apply match_regs_args with (f := f). assumption.
-      intros r IN. eapply max_reg_function_use; eauto. }
-    transf f; one_step TR. 1,3:econstructor; eauto.
+  - eapply eval_assert_args_preserved with (ge2:=tge),
+        eval_assert_args_lessdef with (rs2:=rs') in H0 as (?&?&?); eauto using symbols_preserved.
+    2:{ intros. eapply REGS. eapply max_reg_function_use; eauto. }
+    transf f; one_step TR; eauto. 1,3:econstructor; eauto.
     eapply eval_condition_lessdef; eauto.
 
   (* internal call *)

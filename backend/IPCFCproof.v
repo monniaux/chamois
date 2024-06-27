@@ -1727,6 +1727,46 @@ Proof.
   exists (v1' :: vl'); split; constructor; auto.
 Qed.
 
+Lemma eval_assert_arg_inject:
+  forall f rs sp m j rs' sp' m' a v,
+    eval_assert_arg ge (Vptr sp Ptrofs.zero) rs m a v ->
+    (forall r, In r (params_of_assert_arg a) -> (r <= max_reg_function f)%positive) ->
+    j sp = Some(sp', 0) ->
+    meminj_preserves_globals j ->
+    match_regs f j rs rs' ->
+    Mem.inject j m m' ->
+    exists v',
+      eval_assert_arg tge (Vptr sp' Ptrofs.zero) rs' m' a v'
+      /\ Val.inject j v v'.
+Proof.
+  induction 1; intros ARGS SP GL RS MI; simpl in *.
+  - do 2 esplit; eauto. econstructor.
+  - eapply eval_addressing_inj in EVAL as (?&EVAL'&INJ);
+      eauto using symbol_address_inject, match_regs_inject_list.
+    exploit Mem.loadv_inject; eauto. intros (?&LOAD'&INJ').
+    do 2 esplit; [econstructor; eauto|]; auto.
+Qed.
+
+Lemma eval_assert_args_inject:
+  forall f rs sp m j rs' sp' m' al vl,
+    eval_assert_args ge (Vptr sp Ptrofs.zero) rs m al vl ->
+    (forall r, In r (params_of_assert_args al) -> (r <= max_reg_function f)%positive) ->
+    j sp = Some(sp', 0) ->
+    meminj_preserves_globals j ->
+    match_regs f j rs rs' ->
+    Mem.inject j m m' ->
+    exists vl',
+      eval_assert_args tge (Vptr sp' Ptrofs.zero) rs' m' al vl'
+      /\ Val.inject_list j vl vl'.
+Proof.
+  induction 1; intros.
+  - exists (@nil val); split; constructor.
+  - simpl in H5.
+  exploit eval_assert_arg_inject; eauto using in_or_app. intros (v1' & A & B).
+  destruct IHlist_forall2 as (vl' & C & D); eauto using in_or_app.
+  exists (v1' :: vl'); split; constructor; auto.
+Qed.
+
 Lemma protected_entry_step_simulation :
   forall id id' f f' stk args rs' stk' m m1 arg1 arg2 args' m' inj bgsr vgsr,
     harden_name id = Errors.OK id' ->
@@ -2073,10 +2113,10 @@ Proof.
 
     + (* assert *)
       do 2 esplit; [eapply plus_one|].
-      * eapply exec_Iassert; eauto.
+      * eapply eval_assert_args_inject in H8 as (?&?&?); eauto.
+        2:{ intros. eapply max_reg_function_use; eauto. }
+        eapply exec_Iassert; eauto.
         eapply eval_condition_inject; eauto.
-        eapply match_regs_inject_list; eauto.
-        intros. eapply max_reg_function_use; eauto.
       * econstructor; eauto with ipcfc.
 
   - (* Regular state in protected function *)

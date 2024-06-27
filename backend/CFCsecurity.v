@@ -227,11 +227,14 @@ Proof.
 
   Ltac inv_gsr :=
     simpl in *;
-    match goal with
-    | H: Val.cmp_bool Ceq ?rs # (gsr ?f) _ = Some true |- _ =>
-        simpl in H; destruct (rs # (gsr f)) eqn:GSR; inversion H as [EQ];
-        apply Int.same_if_eq in EQ; subst; auto
-    end.
+    repeat
+      match goal with
+      | H: eval_assert_args _ _ _ _ [_] _ |- _ =>
+          inversion H as [|???? ?EVAL ?NIL]; subst; clear H; inv NIL; inv EVAL
+      | H: Val.cmp_bool Ceq ?rs # (gsr ?f) _ = Some true |- _ =>
+          simpl in H; destruct (rs # (gsr f)) eqn:GSR; inversion H as [EQ];
+          apply Int.same_if_eq in EQ; subst; auto
+      end.
 
   inv_transf_function; inv_equalities.
   - (* the first test was attacked *)
