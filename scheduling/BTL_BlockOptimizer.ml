@@ -40,7 +40,7 @@ let simple_schedule n btl typing va =
   let live_regs_entry = ibf.binfo.input_regs in
   let live_regs_exit = ibf.binfo.s_output_regs in
   let refcount = reference_counting seqa olast live_regs_exit typing in
-  (* debug_flag := true; *)
+  debug_flag := true;
   debug "btl:\n";
   print_btl_block stderr (get_some @@ (PTree.get n btl)) n;
   debug "seqa:\n";
@@ -49,7 +49,7 @@ let simple_schedule n btl typing va =
     debug "livein:";
     List.iter (fun r -> debug " %d" (p2i r)) (Registers.Regset.elements l);
     debug "\n") seqa;
-  (* debug_flag := false; *)
+  debug_flag := false;
   match
     schedule_sequence seqa olast live_regs_entry typing va refcount Default with
   | Some (positions, Some renaming) ->
