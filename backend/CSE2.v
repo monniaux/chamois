@@ -301,7 +301,8 @@ Definition apply_instr instr (rel : RELATION.t) : RB.t :=
   match instr with
   | Inop _
   | Icond _ _ _ _ _
-  | Ijumptable _ _ => Some rel
+  | Ijumptable _ _
+  | Iassert _ _ _ => Some rel
   | Istore chunk addr args _ _ => Some (kill_store chunk addr args rel)
   | Iop op args dst _ => Some (gen_oper op dst args rel)
   | Iload trap chunk addr args dst _ => Some (load chunk addr dst args rel)

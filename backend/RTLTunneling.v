@@ -52,7 +52,8 @@ Definition check_instr (td: UF) (pc: node) (i: instruction): res unit :=
   | Some (tpc, dpc) =>
       let dpc := Z.abs dpc in
       match i with
-      | Inop s =>
+      | Inop s
+      | Iassert _ _ s =>
           let (ts,ds) := get td s in
           if peq tpc ts then
             if zlt ds dpc then OK tt
@@ -83,7 +84,7 @@ Definition check_code (td: UF) (c: code): res unit :=
 
 Definition tunnel_instr (t: node -> node) (i: instruction) : instruction :=
   match i with
-  | Inop s => Inop (t s)
+  | Inop s | Iassert _ _ s => Inop (t s)
   | Iop op args res s => Iop op args res (t s)
   | Iload trap chunk addr args dst s => Iload trap chunk addr args dst (t s)
   | Istore chunk addr args src s => Istore chunk addr args src (t s)

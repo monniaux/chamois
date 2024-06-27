@@ -528,6 +528,8 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
           before
       | Ireturn optarg =>
           before
+      | Iassert _ _ _ =>
+          before
       end
   end.
 
@@ -583,6 +585,7 @@ Definition transf_instr (n: numbering) (instr: instruction) :=
           let (cond', args') := reduce _ combine_cond n1 cond args vl in
           Icond cond' args' s1 s2 i
       end
+  | Iassert _ _ s => Inop s
   | _ =>
       instr
   end.

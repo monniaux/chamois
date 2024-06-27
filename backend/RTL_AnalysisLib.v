@@ -46,6 +46,8 @@ Definition transfer_instr (pi : prog_info) (i : instruction) (aa : astate) : lis
       mapi (fun i exit => (exit, transfer_jumpi pi arg (Int.repr i) aa)) tbl
   | Ireturn arg =>
       nil
+  | Iassert cond args s =>
+      (s, Astate aa)::nil
   end.
 
 Definition forget rl (xx : VA.t) : VA.t :=
@@ -304,6 +306,10 @@ Proof.
   - (* exec_Ireturn *)
     ecase sound_return as (gh' & ? & ?); eauto.
     exists gh'; econstructor; eauto using sound_stack_succ.
+  - (* exec_Iassert *)
+    exists gh.
+    eapply sound_succ_state; eauto.
+    simpl; auto.
   - (* exec_function_internal *)
     ecase function_init as (? & gh' & ? & ? & ?); eauto.
     ecase analyze_entrypoint as (aa' & ? & ?); eauto.

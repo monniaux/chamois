@@ -49,7 +49,10 @@ Inductive match_inst (dupmap: PTree.t node): instruction -> instruction -> Prop 
   | match_inst_jumptable: forall ln ln' r,
       list_forall2 (fun n n' => (dupmap!n' = (Some n))) ln ln' ->
       match_inst dupmap (Ijumptable r ln) (Ijumptable r ln')
-  | match_inst_return: forall or, match_inst dupmap (Ireturn or) (Ireturn or).
+  | match_inst_return: forall or, match_inst dupmap (Ireturn or) (Ireturn or)
+  | match_inst_assert: forall ifso ifso' c lr,
+      dupmap!ifso' = (Some ifso) ->
+      match_inst dupmap (Iassert c lr ifso) (Iassert c lr ifso').
 
 Record match_function dupmap f f': Prop := {
   dupmap_correct: forall n n', dupmap!n' = Some n ->
@@ -212,6 +215,12 @@ Proof.
   - destruct i'; try (inversion H; fail).
     destruct (option_eq _ _ _); try discriminate. subst. clear H.
     constructor.
+(* Iassert *)
+  - destruct i'; try (inversion H; fail).
+    destruct (list_eq_dec _ _ _); try discriminate. subst.
+    destruct (eq_condition _ _); try discriminate. subst.
+    eapply verify_is_copy_correct in H.
+    constructor; auto.
 Qed.
 
 
@@ -505,6 +514,13 @@ Proof.
     pose symbols_preserved as SYMPRES.
     eexists. split.
     + eapply exec_Ireturn; eauto. erewrite <- preserv_fnstacksize; eauto.
+    + econstructor; eauto.
+(* Iassert *)
+  - eapply dupmap_correct in DUPLIC; eauto.
+    destruct DUPLIC as (i' & H2 & H3). inv H3.
+    pose symbols_preserved as SYMPRES.
+    eexists. split.
+    + eapply exec_Iassert; eauto using eval_assert_args_preserved, symbols_preserved.
     + econstructor; eauto.
 (* exec_function_internal *)
   - inversion TRANSF as [dupmap f0 f0' MATCHF|]; subst. eexists. split.

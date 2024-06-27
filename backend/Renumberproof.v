@@ -227,6 +227,9 @@ Proof.
   - econstructor; split.
     eapply exec_Ireturn; eauto.
     constructor; auto.
+(* assert *)
+  - econstructor; split. eapply exec_Inop; eauto.
+    constructor; auto. eapply reach_succ; eauto. simpl; auto.
 (* internal function *)
   - simpl. econstructor; split.
     eapply exec_function_internal; eauto.

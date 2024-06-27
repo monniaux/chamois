@@ -36,6 +36,10 @@ Require Import Op Registers.
 
 Definition node := positive.
 
+Inductive assert_arg: Type :=
+  | AA_reg (r: reg)
+  | AA_load (chk: memory_chunk) (addr: addressing) (args: list reg).
+
 Inductive instruction: Type :=
   | Inop: node -> instruction
       (** No operation -- just branch to the successor. *)
@@ -77,10 +81,15 @@ Inductive instruction: Type :=
       (** [Ijumptable arg tbl] transitions to the node that is the [n]-th
           element of the list [tbl], where [n] is the unsigned integer
           value of register [arg]. *)
-  | Ireturn: option reg -> instruction.
+  | Ireturn: option reg -> instruction
       (** [Ireturn] terminates the execution of the current function
           (it has no successor).  It returns the value of the given
           register, or [Vundef] if none is given. *)
+  | Iassert: condition -> list assert_arg -> node -> instruction.
+      (** [Iassert cond args succ] is a ghost instruction that ensures
+          that condition [cond] evaluates to true on [args], and branches to [succ].
+          It is used to propagate information from forward correctness proof
+          to backward robustness proofs *)
 
 Definition eq_ros : forall ros1 ros2 : reg+qualident,
     { ros1 = ros2 } + { ros1 <> ros2 }.
@@ -106,6 +115,14 @@ Proof.
   generalize Floats.float32_eq.
   generalize chunk_eq.
   generalize QualIdent.eq.
+  induction ba1; repeat decide equality.
+Defined.
+
+Definition eq_assert_arg : forall ba1 ba2 : assert_arg,
+    { ba1 = ba2 } + { ba1 <> ba2 }.
+Proof.
+  generalize peq.
+  generalize eq_addressing.
   induction ba1; repeat decide equality.
 Defined.
 
@@ -135,12 +152,13 @@ Proof.
   generalize (list_eq_dec peq).
   generalize eq_builtin_res.
   generalize (list_eq_dec eq_builtin_arg).
+  generalize (list_eq_dec eq_assert_arg).
   generalize external_function_eq.
   generalize (option_eq_dec bool_eq_dec).
   generalize (option_eq_dec peq).
   decide equality.
 Qed.
-  
+
 Definition code: Type := PTree.t instruction.
 
 Definition eq_code: forall (c1 c2 : code) , {c1 = c2} + {c1 <> c2}.
@@ -161,7 +179,7 @@ Proof.
     intro. destruct (c1 ! x). 2: (trivial; fail).
     destruct (eq_instruction i i); cbn; congruence.
 Defined.
- 
+
 Record function: Type := mkfunction {
   fn_sig: signature;
   fn_params: list reg;
@@ -288,6 +306,17 @@ Inductive has_loaded {F V: Type} (genv: Genv.t F V) sp rs m chunk addr args v: t
   .
 Local Hint Constructors has_loaded: core.
 
+Inductive eval_assert_arg {F V: Type} (ge: Genv.t F V) (sp: val) (rs: regset) (m: mem) : assert_arg -> val -> Prop :=
+| eval_AA_reg: forall r,
+    eval_assert_arg ge sp rs m (AA_reg r) (rs # r)
+| eval_AA_load: forall chk addr args a v
+    (EVAL: eval_addressing ge sp addr rs##args = Some a)
+    (LOAD: Mem.loadv chk m a = Some v),
+    eval_assert_arg ge sp rs m (AA_load chk addr args) v.
+
+Definition eval_assert_args {F V: Type} (ge: Genv.t F V) sp rs m al vl :=
+  list_forall2 (eval_assert_arg ge sp rs m) al vl.
+
 Section RELSEM.
 
 Variable ge: genv.
@@ -375,6 +404,13 @@ Inductive step: state -> trace -> state -> Prop :=
       Mem.free m stk 0 f.(fn_stacksize) = Some m' ->
       step (State s f (Vptr stk Ptrofs.zero) pc rs m)
         E0 (Returnstate s (regmap_optget or Vundef rs) m')
+| exec_Iassert:
+  forall s f sp pc rs m cond args pc' vargs,
+    (fn_code f)!pc = Some(Iassert cond args pc') ->
+    eval_assert_args ge sp rs m args vargs ->
+    eval_condition cond vargs m = Some true ->
+    step (State s f sp pc rs m)
+      E0 (State s f sp pc' rs m)
   | exec_function_internal:
       forall s f args m m' stk,
       Mem.alloc m 0 f.(fn_stacksize) = (m', stk) ->
@@ -500,12 +536,22 @@ Definition successors_instr (i: instruction) : list node :=
   | Icond cond args ifso ifnot _ => ifso :: ifnot :: nil
   | Ijumptable arg tbl => tbl
   | Ireturn optarg => nil
+  | Iassert _ _ s => s :: nil
   end.
 
 Definition successors_map (f: function) : PTree.t (list node) :=
   PTree.map1 successors_instr f.(fn_code).
 
 (** The registers used by an instruction *)
+
+Fixpoint params_of_assert_arg (a: assert_arg) : list reg :=
+  match a with
+  | AA_reg x => x :: nil
+  | AA_load _ _ args => args
+  end.
+
+Definition params_of_assert_args (al: list assert_arg) : list reg :=
+  List.flat_map params_of_assert_arg al.
 
 Definition instr_uses (i: instruction) : list reg :=
   match i with
@@ -522,6 +568,7 @@ Definition instr_uses (i: instruction) : list reg :=
   | Ijumptable arg tbl => arg :: nil
   | Ireturn None => nil
   | Ireturn (Some arg) => arg :: nil
+  | Iassert _ args _ => params_of_assert_args args
   end.
 
 (** The register defined by an instruction, if any *)
@@ -539,6 +586,7 @@ Definition instr_defs (i: instruction) : option reg :=
   | Icond cond args ifso ifnot _ => None
   | Ijumptable arg tbl => None
   | Ireturn optarg => None
+  | Iassert _ _ _ => None
   end.
 
 (** Maximum PC (node number) in the CFG of a function.  All nodes of
@@ -583,6 +631,7 @@ Definition max_reg_instr (m: positive) (pc: node) (i: instruction) :=
   | Ijumptable arg tbl => Pos.max arg m
   | Ireturn None => m
   | Ireturn (Some arg) => Pos.max arg m
+  | Iassert _ args s => fold_left Pos.max (params_of_assert_args args) m
   end.
 
 Definition max_reg_function (f: function) :=
@@ -680,3 +729,70 @@ Proof.
   { apply X; auto. }
   unfold max_reg_function. extlia.
 Qed.
+
+Section EVAL_ASSERT_ARG_PRESERVED.
+
+Variables F1 V1 F2 V2: Type.
+Variable ge1: Genv.t F1 V1.
+Variable ge2: Genv.t F2 V2.
+Variable sp: val.
+Variable rs: regset.
+Variable m: mem.
+
+Hypothesis symbols_preserved:
+  forall id, Genv.find_symbol ge2 id = Genv.find_symbol ge1 id.
+
+Lemma eval_assert_arg_preserved:
+  forall a v, eval_assert_arg ge1 sp rs m a v -> eval_assert_arg ge2 sp rs m a v.
+Proof.
+  assert (EQ: forall id ofs, Senv.symbol_address ge2 id ofs = Senv.symbol_address ge1 id ofs).
+  { unfold Senv.symbol_address; simpl; intros. rewrite symbols_preserved; auto. }
+  induction 1; econstructor; eauto.
+  all:erewrite eval_addressing_preserved; eauto.
+Qed.
+
+Lemma eval_assert_args_preserved:
+  forall al vl, eval_assert_args ge1 sp rs m al vl -> eval_assert_args ge2 sp rs m al vl.
+Proof.
+  induction 1; constructor; auto; eapply eval_assert_arg_preserved; eauto.
+Qed.
+
+End EVAL_ASSERT_ARG_PRESERVED.
+
+Section EVAL_ASSERT_ARG_LESSDEF.
+
+Variable F V: Type.
+Variable ge: Genv.t F V.
+Variable sp: val.
+Variable rs1 rs2: regset.
+Variables m1 m2: mem.
+
+Hypothesis mem_extends: Mem.extends m1 m2.
+
+Lemma eval_assert_arg_lessdef:
+  forall a v1, eval_assert_arg ge sp rs1 m1 a v1 ->
+          (forall x, In x (params_of_assert_arg a) -> Val.lessdef rs1#x rs2#x) ->
+  exists v2, eval_assert_arg ge sp rs2 m2 a v2 /\ Val.lessdef v1 v2.
+Proof.
+  induction 1; intros IN; simpl in IN.
+- do 2 esplit. econstructor. eauto.
+- eapply eval_addressing_lessdef with (vl2:=rs2 ## args) in EVAL as (?&EVAL'&INJ); eauto.
+  2:{ clear EVAL. induction args; constructor; eauto with datatypes. }
+  eapply Mem.loadv_extends in LOAD as (?&?&?); eauto.
+  do 2 esplit; eauto. econstructor; eauto.
+Qed.
+
+Lemma eval_assert_args_lessdef:
+  forall al vl1, eval_assert_args ge sp rs1 m1 al vl1 ->
+            (forall x, In x (params_of_assert_args al) -> Val.lessdef rs1#x rs2#x) ->
+  exists vl2, eval_assert_args ge sp rs2 m2 al vl2 /\ Val.lessdef_list vl1 vl2.
+Proof.
+  induction 1; intros IN; simpl in IN.
+- econstructor; split. constructor. auto.
+- exploit eval_assert_arg_lessdef; eauto with datatypes.
+  intros (v1' & P & Q).
+  destruct IHlist_forall2 as (vl' & U & ?V); eauto with datatypes.
+  exists (v1'::vl'); split; constructor; auto.
+Qed.
+
+End EVAL_ASSERT_ARG_LESSDEF.

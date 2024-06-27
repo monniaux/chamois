@@ -158,7 +158,11 @@ Inductive wt_instr : instruction -> Prop :=
       funct.(fn_sig).(sig_res) <> Tvoid ->
       env arg = proj_sig_res funct.(fn_sig) ->
       env arg = ty ->
-      wt_instr (Ireturn (Some arg)).
+      wt_instr (Ireturn (Some arg))
+  | wt_Iassert:
+      forall cond args s1,
+      valid_successor s1 ->
+      wt_instr (Iassert cond args s1).
 
 End WT_INSTR.
 
@@ -315,6 +319,9 @@ Definition type_instr (e: S.typenv) (i: instruction) : res S.typenv :=
       | Some r, right _ => S.set e r (proj_sig_res f.(fn_sig))
       | _, _ => Error(msg "bad return")
       end
+  | Iassert cond args s1 =>
+      do x1 <- check_successor s1; OK e
+      (* S.set_list e args (type_of_condition cond) *)
   end.
 
 Definition type_code (e: S.typenv): res S.typenv :=
@@ -476,7 +483,7 @@ Lemma type_instr_sound:
 Proof.
   intros; destruct i; try (monadInv H); simpl.
 - (* nop *)
-  constructor; eauto with ty.
+  econstructor; eauto with ty.
 - (* op *)
   destruct (is_special_op o) eqn:ISSPECAL.
   + constructor; eauto using type_special_op_sound, check_successor_sound.
@@ -530,6 +537,10 @@ Proof.
   destruct o as [r|] eqn: RET; destruct (rettype_eq (sig_res (fn_sig f)) Tvoid); try discriminate.
   econstructor. auto. eapply S.set_sound; eauto with ty. eauto.
   inv H. constructor. auto.
+- (* assert *)
+  constructor. eauto with ty.
+  (* eapply S.set_list_sound; eauto with ty. *)
+  (* eauto with ty. *)
 Qed.
 
 Lemma type_code_sound:
@@ -708,6 +719,11 @@ Proof.
   rewrite H0, dec_eq_true. exists e; auto.
 - (* return some *)
   rewrite dec_eq_false by auto. apply S.set_complete; auto.
+- (* assert *)
+  (* exploit S.set_list_complete. eauto. eauto. intros [e1 [A B]]. *)
+  exists e; split; auto.
+  rewrite check_successor_complete by auto; simpl.
+  auto.
 Qed.
 
 Lemma type_code_complete:
@@ -966,6 +982,8 @@ Proof.
   (* Ireturn *)
   - econstructor; eauto.
     inv WTI; simpl. auto. rewrite <- H3. auto.
+  (* Icond *)
+  - econstructor; eauto.
   (* internal function *)
   - simpl in *. inv H5.
     econstructor; eauto.

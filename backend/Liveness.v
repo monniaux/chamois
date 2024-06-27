@@ -100,6 +100,8 @@ Definition transfer
           reg_live arg after
       | Ireturn optarg =>
           reg_option_live optarg Regset.empty
+      | Iassert _ _ s =>
+          after
       end
   end.
 

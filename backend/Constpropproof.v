@@ -174,7 +174,11 @@ Inductive match_pc (f: function) (rs: regset) (m: mem): nat -> node -> node -> P
       (forall b,
         eval_condition cond rs##args m = Some b ->
         match_pc f rs m n (if b then s1 else s2) pcx) ->
-      match_pc f rs m (S n) pc pcx.
+      match_pc f rs m (S n) pc pcx
+| match_pc_assert: forall n pc cond args s pcx,
+    f.(fn_code)!pc = Some (Iassert cond args s) ->
+    match_pc f rs m n s pcx ->
+    match_pc f rs m (S n) pc pcx.
 
 Lemma match_successor_rec:
   forall f rs m bc ae,
@@ -194,6 +198,7 @@ Proof.
     rewrite <- DYNAMIC. apply eval_static_condition_sound with bc.
     apply aregs_sound; auto. }
   subst b'. apply IHn.
++ eapply match_pc_assert; eauto.
 Qed.
 
 Lemma match_successor:
@@ -699,6 +704,17 @@ Opaque builtin_strength_reduction.
   eapply exec_Ireturn; eauto. TransfInstr; auto.
   constructor; auto.
   destruct or; simpl; auto.
+
+- (* Iassert, to Inop *)
+  rename pc'0 into pc. TransfInstr; intros.
+  left; econstructor; econstructor; split.
+  eapply exec_Inop; eauto.
+  eapply match_states_succ; eauto.
+
+- (* Iassert, skipped over *)
+  assert (s0 = pc') by congruence. subst s0.
+  right; exists n; split. lia. split. auto.
+  apply match_states_intro; auto.
 
 - (* internal function *)
   exploit Mem.alloc_extends. eauto. eauto. apply Z.le_refl. apply Z.le_refl.

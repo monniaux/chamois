@@ -1728,6 +1728,56 @@ Proof.
   + constructor; assumption.
 Qed.
 
+Lemma eval_assert_arg_inject:
+  forall bound IF arg varg rs trs m tm sp tsp
+         (GLOBALS: good_meminj bound IF)
+         (MATCH_REGS :
+           List.Forall (fun r => Val.inject IF (rs#r) (trs#r))
+                       (params_of_assert_arg arg))
+         (MATCH_MEM : Mem.inject IF m tm)
+         (MATCH_SP : match_sp IF sp tsp)
+    (EVAL : eval_assert_arg ge (block2sp sp) rs m arg varg),
+  exists tvarg,
+  eval_assert_arg tge (block2sp tsp) trs tm arg tvarg /\
+    Val.inject IF varg tvarg.
+Proof.
+  induction arg; cbn; intros; inv EVAL.
+  - do 2 esplit; [econstructor|].
+    inv MATCH_REGS. eauto.
+  - destruct (good_meminj_preserves_globals _ _ GLOBALS) as (PRES1 & PRES2 & PRES3).
+    eapply eval_addressing_inject with (vl2:=trs##args) in EVAL0 as (?&?&?); eauto using good_meminj_preserves_globals.
+    2:{ clear - MATCH_REGS. induction MATCH_REGS; constructor; auto. }
+    eapply Mem.loadv_inject in LOAD as (?&?&?); eauto.
+    do 2 esplit; eauto. econstructor; eauto.
+    erewrite <-eval_addressing_preserved with (ge2:=tge) in H; eauto using symbols_preserved.
+    rewrite eval_shift_stack_addressing in H. auto.
+Qed.
+
+Lemma eval_assert_args_inject:
+  forall bound IF args vargs rs trs m tm sp tsp
+         (GLOBALS: good_meminj bound IF)
+         (MATCH_REGS :
+           List.Forall (fun r => Val.inject IF (rs#r) (trs#r))
+                       (params_of_assert_args args))
+         (MATCH_MEM : Mem.inject IF m tm)
+         (MATCH_SP : match_sp IF sp tsp)
+    (EVAL : eval_assert_args ge (block2sp sp) rs m args vargs),
+  exists tvargs,
+  eval_assert_args tge (block2sp tsp) trs tm args tvargs /\
+    Val.inject_list IF vargs tvargs.
+Proof.
+  unfold eval_assert_args.
+  induction args; cbn; intros; inv EVAL.
+  { exists nil. split. constructor. constructor. }
+  apply Forall_app in MATCH_REGS.
+  destruct MATCH_REGS as (MATCH_REGS_H & MATCH_REGS_T).
+  destruct (eval_assert_arg_inject _ _ _ _ _ _ _ _ _ _ GLOBALS MATCH_REGS_H MATCH_MEM MATCH_SP H1) as (th & XH & YH).
+  destruct (IHargs _ _ _ _ _ _ _ GLOBALS MATCH_REGS_T MATCH_MEM MATCH_SP H3) as (tt & XT & YT).
+  eexists. split.
+  + constructor. exact XH. exact XT.
+  + constructor; assumption.
+Qed.
+
 Definition meminj_subst (IF: meminj) (b b' : block) :=
   fun x => if peq x b' then IF b else IF x.
 
@@ -2549,6 +2599,17 @@ Proof.
       * destruct or; cbn. 2: constructor.
         inv MATCH_REGS. apply REG_INJECT.
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
+  (* Iassert *)
+  - left.
+    eapply eval_assert_args_inject in H1 as (?&EVAL&?); eauto.
+    2:{ eapply Forall_forall; intros.
+        eapply MATCH_REGS, max_reg_function_use; eauto. }
+    do 2 esplit.
+    + apply plus_one. eapply exec_Iassert; eauto.
+      erewrite transf_function_preserves with (id := id) (f := f); eauto.
+      rewrite H0; trivial.
+      eapply eval_condition_inject; eauto.
+    + econstructor; eauto.
   (* internal call *)
   - monadInv MATCH_FUNCTIONS.
     rename x into tf.

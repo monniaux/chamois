@@ -199,7 +199,7 @@ Definition pair_Iop_block (op: operation) (args: list reg) (res: reg) (s: node) 
 Definition pair_instr_block
                (i: RTL.instruction) (b: LTL.bblock) : option block_shape :=
   match i with
-  | Inop s =>
+  | Inop s | Iassert _ _ s =>
       let (mv, b1) := extract_moves nil b in
       assertion (check_succ s b1); Some(BSnop mv s)
   | Iop op args res s =>

@@ -1598,7 +1598,16 @@ Proof.
         destruct REGS' as (REGS1 & REGS2).
         apply (REGS1 r).
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
-        
+
+  (* Iassert *)
+  - do 2 esplit.
+    + eapply eval_assert_args_preserved with (ge2:=tge),
+       eval_assert_args_lessdef with (rs2:=rs') in H0 as (?&?&?); eauto using symbols_preserved.
+      2:{ intros. eapply REGS. eapply max_reg_function_use; eauto. }
+      eapply plus_one, exec_Iassert; eauto. try TRANSF.
+      eapply eval_condition_lessdef; eauto.
+    + econstructor; eauto.
+
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
     rename H into ALLOC.

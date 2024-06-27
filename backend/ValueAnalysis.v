@@ -244,6 +244,8 @@ Definition transfer (f: function) (rm: romem) (pc: node) (ae: aenv) (am: amem) :
   | Some(Ijumptable arg tbl) =>
       mapi (fun i s => (s, (VA.State (AE.set arg (I (Int.repr i)) ae) am))) tbl
   | Some(Ireturn arg) => nil
+  | Some(Iassert cond args s1) =>
+      (s1, VA.State ae am) :: nil
   end.
 
 Definition relax_ae kills ae :=
@@ -1850,6 +1852,10 @@ Proof.
   destruct or; simpl. eapply D; eauto. constructor.
   eapply romatch_free; eauto.
   eapply mmatch_free; eauto.
+
+- (* assert *)
+  eexists; split; auto. eapply sound_succ_state; eauto.
+  unfold transfer. rewrite H. auto with datatypes.
 
 - (* internal function *)
   exploit (allocate_stack ge); eauto.

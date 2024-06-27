@@ -326,6 +326,9 @@ Inductive tr_instr: context -> node -> instruction -> code -> Prop :=
       c!(spc ctx pc) = Some (inline_return ctx or rinfo) ->
       ctx.(retinfo) = Some rinfo ->
       tr_instr ctx pc (Ireturn or) c
+  | tr_assert: forall ctx pc cond args s c,
+      c!(spc ctx pc) = Some (Inop (spc ctx s)) ->
+      tr_instr ctx pc (Iassert cond args s) c
 
 with tr_funbody: context -> function -> code -> Prop :=
   | tr_funbody_intro: forall ctx f c,

@@ -51,6 +51,10 @@ Inductive target_bounds (target: node -> node) (bound: node -> nat) (pc: node) :
       (DECSO: bound ifso < bound pc)
       (DECNOT: bound ifnot < bound pc):
       target_bounds target bound pc (Some (Icond cond args ifso ifnot info))
+  | TB_assert cond args ifso
+      (EQSO: target pc = target ifso)
+      (DECSO: bound ifso < bound pc):
+      target_bounds target bound pc (Some (Iassert cond args ifso))
 .
 Local Hint Resolve TB_default: core.
 
@@ -95,6 +99,13 @@ Proof.
         unfold get. rewrite EQ. auto.
       * unfold bound. rewrite DPC. apply Z2Nat.inj_lt; try lia. apply get_nonneg with td n tnot. rewrite EQSO. auto. rewrite EQSO. auto.
       * unfold bound. rewrite DPC. apply Z2Nat.inj_lt; try lia. apply get_nonneg with td n0 tnot. rewrite EQNOT; auto. rewrite EQNOT; auto.
+    + destruct (get td n) as (tso,dso) eqn:EQSO.
+      intro H.
+      repeat ((destruct (peq _ _) in H || destruct (zlt _ _) in H); try congruence).
+      apply TB_assert; subst.
+      * unfold target. replace (fst (get td pc)) with tso. now rewrite EQSO.
+        unfold get. rewrite EQ. auto.
+      * unfold bound. rewrite DPC. apply Z2Nat.inj_lt; try lia. apply get_nonneg with td n tso. rewrite EQSO. auto. rewrite EQSO. auto.
   - intros _. apply TB_default. unfold target. unfold get. rewrite EQ. auto.
 Qed.
 
@@ -297,6 +308,7 @@ Lemma instruction_type_preserved:
   (FATPC: (fn_code f) ! pc = Some i)
   (NOTINOP: forall s, i <> Inop s)
   (NOTICOND: forall cond args ifso ifnot info, i <> Icond cond args ifso ifnot info)
+  (NOTIASSERT: forall cond args ifso, i <> Iassert cond args ifso)
   (TI: ti = tunnel_instr (branch_target f) i),
   (fn_code tf) ! (branch_target f pc) = Some ti.
 Proof.
@@ -305,7 +317,7 @@ Proof.
   rewrite (tunnel_function_unfold f tf pc); eauto.
   rewrite FATPC; eauto.
   exploit branch_target_bounds; eauto.
-  intro TB. inversion TB as [BT|s|cond args ifso ifnot info]; try (rewrite FATPC in H; congruence).
+  intro TB. inversion TB as [BT|s|cond args ifso ifnot info|cond args ifso]; try (rewrite FATPC in H; congruence).
 Qed.
 
 Lemma find_function_translated:
@@ -574,6 +586,15 @@ Proof.
       * erewrite <- fn_stacksize_preserved. eapply FREE. eapply TF.
     + apply match_states_return; try eassumption.
       apply regmap_optget_lessdef. apply RS.
+  - (* Iassert *)
+    exploit branch_target_bounds. apply TF.
+    rewrite H. intro. inv H2.
+    + (* TB_default *)
+      rewrite TB. left. eexists. split.
+      * eapply exec_Inop; eauto. rewrite (tunnel_function_unfold f tf pc); eauto. rewrite H. simpl. eauto.
+      * constructor; try assumption.
+    + (* TB_cond *) right; repeat split; try assumption.
+      * rewrite EQSO. apply match_states_intro; try assumption.
   - (* internal function *)
     exploit tunnel_fundef_Internal; try eassumption.
     intros (tf' & EQ & TF'). subst.

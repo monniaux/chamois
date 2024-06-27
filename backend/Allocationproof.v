@@ -183,7 +183,12 @@ Inductive expand_block_shape: block_shape -> RTL.instruction -> LTL.bblock -> Pr
       wf_moves mv ->
       expand_block_shape (BSreturn optarg mv)
                          (Ireturn optarg)
-                         (expand_moves mv (Lreturn :: k)).
+                         (expand_moves mv (Lreturn :: k))
+  | ebs_assert: forall cond args mv s k,
+      wf_moves mv ->
+      expand_block_shape (BSnop mv s)
+                         (Iassert cond args s)
+                         (expand_moves mv (Lbranch s :: k)).
 
 Ltac MonadInv :=
   match goal with
@@ -366,6 +371,8 @@ Proof.
   destruct b0 as [|[]]; MonadInv; UseParsingLemmas. econstructor; eauto.
 - (* return *)
   destruct b0 as [|[]]; MonadInv; UseParsingLemmas. econstructor; eauto.
+- (* assert *)
+  econstructor; eauto.
 Qed.
 
 Lemma matching_instr_block:
@@ -2481,6 +2488,15 @@ Proof.
   intros [A B]; rewrite A, B; auto.
   apply return_regs_agree_callee_save.
   rewrite <- H11, <- H14. apply WTRS.
+
+(* assert *)
+- exploit exec_moves; eauto. intros [ls1 [X Y]].
+  econstructor; split.
+  eapply plus_left. econstructor; eauto.
+  eapply star_right. eexact X. econstructor; eauto.
+  eauto. traceEq.
+  exploit satisf_successors; eauto. simpl; eauto. intros [enext [U V]].
+  econstructor; eauto.
 
 (* internal function *)
 - monadInv FUN. simpl in *.
