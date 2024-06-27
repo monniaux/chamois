@@ -42,6 +42,14 @@ Fixpoint addlist_workset (l: list qualident) (w: workset) : workset :=
 
 (** Global symbols referenced in a function or variable definition *)
 
+Definition globals_of_assert_arg (a: assert_arg) :=
+  match a with
+  | AA_reg _ => nil
+  | AA_load _ addr _ => globals_addressing addr
+  end.
+
+Definition globals_of_assert_args := flat_map globals_of_assert_arg.
+
 Definition ref_instruction (i: instruction) : list qualident :=
   match i with
   | Inop _ => nil
@@ -56,6 +64,7 @@ Definition ref_instruction (i: instruction) : list qualident :=
   | Icond cond _ _ _ _ => nil
   | Ijumptable _ _ => nil
   | Ireturn _ => nil
+  | Iassert _ args _ => globals_of_assert_args args
   end.
 
 Definition add_ref_instruction (w: workset) (pc: node) (i: instruction) : workset :=

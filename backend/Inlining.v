@@ -413,6 +413,8 @@ Definition expand_instr (ctx: context) (pc: node) (i: instruction): mon unit :=
       | Some rinfo =>
           set_instr (spc ctx pc) (inline_return ctx or rinfo)
       end
+  | Iassert _ _ s =>
+      set_instr (spc ctx pc) (Inop (spc ctx s))
   end.
 
 (** The expansion of a function [f] iteratively expands all its

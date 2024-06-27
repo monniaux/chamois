@@ -1200,6 +1200,33 @@ Proof.
          * rewrite stacksize_preserved with (f:=f); eauto.
        + econstructor; eauto.
          simpl. trivial.
+  - (* Iassert *)
+    exists (State ts tf sp pc' rs m). split.
+    + eapply exec_Iassert; eauto.
+      TR_AT. reflexivity.
+      eapply eval_assert_args_preserved in H0; eauto using symbols_preserved.
+    + econstructor; eauto.
+
+      (* BEGIN INVARIANT *)
+      fold ctx. fold invs.
+      assert ((check_inductiveness f tenv invs)=true) as IND by (eapply transf_function_invariants_inductive; eauto).
+      unfold check_inductiveness in IND.
+      rewrite andb_true_iff in IND.
+      destruct IND as [IND_entry IND_step].
+      rewrite PTree_Properties.for_all_correct in IND_step.
+      pose proof (IND_step pc _ H) as IND_step_me.
+      clear IND_entry IND_step.
+      destruct (invs # pc) as [inv_pc | ] eqn:INV_pc; cbn in REL.
+      2: contradiction.
+      cbn in IND_step_me.
+      destruct (invs # pc') as [inv_pc' | ] eqn:INV_pc'; cbn in *.
+      2: discriminate.
+      rewrite andb_true_iff in IND_step_me.
+      destruct IND_step_me.
+      unfold sem_rel_b.
+      apply (rel_ge inv_pc inv_pc'); auto.
+      (* END INVARIANT *)
+
   - (* Callstate internal *)
     monadInv FUN.
     rename x into tf.

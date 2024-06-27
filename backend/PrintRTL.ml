@@ -38,6 +38,13 @@ let print_succ pp s dfl =
   let s = P.to_int s in
   if s <> dfl then fprintf pp "\tgoto %d\n" s
 
+let print_assert_arg pp = function
+  | AA_reg r -> reg pp r
+  | AA_load (chunk, addr, args) ->
+    fprintf pp "%s[%a]"
+      (name_of_chunk chunk)
+      (PrintOp.print_addressing reg) (addr, args)
+
 let print_instruction pp (pc, i) =
   fprintf pp "%5d:\t" pc;
   match i with
@@ -90,6 +97,10 @@ let print_instruction pp (pc, i) =
       fprintf pp "return\n"
   | Ireturn (Some arg) ->
       fprintf pp "return %a\n" reg arg
+  | Iassert(cond, args, s) ->
+    fprintf pp "assert (%a)\n"
+      (PrintOp.print_condition print_assert_arg) (cond, args);
+    print_succ pp s (pc - 1)
 
 let print_function pp id f =
   fprintf pp "%s(%a) [stacksize=%Ld] {\n" (PrintAST.name_of_qualident id) regs f.fn_params (Z.to_int64 f.fn_stacksize);

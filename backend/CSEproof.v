@@ -1515,6 +1515,13 @@ Proof.
   econstructor; eauto.
   destruct or; simpl; auto.
 
+- (* Iassert *)
+   do 2 esplit.
+   + eapply exec_Inop; eauto.
+   + econstructor; eauto.
+     eapply analysis_correct_1; eauto. simpl; auto.
+     unfold transfer; rewrite H; eauto.
+
 - (* internal function *)
   monadInv TFD. unfold transf_function in EQ. fold (analyze cu f) in EQ.
   destruct (analyze cu f) as [approx|] eqn:Heqo; inv EQ.

@@ -67,7 +67,8 @@ Fixpoint successor_rec (n: nat) (f: function) (ae: AE.t) (pc: node) : node :=
   | O => pc
   | S n' =>
       match f.(fn_code)!pc with
-      | Some (Inop s) =>
+      | Some (Inop s)
+      | Some (Iassert _ _ s) =>
           successor_rec n' f ae s
       | Some (Icond cond args s1 s2 _) =>
           match resolve_branch (eval_static_condition cond (aregs ae args)) with
@@ -277,6 +278,7 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
               end
           | _ => instr
           end
+      | Iassert _ _ s => Inop s
       | _ =>
           instr
       end

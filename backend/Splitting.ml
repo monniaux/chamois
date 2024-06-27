@@ -168,6 +168,7 @@ let ren_instr f maps pc i =
       Ijumptable(ren_reg before arg, tbl)
   | Ireturn optarg ->
       Ireturn(option_map (ren_reg before) optarg)
+  | Iassert (cond, args, s) -> Inop s
 
 (* Rename live ranges in a function *)
 

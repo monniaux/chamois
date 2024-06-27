@@ -882,6 +882,47 @@ Proof.
   exists (v1' :: vl'); split; constructor; auto.
 Qed.
 
+Lemma eval_assert_arg_inject:
+  forall rs sp m j rs' sp' m' a v,
+  eval_assert_arg ge (Vptr sp Ptrofs.zero) rs m a v ->
+  j sp = Some(sp', 0) ->
+  meminj_preserves_globals j ->
+  regset_inject j rs rs' ->
+  Mem.inject j m m' ->
+  (forall id, In id (globals_of_assert_arg a) -> kept id) ->
+  exists v',
+     eval_assert_arg tge (Vptr sp' Ptrofs.zero) rs' m' a v'
+  /\ Val.inject j v v'.
+Proof.
+  induction 1; intros SP GL RS MI K; simpl in K.
+- exists rs'#r; split; auto. constructor.
+- eapply eval_addressing_inj in EVAL as (?&EVAL'&INJ); eauto using regs_inject.
+  2:{ intros * IN. eapply K, symbol_address_inject in IN; eauto. }
+  eapply Mem.loadv_inject in LOAD as (?&LOAD'&INJ2); eauto.
+  do 2 esplit; eauto.
+  econstructor; eauto.
+Qed.
+
+Lemma eval_assert_args_inject:
+  forall rs sp m j rs' sp' m' al vl,
+  eval_assert_args ge (Vptr sp Ptrofs.zero) rs m al vl ->
+  j sp = Some(sp', 0) ->
+  meminj_preserves_globals j ->
+  regset_inject j rs rs' ->
+  Mem.inject j m m' ->
+  (forall id, In id (globals_of_assert_args al) -> kept id) ->
+  exists vl',
+     eval_assert_args tge (Vptr sp' Ptrofs.zero) rs' m' al vl'
+  /\ Val.inject_list j vl vl'.
+Proof.
+  induction 1; intros.
+- exists (@nil val); split; constructor.
+- simpl in H5.
+  exploit eval_assert_arg_inject; eauto using in_or_app. intros (v1' & A & B).
+  destruct IHlist_forall2 as (vl' & C & D); eauto using in_or_app.
+  exists (v1' :: vl'); split; constructor; auto.
+Qed.
+
 Theorem step_simulation:
   forall S1 t S2, step ge S1 t S2 ->
   forall S1' (MS: match_states S1 S1'),
@@ -1044,6 +1085,16 @@ Proof.
   apply Plt_Ple.
   change (Mem.valid_block tm' tsp). eapply Mem.valid_block_inject_2; eauto.
   destruct or; simpl; auto.
+
+- (* assert *)
+  eapply eval_assert_args_inject in H0 as (vargs'&EVAL'&INJ1);
+    eauto using match_stacks_preserves_globals.
+  2:{ intros. eapply KEPT. repeat (esplit; eauto). }
+  assert (C: eval_condition cond vargs' tm = Some true).
+  { eapply eval_condition_inject; eauto. }
+  do 2 esplit.
+  eapply exec_Iassert; eauto.
+  econstructor; eauto.
 
 - (* internal function *)
   exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl. apply Z.le_refl.

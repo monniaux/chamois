@@ -547,6 +547,15 @@ Proof.
   simpl. auto.
   eapply Mem.free_left_extends; eauto.
 
+- (* assert *)
+  TransfInstr.
+  left. exists (State s' (transf_function f) (Vptr sp0 Ptrofs.zero) pc' rs' m'); split.
+  eapply eval_assert_args_preserved with (ge2:=tge),
+      eval_assert_args_lessdef in H0 as (?&EVAL'&INJ); eauto using symbols_preserved.
+  eapply exec_Iassert; eauto.
+  eapply eval_condition_lessdef; eauto.
+  constructor; auto.
+
 - (* internal call *)
   exploit Mem.alloc_extends; eauto.
     instantiate (1 := 0). lia.

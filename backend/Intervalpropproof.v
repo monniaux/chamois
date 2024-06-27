@@ -505,6 +505,12 @@ Proof.
     + apply exec_Ireturn. TransfInstr. eassumption.
     + constructor; try eassumption.
       destruct or; cbn; auto.
+  - (* Iassert *)
+    exists (State s' (transf_function f) (Vptr sp0 Ptrofs.zero) pc' rs' m').
+    split.
+    + apply exec_Inop. TransfInstr.
+    + TransfAnalyze; eauto.
+      * constructor; eauto.
   - (* internal call *)
     assert (0 <= 0) as LO by lia.
     assert (fn_stacksize f <= fn_stacksize f) as HI by lia.
