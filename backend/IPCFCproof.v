@@ -2071,6 +2071,14 @@ Proof.
       * destruct or; simpl; auto.
         eapply REGS, max_reg_function_use; eauto. simpl; auto.
 
+    + (* assert *)
+      do 2 esplit; [eapply plus_one|].
+      * eapply exec_Iassert; eauto.
+        eapply eval_condition_inject; eauto.
+        eapply match_regs_inject_list; eauto.
+        intros. eapply max_reg_function_use; eauto.
+      * econstructor; eauto with ipcfc.
+
   - (* Regular state in protected function *)
     destruct TR as (prot&PROT&TR).
     assert (meminj_preserves_globals j) as PRES by eauto 8 using match_stacks_preserves_globals.
@@ -2403,6 +2411,10 @@ Proof.
             + erewrite Mem.load_free, Mem.load_store_same; eauto. reflexivity.
             + intros ??? J PERM. eapply GSRINJ; eauto using Mem.perm_free_3.
         }
+
+    + (* assert *)
+      do 2 esplit; [eapply plus_one|eauto with ipcfc].
+      eapply exec_Inop; eauto.
 
   - (* Calling unprotected function *)
     inv STEP.

@@ -1229,7 +1229,7 @@ Section total.
 
   Definition transf_instr i : (sigT (fun e => (seqinstr e * cont e)%type)) :=
     match i with
-    | Inop pc => (existT _ _ (transf_nop pc, COneExit pc))
+    | Inop pc | Iassert _ _ pc => (existT _ _ (transf_nop pc, COneExit pc))
     | Iop op rs r pc => (existT _ _ (transf_op op rs r pc, COneExit pc))
     | Iload trap chk addr rs r pc => (existT _ _ (transf_load trap chk addr rs r pc, COneExit pc))
     | Istore chk addr rs r pc => (existT _ _ (transf_store chk addr rs r pc, COneExit pc))
@@ -1648,7 +1648,7 @@ Section total_inv.
           code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)
           /\ let spec_seq_inv {e} := @spec_seq_inv e (fun pc => pc <> entry) abort code in
             spec_seq_inv pc i entry prologue (COneExit (fn_entrypoint f))
-            \/ (exists pcf pcl, (fn_code f)!pcf = Some (Inop pcl) /\ spec_seq_inv pc i pcf (transf_nop pcl) (COneExit pcl))
+            \/ (exists pcf pcl, ((fn_code f)!pcf = Some (Inop pcl) \/ exists cond args, (fn_code f)!pcf = Some (Iassert cond args pcl)) /\ spec_seq_inv pc i pcf (transf_nop pcl) (COneExit pcl))
             \/ (exists op rs r pcf pcl, (fn_code f)!pcf = Some (Iop op rs r pcl) /\ spec_seq_inv pc i pcf (transf_op op rs r pcl) (COneExit pcl))
             \/ (exists trp chk addr rs r pcf pcl, (fn_code f)!pcf = Some (Iload trp chk addr rs r pcl) /\ spec_seq_inv pc i pcf (transf_load trp chk addr rs r pcl) (COneExit pcl))
             \/ (exists chk addr rs r pcf pcl, (fn_code f)!pcf = Some (Istore chk addr rs r pcl) /\ spec_seq_inv pc i pcf (transf_store chk addr rs r pcl) (COneExit pcl))
@@ -1763,7 +1763,7 @@ Section partial.
   (** *** Rewrite a single instruction *)
   Definition transf_partial_instr i : Errors.res (sigT (fun e => (seqinstr e * cont e)%type)) :=
     match i with
-    | Inop pc =>
+    | Inop pc | Iassert _ _ pc =>
         do seq <- transf_nop pc; OK (existT _ _ (seq, COneExit pc))
     | Iop op rs r pc =>
         do seq <- transf_op op rs r pc; OK (existT _ _ (seq, COneExit pc))

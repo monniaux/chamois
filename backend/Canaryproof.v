@@ -814,6 +814,8 @@ Ltac take_step :=
       eapply exec_Ijumptable; eauto
   | H: _!?pc = Some (Ireturn _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
       eapply exec_Ireturn; eauto
+  | H: _!?pc = Some (Iassert _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Iassert; eauto
   | _ => idtac
   end.
 
@@ -1059,6 +1061,13 @@ Proof.
       * eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
       * destruct or; auto. simpl.
         eapply REGS, max_reg_function_use; eauto. simpl; auto.
+
+  (* Iassert *)
+  - assert (ARGS_LESSDEF : Val.lessdef_list (rs ## args) (rs' ## args)).
+    { apply match_regs_args with (f := f). assumption.
+      intros r IN. eapply max_reg_function_use; eauto. }
+    transf f; one_step TR. 1,3:econstructor; eauto.
+    eapply eval_condition_lessdef; eauto.
 
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
