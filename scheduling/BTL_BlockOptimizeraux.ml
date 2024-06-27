@@ -180,6 +180,12 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
   List.iter (fun (reg, _) -> add_reg reg) olast_mention;
   retr.(Array.length retr - 1) <-
     olast_mention @ (List.map (fun r -> (r, Live)) (Regset.elements out_regs));
+  let sort_mentions l =
+    let args = List.filter (fun (_, arg) -> arg = Arg) l in
+    let defs = List.filter (fun (_, arg) -> arg = Def) l in
+    let lives = List.filter (fun (_, arg) -> arg = Live) l in
+    List.concat [args; defs; lives] in
+  let retr = Array.map sort_mentions retr in
   (* print_string "mentions\n";
    * Array.iteri (fun i l ->
    *     print_int i;
