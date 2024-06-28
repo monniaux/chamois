@@ -358,7 +358,6 @@ let list_scheduler = priority_list_scheduler CRITICAL_PATH_ORDER;;
 (* dummy code for placating ocaml's warnings *)
 let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
-
 (* an algorithm that gives a sequence with near optimally minimal
  * register usage *)
 module Lineage =
@@ -408,8 +407,9 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
 
   (* filtering useless liveins (it happens) *)
   let live_regs_entry = Regset.fold (fun r rs ->
-    let rel_inst = Seq.take_while (fun l ->
-      not (List.mem (r, Def) l)) (Array.to_seq mentions) in 
+    let nrel_inst = Seq.(take_while (fun l ->
+      not (List.mem (r, Def) l)) (Array.to_seq mentions) |> length) + 1 in 
+    let rel_inst = Seq.take nrel_inst (Array.to_seq mentions) in
     if Seq.exists (List.exists (fun (r', ndef) -> r = r' && ndef <> Def)) rel_inst then
       Regset.add r rs
     else rs) live_regs_entry Regset.empty in
@@ -421,6 +421,17 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
   List.iteri (fun i r ->
     mentions'.(nr_instructions + 1 + i) <- [(r, Def)]) (Regset.elements live_regs_entry);
   let mentions = mentions' in
+
+  debug "mentions (after liveness):\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (reg, arg) ->
+      debug " (%d, %s)" (RTLcommonaux.p2i reg)
+      (match arg with 
+       | Arg -> "arg" 
+       | Def -> "dst" 
+       | Live -> "live")) l;
+    debug "\n") mentions;
 
   (* map of instructions that define new registers *)
   let def_reg_map = Hashtbl.create 42 in
@@ -743,12 +754,11 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           List.concat [dg; cf]), (d, f)) :: filtered in
 *)
   let enough_lineages lineages =
-    let ext_lin = List.(concat (map fst lineages)) in
     let cnt_arr = Array.copy Machregsaux.nr_regs in
     List.iter (fun l ->
-      let typ = Lineage.get_reg_class l in
+      let typ = Lineage.get_reg_class (List.hd (fst l)) in
       let rc = Machregsaux.class_of_type typ in
-      cnt_arr.(rc) <- cnt_arr.(rc) - multiplicity_of_type typ) ext_lin;
+      cnt_arr.(rc) <- cnt_arr.(rc) - multiplicity_of_type typ) lineages;
     Array.for_all (fun a -> a >= 0) cnt_arr in
   let lineage_fusion lineages ddg ht =
     let rec loop lineages ddg ht =
@@ -765,16 +775,16 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
         let concat_lin l =
           List.concat (List.map Lineage.to_list l) in
         let l1, l2 = concat_lin l1, concat_lin l2 in
-        List.compare (fun a b -> ht.(b) - ht.(a)) l1 l2) lineages in
+        List.compare (fun a b -> ht.(a) - ht.(b)) l1 l2) lineages in
       let lineages = Array.of_list lineages in
-      let top_down = Seq.(ints 0 |> map (fun x -> 
-        map (fun y -> (x, y)) (ints 0 |> take x)) |> concat |> map (fun (x, y) -> 
-          List.to_seq [(x, y); (y, x)]) |> concat) in
       let nb_lin = Array.length lineages in
-      let top_down = Seq.take_while (fun (ix, iy) -> ix < nb_lin && iy < nb_lin) top_down in
+      let bottom_up = Seq.(ints 0 |> map (fun x -> 
+        map (fun y -> (x, y)) (ints 0 |> take x)) |> concat |> map (fun (x, y) -> 
+          List.to_seq [(x, y); (y, x)]) |> concat |> 
+          take_while (fun (ix, iy) -> ix < nb_lin && iy < nb_lin)) in
       match Seq.find (fun (ix, iy) ->
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
-        is_candidate dgc cfc && ll_same_class dg cf) top_down with
+        is_candidate dgc cfc && ll_same_class dg cf) bottom_up with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
