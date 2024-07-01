@@ -49,9 +49,10 @@ Hypothesis TRANSL: IPCFC.match_prog prog tprog.
 Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
-Hypothesis ALL_PROT : forall id f,
-    In (id, Gfun (Internal f)) (prog_defs prog) ->
-    (protected prog)!.id <> None.
+(** [id] is either the name of an initialization or protected function *)
+Definition protected_id id :=
+  (~qualident_prefixed id ipcfc_pre /\ (protected prog)!.id <> None)
+  \/ (exists id', harden_name id' = Errors.OK id /\ (protected prog)!.id' <> None).
 
 Ltac simpl_equalities :=
   repeat
@@ -115,15 +116,16 @@ Proof.
       eapply harden_name_not_twice; eauto.
 Qed.
 
-Lemma functions_translated_inv:
+Lemma find_funct_translated_inv:
   forall v tf,
-  Genv.find_funct tge v = Some (Internal tf) ->
-  exists id' v' f,
-    Genv.find_funct ge v' = Some (Internal f)
-    /\ (transf_function_init_prot id' f = Errors.OK tf
-       \/ transf_function_prot (protected prog) id' f = Errors.OK tf).
+    (forall id, In (id, Gfun (Internal tf)) (prog_defs tprog) -> protected_id id) ->
+    Genv.find_funct tge v = Some (Internal tf) ->
+    exists id' v' f,
+      Genv.find_funct ge v' = Some (Internal f)
+      /\ (transf_function_init_prot id' f = Errors.OK tf
+         \/ transf_function_prot (protected prog) id' f = Errors.OK tf).
 Proof.
-  intros * FUNC'. inversion TRANSL.
+  intros * PROT FUNC'. inversion TRANSL.
   unfold Genv.find_funct, Genv.find_funct_ptr in *.
   cases_eq; subst; inv FUNC'.
   eapply Genv.find_def_inversion in EQ1 as (id&INDEF).
@@ -138,7 +140,9 @@ Proof.
     + exfalso. eapply harden_name_not_twice; eauto.
     + eapply match_prog_inv in DEFMAP as (?&?); eauto. congruence.
     + exfalso. eapply match_prog_inv in DEFMAP as (?&?); eauto.
-      eapply ALL_PROT; eauto using in_prog_defmap.
+      eapply PROT in INDEF as [(NPREF&?)|(?&HARD'&?)].
+      * eapply NPREF, qualident_eq_prefixed; eauto.
+      * eapply harden_name_inj in HARD; eauto; subst. contradiction.
     + apply Genv.find_def_symbol in H1 as (?&SYMB'&FUNC').
       unfold ge. repeat (esplit; eauto).
       instantiate (1:=Vptr x Ptrofs.zero); simpl. rewrite EQ0. now setoid_rewrite FUNC'.
@@ -148,7 +152,10 @@ Proof.
     specialize (match_prog_def id) as DM.
     inv DM; try congruence; simpl_equalities.
     + exfalso. eapply harden_name_qualident_prefix in H0; eauto.
-    + exfalso. eapply ALL_PROT; eauto using in_prog_defmap.
+    + exfalso.
+      eapply PROT in INDEF as [(?&?)|(?&HARD'&?)].
+      * contradiction.
+      * eapply harden_name_qualident_prefix in HARD'; eauto.
     + apply Genv.find_def_symbol in H1 as (?&SYMB'&FUNC').
       unfold ge. repeat esplit; eauto.
       instantiate (1:=Vptr x Ptrofs.zero); simpl. rewrite EQ0. now setoid_rewrite FUNC'.
@@ -156,6 +163,7 @@ Qed.
 
 Lemma function_ptr_translated_inv:
   forall id b tf,
+    protected_id id ->
     Genv.find_symbol tge id = Some b ->
     Genv.find_funct_ptr tge b = Some (Internal tf) ->
     exists id' b' f,
@@ -164,7 +172,7 @@ Lemma function_ptr_translated_inv:
       /\ ((id' = id /\ transf_function_init_prot id' f = Errors.OK tf)
          \/ (harden_name id' = Errors.OK id /\ transf_function_prot (protected prog) id' f = Errors.OK tf)).
 Proof.
-  intros * SYMB FUNC'. inversion TRANSL.
+  intros * PROT SYMB FUNC'. inversion TRANSL.
   unfold Genv.find_funct_ptr in *.
   destruct (Genv.find_def _ _) as [[|]|] eqn:FUNC; inv FUNC'.
   assert ((prog_defmap tprog)!.id = Some (Gfun (Internal tf))) as DEFMAP.
@@ -178,7 +186,9 @@ Proof.
     + exfalso. eapply harden_name_not_twice; eauto.
     + eapply match_prog_inv in DEFMAP as (?&?); eauto. congruence.
     + exfalso. eapply match_prog_inv in DEFMAP as (?&?); eauto.
-      eapply ALL_PROT; eauto using in_prog_defmap.
+      edestruct PROT as [(NPREF&?)|(?&HARD'&?)].
+      * eapply NPREF, qualident_eq_prefixed; eauto.
+      * eapply harden_name_inj in HARD; eauto; subst. contradiction.
     + apply Genv.find_def_symbol in H1 as (?&SYMB'&FUNC').
       unfold ge. repeat (esplit; eauto). now setoid_rewrite FUNC'.
   - (* is the init prot function *)
@@ -187,7 +197,10 @@ Proof.
     specialize (match_prog_def id) as DM.
     inv DM; try congruence; simpl_equalities.
     + exfalso. eapply harden_name_qualident_prefix in H0; eauto.
-    + exfalso. eapply ALL_PROT; eauto using in_prog_defmap.
+    + exfalso.
+      edestruct PROT as [(?&?)|(?&HARD'&?)].
+      * contradiction.
+      * eapply harden_name_qualident_prefix in HARD'; eauto.
     + apply Genv.find_def_symbol in H1 as (?&SYMB'&FUNC').
       unfold ge. repeat esplit; eauto. now setoid_rewrite FUNC'.
 Qed.
@@ -228,19 +241,21 @@ Proof.
   - eapply eq_true_false_abs, EQ0. apply Int.eq_true.
 Qed.
 
-Lemma fault_step_skip: forall st0 t0 st1 st2,
+Lemma fault_step_skip: forall st0 t0 st1 st2 (f: function) id,
+    (forall id, In (id, Gfun (Internal f)) (prog_defs tprog) -> protected_id id) ->
+    protected_id id ->
     RTL.initial_state tprog st0 ->
     star step tge st0 t0 st1 ->
-    fstep tge (Valid st1) [Event_fault Fault_skipcall] st2 ->
+    fstep tge (Valid st1) [Event_fault (Fault_skipcall f id)] st2 ->
     gets_caught tprog st2
     \/ (exists (st' : RTL.state) (t' : trace),
           star fstep tge st2 t' (Valid st') /\ nofault t' /\ star step tge st1 t' st').
 Proof.
-  intros * INIT STEPS FSTEP.
+  intros * CALLERPROT CALLEEPROT INIT STEPS FSTEP.
   inv FSTEP.
   1:{ apply step_nofault in H0. inv H0.
       specialize (H2 _ eq_refl). inv H2. }
-  left.
+  apply Eqdep.EqdepTheory.inj_pair2 in H0; subst.
   assert (exists b ros, find_function tge b ros = Some (Internal f)) as (?&?&FIND).
   { subst tge.
     eapply steps_has_function in STEPS; eauto. simpl; auto. }
@@ -248,30 +263,27 @@ Proof.
              (transf_function_init_prot id' f0 = Errors.OK f \/ transf_function_prot (protected prog) id' f0 = Errors.OK f)
              /\ wt_function f0 env) as (?&?&env&TR&WTF).
   { destruct x; simpl in *.
-    - apply functions_translated_inv in FIND as (?&?&?&FIND'&TR).
+    - apply find_funct_translated_inv in FIND as (?&?&?&FIND'&TR); eauto.
       apply Genv.find_funct_inversion in FIND' as (?&DEF).
       apply WT in DEF. inv DEF.
       do 4 esplit; eauto.
-    - clear H1. cases_eq; [|inv FIND].
+    - cases_eq; [|inv FIND].
       eapply function_ptr_translated_inv in EQ as (?&?&?&SYMB'&FIND'&TR); eauto.
+      2:{ eapply CALLERPROT, in_prog_defmap, Genv.find_def_symbol. do 2 esplit; eauto.
+          unfold Genv.find_funct_ptr in *. cases_eq; inv FIND; eauto. }
       apply Genv.find_funct_ptr_inversion in FIND' as (?&DEF).
       apply WT in DEF. inv DEF.
       do 4 esplit; eauto. intuition eauto.
   }
   eapply transf_code_call_inv in TR; eauto.
-  2:{ destruct H1 as (?&?FIND); simpl in *. intros NPROT.
-      cases_eq; [|congruence].
-      eapply function_ptr_translated_inv in FIND0 as (?&?&?&SYMB&PTR&?); eauto.
-      unfold Genv.find_funct_ptr in PTR. cases_eq; inv PTR.
-      destruct H as [(?&?)|(?&?)]; subst; eauto.
-      exfalso. eapply ALL_PROT; eauto.
-      apply in_prog_defmap, Genv.find_def_symbol; eauto.
+  2:{ intros NPROT.
+      destruct CALLEEPROT as [(?&?)|(?&?&?)]; try congruence; eauto.
   }
   inv_transf_function.
-  2:{ exfalso. eapply H2; eauto. }
+  2:{ exfalso. eapply H0; eauto. }
   do 2 step_back. inv_equalities. inv_gsr.
 
-  star_step 5; simpl.
+  left. star_step 5; simpl.
   - eapply step_fstep, exec_Iload; eauto.
     eapply has_loaded_normal; simpl; eauto.
     rewrite Regmap.gso; try extlia. eauto.
@@ -288,10 +300,13 @@ Proof.
   - econstructor; eauto.
 Qed.
 
-Theorem transf_program_secure_skip:
-  secure_against tprog Fault_skipcall.
+Theorem transf_program_secure_skip f id:
+  (forall id, In (id, Gfun (Internal f)) (prog_defs tprog) -> protected_id id) ->
+  protected_id id ->
+  (protected prog)!.id <> None ->
+  secure_against tprog (Fault_skipcall f id).
 Proof.
-  intros ??? INIT FSTEP FAULT.
+  intros PROTCALLER PROTCALLEE ??? INIT FSTEP FAULT.
   eapply protected_multi_step with (t1:=E0); eauto using fault_step_skip.
   constructor.
 Qed.

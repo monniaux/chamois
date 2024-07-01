@@ -55,7 +55,7 @@ let print_eventval_list p = function
 
 let print_fault p = function
   | Fault_invertcond _ -> fprintf p "invert conditional"
-  | Fault_skipcall -> fprintf p "skip call"
+  | Fault_skipcall _ -> fprintf p "skip call"
   | Fault_wrongcall _ -> fprintf p "wrong call"
 
 let print_event p = function

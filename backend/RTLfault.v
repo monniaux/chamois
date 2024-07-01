@@ -49,10 +49,8 @@ Inductive fstep: fstate -> trace -> fstate -> Prop :=
 | exec_Icall_skip:
   forall s f sp pc rs m sig id args res pc',
     (fn_code f)!pc = Some(Icall sig (inr id) args res pc') ->
-    (* Mandatory to ensure the function has been protected *)
-    (exists fd, find_function ge (inr id) rs = Some (Internal fd)) ->
     fstep (Valid (State s f sp pc rs m))
-      [Event_fault Fault_skipcall]
+      [Event_fault (Fault_skipcall f id)]
       (Valid (State s f sp pc' rs m))
 | exec_Icall_wrong:
   forall s f sp pc rs m sig id args res pc' fd,
