@@ -96,8 +96,8 @@ Extraction Inline Inlining.ret Inlining.bind.
 (* CFC *)
 Extract Constant CFC.ext_compute_sigs => "CFCaux.compute_sigs".
 Extract Constant IPCFC.ipcfc_pre => "Camlcoq.intern_string RTLcommonaux.ipcfc_prefix".
-Extract Constant IPCFC.hash_entry_sig => "RTLcommonaux.hash_entry_sig".
-Extract Constant IPCFC.hash_exit_sig => "RTLcommonaux.hash_exit_sig".
+Extract Constant IPCFC.hash_entry_sig' => "RTLcommonaux.hash_entry_sig".
+Extract Constant IPCFC.hash_exit_sig' => "RTLcommonaux.hash_exit_sig".
 
 (* Allocation *)
 Extract Constant Allocation.regalloc => "Regalloc.regalloc".

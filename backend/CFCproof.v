@@ -128,47 +128,6 @@ Proof.
   eapply function_ptr_translated; eauto.
 Qed.
 
-Lemma functions_translated_inv:
-  forall v tf,
-  Genv.find_funct tge v = Some tf ->
-  exists f, Genv.find_funct ge v = Some f /\ transf_fundef f = OK tf.
-Proof.
-  apply (Genv.find_funct_transf_partial_inv TRANSL).
-Qed.
-
-Lemma function_ptr_translated_inv:
-  forall v tf,
-  Genv.find_funct_ptr tge v = Some tf ->
-  exists f, Genv.find_funct_ptr ge v = Some f /\ transf_fundef f = OK tf.
-Proof.
-  apply (Genv.find_funct_ptr_transf_partial_inv TRANSL).
-Qed.
-
-Lemma find_function_translated_inv:
-  forall ros rs tfd,
-  find_function tge ros rs = Some tfd ->
-  exists fd, find_function ge ros rs = Some fd /\ transf_fundef fd = OK tfd.
-Proof.
-  unfold find_function; intros. destruct ros as [r|id].
-  eapply functions_translated_inv; eauto.
-  rewrite <-symbols_preserved. destruct (Genv.find_symbol tge id); try congruence.
-  eapply function_ptr_translated_inv; eauto.
-Qed.
-
-(* Lemma transf_code_non_cond: *)
-(*   forall f pc i, *)
-(*     f.(fn_code)!pc = Some i -> *)
-(*     (forall c rs d1 d2 pred, i <> Icond c rs d1 d2 pred) -> *)
-(*     (transf_function f).(fn_code)!pc = Some i. *)
-(* Proof. *)
-(*   intros * FIND NOTCOND; simpl. *)
-(*   destruct (in_dec _ _); auto. *)
-(*   destruct (CounterMeasures.transf_function) eqn:TR; simpl. *)
-(*   eapply transf_function_correct in TR; eauto. *)
-(*   destruct i; simpl in *; inv_seq; auto. *)
-(*   congruence. *)
-(* Qed. *)
-
 (* Ltac TRANSF := apply transf_code_non_cond; [eauto|congruence]. *)
 
 Definition gsr f := Pos.succ (max_reg_function f).
@@ -376,24 +335,6 @@ Proof.
   all:try eapply IHa1; try eapply IHa2; eauto.
   all:intros; apply INCL; simpl; auto with datatypes.
 Qed.
-
-Fact Eapp_E0 : Events.E0 = Events.Eapp Events.E0 Events.E0.
-Proof. reflexivity. Qed.
-
-(* Ltac inv_existT_eq := *)
-(*   match goal with *)
-(*   | H: existT _ _ _ = existT _ _ _ |- _ => *)
-(*       apply Eqdep_dec.inj_pair2_eq_dec in H; subst; auto using exits_eq_dec *)
-(*   | H: existT _ _ _ = existT _ _ _ |- _ => *)
-(*       apply EqdepFacts.eq_sigT_fst in H as ?; subst *)
-(*   end. *)
-
-(* Ltac inv_transf_function := *)
-(*   match goal with *)
-(*   | _ => inv_existT_eq *)
-(*   | _ => destruct_conjs *)
-(*   | _ => simpl in * *)
-(*   end. *)
 
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
@@ -651,18 +592,18 @@ Proof.
         rewrite Regmap.gso; auto.
       }
 
-      destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f0)).
-      (* change of entrypoint *)
-      *{ eapply transf_function_entry in i as (?&?&SIGS&ENTRY); eauto.
-         eexists. split; [eapply plus_two|econstructor]; eauto using Eapp_E0.
-         - apply exec_function_internal; eauto.
-           rewrite STACKSIZE; eauto.
-         - eapply exec_Iop; eauto.
-           simpl; eauto.
-         - split; auto.
-           + intros * Le. rewrite Regmap.gso; eauto; [|unfold gsr; lia].
-             now rewrite PARAMS.
-           + rewrite Regmap.gss; eauto. }
+    destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f0)).
+    (* change of entrypoint *)
+    *{ eapply transf_function_entry in i as (?&?&?&ENTRY); eauto.
+       eexists. split; [eapply plus_two|econstructor]; eauto using Events.Eapp_E0.
+      - apply exec_function_internal; eauto. rewrite STACKSIZE; eauto.
+      - eapply exec_Iop; eauto.
+        simpl; eauto.
+      - split; auto.
+        + intros * Le. rewrite Regmap.gso, PARAMS; eauto.
+          unfold gsr. lia.
+        + rewrite Regmap.gss; eauto.
+     }
 
     (* no change *)
     *{ eexists. split; [|econstructor; eauto].

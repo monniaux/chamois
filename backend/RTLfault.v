@@ -46,6 +46,22 @@ Inductive fstep: fstate -> trace -> fstate -> Prop :=
     fstep (Valid (State s f sp pc rs m))
       [Event_fault (Fault_invertcond f)]
       (Valid (State s f sp pc' rs m))
+| exec_Icall_skip:
+  forall s f sp pc rs m sig id args res pc',
+    (fn_code f)!pc = Some(Icall sig (inr id) args res pc') ->
+    (* Mandatory to ensure the function has been protected *)
+    (exists fd, find_function ge (inr id) rs = Some (Internal fd)) ->
+    fstep (Valid (State s f sp pc rs m))
+      [Event_fault Fault_skipcall]
+      (Valid (State s f sp pc' rs m))
+| exec_Icall_wrong:
+  forall s f sp pc rs m sig id args res pc' fd,
+    (fn_code f)!pc = Some(Icall sig (inr id) args res pc') ->
+    (* find_function ros rs = Some fd -> *)
+    (* funsig fd = sig -> *)
+    fstep (Valid (State s f sp pc rs m))
+      [Event_fault (Fault_wrongcall fd)]
+      (Valid (Callstate (Stackframe res f sp pc' rs :: s) fd rs##args m))
 .
 
 End RELSEM.
@@ -181,8 +197,7 @@ Lemma fstep_step : forall ge st t st',
     step ge st t st'.
 Proof.
   intros * NOFAULT STEP; inv STEP; auto.
-  - (* test inversion *)
-    inv NOFAULT. congruence.
+  1-3:inv NOFAULT; congruence.
 Qed.
 
 Require Import Coq.Program.Equality.

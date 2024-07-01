@@ -25,6 +25,7 @@ Definition gsrv f := Pos.succ (gsr f).
 Definition rts f := Pos.succ (gsrv f).
 Definition tmp1 f := Pos.succ (rts f).
 Definition tmp2 f := Pos.succ (tmp1 f).
+Definition tmp3 f := Pos.succ (tmp2 f).
 
 Lemma transf_init_prot_entry:
   forall id f f',
@@ -36,11 +37,7 @@ Proof.
   intros * TR.
   unfold transf_function_init_prot in TR.
   cases_eq; inv TR. do 2 pMonadInv.
-  repeat esplit; eauto using concretize_seq_correct.
-  eapply add_seq_correct in MON1; eauto; try congruence.
-  - eapply concretize_seq_wf; eauto; try congruence.
-    + clear MON. extlia.
-    + unfold add_abort_blk in *. repeat monadInv. extlia.
+  edestruct transf_replace_function_entry as (?&SPEC); eauto.
 Qed.
 
 Lemma transf_prot_entry protected:
@@ -49,7 +46,7 @@ Lemma transf_prot_entry protected:
     transf_function_prot protected id f = Errors.OK f' ->
     exists abort,
       spec_seq abort (fn_code f') (fn_entrypoint f')
-        (prot_prologue (gsr f) (gsrv f) (rts f) (tmp1 f) id')
+        (prot_prologue (gsr f) (gsrv f) (rts f) id')
         (COneExit (fn_entrypoint f)).
 Proof.
   intros * HARD TR.
@@ -70,11 +67,11 @@ Lemma transf_prot_spec protected:
         transf_partial_instr
           transf_partial_nop_default transf_partial_op_default
           transf_partial_load_default transf_partial_store_default
-          (transf_call protected (gsr f) (gsrv f) (tmp1 f) (tmp2 f))
+          (transf_call protected (gsr f) (gsrv f) (tmp1 f))
           (fun _ _ _ => Errors.Error (Errors.msg "IPCFC: tail calls are not allowed"))
           transf_partial_builtin_default
           transf_partial_cond_default transf_partial_jumptable_default
-          (transf_return id' (gsr f) (gsrv f) (rts f) (tmp1 f)) i = Errors.OK res
+          (transf_return id' (gsr f) (gsrv f) (rts f)) i = Errors.OK res
         /\ spec_seq abort (fn_code f') pc (fst (projT2 res)) (snd (projT2 res)).
 Proof.
   intros * HARD TR * FIND.
@@ -85,7 +82,8 @@ Proof.
   destruct_conjs. eauto.
 Qed.
 
-Section match_def. (* Defmaps *)
+(** *** Weaker match_prog
+    This ones passes linking ! *)
 
 Definition is_transf_function_prot (p: RTL.program) id f f' : Prop :=
   exists prot,
@@ -123,8 +121,8 @@ Inductive match_def (p tp: RTL.program) (id: qualident) : Prop :=
     is_transf_function_prot p id f f2 ->
     (prog_defmap tp)!.id' = Some (Gfun (Internal f2)) ->
     match_def p tp id.
-End match_def.
 
+Global Hint Constructors match_def : ipcfc.
 Global Hint Unfold is_transf_function_prot : ipcfc.
 
 Record match_prog (p tp: program) : Prop := {
@@ -132,166 +130,23 @@ Record match_prog (p tp: program) : Prop := {
     match_prog_public: tp.(prog_public) = p.(prog_public);
     match_prog_public_in: forall id, In id (prog_public p) -> In id (map fst (prog_defs p));
     match_prog_def: forall id, match_def p tp id;
+    match_prog_inv: forall id id' tf,
+      harden_name id' = Errors.OK id ->
+      (prog_defmap tp)!.id = Some (Gfun (Internal tf)) ->
+      exists f, (prog_defmap p)!.id' = Some (Gfun (Internal f));
     match_prog_wt: wt_program p;
     match_prog_norepet1: list_norepet (prog_defs_names p);
     match_prog_norepet2: list_norepet (prog_defs_names tp);
-    match_prog_npref: forall id, In id (map fst (prog_defs p)) -> qualident_not_prefix id ipcfc_pre;
+    match_prog_npref: forall id, In id (map fst (prog_defs p)) -> ~qualident_prefixed id ipcfc_pre;
   }.
-
-Lemma transf_program_defs_norepet : forall prog tprog,
-    transf_program prog = Errors.OK tprog ->
-    list_norepet (map fst (prog_defs tprog)).
-Proof.
-  intros * TR.
-  unfold transf_program in TR. Errors.monadInv1 TR. simpl in *.
-  clear EQ1.
-  destruct x1. apply check_norepet_spec in EQ0.
-  apply Errors.mmap_inversion in EQ. apply Errors.mmap_inversion in EQ3.
-  assert (Forall (fun id => qualident_not_prefix id ipcfc_pre) (map fst (prog_defs prog))) as NPREF.
-  { apply Forall_forall; intros.
-    eapply list_forall2_in_left in EQ; eauto. destruct EQ as (?&_&BIND).
-    destruct (qualident_eq_prefix _ _) eqn:QI; try congruence.
-    apply qualident_eq_not_prefix; auto. }
-  clear EQ EQ2.
-  rewrite map_app. apply list_norepet_app. repeat split.
-  - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; constructor; auto.
-    + intros IN2. destruct a1, b1 as [[]]; simpl in *.
-      assert (t0 = t); [|clear H]; subst.
-      { cases; Errors.monadInv1 H; simpl in *; auto. }
-      repeat apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
-      eapply list_forall2_in_right in EQ3; eauto. destruct EQ3 as ((?&?)&?&EQ).
-      assert (t0 = t); [|clear EQ]; subst.
-      { cases; Errors.monadInv1 EQ; simpl in *; auto. }
-      eapply H4, in_map_iff; do 2 esplit; eauto; auto.
-  - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; [constructor|].
-    destruct b1 as (?&[(?&?)|]); simpl; auto. constructor; auto.
-    + intros IN2. destruct a1; simpl in *.
-      assert (harden_name t = Errors.OK q) as HARD1; [|clear H].
-      { cases; Errors.monadInv1 H; simpl in *; auto. }
-      apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
-      apply map_filter_In in IN2 as ((?&?)&F&IN2); simpl in *; subst.
-      eapply list_forall2_in_right in EQ3; eauto. destruct EQ3 as ((?&?)&?&EQ).
-      assert (harden_name t0 = Errors.OK q) as HARD2; [|clear EQ].
-      { cases; Errors.monadInv1 EQ; simpl in *; auto. }
-      eapply harden_name_inj in HARD1; eauto; subst.
-      eapply H4, in_map_iff; do 2 esplit; eauto; auto.
-  - intros ?? IN1 IN2 ?; subst.
-    repeat apply in_map_iff in IN1 as ((?&?)&?&IN1); simpl in *; subst.
-    apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
-    apply map_filter_In in IN2 as ((?&?)&IN2&F); simpl in *; subst.
-    eapply list_forall2_in_right in IN1; [|eauto]. destruct IN1 as ((?&?)&?&M1).
-    eapply list_forall2_in_right in IN2; [|eauto]. destruct IN2 as ((?&?)&?&M2).
-    cases; Errors.monadInv1 M2; Errors.monadInv1 M1.
-    + eapply harden_name_not_twice in EQ; eauto.
-    + eapply Forall_forall, harden_name_qualident_prefix in NPREF; eauto.
-      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
-    + eapply Forall_forall, harden_name_qualident_prefix in NPREF; eauto.
-      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
-    + eapply Forall_forall, harden_name_qualident_prefix in NPREF; eauto.
-      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
-Qed.
-
-Lemma protected_internal : forall prog id,
-    (protected prog)!.id = Some tt ->
-    exists f, In (id, Gfun (Internal f)) (prog_defs prog).
-Proof.
-  unfold protected.
-  intros * PROT.
-  apply QITree_Properties.in_of_list in PROT.
-  apply map_filter_In in PROT as ((?&?)&?&EQ).
-  cases; inv EQ; eauto.
-Qed.
-
-Corollary external_unprot : forall prog id e,
-    list_norepet (prog_defs_names prog) ->
-    In (id, Gfun (External e)) (prog_defs prog) ->
-    (protected prog)!.id = None.
-Proof.
-  intros * ND IN; simpl in *.
-  destruct ((protected prog)!.id) as [[]|] eqn:PROT; auto.
-  exfalso.
-  eapply protected_internal in PROT as (?&IN2).
-  eapply list_norepet_fst_In in IN; eauto. congruence.
-Qed.
 
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = Errors.OK tprog -> match_prog prog tprog.
 Proof.
   intros * TR.
-  apply transf_program_defs_norepet in TR as ND2.
-  Local Ltac monadInv TR :=
-    unfold transf_program, transform_program in TR;
-    Errors.monadInv1 TR; simpl in *;
-    match goal with
-    | H:Errors.mmap _ _ = Errors.OK _ |- _ => apply Errors.mmap_inversion in H
-    end.
-
-  assert (list_norepet (prog_defs_names prog)) as ND1.
-  { monadInv TR. destruct x1. apply check_norepet_spec in EQ0. auto. }
-  assert (forall id,
-             (protected prog)!.id <> None ->
-             exists f, In (id, Gfun (Internal f)) (prog_defs prog)) as PROTECTED.
-  { monadInv TR.
-    - intros * INTERN.
-      destruct ((protected prog)!.id) eqn:INTERN'; [|congruence]. unfold protected in INTERN'.
-      apply QITree_Properties.in_of_list, map_filter_In in INTERN' as ((?&[[|]|])&IN1&F); try now inv F.
-      cases; inv F; eauto.
-  }
-
-  econstructor; eauto; monadInv TR; auto.
-  - (* publics are declared *)
-    intros * IN.
-    eapply Errors.mmap_inversion, list_forall2_in_left in EQ1 as (?&?&?EQ); eauto.
-    cases_eq; inv EQ1.
-    apply in_prog_defmap in EQ4. eapply in_map_iff; do 2 esplit; eauto; auto.
-  - (* defs *)
-    intros *. destruct ((QITree_Properties.of_list (prog_defs prog))!.id) as [[[]|]|] eqn:FIND1.
-    all:try
-          (apply QITree_Properties.in_of_list in FIND1 as IN2;
-           eapply list_forall2_in_left in IN2; eauto;
-           destruct IN2 as (?&(IN2&BIND)); try Errors.monadInv1 BIND).
-    destruct ((protected prog)!.id) as [[]|] eqn:PROT; Errors.monadInv1 BIND.
-    + (* protected *)
-      eapply match_def_prot; eauto with ipcfc.
-      1,2:eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
-      * left. apply in_map_iff; do 2 esplit; eauto; auto.
-      * right. apply map_filter_In; do 2 esplit; eauto; simpl; auto.
-    + (* unprotected *)
-      eapply match_def_unprot; eauto.
-      eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
-      left. apply in_map_iff; do 2 esplit; eauto; auto.
-    + (* external *)
-      eapply match_def_unprot; eauto.
-      * eapply external_unprot; eauto using QITree_Properties.in_of_list.
-      * eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
-        left. apply in_map_iff; do 2 esplit; eauto; auto.
-    + (* var *)
-      eapply match_def_var; eauto.
-      eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
-      left. apply in_map_iff; do 2 esplit; eauto; auto.
-    + (* none1 *)
-      rewrite <-QITree_Properties.not_in_of_list in FIND1.
-      destruct (in_dec QualIdent.eq id (map fst (map fst x3 ++ map_filter snd x3))); auto.
-      2:{ apply match_def_none1; unfold prog_defmap; rewrite <-QITree_Properties.not_in_of_list; auto. }
-      apply in_map_iff in i as ((?&?)&?&IN); subst.
-      apply in_app_iff in IN as [IN|IN].
-      * apply in_map_iff in IN as ((?&?)&?&IN); simpl in *; subst.
-        eapply list_forall2_in_right in IN; eauto.
-        destruct IN as ((?&?)&(IN1&BIND)); cases; Errors.monadInv1 BIND; simpl in *.
-        all:contradict FIND1; apply in_map_iff; do 2 esplit; eauto; simpl; auto.
-      * apply map_filter_In in IN as IN'. destruct IN' as (((?&?)&?)&F&?); simpl in *; subst.
-        eapply list_forall2_in_right in F; eauto.
-        destruct F as ((?&?)&(IN1&BIND)); cases_eq; Errors.monadInv1 BIND; simpl in *.
-        destruct u.
-        eapply match_def_none2; eauto with ipcfc.
-        1:apply QITree_Properties.not_in_of_list; auto.
-        1,2:apply QITree_Properties.of_list_norepet; eauto.
-        apply in_app_iff; eauto.
-  - destruct x2. apply type_program_correct; auto.
-  - intros * IN.
-    eapply Errors.mmap_inversion, list_forall2_in_left in EQ as (?&?&?); eauto.
-    destruct (qualident_eq_prefix _ _) eqn:QI; [congruence|].
-    now apply qualident_eq_not_prefix.
+  apply transf_program_match in TR as [].
+  repeat split; auto.
+  intros *. specialize (match_prog_def0 id). inv match_prog_def0; eauto with ipcfc.
 Qed.
 
 (** Properties of match_prog *)
@@ -318,24 +173,26 @@ Lemma match_prog_qualident_is_prefix : forall p tp id,
     match_prog p tp ->
     In id (prog_defs_names tp) ->
     ~In id (prog_defs_names p) ->
-    ~qualident_not_prefix id ipcfc_pre.
+    qualident_prefixed id ipcfc_pre.
 Proof.
-  intros * MATCH IN NIN. contradict NIN.
-  eapply in_map_iff in IN as ((?&?)&?&IN); subst; simpl.
+  intros * MATCH IN NIN.
+  eapply in_map_iff in IN as ((?&?)&?&IN); subst; simpl in *.
   apply prog_defmap_norepet in IN; [|eapply match_prog_norepet2; eauto].
   specialize (match_prog_def _ _ MATCH q) as DEF.
   inv DEF; try congruence.
-  2-4:eapply in_map_iff; do 2 esplit; eauto using in_prog_defmap; simpl; auto.
-  exfalso. eapply harden_name_qualident_prefix; eauto.
+  eapply harden_name_qualident_prefix; eauto.
+  all:contradict NIN; eapply in_map_iff; do 2 esplit; eauto using in_prog_defmap; simpl; auto.
 Qed.
 
 Ltac qualident_not_prefix id :=
   unfold prog_defmap in *;
-  (match goal with
-   | H1:QITree.get id (QITree_Properties.of_list (prog_defs ?p)) = Some _,
-       H2:forall id, In id (map fst (prog_defs ?p)) -> _ |- _ =>
-       eapply H2, in_map_iff; do 2 esplit; [|eauto using in_prog_defmap]; auto
-   end).
+  repeat
+    (match goal with
+     | H:harden_name _ = Errors.OK id |- _ => eapply harden_name_qualident_prefix in H
+     | H1:QITree.get id (QITree_Properties.of_list (prog_defs ?p)) = Some _,
+         H2:forall id, In id (map fst (prog_defs ?p)) -> _ |- _ =>
+         eapply H2; eauto; eapply in_map_iff; do 2 esplit; [|eauto using in_prog_defmap]; auto
+     end).
 
 Section IPCFC.
 
@@ -369,10 +226,8 @@ Proof.
   specialize (match_prog_def0 id') as D'. inv D'.
   - congruence.
   - eapply harden_name_inj in HARD; eauto; subst. eauto.
-  - exfalso. eapply harden_name_qualident_prefix; eauto.
-    qualident_not_prefix id'.
-  - exfalso. eapply harden_name_qualident_prefix; eauto.
-    qualident_not_prefix id'.
+  - exfalso. qualident_not_prefix id'.
+  - exfalso. qualident_not_prefix id'.
   - exfalso. eapply harden_name_not_twice in HARD; eauto.
 Qed.
 
@@ -382,8 +237,7 @@ Lemma transf_init_prot_sig:
     fn_sig f' = fn_sig f.
 Proof.
   intros * TR.
-  unfold transf_function_init_prot in TR.
-  cases; inv TR; auto.
+  unfold transf_function_init_prot in TR. now repeat pMonadInv.
 Qed.
 
 Lemma transf_prot_sig protected:
@@ -402,8 +256,7 @@ Lemma transf_init_prot_params :
     fn_params f' = fn_params f.
 Proof.
   intros * TR.
-  unfold transf_function_init_prot in TR.
-  cases; inv TR; auto.
+  unfold transf_function_init_prot in TR. now repeat pMonadInv.
 Qed.
 
 Lemma transf_prot_params protected:
@@ -422,7 +275,7 @@ Fact transf_init_prot_stacksize : forall id f f',
 Proof.
   intros * TR.
   unfold transf_function_init_prot in TR.
-  cases; inv TR; auto.
+  cases; inv TR; auto. now repeat pMonadInv.
 Qed.
 
 Fact transf_prot_stacksize protected : forall id f f',
@@ -465,7 +318,7 @@ Proof.
     destruct (Genv.find_symbol (Genv.globalenv tp) id); auto.
     destruct (in_dec _ _); auto.
     exfalso. apply match_prog_public_in0, match_prog_npref0 in i.
-    eapply harden_name_qualident_prefix; eauto.
+    eapply harden_name_qualident_prefix in H0; eauto.
   - apply Genv.find_def_symbol in H as (?&SYMB1&DEF1).
     apply Genv.find_def_symbol in H0 as (?&SYMB2&DEF2).
     setoid_rewrite SYMB1. setoid_rewrite SYMB2. reflexivity.
@@ -625,7 +478,7 @@ Proof.
       exfalso.
       eapply match_prog_public_in, match_prog_npref in i; eauto.
       apply Genv.find_symbol_inversion in FS.
-      eapply match_prog_qualident_is_prefix; eauto.
+      eapply i, match_prog_qualident_is_prefix; eauto.
       intros IN. apply in_map_iff in IN as ((?&?)&?&IN); subst; simpl in *.
       apply Genv.find_symbol_exists in IN as (?&FIND). fold ge in FIND. congruence.
   + eapply symbols_inject_1; eauto.
@@ -757,7 +610,7 @@ with match_stacks_prot (m m': mem) (j: meminj):
   list stackframe -> list stackframe -> block -> block -> qualident -> rettype -> block -> int -> Prop :=
 | match_stacks_prot_both:
   (* protected -> protected *)
-  forall res id id' f f' sp sp' pc pc' rs rs' stk stk' bound bound' pcexit pcxor2 pccheck pcstore pcnop2 pcabort cid cid' rty bgsr vgsr vgsr'
+  forall res id id' f f' sp sp' pc pc' rs rs' stk stk' bound bound' pcxor2 pccheck pcstore pcnop2 pcabort cid cid' rty bgsr vgsr vgsr'
     (REG_OK : (res <= max_reg_function f)%positive)
     (HARDEN1: harden_name cid = Errors.OK cid')
     (TR: is_transf_function_prot p cid f f')
@@ -771,9 +624,8 @@ with match_stacks_prot (m m': mem) (j: meminj):
     (GSRBELOW: Plt bgsr bound')
     (GSRV: rs' # (gsrv f) = Vint vgsr)
     (RTS: rs' # (rts f) = Vint (Int.xor vgsr' vgsr))
-    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (tmp1 f) pcexit))
-    (EXITS: (fn_code f') ! pcexit = Some (Iop (Ointconst (hash_exit_sig id')) [] (tmp2 f) pcxor2))
-    (XOR2: (fn_code f') ! pcxor2 = Some (Iop Oxor [tmp1 f; tmp2 f] (tmp1 f) pccheck))
+    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (tmp1 f) pcxor2))
+    (XOR2: (fn_code f') ! pcxor2 = Some (Iop (Oxorimm (hash_exit_sig id')) [tmp1 f] (tmp1 f) pccheck))
     (CHECK: (fn_code f') ! pccheck = Some (Icond (Ccomp Cne) [tmp1 f; gsrv f] pcabort pcstore (Some false)))
     (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pcnop2))
     (NOP2: (fn_code f') ! pcnop2 = Some (Inop pc)),
@@ -782,7 +634,7 @@ with match_stacks_prot (m m': mem) (j: meminj):
       bound bound' id' rty bgsr vgsr
 (* unprotected -> protected *)
 | match_stacks_prot_right:
-  forall id id' f f' pc' rs' sp' stk stk' bound bound' pcexit pcxor2 pccheck pcstore pcret pcabort bgsr vgsr
+  forall id id' f f' pc' rs' sp' stk stk' bound bound' pcxor2 pccheck pcstore pcret pcabort bgsr vgsr
     (* (REG_OK : (res <= max_reg_function f)%positive) *)
     (HARDEN: harden_name id = Errors.OK id')
     (TR: transf_function_init_prot id f = Errors.OK f')
@@ -794,14 +646,13 @@ with match_stacks_prot (m m': mem) (j: meminj):
     (GSRABOVE: Ple sp' bgsr)
     (GSRBELOW: Plt bgsr bound')
     (GSRV: rs' # (gsrv f) = Vint vgsr)
-    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (rts f) pcexit))
-    (EXITS: (fn_code f') ! pcexit = Some (Iop (Ointconst (hash_exit_sig id')) [] (tmp1 f) pcxor2))
-    (XOR2: (fn_code f') ! pcxor2 = Some (Iop Oxor [rts f; tmp1 f] (rts f) pccheck))
-    (CHECK: (fn_code f') ! pccheck = Some (Icond (Ccomp Cne) [rts f; gsrv f] pcabort pcstore (Some false)))
+    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (tmp1 f) pcxor2))
+    (XOR2: (fn_code f') ! pcxor2 = Some (Iop (Oxorimm (hash_exit_sig id')) [tmp1 f] (tmp1 f) pccheck))
+    (CHECK: (fn_code f') ! pccheck = Some (Icond (Ccomp Cne) [tmp1 f; gsrv f] pcabort pcstore (Some false)))
     (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pcret))
-    (RET: (fn_code f') ! pcret = Some (Ireturn (match sig_res (fn_sig f) with Tvoid => None | _ => Some (tmp2 f) end))),
+    (RET: (fn_code f') ! pcret = Some (Ireturn (match sig_res (fn_sig f) with Tvoid => None | _ => Some (tmp3 f) end))),
     match_stacks_prot m m' j stk
-      (Stackframe (tmp2 f) f' (Vptr sp' Ptrofs.zero) pc' rs' :: stk')
+      (Stackframe (tmp3 f) f' (Vptr sp' Ptrofs.zero) pc' rs' :: stk')
       bound bound' id' (sig_res (fn_sig f)) bgsr vgsr.
 
 Scheme match_stacks_unprot_ind2 := Induction for match_stacks_unprot Sort Prop
@@ -1066,7 +917,7 @@ Proof.
   eapply match_stacks_all_ind; auto.
 Qed.
 
-Ltac extlia := unfold Mem.valid_block, tmp2, tmp1, rts, gsrv, gsr in *; Coqlib.extlia.
+Ltac extlia := unfold Mem.valid_block, tmp3, tmp2, tmp1, rts, gsrv, gsr in *; Coqlib.extlia.
 
 Lemma match_stacks_incr:
   forall m m' j j',
@@ -1150,11 +1001,11 @@ Proof.
     + eapply match_gsr_incr'; eauto.
       intros * J J'. eapply JIMPL in J' as (?&?); eauto.
       extlia.
-  - intros * ????? IND ?????????????? JIMPL.
+  - intros * ????? IND ????????????? JIMPL.
     eapply match_stacks_prot_both with (cid:=cid); eauto 8 using match_regs_incr.
     + eapply IND; intros.
       edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
-  - intros * ??? IND ????????????? JIMPL.
+  - intros * ??? IND ???????????? JIMPL.
     eapply match_stacks_prot_right; eauto 8 using match_regs_incr.
     + eapply IND; intros.
       edestruct JIMPL; eauto 8 using Plt_Ple, Plt_Ple_trans.
@@ -1253,7 +1104,7 @@ Proof.
       intros * J'. rewrite J in J'; inv J'. auto.
   - intros.
     econstructor. 1,3:eauto. all:eauto 11 using Plt_trans with ipcfc.
-  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ??????? PERM1 PERM2 LOAD.
+  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ?????? PERM1 PERM2 LOAD.
     econstructor; eauto.
     + eapply IND; eauto using Plt_trans with ipcfc.
       intros. eapply LOAD; eauto; extlia.
@@ -1320,7 +1171,7 @@ Proof.
       eapply Events.external_call_max_perm; eauto using Mem.valid_block_inject_1.
   - intros.
     econstructor. 1,3:eauto. all:eauto 9 using Plt_trans.
-  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ??????? PERM1 PERM2 LOAD.
+  - intros * HARD1 TR MATCH IND LT SPPERM SPOUT GSR GSRABOVE GSRBELOW ?????? PERM1 PERM2 LOAD.
     econstructor; eauto.
     + intros ? BOUNDS. eapply LOAD; eauto using Mem.perm_valid_block.
       erewrite transf_init_prot_stacksize in BOUNDS; eauto.
@@ -1804,7 +1655,7 @@ Proof.
   }
 
   exploit transf_prot_entry; eauto. intros; inv_seq.
-  do 2 esplit; [plus_step 6; try apply plus_one|].
+  do 2 esplit; [plus_step 5; try apply plus_one|].
   - (* callstate *)
     constructor. erewrite transf_prot_stacksize; eauto.
   - (* load gsr *)
@@ -1821,11 +1672,9 @@ Proof.
     + simpl. rewrite 2 Regmap.gso, Regmap.gss; simpl; auto.
       1,2:unfold gsrv; lia.
     + rewrite Regmap.gss, GSR; simpl. eauto.
-  - (* get sig *)
-    eapply exec_Iop; eauto. reflexivity.
   - (* check *)
     eapply exec_Icond with (b:=false); eauto. simpl.
-    rewrite Regmap.gso, 2 Regmap.gss. 2:extlia.
+    rewrite Regmap.gss.
     simpl. now rewrite Int.eq_true.
   - (* nop *) eapply exec_Inop; eauto.
   - (* match_states *)
@@ -1839,10 +1688,10 @@ Proof.
     + erewrite Mem.nextblock_alloc with (m2:=m1); eauto. extlia.
     + erewrite Mem.nextblock_store with (m2:=m2'), Mem.nextblock_alloc with (m2:=m1'); eauto.
       extlia.
-    + simpl. repeat apply match_regs_assign'. 1-5:extlia.
+    + simpl. repeat apply match_regs_assign'. 1-4:extlia.
       eapply match_regs_incr; eauto.
     + split; [|split; [|split]]; eauto.
-      * rewrite ? Regmap.gso. 2-4:extlia.
+      * rewrite ? Regmap.gso. 2-3:extlia.
         simpl. rewrite Regmap.gss, GSR; eauto.
       * eapply Mem.store_valid_access_1, Mem.valid_access_alloc_other; eauto.
       * erewrite Mem.load_store_same; eauto. simpl; eauto.
@@ -1854,8 +1703,8 @@ Proof.
         -- rewrite NNEXT in INJ; eauto.  eapply GSROUT; eauto.
            instantiate (1:=delta).
            eauto using Mem.perm_cur_max, Mem.perm_implies, Mem.perm_alloc_4, perm_any_N.
-    + rewrite Regmap.gso, Regmap.gss; auto. extlia.
-    + simpl. rewrite 4 Regmap.gso, Regmap.gss; eauto. all:extlia.
+    + rewrite Regmap.gss; auto.
+    + simpl. rewrite 3 Regmap.gso, Regmap.gss; eauto. all:extlia.
 Qed.
 
 Fact plus_match_trans : forall s2 s1',
@@ -1871,7 +1720,7 @@ Hint Resolve plus_one : ipcfc.
 Hint Constructors step : ipcfc.
 Hint Constructors match_stacks_unprot match_stacks_init_prot match_stacks_prot match_states : ipcfc.
 Hint Resolve symbol_address_inject Mem.valid_pointer_inject_val Mem.weak_valid_pointer_inject_val Mem.weak_valid_pointer_inject_no_overflow Mem.different_pointers_inject : inject.
-Hint Unfold transf_call transf_return set_entry_sig set_exit_sig : rtlcm.
+Hint Unfold transf_call transf_return : rtlcm.
 
 (** Overall simulation proof *)
 Lemma step_simulation : forall s1 s2 t s1',
@@ -2242,9 +2091,13 @@ Proof.
           eapply Genv.find_def_symbol in FIND3 as DEF. destruct DEF as (?&SYMB&DEF).
           rewrite HARDEN' in MON; inv MON.
           do 2 esplit; [plus_step 2; try eapply plus_one|].
-          - eapply exec_Iop; eauto. reflexivity.
+          - eapply exec_Iassert; eauto.
+            + repeat econstructor. simpl.
+              destruct GSR as (REG&_&LOAD&_).
+              rewrite REG; simpl. rewrite Ptrofs.add_zero. apply LOAD.
+            + rewrite GSRV. simpl. now rewrite Int.eq_true.
           - eapply exec_Iop; eauto. simpl.
-            rewrite Regmap.gso, GSRV, Regmap.gss; [|extlia]. reflexivity.
+            rewrite GSRV. simpl. reflexivity.
           - eapply exec_Icall; eauto; simpl.
             + unfold tge, Genv.find_funct_ptr.
               setoid_rewrite SYMB. now setoid_rewrite DEF.
@@ -2252,17 +2105,17 @@ Proof.
           - eapply match_callstates_prot; eauto with ipcfc.
             + eapply match_stacks_prot_both with (cid:=id) (id:=q); eauto with ipcfc.
               * eapply max_reg_function_def; eauto.
-              * apply match_regs_assign', match_regs_assign', REGS; extlia.
-              * eapply match_gsr_assign, match_gsr_assign; eauto; extlia.
+              * apply match_regs_assign', REGS; extlia.
+              * eapply match_gsr_assign; eauto; extlia.
               * destruct GSR as (?&PERM&?).
                 eapply Mem.valid_access_implies, Mem.valid_access_valid_block in PERM; eauto using perm_order.
-              * rewrite 2 Regmap.gso; eauto. all:extlia.
-              * rewrite 2 Regmap.gso; eauto. all:extlia.
+              * rewrite Regmap.gso; eauto. all:extlia.
+              * rewrite Regmap.gso; eauto. all:extlia.
             + eapply match_regs_inject_list.
-              * eapply match_regs_assign', match_regs_assign', REGS.
-                1,2:extlia.
+              * eapply match_regs_assign', REGS.
+                extlia.
               * intros * INARGS. eapply max_reg_function_use in H7; eauto.
-            + eapply match_gsr_assign, match_gsr_assign, GSR. 1,2:extlia.
+            + eapply match_gsr_assign, GSR. extlia.
             + rewrite Regmap.gss. simpl. eauto.
         }
       *{ (* non protected *)
@@ -2360,18 +2213,16 @@ Proof.
       apply plus_match_trans.
       exploit Mem.free_parallel_inject; eauto. intros (m2'&FREE'&MEMINJ2).
       rewrite ? Z.add_0_r in FREE'.
-      do 2 esplit; [eapply plus_four; repeat rewrite Events.E0_right; auto|].
-      * eapply exec_Iop; eauto. reflexivity.
+      do 2 esplit; [eapply plus_three; repeat rewrite Events.E0_right; auto|].
       * eapply exec_Iop; eauto. reflexivity.
       * eapply exec_Iop; eauto. simpl.
-        rewrite Regmap.gss, Regmap.gso, Regmap.gss.
-        2:unfold tmp1; lia.
+        rewrite Regmap.gss, GSRV, RTS; simpl.
+        rewrite Int.xor_assoc with (z:=vgsr), Int.xor_idem, Int.xor_zero.
         reflexivity.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
-        -- rewrite Regmap.gss, GSRV, RTS; simpl.
-           rewrite Int.xor_assoc, Int.xor_idem, Int.xor_zero; eauto.
+        -- rewrite Regmap.gss; eauto.
       * assert (bgsr <> sp') as NEQ.
         { inv STACKS; extlia. }
         destruct stk.
@@ -2396,17 +2247,16 @@ Proof.
             instantiate (1:=ofs'+delta). replace (ofs' + delta - delta) with ofs' by lia.
             eapply Mem.perm_free_3; eauto using Mem.perm_max, Mem.perm_implies, perm_order. }
 
-          do 2 esplit; [plus_step 7; try apply plus_one|].
+          do 2 esplit; [plus_step 6; try apply plus_one|].
           - eapply exec_Ireturn; eauto.
             rewrite ? Z.add_0_r in FREE'. erewrite transf_prot_stacksize; eauto.
           - eapply exec_return; eauto.
           - eapply exec_Iload; eauto. econstructor; simpl.
             + rewrite Regmap.gso, GSR0; [|extlia]. simpl. now rewrite Ptrofs.add_zero.
             + simpl. erewrite Mem.load_free, Mem.load_store_same. 2:eapply STORE'. all:eauto.
-          - eapply exec_Iop; eauto. reflexivity.
           - eapply exec_Iop; eauto. simpl.
-            rewrite Regmap.gso, 2 Regmap.gss; try extlia. simpl.
-            now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
+            rewrite Regmap.gss. simpl.
+            now rewrite Int.xor_assoc, Int.xor_idem, Int.xor_zero.
           - eapply exec_Icond with (b:=false); eauto. simpl.
             rewrite Regmap.gss, ? Regmap.gso, GSRV0; try extlia. simpl.
             now rewrite Int.eq_true.
@@ -2427,7 +2277,7 @@ Proof.
               eapply max_reg_function_use in H7 as LE; simpl; eauto.
               inv WTST. inv WT_STK.
               replace (sig_res (fn_sig f0)) with (Tret Tint) by congruence; simpl.
-              rewrite 3 Regmap.gso, Regmap.gss, 3 Regmap.gso; try extlia.
+              rewrite 2 Regmap.gso, Regmap.gss, 2 Regmap.gso; try extlia.
               apply REGS; auto.
         }
         { do 2 esplit; [apply plus_one|].
@@ -2448,7 +2298,8 @@ Proof.
               eapply max_reg_function_use in H7; [|simpl; eauto].
               rewrite ? Regmap.gso. eapply REGS. all:extlia.
             + eapply Mem.valid_access_free_1; eauto using Mem.store_valid_access_1.
-            + erewrite Mem.load_free, Mem.load_store_same; eauto. reflexivity.
+            + erewrite Mem.load_free, Mem.load_store_same; eauto.
+              rewrite Int.xor_commut. reflexivity.
             + intros ??? J PERM. eapply GSRINJ; eauto using Mem.perm_free_3.
         }
 
@@ -2510,11 +2361,16 @@ Proof.
       apply MSTORE.
     + (* get stack pointer on GSR *)
       eapply exec_Iop; eauto. reflexivity.
-    + (* set entry sig *)
-      eapply exec_Iop; eauto. reflexivity.
+    + (* assert *)
+      eapply exec_Iassert; eauto.
+      * repeat econstructor.
+        setoid_rewrite Regmap.gss. simpl. rewrite ? Ptrofs.add_zero.
+        eapply Mem.load_store_same; eauto.
+      * simpl. rewrite Regmap.gso, Regmap.gss; [|extlia].
+        now rewrite Int.eq_true.
     + (* pre-call xor *)
       eapply exec_Iop; eauto.
-      simpl. rewrite ? Regmap.gss, 2 Regmap.gso, Regmap.gss. 2,3:unfold rts, gsrv, gsr; lia.
+      simpl. rewrite Regmap.gso, Regmap.gss; try extlia.
       simpl. reflexivity.
     + (* call to copied function *)
       destruct TR' as (?&?&?).
@@ -2525,7 +2381,7 @@ Proof.
       instantiate (1:=j). intros ? LE.
       erewrite map_ext_in with (g:=fun x => _ # x).
       2:{ intros ? IN. apply max_reg_function_params in IN; unfold Ple in *.
-          rewrite 4 Regmap.gso. reflexivity.
+          rewrite 3 Regmap.gso. reflexivity.
           all:unfold rts, gsrv, gsr; lia. }
       erewrite transf_init_prot_params with (f':=f'); eauto.
       eapply match_regs_init_twice; eauto.
@@ -2536,15 +2392,15 @@ Proof.
         -- intros * LT OUT.
            erewrite Mem.load_store_other, Mem.load_alloc_unchanged; eauto.
            left. extlia.
-      * erewrite Mem.nextblock_store with (m2:=x1); eauto.
+      * erewrite Mem.nextblock_store with (m2:=x); eauto.
         erewrite Mem.nextblock_alloc with (m2:=m1'); eauto using Plt_succ.
       * intros ? OFS. eapply Mem.perm_store_1, Mem.perm_alloc_2; eauto.
         erewrite transf_init_prot_stacksize in OFS; eauto.
-      * rewrite 2 Regmap.gso, Regmap.gss; simpl; auto; extlia.
+      * rewrite 1 Regmap.gso, Regmap.gss; simpl; auto; extlia.
       * reflexivity.
-      * erewrite Mem.nextblock_store with (m2:=x1); eauto.
+      * erewrite Mem.nextblock_store with (m2:=x); eauto.
         erewrite Mem.nextblock_alloc with (m2:=m1'); eauto using Plt_succ.
-      * rewrite 3 Regmap.gso, Regmap.gss; auto. all:extlia.
+      * rewrite 2 Regmap.gso, Regmap.gss; auto. all:extlia.
     + (* memory injection *)
       eapply Mem.store_outside_inject; [| |eauto]; eauto using Mem.alloc_right_inject.
       intros. eapply SPOUT; eauto.
@@ -2553,7 +2409,7 @@ Proof.
     + (* gsr *)
       apply Mem.alloc_result in ALLOC1; subst.
       split; [|split; [|split]]; eauto.
-      * rewrite 2 Regmap.gso, Regmap.gss. 2,3:unfold rts, gsrv; lia.
+      * rewrite 1 Regmap.gso, Regmap.gss; try extlia.
         simpl. now rewrite Ptrofs.add_zero.
       * eapply Mem.store_valid_access_1; eauto.
       * apply Mem.load_store_same in MSTORE. eauto.
@@ -2598,18 +2454,17 @@ Proof.
     inv STEP. inv STACKS; [|inv STACKS0; [inv STACKS|]].
     + (* to a protected function *)
       eapply Mem.valid_access_store in GSRPERM as STORE'. destruct STORE' as (m2'&STORE').
-      do 2 esplit; [plus_step 6; try apply plus_one|].
+      do 2 esplit; [plus_step 5; try apply plus_one|].
       * econstructor; eauto.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
         -- simpl. eauto.
-      * eapply exec_Iop; eauto. reflexivity.
       * eapply exec_Iop; eauto. simpl.
-        rewrite Regmap.gso, 2 Regmap.gss; [|extlia]. eauto.
+        rewrite Regmap.gss; eauto.
       * eapply exec_Icond with (b:=false); eauto. simpl.
-        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl. 2-5:extlia.
+        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl; try extlia.
         now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l, Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
@@ -2620,13 +2475,13 @@ Proof.
         -- eapply match_stacks_mem; eauto using STACKS0, Mem.perm_store_1 with ipcfc.
            intros * LT OUT. erewrite Mem.load_store_other; eauto. left; extlia.
         -- erewrite Mem.nextblock_store; eauto.
-        -- apply match_regs_assign', match_regs_assign', match_regs_assign', match_regs_assign; eauto.
+        -- apply match_regs_assign', match_regs_assign', match_regs_assign; eauto.
            all:extlia.
         -- eapply Mem.store_outside_inject; eauto.
            intros * J PERM BOUNDS. eapply GSROUT; eauto.
            instantiate (1:=ofs'+delta). replace (ofs'+delta-delta) with ofs' by lia; auto.
            eauto using Mem.perm_cur_max, Mem.perm_implies, perm_any_N.
-        -- eapply match_gsr_assign, match_gsr_assign, match_gsr_assign, match_gsr_assign; eauto. 1-4:extlia.
+        -- eapply match_gsr_assign, match_gsr_assign, match_gsr_assign; eauto; try extlia.
            split; [|split; [|split]]; eauto using Mem.store_valid_access_1.
            erewrite Mem.load_store_same; eauto. simpl. auto.
         -- rewrite ? Regmap.gso; eauto; extlia.
@@ -2649,19 +2504,18 @@ Proof.
         eauto using Mem.perm_cur_max, Mem.perm_implies, perm_any_N.
       }
 
-      do 2 esplit; [plus_step 7; try apply plus_one|].
+      do 2 esplit; [plus_step 6; try apply plus_one|].
       * econstructor; eauto.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
         -- simpl. eauto.
-      * eapply exec_Iop; eauto. reflexivity.
       * eapply exec_Iop; eauto. simpl.
-        rewrite Regmap.gso, 2 Regmap.gss; [|extlia]. simpl.
-        now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
+        rewrite Regmap.gss. simpl.
+        now rewrite Int.xor_commut with (y:=vgsr), Int.xor_assoc, Int.xor_idem, Int.xor_zero.
       * eapply exec_Icond with (b:=false); eauto. simpl.
-        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl. 2-5:extlia.
+        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl; try extlia.
         now rewrite Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
@@ -2677,7 +2531,7 @@ Proof.
         -- erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
         -- apply match_regs_assign; auto. simpl.
            destruct (sig_res (fn_sig f0)) eqn:SIG; simpl.
-           all:try rewrite 3 Regmap.gso, Regmap.gss; auto; try extlia.
+           all:try rewrite 2 Regmap.gso, Regmap.gss; auto; try extlia.
            now rewrite WTV.
 
     + (* to an init function *)
@@ -2697,19 +2551,18 @@ Proof.
         eauto using Mem.perm_cur_max, Mem.perm_implies, perm_any_N.
       }
 
-      do 2 esplit; [plus_step 7; try apply plus_one|].
+      do 2 esplit; [plus_step 6; try apply plus_one|].
       * econstructor; eauto.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
         -- simpl. eauto.
-      * eapply exec_Iop; eauto. reflexivity.
       * eapply exec_Iop; eauto. simpl.
-        rewrite Regmap.gso, 2 Regmap.gss; [|extlia]. simpl.
+        rewrite Regmap.gss. simpl.
         now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
       * eapply exec_Icond with (b:=false); eauto. simpl.
-        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl. 2-5:extlia.
+        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl; try extlia.
         now rewrite Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
@@ -2725,7 +2578,7 @@ Proof.
         -- erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
         -- apply match_regs_assign; auto. simpl.
            destruct (sig_res (fn_sig f0)) eqn:SIG; simpl.
-           all:try rewrite 3 Regmap.gso, Regmap.gss; auto; try extlia.
+           all:try rewrite 2 Regmap.gso, Regmap.gss; auto; try extlia.
            now rewrite WTV.
         -- eapply match_gsr_assign; [extlia|].
            eapply match_gsr_mem in GSR0; eauto.
@@ -2754,19 +2607,18 @@ Proof.
         eauto using Mem.perm_cur_max, Mem.perm_implies, perm_any_N.
       }
 
-      do 2 esplit; [plus_step 7; try apply plus_one|].
+      do 2 esplit; [plus_step 6; try apply plus_one|].
       * econstructor; eauto.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
         -- simpl. eauto.
-      * eapply exec_Iop; eauto. reflexivity.
       * eapply exec_Iop; eauto. simpl.
-        rewrite Regmap.gso, 2 Regmap.gss; [|extlia]. simpl.
+        rewrite Regmap.gss. simpl.
         now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
       * eapply exec_Icond with (b:=false); eauto. simpl.
-        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl. 2-5:extlia.
+        rewrite Regmap.gss, ? Regmap.gso, GSRV; simpl; try extlia.
         now rewrite Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
@@ -2782,7 +2634,7 @@ Proof.
         -- erewrite Mem.nextblock_free, Mem.nextblock_store; eauto. extlia.
         -- apply match_regs_assign; auto. simpl.
            destruct (sig_res (fn_sig f0)) eqn:SIG; simpl.
-           all:try rewrite 3 Regmap.gso, Regmap.gss; auto; try extlia.
+           all:try rewrite 2 Regmap.gso, Regmap.gss; auto; try extlia.
            now rewrite WTV.
         -- eapply match_gsr_assign; try extlia.
            eapply match_gsr_mem in GSR0; eauto.
@@ -2901,6 +2753,17 @@ Global Instance TransfLinkIPCFC : TransfLink IPCFCproof.match_prog.
 Proof.
   red; intros * LINK MATCH1 MATCH2.
 
+  assert (forall id f,
+             (prog_defmap p1)!.id = Some (Gfun (Internal f)) \/ (prog_defmap p2)!.id = Some (Gfun (Internal f)) ->
+             (QITree.combine link_prog_merge (prog_defmap p1) (prog_defmap p2))!.id = Some (Gfun (Internal f))) as LINKINTERNAL.
+  { apply link_prog_inv in LINK as (MAIN&EQ&?); subst.
+    intros * [FIND|FIND]; rewrite QITree.gcombine, FIND; auto;
+      [destruct ((prog_defmap p2)!.id) eqn:FIND2|destruct ((prog_defmap p1)!.id) eqn:FIND2];
+      auto.
+    all:edestruct EQ as (_&_&?&LINK); eauto. simpl in *.
+    all:destruct g as [[|[]]|]; inv LINK; auto.
+  }
+
   assert (forall id,
              (protected p1)!.id = Some tt \/ (protected p2)!.id = Some tt ->
              (protected p)!.id = Some tt) as PROT.
@@ -2914,12 +2777,8 @@ Proof.
     1,2:(apply QITree_Properties.of_list_norepet, map_filter_In).
     1,3:(eapply map_filter_norepet_fst, QITree.elements_keys_norepet;
          intros; cases; inv_equalities; auto).
-    1:destruct ((prog_defmap p2)!.id) eqn:GET2. 3:destruct ((prog_defmap p1)!.id) eqn:GET2.
-    all:try (edestruct EQ as (_&_&(?&LINK)); [now eauto|now eauto|]).
-    all:do 2 esplit; [apply QITree.elements_correct; rewrite QITree.gcombine; auto;
-                      rewrite PRED, GET2; simpl; eauto|simpl].
+    1,2:do 2 esplit; [apply QITree.elements_correct, LINKINTERNAL; eauto|]; simpl.
     all:rewrite FILTER; auto.
-    all:destruct g as [[|[]]|]; simpl in *; inv LINK; eauto.
   }
 
   assert (forall id, (protected p1)!.id = None -> (protected p2)!.id = None -> (protected p)!.id = None) as NPROT.
@@ -2990,8 +2849,7 @@ Proof.
                 | H: _ = Some _ |- _ => rewrite H
                 end); auto.
       all:try (edestruct EQ as (?&?&?&LINK); eauto; [idtac]; try now inv LINK).
-      all:try now (exfalso; eapply harden_name_qualident_prefix; eauto; [idtac];
-                   qualident_not_prefix id).
+      all:try now (exfalso; qualident_not_prefix id).
       all:repeat
             (match goal with
              | ef: external_function |- _ => destruct ef; inv LINK; [idtac]
@@ -3025,7 +2883,6 @@ Proof.
         destruct ((QITree_Properties.of_list (prog_defs tp1))!.id') eqn:GET; try reflexivity.
         eapply match_prog_harden_name_inv in GET as (?&?); eauto.
         unfold prog_defmap in *. congruence.
-      * exfalso. eapply harden_name_not_twice with (qi2:=id); eauto.
       * eapply match_def_unprot; repeat match_solve EQ.
         eapply NPROT; eauto using prog_defmap_protected_None.
       * eapply match_def_var; repeat match_solve EQ.
@@ -3038,6 +2895,22 @@ Proof.
         destruct ((QITree_Properties.of_list (prog_defs p2))!.id') eqn:GET; try reflexivity.
         edestruct (EQ id') as (?&?&?&LINK); eauto. setoid_rewrite LINK.
         destruct g as [[|[]]|]; simpl in *; inv LINK; auto.
+    + (* inv *)
+      intros * HARD FIND.
+      apply in_prog_defmap, QITree.elements_complete in FIND; simpl in *.
+      rewrite QITree.gcombine in FIND; auto.
+      destruct
+        ((prog_defmap tp1)!.id) as [[|]|] eqn:FIND1,
+        ((prog_defmap tp2)!.id) as [[|]|] eqn:FIND2; simpl in *;
+        try (now inv FIND).
+      * destruct f, f0; simpl in *; inv FIND.
+        1,2:destruct e; inv H0.
+        -- eapply match_prog_inv0 in FIND1 as (f&FIND'); eauto 8 using prog_defmap_norepet, QITree.elements_correct, QITree.elements_keys_norepet.
+        -- eapply match_prog_inv1 in FIND2 as (f&FIND'); eauto 8 using prog_defmap_norepet, QITree.elements_correct, QITree.elements_keys_norepet.
+        -- destruct (external_function_eq _ _); simpl in *; inv H0.
+      * inv FIND. eapply match_prog_inv0 in FIND1 as (f&FIND'); eauto 8 using prog_defmap_norepet, QITree.elements_correct, QITree.elements_keys_norepet.
+      * cases; inv FIND.
+      * inv FIND. eapply match_prog_inv1 in FIND2 as (f&FIND'); eauto 8 using prog_defmap_norepet, QITree.elements_correct, QITree.elements_keys_norepet.
     + (* wt_program *)
       intros ?? IN; simpl in *.
       apply QITree.elements_complete in IN. rewrite QITree.gcombine in IN; auto.
@@ -3081,10 +2954,9 @@ Proof.
             specialize (EQ id _ _ H1 H2) as (?P1&?P2&?&?LINK); simpl in *;
             try now inv LINK
         | H1: harden_name _ = Errors.OK ?id |- _ =>
-            exfalso; eapply harden_name_qualident_prefix; [eapply H1|];
-            qualident_not_prefix id
+            exfalso; now (qualident_not_prefix id)
         end; try congruence.
   all:repeat split; auto; try congruence.
-  destruct f as [|[]]; inv LINK; intros LINK'; inv LINK'.
-  destruct f0 as [|[]]; inv LINK; intros LINK'; inv LINK'.
+  + destruct f as [|[]]; inv LINK; intros LINK'; inv LINK'.
+  + destruct f0 as [|[]]; inv LINK; intros LINK'; inv LINK'.
 Qed.

@@ -193,6 +193,7 @@ Qed.
 
 Ltac extlia :=
   repeat match goal with H: _ = R _ _ _ |- _ => clear H end;
+  repeat match goal with H: _ = OK (R _ _ _) |- _ => clear H end;
   repeat monadInv;
   Coqlib.extlia.
 
@@ -1196,6 +1197,14 @@ Section add_seq.
 
 End add_seq.
 
+(** *** Backward spec *)
+
+Definition spec_seq_inv {e} Pnode abort code pc i pcf (seq : seqinstr e) (k : cont e) :=
+  exists cseq,
+    concretized pcf seq k cseq
+    /\ in_cseq abort pc i cseq
+    /\ spec_cseq abort Pnode Pred code cseq.
+
 (** ** Full node transformation *)
 
 Definition add_abort_blk :=
@@ -1309,20 +1318,6 @@ Section total.
         rewrite PTree.gso in LT1; [|congruence]; auto.
   Qed.
 
-  Variable m : spec_mode.
-
-  Lemma transf_instr_cont_succ : forall pc i e s c,
-      transf_instr pc i = existT _ e (s, c) ->
-      forall pc, is_cont c pc -> In pc (successors_instr i).
-  Proof.
-    intros * TR * CONT.
-    destruct i; simpl in *;
-      apply EqdepFacts.eq_sigT_fst in TR as ?; subst;
-      apply Eqdep_dec.inj_pair2_eq_dec in TR; auto using exits_eq_dec; inv TR;
-      inv CONT; eauto.
-    destruct H1; auto.
-  Qed.
-
   Lemma transf_code_correct : forall code tt st st' sincr,
       transf_code code st = R tt st' sincr ->
       (forall pc i, code!pc = Some i -> pc < st_nextnode st) ->
@@ -1419,7 +1414,7 @@ Section total.
     destruct (bind _ _) eqn:TR. repeat monadInv.
     eapply transf_code_correct in MON0 as SPEC; eauto; try congruence; simpl; try extlia.
     2:{ intros * FIND'. apply max_pc_function_sound in FIND'.
-        clear MON0. repeat monadInv. extlia. }
+        extlia. }
     2:{ intros * FIND'. rewrite PTree.gsspec in FIND'.
         destruct (peq _ _); try extlia.
         rewrite PTree.gempty in FIND'. inv FIND'. }
@@ -1442,13 +1437,7 @@ Section total.
         destruct IN; extlia.
   Qed.
 
-  (** ** Backward spec *)
-
-  Definition spec_seq_inv {e} Pnode abort code pc i pcf (seq : seqinstr e) (k : cont e) :=
-    exists cseq,
-      concretized pcf seq k cseq
-      /\ in_cseq abort pc i cseq
-      /\ spec_cseq abort Pnode Pred code cseq.
+  (** *** Backward spec *)
 
   Hypothesis WF_PROLOGUE : wf_seq prologue.
   Hypothesis WF_NOP : forall pc pc1, wf_seq (transf_nop pc pc1).
@@ -1471,6 +1460,18 @@ Section total.
       apply EqdepFacts.eq_sigT_fst in TR as ?; subst;
       apply Eqdep_dec.inj_pair2_eq_dec in TR; auto using exits_eq_dec; inv TR;
       eauto.
+  Qed.
+
+  Lemma transf_instr_cont_succ : forall pc i e s c,
+      transf_instr pc i = existT _ e (s, c) ->
+      forall pc, is_cont c pc -> In pc (successors_instr i).
+  Proof.
+    intros * TR * CONT.
+    destruct i; simpl in *;
+      apply EqdepFacts.eq_sigT_fst in TR as ?; subst;
+      apply Eqdep_dec.inj_pair2_eq_dec in TR; auto using exits_eq_dec; inv TR;
+      inv CONT; eauto.
+    destruct H1; auto.
   Qed.
 
   Fact transf_code_successors_ge : forall abort f env tt st st' sincr,
@@ -1512,7 +1513,6 @@ Section total.
               /\ transf_instr pcf i' = existT _ e (s, k)
               /\ pcf <= max_pc_function f
               /\ concretized pcf s k cseq
-              (* /\ (forall pc', is_cont k pc' -> pc' <= st_nextnode st) *)
               /\ (forall pc' i, in_cseq abort pc' i cseq -> pc' = pcf \/ st_nextnode st <= pc' < st_nextnode st')
               /\ in_cseq abort pc i cseq
               /\ spec_cseq abort (fun pc => st_nextnode st <= pc < st_nextnode st') Pred (st_code st') cseq)
@@ -1551,9 +1551,6 @@ Section total.
       + left. exists pc. repeat esplit; eauto using concretize_seq_correct. now rewrite PTree.gss.
         3:eapply add_seq_correct in MON0; eauto.
         * eapply max_pc_function_sound; eauto.
-        (* * intros * ISCONT. *)
-        (*   eapply transf_instr_cont_succ, max_pc_function_sound_successors in ISCONT; eauto. *)
-        (*   extlia. *)
         * intros * IN.
           eapply concretize_seq_in_inv in IN as [|]; [| |eauto]; try extlia.
         * eapply concretize_seq_wf; eauto.
@@ -1699,6 +1696,70 @@ Global Hint Unfold
   transf_nop_default transf_op_default transf_load_default transf_store_default
   transf_call_default transf_tailcall_default transf_builtin_default
   transf_cond_default transf_jumptable_default transf_return_default : rtlcm.
+
+(** ** Transformation that completely replace the body of the function *)
+Section replace.
+  Variable body : seqinstr NoExit.
+
+  Definition transf_replace_function (f : function) :=
+    let initstate := mkstate (Pos.succ (fn_entrypoint f)) (PTree.empty _) in
+    let res := (do abort <- add_abort_blk;
+                do cs <- concretize_seq (fn_entrypoint f) body CNoExit;
+                add_seq abort cs) initstate in
+    (proj_st res).(st_code).
+
+  Lemma transf_replace_function_entry : forall f,
+      exists abort, spec_seq abort (transf_replace_function f) (fn_entrypoint f) body CNoExit.
+  Proof.
+    intros *. unfold transf_replace_function.
+    destruct (bind _ _) eqn:TR. repeat monadInv.
+    do 3 esplit; eauto using concretize_seq_correct.
+    eapply add_seq_correct, spec_cseq_implies in MON1; eauto.
+    - eapply concretize_seq_wf; eauto; try congruence.
+      + extlia.
+      + simpl. unfold add_abort_blk in *. repeat monadInv. extlia.
+    - congruence.
+  Qed.
+
+  (** *** Backward spec *)
+
+  Hypothesis WF_BODY : wf_seq body.
+
+  Lemma transf_replace_function_inv env : forall f code,
+      transf_replace_function f = code ->
+      wt_function f env ->
+      forall pc i,
+        code!pc = Some i ->
+        exists abort,
+          code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)
+          /\ (spec_seq_inv (fun pc => pc <> fn_entrypoint f) abort code pc i (fn_entrypoint f) body CNoExit
+             \/ (i = Ibuiltin EF_cm_catch [] BR_none abort)).
+  Proof.
+    intros * TR WT. unfold transf_replace_function, add_abort_blk in TR; subst.
+    destruct (bind _ _) eqn:BIND; repeat monadInv.
+    intros * FIND. do 2 esplit.
+    1:{ erewrite <-add_seq_preserves, <-concretize_seq_preserves; eauto; simpl.
+        - now rewrite PTree.gss.
+        - intros * IN ?; subst.
+          eapply concretize_seq_in_inv in IN as [|]; [| |eauto]; extlia.
+    }
+    eapply add_seq_inv with (s:=x2) in FIND as [|(FIND&_)]; eauto; simpl in *.
+    - left. repeat esplit; eauto using concretize_seq_correct.
+      eapply add_seq_correct in MON1; eauto.
+      + eapply concretize_seq_wf; eauto. 1,2:extlia.
+        * intros _ * CONT. inv CONT.
+      + intros _ * FIND * SUCC IN. exfalso.
+        erewrite <-concretize_seq_preserves in FIND; eauto. simpl in *.
+        assert (Pos.succ (fn_entrypoint f) <> pc2) as NEQ.
+        { eapply concretize_seq_in_inv in IN; [|eauto]. extlia. }
+        rewrite PTree.gsspec, PTree.gempty in FIND. destruct (peq _ _); inv FIND; simpl in *.
+        destruct SUCC as [|]; subst; extlia.
+      + intros * IN. erewrite concretize_seq_cseq_pc; [|eauto]. extlia.
+    - right.
+      erewrite <-concretize_seq_preserves in FIND; eauto; simpl in *.
+      rewrite PTree.gsspec, PTree.gempty in FIND. destruct (peq _ _); inv FIND; auto.
+  Qed.
+End replace.
 
 (** ** Partial transformation *)
 Section partial.
@@ -1860,7 +1921,7 @@ Section partial.
     eapply add_seq_correct, spec_cseq_implies in MON2; eauto.
     - eapply concretize_seq_wf; eauto; try congruence.
       + extlia.
-      + clear MON0 MON1. repeat pMonadInv. extlia.
+      + extlia.
     - congruence.
   Qed.
 
@@ -1877,8 +1938,7 @@ Section partial.
     intros * FIND.
     repeat pMonadInv.
     eapply transf_partial_code_correct in MON1 as SPEC; eauto; try congruence; simpl; try extlia.
-    2:{ intros * FIND'. apply max_pc_function_sound in FIND'.
-        clear MON0. repeat monadInv. extlia. }
+    2:{ intros * FIND'. apply max_pc_function_sound in FIND'. extlia. }
     2:{ intros * FIND'. rewrite PTree.gsspec in FIND'.
         destruct (peq _ _); try extlia.
         rewrite PTree.gempty in FIND'. inv FIND'. }
@@ -1898,9 +1958,261 @@ Section partial.
       + intros * FIND'. eapply max_pc_function_sound in FIND'. extlia.
       + extlia.
       + intros * IN. eapply concretize_seq_in_inv in IN; eauto. simpl in *.
-        clear MON0 MON1 MON2. destruct IN; extlia.
+        destruct IN; extlia.
   Qed.
 
+  (** Inversion spec *)
+
+  Hypothesis WF_PROLOGUE : wf_seq prologue.
+  Hypothesis WF_NOP : forall pc s, transf_nop pc = OK s -> wf_seq s.
+  Hypothesis WF_OP : forall op rs r pc s, transf_op op rs r pc = OK s -> wf_seq s.
+  Hypothesis WF_LOAD : forall trp chk addr rs r pc s, transf_load trp chk addr rs r pc = OK s -> wf_seq s.
+  Hypothesis WF_STORE : forall chk addr rs r pc s, transf_store chk addr rs r pc = OK s -> wf_seq s.
+  Hypothesis WF_CALL : forall sig ros rs r pc s, transf_call sig ros rs r pc = OK s -> wf_seq s.
+  Hypothesis WF_TAILCALL : forall sig ros rs s, transf_tailcall sig ros rs = OK s -> wf_seq s.
+  Hypothesis WF_BUILTIN : forall ef rs r pc s, transf_builtin ef rs r pc = OK s -> wf_seq s.
+  Hypothesis WF_COND : forall c rs pc1 pc2 pred s, transf_cond c rs pc1 pc2 pred = OK s -> wf_seq s.
+  Hypothesis WF_JUMPTABLE : forall r pcs s, transf_jumptable r pcs = OK s -> wf_seq s.
+  Hypothesis WF_RETURN : forall r s, transf_return r = OK s -> wf_seq s.
+
+  Lemma transf_partial_instr_wf_seq : forall i e s c,
+      transf_partial_instr i = OK (existT _ e (s, c)) ->
+      wf_seq s.
+  Proof.
+    intros * TR.
+    destruct i; simpl in *; Errors.monadInv TR.
+    all:repeat
+          match goal with
+          | H: existT _ ?e _ = existT _ ?e _ |- _ =>
+              apply Eqdep_dec.inj_pair2_eq_dec in H; auto using exits_eq_dec; subst
+          end; eauto.
+  Qed.
+
+  Lemma transf_partial_instr_cont_succ : forall i e s c,
+      transf_partial_instr i = OK (existT _ e (s, c)) ->
+      forall pc, is_cont c pc -> In pc (successors_instr i).
+  Proof.
+    intros * TR * CONT.
+    destruct i; simpl in *; Errors.monadInv TR.
+    all:repeat
+          match goal with
+          | H: existT _ ?e _ = existT _ ?e _ |- _ =>
+              apply Eqdep_dec.inj_pair2_eq_dec in H; auto using exits_eq_dec; subst
+          end; inv CONT; eauto.
+    destruct H1; auto.
+  Qed.
+
+  Fact transf_partial_code_successors_ge : forall abort f env tt st st' sincr,
+      transf_partial_code abort (fn_code f) st = OK (R tt st' sincr) ->
+      wt_function f env ->
+      max_pc_function f < st_nextnode st ->
+      abort < st_nextnode st ->
+      (forall pc i, (st_code st)!pc = Some i -> forall pc2, In pc2 (successors_instr i) -> pc2 < st_nextnode st) ->
+      (forall pc1 i, (st_code st')!pc1 = Some i -> forall pc2, In pc2 (successors_instr i) -> pc2 < st_nextnode st').
+  Proof.
+    intros * TR WT LT1 LT2 LT3. unfold transf_partial_code in *.
+    replace st' with (proj_st (R tt st' sincr0)) by auto.
+    eapply ptree_pmfold_rec with (P:=fun _ st => forall pc1 i, (st_code st)!pc1 = Some i -> forall pc2, _ -> pc2 < st_nextnode st); eauto.
+    - intros * INCR NONE SOME * IND * TR' * FIND * SUCC; simpl in *.
+      destruct (transf_partial_instr i) as [(?&?&?)|] eqn:TR1; inv TR'.
+      destruct (bind _ _) eqn:ADD; repeat monadInv.
+      eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto.
+      + eapply concretize_seq_successors_inv in IN as [(?&?)|[|]]; eauto; try extlia.
+        * eapply transf_partial_instr_cont_succ in TR1; eauto.
+          eapply max_pc_function_sound_successors in TR1; eauto.
+          extlia.
+        * eapply transf_partial_instr_wf_seq; eauto.
+      + eapply concretize_seq_preserves in FIND; eauto.
+        specialize (IND _ _ FIND _ SUCC). extlia.
+  Qed.
+
+  Lemma transf_partial_code_inv : forall abort f env tt st st' sincr,
+      transf_partial_code abort (fn_code f) st = OK (R tt st' sincr) ->
+      wt_function f env ->
+      (max_pc_function f < st_nextnode st) ->
+      (forall pc i, (fn_code f)!pc = Some i -> pc < st_nextnode st) ->
+      (forall pc i, (st_code st)!pc = Some i -> pc < st_nextnode st) ->
+      (forall pc i, (st_code st)!pc = Some i -> forall pc2, In pc2 (successors_instr i) -> pc2 < st_nextnode st) ->
+      (max_pc_function f < abort < st_nextnode st) ->
+      (forall pc i,
+          (st_code st')!pc = Some i ->
+          (exists pcf i' e (s: seqinstr e) k cseq,
+              (fn_code f)!pcf = Some i'
+              /\ transf_partial_instr i' = OK (existT _ e (s, k))
+              /\ pcf <= max_pc_function f
+              /\ concretized pcf s k cseq
+              /\ (forall pc' i, in_cseq abort pc' i cseq -> pc' = pcf \/ st_nextnode st <= pc' < st_nextnode st')
+              /\ in_cseq abort pc i cseq
+              /\ spec_cseq abort (fun pc => st_nextnode st <= pc < st_nextnode st') Pred (st_code st') cseq)
+          \/ (st_code st)!pc = Some i)
+      /\ (forall pc i, (st_code st')!pc = Some i -> pc < st_nextnode st')
+      /\ (forall pc1 i, (st_code st')!pc1 = Some i -> forall pc2, In pc2 (successors_instr i) -> pc2 < st_nextnode st').
+  Proof.
+    intros * TR WT MAX LT1 LT2 LT3 ABORT. unfold transf_partial_code in *.
+    replace st' with (proj_st (R tt st' sincr0)) by auto.
+    eapply ptree_pmfold_rec with
+      (P:=fun m st => (forall pc i, (st_code st)!pc = Some i ->
+                            (exists _ _ _ _ _ _,
+                                m!_= Some _ /\ _ /\ _ /\ _
+                                /\ (forall pc i, _ -> _ \/ _ <= _ < st_nextnode st) /\ _
+                                /\ spec_cseq _ (fun _ => _ <= _ < st_nextnode st) _ (st_code st) _) \/ _)
+                   /\ (forall pc1 i, (st_code st)!_ = Some _ -> _ < st_nextnode st)
+                   /\ (forall pc1 i, (st_code st)!_ = Some _ -> forall pc2, _ -> _ < st_nextnode st)); eauto.
+    - intros * EQ. setoid_rewrite EQ.
+      intros (IND1&IND2&IND3); eauto.
+    - intros * INCR NONE SOME * (IND1&IND2&IND3) ?TR.
+      destruct transf_partial_instr as [(?&?&?)|] eqn:TR1; inv TR0.
+      destruct (bind _ _) eqn:ADD. repeat monadInv.
+      split; [|split].
+      2:{ intros * FIND.
+          eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto.
+          - eapply concretize_seq_in_inv in IN as [|]; eauto; try extlia.
+            subst. specialize (LT1 _ _ SOME). extlia.
+          - eapply concretize_seq_preserves in FIND; eauto.
+            specialize (IND2 _ _ FIND). extlia.
+      }
+      2:{ intros * FIND * SUCC.
+          eapply add_seq_inv in FIND as [IN|(FIND&_)]; eauto.
+          - eapply concretize_seq_successors_inv in IN as [(?&?)|]; eauto; try extlia.
+            + eapply transf_partial_instr_cont_succ in TR1; eauto.
+              eapply max_pc_function_sound_successors in TR1; eauto.
+              extlia.
+            + eapply transf_partial_instr_wf_seq; eauto.
+          - eapply concretize_seq_preserves in FIND; eauto.
+            specialize (IND3 _ _ FIND _ SUCC). extlia.
+      }
+      intros * FIND.
+      eapply add_seq_inv in MON0 as FIND'; eauto; destruct FIND' as [|(FIND'&NIN)]; try congruence.
+      + left. exists pc. repeat esplit; eauto using concretize_seq_correct. now rewrite PTree.gss.
+        3:eapply add_seq_correct in MON0; eauto.
+        * eapply max_pc_function_sound; eauto.
+        * intros * IN.
+          eapply concretize_seq_in_inv in IN as [|]; [| |eauto]; try extlia.
+        * eapply concretize_seq_wf; eauto.
+          -- specialize (LT1 _ _ SOME). extlia.
+          -- extlia.
+          -- intros _ * CONT.
+             eapply transf_partial_instr_cont_succ in TR1; eauto.
+             eapply max_pc_function_sound_successors in TR1; eauto.
+             extlia.
+          -- intros _. eapply transf_partial_instr_wf_seq; eauto.
+        * intros _ * FIND' * SUCC IN.
+          erewrite <-concretize_seq_preserves in FIND'; eauto.
+          specialize (IND3 _ _ FIND' _ SUCC).
+          erewrite concretize_seq_cseq_pc; [|eauto].
+          eapply concretize_seq_in_inv in MON as [|]; eauto.
+          extlia.
+        * intros * IN.
+          erewrite concretize_seq_cseq_pc; [|eauto].
+          eapply concretize_seq_in_inv in MON as [|]; eauto. extlia.
+      + erewrite <-concretize_seq_preserves in FIND'; [|eauto].
+        eapply IND1 in FIND' as [(pcf&?&?&?&?&?&?&?&?&?&SLT&?&SPEC)|]; auto.
+        left. repeat (esplit; eauto).
+        * rewrite PTree.gso; eauto. congruence.
+        * intros. edestruct SLT; eauto; extlia.
+        * eapply spec_cseq_implies, spec_cseq_code in SPEC; eauto.
+          -- intros * IN FIND1.
+             erewrite <-add_seq_preserves, <-concretize_seq_preserves; eauto.
+             intros * ?IN ?; subst.
+             specialize (IND2 _ _ FIND1).
+             eapply concretize_seq_in_inv in IN0 as [|]; eauto; subst; try extlia.
+             specialize (LT1 _ _ SOME). specialize (SLT _ _ IN) as [|]; subst; try extlia.
+             congruence.
+          -- intros _ * SUCC PROP (?&IN) * FIND1.
+             erewrite concretize_seq_preserves; [|eauto].
+             eapply add_seq_inv in FIND1 as [|(FIND1&_)]; eauto. exfalso.
+             specialize (SLT _ _ IN) as SLT1.
+             eapply concretize_seq_successors_inv in H4; eauto using transf_partial_instr_wf_seq.
+             destruct SLT1, H4 as [(?&ISC)|[|]]; subst; try extlia.
+             eapply transf_partial_instr_cont_succ, max_pc_function_sound_successors in TR1; eauto.
+             extlia.
+          -- intros *. extlia.
+  Qed.
+
+  Lemma transf_partial_function_inv env : forall f code entry,
+      transf_partial_function f = OK (code, entry) ->
+      wt_function f env ->
+      forall pc i,
+        code!pc = Some i ->
+        exists abort,
+          code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)
+          /\ let spec_seq_inv {e} := @spec_seq_inv e (fun pc => pc <> entry) abort code in
+            spec_seq_inv pc i entry prologue (COneExit (fn_entrypoint f))
+            \/ (exists pcf pcl s, ((fn_code f)!pcf = Some (Inop pcl) \/ exists cond args, (fn_code f)!pcf = Some (Iassert cond args pcl)) /\ transf_nop pcl = OK s /\ spec_seq_inv pc i pcf s (COneExit pcl))
+            \/ (exists op rs r pcf pcl s, (fn_code f)!pcf = Some (Iop op rs r pcl) /\ transf_op op rs r pcl = OK s /\ spec_seq_inv pc i pcf s (COneExit pcl))
+            \/ (exists trp chk addr rs r pcf pcl s, (fn_code f)!pcf = Some (Iload trp chk addr rs r pcl) /\ transf_load trp chk addr rs r pcl = OK s /\ spec_seq_inv pc i pcf s (COneExit pcl))
+            \/ (exists chk addr rs r pcf pcl s, (fn_code f)!pcf = Some (Istore chk addr rs r pcl) /\ transf_store chk addr rs r pcl = OK s /\ spec_seq_inv pc i pcf s (COneExit pcl))
+            \/ (exists sig ros rs r pcf pcl s, (fn_code f)!pcf = Some (Icall sig ros rs r pcl) /\ transf_call sig ros rs r pcl = OK s /\ spec_seq_inv pc i pcf s (COneExit pcl))
+            \/ (exists sig ros rs pcf s, (fn_code f)!pcf = Some (Itailcall sig ros rs) /\ transf_tailcall sig ros rs = OK s /\ spec_seq_inv pc i pcf s CNoExit)
+            \/ (exists ef rs r pcf pcl s, (fn_code f)!pcf = Some (Ibuiltin ef rs r pcl) /\ transf_builtin ef rs r pcl = OK s /\ spec_seq_inv pc i pcf s (COneExit pcl))
+            \/ (exists c rs pc1 pc2 pred pcf s, (fn_code f)!pcf = Some (Icond c rs pc1 pc2 pred) /\ transf_cond c rs pc1 pc2 pred = OK s /\ spec_seq_inv pc i pcf s (CTwoExits pc1 pc2))
+            \/ (exists r pcs pcf s, (fn_code f)!pcf = Some (Ijumptable r pcs) /\ transf_jumptable r pcs = OK s /\ spec_seq_inv pc i pcf s (CNExits pcs))
+            \/ (exists r pcf s, (fn_code f)!pcf = Some (Ireturn r) /\ transf_return r = OK s /\ spec_seq_inv pc i pcf s CNoExit)
+            \/ (i = Ibuiltin EF_cm_catch [] BR_none abort).
+  Proof.
+    intros * TR WT. unfold transf_partial_function, add_prologue, add_abort_blk in TR.
+    repeat pMonadInv.
+    intros * FIND. do 2 esplit.
+    1:{ erewrite <-add_seq_preserves, <-concretize_seq_preserves; eauto; simpl.
+        erewrite <-transf_partial_code_preserves; eauto; simpl.
+        3:now rewrite PTree.gss.
+        - intros * FIND'. eapply max_pc_function_sound in FIND'. extlia.
+        - extlia.
+        - intros * IN ?; subst.
+          eapply concretize_seq_in_inv in IN as [|]; [| |eauto]; extlia.
+    }
+    eapply add_seq_inv with (s:=x1) in FIND as [|(FIND&_)]; eauto; simpl in *.
+    - left. repeat esplit; eauto using concretize_seq_correct.
+      eapply add_seq_correct in MON2; eauto.
+      + eapply concretize_seq_wf; eauto. 1,2:try extlia.
+        * intros _ * CONT. inv CONT.
+          eapply wt_entrypoint in WT as (?&ENTRY). eapply max_pc_function_sound in ENTRY. extlia.
+      + intros _ * FIND * SUCC IN. exfalso.
+        erewrite <-concretize_seq_preserves in FIND; eauto. simpl in *.
+        assert (st_nextnode x3 <= pc2) as LE.
+        { eapply concretize_seq_in_inv in IN; [|eauto]; extlia. }
+        eapply transf_partial_code_successors_ge in FIND; eauto; try extlia.
+        intros * FIND' * SUCC'; simpl in *.
+        rewrite PTree.gsspec, PTree.gempty in FIND'. destruct (peq _ _); inv FIND'; simpl in *.
+        destruct SUCC' as [|]; extlia.
+      + intros * IN. erewrite concretize_seq_cseq_pc; [|eauto]. extlia.
+    - right.
+      erewrite <-concretize_seq_preserves in FIND; eauto; simpl in *.
+      eapply transf_partial_code_inv in MON1 as ([(?&i'&?&?&?&?&FIND'&TR&?&CONC&SLT&IN&SPEC)|]&IND2&IND3); eauto.
+      + assert (spec_seq_inv (fun pc => pc <> st_nextnode x3) (Pos.succ (max_pc_function f)) (st_code s') pc i x x6 x7) as SPEC'.
+        { repeat (esplit; eauto).
+          eapply spec_cseq_code, spec_cseq_implies in SPEC; eauto; try extlia.
+          - intros * ?IN ?FIND.
+            erewrite <-add_seq_preserves, <-concretize_seq_preserves. 2,3:eauto. auto.
+            intros * ?IN ?; subst. specialize (IND2 _ _ FIND0).
+            eapply concretize_seq_in_inv in IN1 as [|]; eauto; extlia.
+          - intros _ * SUCC ? (?&?IN) * ?FIND.
+            eapply add_seq_inv in FIND0 as [|(FIND0&_)]; [| |eauto].
+            2:{ erewrite <-concretize_seq_preserves in FIND0; [|eauto]. auto. }
+            exfalso.
+            specialize (SLT _ _ IN0) as SLT1. simpl in *.
+            eapply concretize_seq_successors_inv in H1; eauto using transf_instr_wf_seq.
+            destruct SLT1, H1 as [(?&ISC)|[|]]; subst; try extlia.
+            inv ISC.
+            eapply wt_entrypoint in WT as (?&ENTRY); eapply max_pc_function_sound in ENTRY; extlia.
+        }
+        destruct i'; simpl in *; Errors.monadInv TR.
+        all:repeat
+          match goal with
+          | H: existT _ ?e _ = existT _ ?e _ |- _ =>
+              apply Eqdep_dec.inj_pair2_eq_dec in H; auto using exits_eq_dec; subst
+          end; eauto 18.
+      + simpl in *. rewrite PTree.gsspec in H. cases; [inv H; eauto 14|].
+        rewrite PTree.gempty in H. inv H.
+      + simpl. extlia.
+      + intros * FIND'. eapply max_pc_function_sound in FIND'. extlia.
+      + intros * FIND'; simpl in *.
+        rewrite PTree.gsspec, PTree.gempty in FIND'. destruct (peq _ _); inv FIND'; extlia.
+      + intros * FIND' * SUCC; simpl in *.
+        rewrite PTree.gsspec, PTree.gempty in FIND'. destruct (peq _ _); inv FIND'; simpl in *.
+        destruct SUCC as [|[]]; extlia.
+      + simpl. extlia.
+  Qed.
 End partial.
 
 (** ** Default partial transfer functions *)
@@ -1915,6 +2227,11 @@ Definition transf_partial_builtin_default ef rs r (_ : node) := Errors.OK (Seins
 Definition transf_partial_cond_default c rs (_ _ : node) pred := Errors.OK (Second c rs (Seinstr Inop) (Seinstr Inop) pred).
 Definition transf_partial_jumptable_default r (_ : list node) := Errors.OK (Sejumptable r).
 Definition transf_partial_return_default r := Errors.OK (Sereturn (Ireturn r)).
+
+Global Hint Unfold
+  transf_partial_nop_default transf_partial_op_default transf_partial_load_default transf_partial_store_default
+  transf_partial_call_default transf_partial_tailcall_default transf_partial_builtin_default
+  transf_partial_cond_default transf_partial_jumptable_default transf_partial_return_default : rtlcm.
 
 (** ** Tactics and notations *)
 
@@ -1942,6 +2259,7 @@ Ltac inv_transf_function :=
     | H: ?p = ?p -> _ |- _ => specialize (H eq_refl)
     | _ => congruence
     | _ => now (eauto 12)
+    | _ => pMonadInv
     | _ => inv_in_cseq
     | _ => inv_seq
     end.
@@ -1950,3 +2268,75 @@ Tactic Notation "plus_step" int_or_var(n) :=
   do n (try (eapply Smallstep.plus_left'; [| |eauto using Events.E0_left])).
 
 Notation "i ;; seq" := ((i : seqinstr _ -> seqinstr _) seq) (at level 15, right associativity).
+
+(** ** Helpers for proof of security *)
+
+Require Import Globalenvs Events.
+Require Import Smallstep RTL RTLfault.
+
+Section protected_multi_step.
+
+Variable tprog : program.
+Let tge := Genv.globalenv tprog.
+Variable f : fault.
+
+Hypothesis protected_fault_step : forall st0 t0 st1 st2,
+  RTL.initial_state tprog st0 ->
+  star step tge st0 t0 st1 ->
+  fstep tge (Valid st1) [Event_fault f] st2 ->
+  gets_caught tprog st2
+  \/ (exists (st' : RTL.state) (t' : trace),
+        star fstep tge st2 t' (Valid st') /\ nofault t' /\ star step tge st1 t' st').
+
+Lemma protected_multi_step: forall st0 st1 st2 t1 t2,
+    RTL.initial_state tprog st0 ->
+    star step tge st0 t1 st1 ->
+    star fstep tge (Valid st1) t2 st2 ->
+    last_event_is_fault f t2 ->
+    gets_caught tprog st2
+    \/ (exists st' t',
+          star fstep tge st2 t' (Valid st')
+          /\ nofault t'
+          /\ star step tge st1 (ignore_faults t2 ** t') st').
+Proof.
+  intros *.
+  remember (Valid st1) as st1'.
+  intros INIT PSTEP FSTEP FAULT. revert st1 t1 Heqst1' PSTEP.
+  induction FSTEP; subst; intros.
+  - (* no step, impossible *)
+    inv FAULT.
+  - (* one step, fault now or later? *)
+    apply last_event_is_fault_app_inv in FAULT as [(F1&NIL2)|(NF1&F2)]; subst.
+    + (* now *)
+      apply fstep_trace_length in H as LEN.
+      repeat
+        match goal with
+        | H: last_event_is_fault _ _ |- _ => inv H; simpl in *; try lia
+        end.
+      eapply protected_fault_step in H as [CAUGHT|(st'&?&FSTEP'&NFAULT&STEPS)]; eauto.
+      * left. unfold gets_caught in *.
+        eapply star_determinacy in FSTEP as [DET|(DET&NIL)]; eauto. 2:constructor.
+        apply Caught_stuck in DET as Stuck. destruct Stuck; subst; auto.
+      * destruct (Caught_or_not s3); subst; [left; constructor|right].
+        destruct s3; try congruence.
+        eapply star_determinacy in FSTEP' as [DET|(DET&NIL)]; eauto; subst.
+        apply star_fstep_step in DET.
+        exists s, E0.
+        split; [|split]; auto. 1,3:constructor.
+        eapply star_trans; eauto.
+    + (* later *)
+      destruct s2.
+      2:{ apply Caught_stuck in FSTEP as (?&_); subst.
+          inv F2. }
+      apply fstep_step in H as STEP1; auto.
+      assert (star step tge st0 (t0 ** t1) s) as SSTEP by eauto using star_right.
+      specialize (IHFSTEP F2 _ _ eq_refl SSTEP).
+      destruct IHFSTEP as [CAUGHT|(st'&?&FSTEP'&NFAULT&STEPS)]; auto.
+      right.
+      do 2 esplit. split; [|split]; eauto.
+      rewrite ignore_faults_app, Eapp_assoc.
+      eapply star_left; eauto.
+      rewrite nofault_ignore_faults; auto.
+Qed.
+
+End protected_multi_step.

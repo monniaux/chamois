@@ -153,7 +153,7 @@ BACKEND=\
   Canary.v Canaryproof.v \
   CounterMeasures.v \
   CFC.v CFCproof.v CFCsecurity.v \
-  IPCFC.v IPCFCproof.v \
+  IPCFC.v IPCFCproof.v IPCFCsecurity.v \
   Allocation.v Allocationproof.v \
   LTLTunneling.v LTLTunnelingproof.v \
   RTLTunneling.v RTLTunnelingproof.v \

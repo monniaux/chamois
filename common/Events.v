@@ -70,7 +70,9 @@ Inductive eventval: Type :=
   | EVptr_global: qualident -> ptrofs -> eventval.
 
 Inductive fault: Type :=
-  | Fault_invertcond {F} (f: F).
+  | Fault_invertcond {F} (f: F)
+  | Fault_skipcall
+  | Fault_wrongcall {F} (f : fundef F).
 
 Inductive event: Type :=
   | Event_syscall: string -> list eventval -> eventval -> event
@@ -111,6 +113,9 @@ Proof. intros. unfold E0, Eapp. rewrite app_nil_r. auto. Qed.
 
 Lemma Eapp_assoc: forall t1 t2 t3, (t1 ** t2) ** t3 = t1 ** (t2 ** t3).
 Proof. intros. unfold Eapp, trace. apply app_ass. Qed.
+
+Lemma Eapp_E0 : E0 = E0 ** E0.
+Proof. reflexivity. Qed.
 
 Lemma Eapp_E0_inv: forall t1 t2, t1 ** t2 = E0 -> t1 = E0 /\ t2 = E0.
 Proof (@app_eq_nil event).

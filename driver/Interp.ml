@@ -53,8 +53,10 @@ let print_eventval_list p = function
       print_eventval p v1;
       List.iter (fun v -> fprintf p ",@ %a" print_eventval v) vl
 
-(* let print_fault p = function *)
-(*   | Fault_invertcond -> fprintf p "invert conditional" *)
+let print_fault p = function
+  | Fault_invertcond _ -> fprintf p "invert conditional"
+  | Fault_skipcall -> fprintf p "skip call"
+  | Fault_wrongcall _ -> fprintf p "wrong call"
 
 let print_event p = function
   | Event_syscall(id, args, res) ->
@@ -76,8 +78,8 @@ let print_event p = function
       fprintf p "annotation \"%s\" %a"
                 (camlstring_of_coqstring text)
                 print_eventval_list args
-  | Event_fault(_) ->
-      fprintf p "fault" (* print_fault f *)
+  | Event_fault(f) ->
+      fprintf p "fault: "; print_fault p f
 
 (* Printing states *)
 

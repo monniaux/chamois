@@ -93,6 +93,34 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
+Lemma functions_translated_inv:
+  forall v tf,
+  Genv.find_funct tge v = Some tf ->
+  exists f, Genv.find_funct ge v = Some f /\ transf_fundef f = OK tf.
+Proof.
+  apply (Genv.find_funct_transf_partial_inv TRANSL).
+Qed.
+
+Lemma function_ptr_translated_inv:
+  forall v tf,
+  Genv.find_funct_ptr tge v = Some tf ->
+  exists f, Genv.find_funct_ptr ge v = Some f /\ transf_fundef f = OK tf.
+Proof.
+  apply (Genv.find_funct_ptr_transf_partial_inv TRANSL).
+Qed.
+
+Lemma find_function_translated_inv:
+  forall ros rs tfd,
+  find_function tge ros rs = Some tfd ->
+  exists fd, find_function ge ros rs = Some fd /\ transf_fundef fd = OK tfd.
+Proof.
+  unfold find_function; intros. destruct ros as [r|id].
+  eapply functions_translated_inv; eauto.
+  unfold ge, tge in *.
+  erewrite <-symbols_preserved; eauto. destruct (Genv.find_symbol _ id); try congruence.
+  eapply function_ptr_translated_inv; eauto.
+Qed.
+
 Hypothesis WT: wt_program prog.
 
 Ltac external_call_nofault :=
@@ -371,7 +399,7 @@ Theorem transf_program_secure: forall (attacked: function),
     secure_against tprog (Fault_invertcond attacked).
 Proof.
   intros ??? INIT FSTEP FAULT.
-  eapply multi_step with (t1:=E0); eauto.
+  eapply protected_multi_step with (t1:=E0); eauto using fault_step.
   constructor.
 Qed.
 

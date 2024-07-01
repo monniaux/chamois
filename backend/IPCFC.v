@@ -23,28 +23,37 @@ Definition transf_sig sig :=
   mksignature (Tptr::Tint::sig_args sig) (sig_res sig) (sig_cc sig).
 
 Parameter ipcfc_pre: ident.
-Parameter hash_entry_sig : qualident -> int.
-Parameter hash_exit_sig : qualident -> int.
 
-Definition harden_name qi := bind (prefix_qualident ipcfc_pre qi) (fun qi => OK (proj1_sig qi)).
+Parameter hash_entry_sig' : qualident -> int.
+Parameter hash_exit_sig' : qualident -> int.
+
+Definition harden_sig sig := (* Guarantee that sig is not 0 *)
+  if Int.eq sig Int.zero then Int.one else sig.
+Definition hash_entry_sig qi := harden_sig (hash_entry_sig' qi).
+Definition hash_exit_sig qi := harden_sig (hash_exit_sig' qi).
+
+Definition harden_name qi :=
+  match prefix_qualident ipcfc_pre qi with
+  | inl qi => OK (proj1_sig qi)
+  | inr _ => Error (MSG "Cannot harden" :: errcode_of_qualident qi)
+  end.
 
 Lemma harden_name_not_twice : forall qi1 qi2 qi3,
     harden_name qi1 = OK qi2 ->
     ~harden_name qi2 = OK qi3.
 Proof.
   unfold harden_name.
-  intros * HARD1 HARD2. monadInv HARD1. monadInv HARD2.
-  eapply prefix_qualident_not_twice in EQ; eauto.
+  intros * HARD1 HARD2. cases_eq; inv HARD1; inv HARD2.
+  eapply prefix_qualident_not_twice in EQ0; eauto.
 Qed.
 
 Lemma harden_name_qualident_prefix : forall id id',
     harden_name id = Errors.OK id' ->
-    ~qualident_not_prefix id' ipcfc_pre.
+    qualident_prefixed id' ipcfc_pre.
 Proof.
-  intros * HARD PREF.
-  unfold harden_name in *. monadInv1 HARD.
-  destruct x as [[](?&?)]; simpl in *; subst.
-  unfold qualident_not_prefix in PREF; simpl in *. congruence.
+  intros * HARD.
+  unfold harden_name in *. cases_eq; inv HARD.
+  destruct s as [[](?&?&?)]; simpl in *; subst; auto.
 Qed.
 
 Lemma harden_name_inj : forall id1 id2 id',
@@ -53,8 +62,8 @@ Lemma harden_name_inj : forall id1 id2 id',
     id1 = id2.
 Proof.
   intros * HARD1 HARD2.
-  unfold harden_name in *. monadInv1 HARD1. monadInv1 HARD2.
-  destruct x as [[](?&?)], x0 as [[](?&?)]; simpl in *; subst. inv H0.
+  unfold harden_name in *. cases_eq; inv HARD1; inv HARD2.
+  destruct s as [[](?&?)], s0 as [[](?&?)]; simpl in *; subst. inv H0.
   destruct id1, id2; simpl in *; subst. f_equal. apply QualIdent.bounded_length_proofs_unicity.
 Qed.
 
@@ -66,33 +75,25 @@ Variable fid : qualident.
 Section transfer_instruction.
 
 Variable fid' : qualident.
-Variable gsr gsrv rts tmp1 tmp2 : reg.
+Variable gsr gsrv rts tmp1 : reg.
 Variable abort : node.
 
-Definition set_entry_sig {e} (id: qualident) (rd: reg) : _ -> seqinstr e :=
-  Ssinstr (Iop (Ointconst (hash_entry_sig id)) [] rd).
-
-Definition set_exit_sig {e} (id: qualident) (rd: reg) : _ -> seqinstr e :=
-  Ssinstr (Iop (Ointconst (hash_exit_sig id)) [] rd).
-
-Definition transf_call' {e} sig id args r : res (seqinstr e -> seqinstr e) :=
-  do id' <- harden_name id;
-  let args' := gsr::tmp1::args in
-  OK (fun seq =>
-        set_entry_sig id' tmp1;;
-        Ssinstr (Iop Oxor [gsrv; tmp1] tmp1);;
-        Ssinstr (Icall (transf_sig sig) (inr id') args' r);;
-        Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] tmp1);;
-        set_exit_sig id' tmp2;;
-        Ssinstr (Iop Oxor [tmp1; tmp2] tmp1);;
-        Ssmerge1 (Ccomp Cne) [tmp1; gsrv] Secatch (Some false);;
-        Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);; seq).
+Definition transf_call' {e} sig id' args r : seqinstr e -> seqinstr e :=
+  fun seq =>
+    Ssinstr (Iassert (Ccomp Ceq) [AA_load Mint32 (Aindexed Ptrofs.zero) [gsr]; AA_reg gsrv]);;
+    Ssinstr (Iop (Oxorimm (hash_entry_sig id')) [gsrv] tmp1);;
+    Ssinstr (Icall (transf_sig sig) (inr id') (gsr::tmp1::args) r);;
+    Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] tmp1);;
+    Ssinstr (Iop (Oxorimm (hash_exit_sig id')) [tmp1] tmp1);;
+    Ssmerge1 (Ccomp Cne) [tmp1; gsrv] Secatch (Some false);;
+    Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);; seq.
 
 Definition transf_call sig ros args r (_ : node) :=
   match ros with
   | inr id =>
+      do id' <- harden_name id;
       match protected!.id with
-      | Some _ => do seq <- transf_call' sig id args r; OK (seq;; Seinstr Inop)
+      | Some _ => OK (transf_call' sig id' args r;; Seinstr Inop)
       | None => OK (Seinstr (Icall sig ros args r))
       end
   | _ => OK (Seinstr (Icall sig ros args r))
@@ -100,8 +101,7 @@ Definition transf_call sig ros args r (_ : node) :=
 
 Definition transf_return o :=
   OK (Ssinstr (Iop Oxor [rts; gsrv] rts);;
-      set_exit_sig fid' tmp1;;
-      Ssinstr (Iop Oxor [tmp1; rts] rts);;
+      Ssinstr (Iop (Oxorimm (hash_exit_sig fid')) [rts] rts);;
       Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] rts);;
       Sereturn (Ireturn o)).
 
@@ -117,38 +117,35 @@ Definition transf_init_prot f :=
   let rts := Pos.succ gsrv in
   let tmp1 := Pos.succ rts in
   let tmp2 := Pos.succ tmp1 in
-  let oret := match sig_res (fn_sig f) with Tvoid => None | _ => Some tmp2 end in
-  do call <- transf_call' gsr gsrv rts tmp1 (fn_sig f) fid (fn_params f) tmp2;
+  let tmp3 := Pos.succ tmp2 in
+  let oret := match sig_res (fn_sig f) with Tvoid => None | _ => Some tmp3 end in
+  do fid' <- harden_name fid;
   OK (Ssinstr (Iop (Ointconst (hash_entry_sig fid)) [] gsrv);;
       Ssinstr (Istore Mint32 (Ainstack Ptrofs.zero) [] gsrv);;
       Ssinstr (Iop (Oaddrstack Ptrofs.zero) [] gsr);;
-      call;;
+      transf_call' gsr gsrv tmp1 (fn_sig f) fid' (fn_params f) tmp3;;
       Sereturn (Ireturn oret)).
 
 (* Just call the transformed function and return the result *)
 Definition transf_function_init_prot (f : function) : Errors.res function :=
-  let initstate := mkstate (Pos.succ (Pos.max (max_pc_function f) (fn_entrypoint f))) (fn_code f) in
-  match transf_init_prot f with
-  | OK seq =>
-      let '(R _ st _) :=
-        (CounterMeasures.bind add_abort_blk
-           (fun abort => (CounterMeasures.bind (concretize_seq (fn_entrypoint f) seq CNoExit) (add_seq abort)))
-        ) initstate in
-      OK (mkfunction (fn_sig f) (fn_params f) (Memdata.size_chunk Mint32) st.(st_code) (fn_entrypoint f) (fn_attr f))
-  | Error e => Error e
-  end.
+  Errors.bind
+    (transf_init_prot f)
+    (fun seq =>
+       OK (mkfunction
+             (fn_sig f) (fn_params f) (Memdata.size_chunk Mint32)
+             (transf_replace_function seq f)
+             (fn_entrypoint f) (fn_attr f))).
 
 End transfer_function_init_prot.
 
 (* Transform the protected of the function *)
 Section transfer_function_prot.
 
-Definition prot_prologue gsr gsrv rts tmp1 fid' :=
+Definition prot_prologue gsr gsrv rts fid' :=
   Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
   Ssinstr (Iop Oxor [gsrv; rts] gsrv);;
   Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
-  set_entry_sig fid' tmp1;;
-  Ssmerge1 (Ccomp Cne) [gsrv; tmp1] Secatch (Some false);;
+  Ssmerge1 (Ccompimm Cne (hash_entry_sig fid')) [gsrv] Secatch (Some false);;
   Seinstr Inop.
 
 Definition transf_function_prot (f : function) : Errors.res function :=
@@ -157,18 +154,17 @@ Definition transf_function_prot (f : function) : Errors.res function :=
   let gsrv := Pos.succ gsr in
   let rts := Pos.succ gsrv in
   let tmp1 := Pos.succ rts in
-  let tmp2 := Pos.succ tmp1 in
   match
       (do fid' <- harden_name fid;
        transf_partial_function
-         (prot_prologue gsr gsrv rts tmp1 fid')
+         (prot_prologue gsr gsrv rts fid')
          transf_partial_nop_default transf_partial_op_default
          transf_partial_load_default transf_partial_store_default
-         (transf_call gsr gsrv tmp1 tmp2)
+         (transf_call gsr gsrv tmp1)
          (fun _ _ _ => Errors.Error (msg "IPCFC: tail calls are not allowed"))
          transf_partial_builtin_default
          transf_partial_cond_default transf_partial_jumptable_default
-         (transf_return fid' gsr gsrv rts tmp1)
+         (transf_return fid' gsr gsrv rts)
          f)
   with
   | OK (code, entry) => OK (mkfunction (transf_sig (fn_sig f)) (gsr::rts::fn_params f) (fn_stacksize f) code entry (fn_attr f))
@@ -256,3 +252,225 @@ Definition transf_program (p: program) :=
                            end) defs;
   let defs := List.map fst defs ++ map_filter snd defs in
   OK (mkprogram defs (prog_public p) (prog_main p)).
+
+(** * Strong match property *)
+
+Inductive match_def (p tp: RTL.program) (id: qualident) : Prop :=
+| match_def_none1 :
+    (prog_defmap p)!.id = None ->
+    (prog_defmap tp)!.id = None ->
+    match_def p tp id
+| match_def_none2 : forall id' f f',
+    (prog_defmap p)!.id = None ->
+    harden_name id' = Errors.OK id ->
+    (prog_defmap p)!.id' = Some (Gfun (Internal f)) ->
+    (protected p)!.id' = Some tt ->
+    transf_function_prot (protected p) id' f = OK f' ->
+    (prog_defmap tp)!.id = Some (Gfun (Internal f')) ->
+    match_def p tp id
+| match_def_var : forall v,
+    (prog_defmap p)!.id = Some (Gvar v) ->
+    (prog_defmap tp)!.id = Some (Gvar v) ->
+    match_def p tp id
+| match_def_unprot: forall f,
+    (protected p)!.id = None ->
+    (prog_defmap p)!.id = Some (Gfun f) ->
+    (prog_defmap tp)!.id = Some (Gfun f) ->
+    match_def p tp id
+| match_def_prot: forall id' f f1 f2,
+    (protected p)!.id = Some tt ->
+    harden_name id = Errors.OK id' ->
+    (prog_defmap p)!.id = Some (Gfun (Internal f)) ->
+    transf_function_init_prot id f = Errors.OK f1 ->
+    (prog_defmap tp)!.id = Some (Gfun (Internal f1)) ->
+    transf_function_prot (protected p) id f = OK f2 ->
+    (prog_defmap tp)!.id' = Some (Gfun (Internal f2)) ->
+    match_def p tp id.
+
+Record match_prog (p tp: program) : Prop := {
+    match_prog_main: tp.(prog_main) = p.(prog_main);
+    match_prog_public: tp.(prog_public) = p.(prog_public);
+    match_prog_public_in: forall id, In id (prog_public p) -> In id (map fst (prog_defs p));
+    match_prog_def: forall id, match_def p tp id;
+    match_prog_inv: forall id id' tf,
+      harden_name id' = Errors.OK id ->
+      (prog_defmap tp)!.id = Some (Gfun (Internal tf)) ->
+      exists f, (prog_defmap p)!.id' = Some (Gfun (Internal f));
+    match_prog_wt: wt_program p;
+    match_prog_norepet1: list_norepet (prog_defs_names p);
+    match_prog_norepet2: list_norepet (prog_defs_names tp);
+    match_prog_npref: forall id, In id (map fst (prog_defs p)) -> ~qualident_prefixed id ipcfc_pre;
+  }.
+
+Lemma transf_program_defs_norepet : forall prog tprog,
+    transf_program prog = Errors.OK tprog ->
+    list_norepet (map fst (prog_defs tprog)).
+Proof.
+  intros * TR.
+  unfold transf_program in TR. Errors.monadInv1 TR. simpl in *.
+  clear EQ1.
+  destruct x1. apply check_norepet_spec in EQ0.
+  apply Errors.mmap_inversion in EQ. apply Errors.mmap_inversion in EQ3.
+  assert (Forall (fun id => ~qualident_prefixed id ipcfc_pre) (map fst (prog_defs prog))) as NPREF.
+  { apply Forall_forall; intros.
+    eapply list_forall2_in_left in EQ; eauto. destruct EQ as (?&_&BIND).
+    destruct (qualident_eq_prefix _ _) eqn:QI; try congruence.
+    rewrite <-qualident_eq_prefixed. congruence. }
+  clear EQ EQ2.
+  rewrite map_app. apply list_norepet_app. repeat split.
+  - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; constructor; auto.
+    + intros IN2. destruct a1, b1 as [[]]; simpl in *.
+      assert (t0 = t); [|clear H]; subst.
+      { cases; Errors.monadInv1 H; simpl in *; auto. }
+      repeat apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
+      eapply list_forall2_in_right in EQ3; eauto. destruct EQ3 as ((?&?)&?&EQ).
+      assert (t0 = t); [|clear EQ]; subst.
+      { cases; Errors.monadInv1 EQ; simpl in *; auto. }
+      eapply H4, in_map_iff; do 2 esplit; eauto; auto.
+  - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; [constructor|].
+    destruct b1 as (?&[(?&?)|]); simpl; auto. constructor; auto.
+    + intros IN2. destruct a1; simpl in *.
+      assert (harden_name t = Errors.OK q) as HARD1; [|clear H].
+      { cases; Errors.monadInv1 H; simpl in *; auto. }
+      apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
+      apply map_filter_In in IN2 as ((?&?)&F&IN2); simpl in *; subst.
+      eapply list_forall2_in_right in EQ3; eauto. destruct EQ3 as ((?&?)&?&EQ).
+      assert (harden_name t0 = Errors.OK q) as HARD2; [|clear EQ].
+      { cases; Errors.monadInv1 EQ; simpl in *; auto. }
+      eapply harden_name_inj in HARD1; eauto; subst.
+      eapply H4, in_map_iff; do 2 esplit; eauto; auto.
+  - intros ?? IN1 IN2 ?; subst.
+    repeat apply in_map_iff in IN1 as ((?&?)&?&IN1); simpl in *; subst.
+    apply in_map_iff in IN2 as ((?&?)&?&IN2); simpl in *; subst.
+    apply map_filter_In in IN2 as ((?&?)&IN2&F); simpl in *; subst.
+    eapply list_forall2_in_right in IN1; [|eauto]. destruct IN1 as ((?&?)&?&M1).
+    eapply list_forall2_in_right in IN2; [|eauto]. destruct IN2 as ((?&?)&?&M2).
+    cases; Errors.monadInv1 M2; Errors.monadInv1 M1.
+    + eapply harden_name_not_twice in EQ; eauto.
+    + eapply Forall_forall in NPREF. eapply NPREF, harden_name_qualident_prefix; eauto.
+      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
+    + eapply Forall_forall in NPREF. eapply NPREF, harden_name_qualident_prefix; eauto.
+      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
+    + eapply Forall_forall in NPREF. eapply NPREF, harden_name_qualident_prefix; eauto.
+      eapply in_map_iff; do 2 esplit; [|eapply H]; auto.
+Qed.
+
+Lemma protected_internal : forall prog id,
+    (protected prog)!.id = Some tt ->
+    exists f, In (id, Gfun (Internal f)) (prog_defs prog).
+Proof.
+  unfold protected.
+  intros * PROT.
+  apply QITree_Properties.in_of_list in PROT.
+  apply map_filter_In in PROT as ((?&?)&?&EQ).
+  cases; inv EQ; eauto.
+Qed.
+
+Corollary external_unprot : forall prog id e,
+    list_norepet (prog_defs_names prog) ->
+    In (id, Gfun (External e)) (prog_defs prog) ->
+    (protected prog)!.id = None.
+Proof.
+  intros * ND IN; simpl in *.
+  destruct ((protected prog)!.id) as [[]|] eqn:PROT; auto.
+  exfalso.
+  eapply protected_internal in PROT as (?&IN2).
+  eapply list_norepet_fst_In in IN; eauto. congruence.
+Qed.
+
+Lemma transf_program_match:
+  forall prog tprog, transf_program prog = Errors.OK tprog -> match_prog prog tprog.
+Proof.
+  intros * TR.
+  apply transf_program_defs_norepet in TR as ND2.
+  Local Ltac monadInv TR :=
+    unfold transf_program, transform_program in TR;
+    Errors.monadInv1 TR; simpl in *;
+    match goal with
+    | H:Errors.mmap _ _ = Errors.OK _ |- _ => apply Errors.mmap_inversion in H
+    end.
+
+  assert (list_norepet (prog_defs_names prog)) as ND1.
+  { monadInv TR. destruct x1. apply check_norepet_spec in EQ0. auto. }
+
+  assert (forall id,
+             (protected prog)!.id <> None ->
+             exists f, In (id, Gfun (Internal f)) (prog_defs prog)) as PROTECTED.
+  { monadInv TR.
+    - intros * INTERN.
+      destruct ((protected prog)!.id) eqn:INTERN'; [|congruence]. unfold protected in INTERN'.
+      apply QITree_Properties.in_of_list, map_filter_In in INTERN' as ((?&[[|]|])&IN1&F); try now inv F.
+      cases; inv F; eauto.
+  }
+
+  assert (forall id, In id (map fst (prog_defs prog)) -> ~ qualident_prefixed id ipcfc_pre) as NPREFIX.
+  { monadInv TR. intros * IN.
+    eapply Errors.mmap_inversion, list_forall2_in_left in EQ as (?&?&?); eauto.
+    destruct (qualident_eq_prefix _ _) eqn:QI; [congruence|].
+    rewrite <-qualident_eq_prefixed. congruence. }
+
+  econstructor; eauto; monadInv TR; auto.
+  - (* publics are declared *)
+    intros * IN.
+    eapply Errors.mmap_inversion, list_forall2_in_left in EQ1 as (?&?&?EQ); eauto.
+    cases_eq; inv EQ1.
+    apply in_prog_defmap in EQ4. eapply in_map_iff; do 2 esplit; eauto; auto.
+  - (* defs *)
+    intros *. destruct ((QITree_Properties.of_list (prog_defs prog))!.id) as [[[]|]|] eqn:FIND1.
+    all:try
+          (apply QITree_Properties.in_of_list in FIND1 as IN2;
+           eapply list_forall2_in_left in IN2; eauto;
+           destruct IN2 as (?&(IN2&BIND)); try Errors.monadInv1 BIND).
+    destruct ((protected prog)!.id) as [[]|] eqn:PROT; Errors.monadInv1 BIND.
+    + (* protected *)
+      eapply match_def_prot; eauto.
+      1,2:eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
+      * left. apply in_map_iff; do 2 esplit; eauto; auto.
+      * right. apply map_filter_In; do 2 esplit; eauto; simpl; auto.
+    + (* unprotected *)
+      eapply match_def_unprot; eauto.
+      eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
+      left. apply in_map_iff; do 2 esplit; eauto; auto.
+    + (* external *)
+      eapply match_def_unprot; eauto.
+      * eapply external_unprot; eauto using QITree_Properties.in_of_list.
+      * eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
+        left. apply in_map_iff; do 2 esplit; eauto; auto.
+    + (* var *)
+      eapply match_def_var; eauto.
+      eapply QITree_Properties.of_list_norepet, in_app_iff; [auto|].
+      left. apply in_map_iff; do 2 esplit; eauto; auto.
+    + (* none1 *)
+      rewrite <-QITree_Properties.not_in_of_list in FIND1.
+      destruct (in_dec QualIdent.eq id (map fst (map fst x3 ++ map_filter snd x3))); auto.
+      2:{ apply match_def_none1; unfold prog_defmap; rewrite <-QITree_Properties.not_in_of_list; auto. }
+      apply in_map_iff in i as ((?&?)&?&IN); subst.
+      apply in_app_iff in IN as [IN|IN].
+      * apply in_map_iff in IN as ((?&?)&?&IN); simpl in *; subst.
+        eapply list_forall2_in_right in IN; eauto.
+        destruct IN as ((?&?)&(IN1&BIND)); cases; Errors.monadInv1 BIND; simpl in *.
+        all:contradict FIND1; apply in_map_iff; do 2 esplit; eauto; simpl; auto.
+      * apply map_filter_In in IN as IN'. destruct IN' as (((?&?)&?)&F&?); simpl in *; subst.
+        eapply list_forall2_in_right in F; eauto.
+        destruct F as ((?&?)&(IN1&BIND)); cases_eq; Errors.monadInv1 BIND; simpl in *.
+        destruct u.
+        eapply match_def_none2; eauto.
+        1:apply QITree_Properties.not_in_of_list; auto.
+        1,2:apply QITree_Properties.of_list_norepet; eauto.
+        apply in_app_iff; eauto.
+  - intros * HARD FIND; simpl in *.
+    apply in_prog_defmap, in_app_iff in FIND as [IN|IN].
+    + exfalso.
+      apply in_map_iff in IN as ((?&?)&?&?); simpl in *; subst.
+      eapply list_forall2_in_right in EQ3 as ((?&?)&IN2&?EQ); eauto.
+      cases; simpl in *; inv EQ3.
+      * repeat Errors.monadInv H1. eapply harden_name_not_twice in HARD; eauto.
+      * eapply NPREFIX. eapply in_map_iff; eauto.
+        eapply harden_name_qualident_prefix; eauto.
+    + apply map_filter_In in IN as ((?&?)&IN&?EQ); simpl in *; subst.
+      eapply list_forall2_in_right in EQ3 as ((?&?)&IN2&?EQ); eauto.
+      cases; simpl in *; inv EQ3. repeat Errors.monadInv H0.
+      eapply harden_name_inj in HARD; eauto; subst.
+      eexists. eapply prog_defmap_norepet; eauto.
+  - destruct x2. apply type_program_correct; auto.
+Qed.

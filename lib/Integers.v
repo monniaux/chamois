@@ -1861,6 +1861,13 @@ Proof.
   intros. rewrite xor_commut. apply xor_zero.
 Qed.
 
+Theorem xor_zero_inv: forall x y, xor x y = x -> y = zero.
+Proof.
+  bit_solve.
+  eapply (bits_xor x y) in H0. rewrite H in H0.
+  destruct (testbit y i), (testbit x i); auto.
+Qed.
+
 Theorem xor_idem: forall x, xor x x = zero.
 Proof.
   bit_solve. apply xorb_nilpotent.

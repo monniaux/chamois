@@ -159,56 +159,98 @@ Definition errcode_of_qualident (i: qualident) :=
 
 (** Add prefix *)
 
-Definition qualident_not_prefix (qi: qualident) (id: ident) : Prop :=
-  List.hd_error (proj1_sig qi) <> Some id.
+(* Ensures that (1) the prefix is [id] and (2) the pre-prefix is not [id],
+  which guarantees equivalence with the success of [prefix_qualident] *)
+Definition qualident_prefixed (qi: qualident) (id: ident) : Prop :=
+  exists id' tl BOUNDED,
+    qi = exist _ (id::id'::tl) BOUNDED /\ id' <> id.
 
-Definition qualident_eq_prefix (qi: qualident) (id: ident) : bool :=
+Definition qualident_eq_prefix' (qi: qualident) (id: ident) : bool :=
   match proj1_sig qi with
   | hd::_ => ident_eq hd id
   | _ => false (* Should never happen *)
   end.
 
-Lemma qualident_eq_not_prefix : forall qi id,
-    qualident_eq_prefix qi id = false <-> qualident_not_prefix qi id.
+(* Stronger check *)
+Definition qualident_eq_prefix (qi: qualident) (id: ident) : bool :=
+  match proj1_sig qi with
+  | hd::hd'::_ => ident_eq hd id && negb (ident_eq hd' id)
+  | _ => false
+  end.
+
+Lemma qualident_eq_prefixed : forall qi id,
+    qualident_eq_prefix qi id = true <-> qualident_prefixed qi id.
 Proof.
-  unfold qualident_eq_prefix, qualident_not_prefix.
-  intros [[]] *; split; intros; simpl in *; auto; try congruence.
-  1,2:destruct (ident_eq i id); try congruence.
-  - inv H.
-  - auto.
+  unfold qualident_eq_prefix, qualident_prefixed.
+  intros [[|? []]] *; split; intros; simpl in *; auto; try congruence.
+  all:try split; try extlia.
+  - destruct H as (?&?&?&EQ&NEQ). inv EQ.
+  - destruct (ident_eq i id), (ident_eq i0 id); simpl in *; subst; try congruence.
+    repeat esplit; eauto.
+  - destruct H as (?&?&?&EQ&NEQ). inv EQ.
+    destruct (ident_eq id id), (ident_eq x id); simpl; congruence.
 Qed.
 
-Lemma qualident_not_prefix_dec : forall qi id,
-    { qualident_not_prefix qi id } + { ~qualident_not_prefix qi id }.
+Lemma qualident_prefixed_dec : forall qi id,
+    { qualident_prefixed qi id } + { ~qualident_prefixed qi id }.
 Proof.
   intros.
-  destruct (qualident_eq_prefix qi id) eqn:EQ; [right|left];
-    rewrite <-qualident_eq_not_prefix; congruence.
+  destruct (qualident_eq_prefix qi id) eqn:EQ; [left|right];
+    rewrite <-qualident_eq_prefixed; congruence.
 Qed.
 
 Program Definition prefix_qualident (pre: ident) (qi: qualident) :
-  Errors.res { qi' : qualident | proj1_sig qi' = pre::proj1_sig qi /\ qualident_not_prefix qi pre }  :=
-  match (List.length (proj1_sig qi) <? QualIdent.depth)%nat && negb (qualident_eq_prefix qi pre) with
-  | true => OK (exist _ (pre::proj1_sig qi) (conj _ _))
-  | false => Error (MSG "Trying to harden "::errcode_of_qualident qi)
+  sum
+    { qi' : qualident | proj1_sig qi' = pre::proj1_sig qi /\ ~qualident_prefixed qi pre /\ qualident_prefixed qi' pre }
+    { tt : unit | List.length (proj1_sig qi) = QualIdent.depth \/ qualident_eq_prefix' qi pre = true } :=
+  match (List.length (proj1_sig qi) <? QualIdent.depth)%nat && negb (qualident_eq_prefix' qi pre) && negb (qualident_eq_prefix qi pre) with
+  | true => inl (exist _ (pre::proj1_sig qi) (conj _ _))
+  | false => inr (exist _ tt _)
   end.
 Next Obligation.
-  symmetry in Heq_anonymous. rewrite Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
+  symmetry in Heq_anonymous. rewrite 2 Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
   unfold QualIdent.bounded_length, QualIdent.depth in *. simpl.
   rewrite Nat.leb_le. lia.
 Qed.
 Next Obligation.
-  symmetry in Heq_anonymous. rewrite Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
-  destruct Heq_anonymous as (_&NEGB).
-  now apply qualident_eq_not_prefix, negb_true_iff.
+  split.
+  - symmetry in Heq_anonymous. rewrite ? Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
+    destruct Heq_anonymous as (_&NEGB).
+    rewrite <-qualident_eq_prefixed. destruct (qualident_eq_prefix _ _); simpl in *; congruence.
+  - destruct qi as [[]]; simpl in *.
+    1:{ unfold QualIdent.bounded_length in *. simpl in *. congruence. }
+    repeat esplit; eauto.
+    symmetry in Heq_anonymous. rewrite ? Bool.andb_true_iff, Nat.ltb_lt in Heq_anonymous.
+    destruct Heq_anonymous as ((_&NEGB)&_).
+    unfold qualident_eq_prefix' in NEGB. simpl in NEGB.
+    destruct (ident_eq i pre); simpl in *; congruence.
+Qed.
+Next Obligation.
+  destruct qi as (l&BOUNDED); simpl in *.
+  symmetry in Heq_anonymous. rewrite ? Bool.andb_false_iff, Nat.ltb_ge, ? negb_false_iff in Heq_anonymous.
+  destruct Heq_anonymous as [[|]|]; auto.
+  - left. apply Bool.andb_true_iff in BOUNDED as (?&LE). apply Nat.leb_le in LE. lia.
+  - right. unfold qualident_eq_prefix, qualident_eq_prefix' in *.
+    destruct l as [|? []]; simpl in *; try congruence.
+    apply Bool.andb_true_iff in H as (?&?); auto.
+Qed.
+
+Lemma prefix_qualident_ok : forall qi pre,
+    (Datatypes.length (proj1_sig qi) < QualIdent.depth)%nat ->
+    qualident_eq_prefix' qi pre = false ->
+    exists res, prefix_qualident pre qi = inl res.
+Proof.
+  intros * LEN NPREF1.
+  destruct (prefix_qualident pre qi) eqn:PREF; eauto. exfalso.
+  destruct s as (?&[H|H]); [lia|congruence].
 Qed.
 
 Lemma prefix_qualident_not_twice pre : forall qi1 qi2 qi3,
-    prefix_qualident pre qi1 = OK qi2 ->
-    ~prefix_qualident pre (proj1_sig qi2) = OK qi3.
+    prefix_qualident pre qi1 = inl qi2 ->
+    ~prefix_qualident pre (proj1_sig qi2) = inl qi3.
 Proof.
-  intros * PRE1 PRE2. destruct qi2 as [[][]], qi3 as [[][]]; simpl in *; subst.
-  now apply q0.
+  intros * PRE1 PRE2. destruct qi2 as ((?&?)&(?&?&?)), qi3 as ((?&?)&(?&NPREF&?)); simpl in *; subst.
+  apply NPREF; auto.
 Qed.
 
 (** It is ordered ! *)
