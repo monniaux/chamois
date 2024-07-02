@@ -64,26 +64,24 @@ let to_DOT name problem =
   Printf.fprintf file "}";
   Out_channel.close file
 
-(* let check_table_validity problem =
+let check_table_validity problem =
   match problem.reference_counting with
   | None -> ()
   | Some (by_r,by_i) -> 
-    (*nb read*)
-    let read_tbl = Hashtbl.copy by_r in
-    let write_tbl = Hashtbl.copy by_r in
-    Array.iteri (fun i lr -> 
+    let by_r = Hashtbl.copy by_r in
+    Array.iteri (fun _ lr -> 
       List.iter (fun (r,do_read) -> 
         match do_read with
-        | false -> 
-          let (t,nb_r) = Hashtbl.find read_tbl r in
-          Hashtbl.replace read_tbl r (t,nb_r-1)
+        | false -> ()
         | true -> 
-          let (t,nb_r) = Hashtbl.find read_tbl r in
-          Hashtbl.replace read_tbl r (t,nb_r-1)
+          let (t,nb_r) = Hashtbl.find by_r r in
+          Hashtbl.replace by_r r (t,nb_r-1)
       ) lr
     ) by_i;
-    Hashtbl.iter (fun _ (_,nb_r) -> assert (nb_r >= 0);(* Printf.fprintf stderr "%d " nb_r *)  ) read_tbl;    
-    () *)
+    Hashtbl.iter (fun _ (_,nb_r) -> 
+      assert (nb_r >= 0);
+      (* Printf.fprintf stderr "%d " nb_r *)  
+    ) by_r
 
 let to_json name problem nr_regs =
   let file = Out_channel.open_gen [Open_wronly;Open_creat;Open_text;Open_trunc] 0o666 (name^".json") in
@@ -119,7 +117,7 @@ let to_json name problem nr_regs =
     | None -> ()
     | Some (registers,instructions) -> 
 
-        (* check_table_validity problem; *)
+        check_table_validity problem;
         
         let reg_counter = ref 0 in
         let reg_set = Hashtbl.create 101 in
@@ -164,3 +162,44 @@ let to_json name problem nr_regs =
 let to_solution (schedule:int array) = 
   let makespan = 1 + Array.fold_left (max) 0 schedule in
   Array.append schedule [|makespan|]
+
+  let maximum_slot_used times =
+    let maxi = ref (-1) in
+    for i=0 to (Array.length times)-2
+    do
+      maxi := max !maxi times.(i)
+    done;
+    !maxi;;
+
+let check_schedule (problem : problem) (times : solution) =
+  let nr_instructions = Array.length problem.instruction_usages in
+  (if Array.length times <> nr_instructions+1
+    then failwith
+          (Printf.sprintf "check_schedule: %d times expected, got %d"
+            (nr_instructions+1) (Array.length times)));
+  (if problem.max_latency >= 0 && times.(nr_instructions)> problem.max_latency
+    then failwith "check_schedule: max_latency exceeded");
+  (Array.iteri (fun i time ->
+        (if time < 0
+        then failwith (Printf.sprintf "time[%d] < 0" i))) times);
+  let slot_resources = Array.init ((maximum_slot_used times)+1)
+                          (fun _ -> Array.copy problem.resource_bounds) in
+  for i=0 to nr_instructions -1
+  do
+    let remaining_resources = slot_resources.(times.(i))
+    and used_resources = problem.instruction_usages.(i) in
+    for resource=0 to (Array.length used_resources)-1
+    do
+      let after = remaining_resources.(resource) - used_resources.(resource) in
+      (if after < 0
+        then failwith (Printf.sprintf "check_schedule: instruction %d exceeds resource %d at slot %d" i resource times.(i)));
+      remaining_resources.(resource) <- after
+    done
+  done;
+  List.iter (fun ctr ->
+      if times.(ctr.instr_to) - times.(ctr.instr_from) < ctr.latency
+      then failwith (Printf.sprintf "check_schedule: time[%d]=%d - time[%d]=%d < %d"
+                        ctr.instr_to times.(ctr.instr_to)
+                        ctr.instr_from times.(ctr.instr_from)
+                        ctr.latency)
+    ) problem.latency_constraints

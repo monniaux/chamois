@@ -7,3 +7,4 @@ val to_DOT : string -> problem -> unit
 val to_json : string -> problem -> int array -> unit
 
 val to_solution : int array -> solution
+val check_schedule : problem -> solution -> unit

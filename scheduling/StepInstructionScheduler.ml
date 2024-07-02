@@ -43,7 +43,7 @@ module Base : T = struct
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule
-  let current_regpress _ = failwith "TODOs"
+  let current_regpress _ = Tools.Log.once (fun _ -> Printf.fprintf stderr "WARNING : scheduler ignore regress\n" ); [||]
   (**************)
   let init (problem) _ = 
     let nb_instruction = Array.length problem.instruction_usages in
@@ -69,6 +69,7 @@ module BaseRC : T= struct
   (* open Base_scheduler *)
   type t = {
     regpress : int array;
+    live_registers : (Registers.reg,unit) Hashtbl.t;
     reference_counting : ((Registers.reg, int * int) Hashtbl.t * ((Registers.reg * bool) list array));
     self : BNB_base_scheduler.t
   }
@@ -78,6 +79,9 @@ module BaseRC : T= struct
   let current_regpress {regpress;_} = regpress
 
   (**************)
+  (*
+init_regpress : value ignore -> change to size ?   
+  *)
   let init (problem) init_regpress = 
     let nb_instruction = Array.length problem.instruction_usages in
     let succ = Array.make nb_instruction [] in 
@@ -86,15 +90,27 @@ module BaseRC : T= struct
       succ.(lc.instr_from) <- (lc.instr_to,lc.latency)::succ.(lc.instr_from);
       pred.(lc.instr_to) <- (lc.instr_from,lc.latency)::pred.(lc.instr_to);
     ) problem.latency_constraints;
+    
     let rc = match problem.reference_counting with None -> failwith "reference counting is None for a scheduler using rc" | Some s -> s in
-    let rc_reg = Hashtbl.copy (fst rc) in
+    let rc_by_reg = fst rc in
+    let rc_reg = Hashtbl.copy rc_by_reg in
+    let regpress = Array.map (fun _ -> 0) init_regpress in
+    let live_registers = Hashtbl.create 101 in
+    List.iter (fun r -> 
+      let (reg_t, _) = match Hashtbl.find_opt rc_by_reg r with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
+      Hashtbl.add live_registers r ();
+      regpress.(reg_t) <- regpress.(reg_t) + 1
+    ) @@ Registers.Regset.elements problem.live_regs_entry;
+    (* Printf.printf "[%s]\n" (Tools.Adv_string_conversion.string_of_list_adv (Registers.Regset.elements problem.live_regs_entry) (Registers.adp_string_of_reg)); *)
     {
       self = BNB_base_scheduler.init_raw succ pred problem.resource_bounds problem.instruction_usages;
+      live_registers;
       reference_counting = (rc_reg,snd rc);
-      regpress = Array.copy init_regpress;
+      regpress;
     }
-  let copy {self;reference_counting;regpress} = {
+  let copy {self;reference_counting;regpress;live_registers} = {
     self = BNB_base_scheduler.copy self; 
+    live_registers = Hashtbl.copy live_registers;
     reference_counting = (Hashtbl.copy (fst reference_counting),snd reference_counting);
     regpress = Array.copy regpress}
   (**************)
@@ -104,7 +120,7 @@ module BaseRC : T= struct
   let total_makespan {self;_} = BNB_base_scheduler.total_makespan self
   let possible {self;_} = BNB_base_scheduler.possible self
   let advance_time {self;_} = BNB_base_scheduler.advance_time self
-  let schedule_instruction {self;reference_counting;regpress} i = 
+  let schedule_instruction {self;reference_counting;regpress;live_registers} i = 
     let (by_reg,by_i) = reference_counting in
     List.iter (fun (reg,is_arg) -> 
       let (reg_t, reg_nb_read) = match Hashtbl.find_opt by_reg reg with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
@@ -112,11 +128,19 @@ module BaseRC : T= struct
       (* register created & conssume by i (possible ?)*)
       | (false,0) -> ()
       (* register conssume by i*)
-      | (true,1) -> regpress.(reg_t) <- regpress.(reg_t) - 1
+      | (true,1) -> 
+        Hashtbl.replace by_reg reg (reg_t,0); 
+        Hashtbl.remove live_registers reg;
+        regpress.(reg_t) <- regpress.(reg_t) - 1
       (* register used by i*)
       | (true,_) when reg_nb_read > 0 -> Hashtbl.replace by_reg reg (reg_t,reg_nb_read - 1);
+      
+      (* register written by i*)
+      | (false,_) when reg_nb_read > 0 && Hashtbl.mem live_registers reg -> ()
       (* register created by i*)
-      | (false,_) when reg_nb_read > 0 -> regpress.(reg_t) <- regpress.(reg_t) + 1
+      | (false,_) when reg_nb_read > 0 -> 
+        Hashtbl.add live_registers reg ();
+        regpress.(reg_t) <- regpress.(reg_t) + 1
       (* incoherence *)
       | (true,0) -> failwith "incoherent read number 0 when reading"
       | (_,_) -> failwith "incoherent read number : negative"
@@ -140,7 +164,7 @@ module BaseRC : T= struct
         (Registers.adp_create 3 , true) ];
       [ (Registers.adp_create 2 , true) ]
     |] in
-    let s = {self=dummy_scheduler;reference_counting=(reg_table,i_table);regpress=[|0;0;0|]} in 
+    let s = {self=dummy_scheduler;reference_counting=(reg_table,i_table);regpress=[|0;0;0|];live_registers=Hashtbl.create 10} in 
     schedule_instruction s 0;
     assert (current_regpress s = [|0;1;0|]);
     schedule_instruction s 1;
@@ -160,12 +184,13 @@ module TC : T = struct
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule.a
-  let current_regpress _ = failwith "TODOs"
+  let current_regpress _ = Tools.Log.once (fun _ -> Printf.fprintf stderr "WARNING : scheduler ignore regress\n" ); [||]
 
   let init (problem) _ =
     Tools.Log.once (fun () -> Printf.fprintf stderr "WARNING : step scheduler assume transitive closure\n");
     let nb_instruction = Array.length problem.instruction_usages in
     let latencys = Array.init nb_instruction (fun _ -> Array.make nb_instruction (-1)) in
+    
     List.iter (fun {instr_from;instr_to;latency} -> latencys.(instr_to).(instr_from) <- latency) problem.latency_constraints;
     init_raw latencys problem.resource_bounds problem.instruction_usages
 

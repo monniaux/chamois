@@ -1,3 +1,12 @@
+module Array_operation = struct
+  let max_in ?(copy=fun (v:'a) -> v) (dest:'a array) (src1:'a array) (src2:'a array) (cmp:'a array -> 'a array -> int) = 
+    match cmp src1 src2 with
+    | v when v > 0 -> Array.iteri (fun i v -> dest.(i) <- copy v) src1
+    | v when v < 0 -> Array.iteri (fun i v -> dest.(i) <- copy v) src2
+    | _ -> () 
+  let copy_in ?(copy=fun (v:'a) -> v) (dest: 'a array) (src: 'a array) = Array.iteri (fun i v -> dest.(i) <- copy v) src
+end
+
 module Adv_string_conversion = struct
   let string_of_array_adv ?(sep="; ") ?(empty="") (a:'a array) (to_string:'a -> string) : string = 
     let str = (Array.fold_left (fun acc e -> acc^sep^(to_string e)) "" a) in

@@ -38,4 +38,3 @@ type schedule_COMPLET =   {s:int array;m:int}
 type schedule_FRAGMENT =  {s:int array;m:int}
 type schedule_INCOMPLET = {s:int array}
 type schedule_STATE =     {s:int array;r:int array}
-

@@ -1,9 +1,10 @@
 open InstructionSchedulerTypes
 
-
 (********************************************************************************)
 
 type t = int array -> int array
+
+let (dummy:t) = (fun a -> a)
 
 let extend_i_latency (pred:(int*int) list array) (succ:(int*int) list array) (i:int) =
     List.iter (fun (p,l1) -> 
@@ -104,7 +105,7 @@ let _ = (
 
 (* let filter_0_instructions_restore = ref (fun s -> s) *)
 let filter_0_instructions p : problem * t =
-    Tools.Log.once (fun _ -> Printf.printf "WARNING : filter_0_instructions not updated to regpress");
+    Tools.Log.once (fun _ -> Printf.printf "WARNING : filter_0_instructions not updated to regpress\n");
     let nb_instruction = Array.length p.instruction_usages in
     let succ = Array.make (nb_instruction+1) [] in 
     let pred = Array.make (nb_instruction+1) [] in 
@@ -112,6 +113,7 @@ let filter_0_instructions p : problem * t =
       succ.(lc.instr_from) <- (lc.instr_to,lc.latency)::succ.(lc.instr_from);
       pred.(lc.instr_to) <- (lc.instr_from,lc.latency)::pred.(lc.instr_to);
     ) p.latency_constraints;
+    
     (*Add a first instruction before every other*)
     succ.(nb_instruction) <- List.init nb_instruction (fun i -> (i,0));
     Array.iteri (fun i p -> pred.(i) <- (nb_instruction,0)::p) pred;
@@ -232,13 +234,14 @@ let minimize (p:problem) : problem * t =
     let dominance p i j =
     in
     p *)
+
 let add_register_latency (p:problem) : problem * t =
   match p.reference_counting with
   | None -> p,(fun a -> a)
   | Some (by_r,by_i) -> 
     (* 
       (r , (write,read)) 
-      write : Register.reg option = the eventual instruction creating the register (None iff r is a live register ?)
+      write : Register.reg option = the eventual instruction creating the register
       read : Register.reg list = exostive list of instruction reading r 
     *)
     let reg_tbl = Hashtbl.create 101 in
@@ -253,10 +256,7 @@ let add_register_latency (p:problem) : problem * t =
         let (write,read) = Hashtbl.find reg_tbl r in
         match do_read with
         | true -> Hashtbl.replace reg_tbl r (write,i::read)
-        | false -> 
-          match write with
-          | Some _ -> failwith "pseudo register define multiple time"
-          | None -> Hashtbl.replace reg_tbl r (Some i,read)
+        | false -> assert (write=None); Hashtbl.replace reg_tbl r (Some i,read)
       ) rl
     ) by_i;
 
@@ -273,13 +273,14 @@ let add_register_latency (p:problem) : problem * t =
 
     {p with latency_constraints = !new_latency_constraints},(fun a -> a)
 
-let compute p : problem * t = 
+
+let compute steps p : problem * t = 
     (* Printf.printf "calling preprocess...\n"; *)
     List.fold_left (
       fun (acc_p,acc_r) f -> 
           let (p,r) = f acc_p in
           (p,(fun i -> r @@ acc_r i))
-    ) (p,(fun i -> i)) (ISOR_config.preprocess_steps filter_0_instructions transitive_closure minimize inc_0_latency)
+    ) (p,(fun i -> i)) (steps ~filter_0_instructions ~transitive_closure ~minimize ~inc_0_latency)
 
 let _to_solution s (restore:t) = 
     (* Log.p 3 (fun _ -> Printf.printf "pseudo solution : [%s]\n" (string_of_int_array s)); *)
