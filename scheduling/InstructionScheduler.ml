@@ -371,14 +371,6 @@ module Lineage =
     let front x = List.hd x.list
     let back x = x.back
     let get_reg_class x = x.reg_class
-(*
-    let concat l =
-      match l with
-      | [] -> assert false
-      | x :: l ->
-          assert (List.for_all (fun y -> y.reg_class = x.reg_class) l);
-          make (List.concat (List.map to_list (x :: l))) x.reg_class
-*)
   end
 
 let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution option =
@@ -707,52 +699,12 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
 
   (* lineage fusion *)
   (* aggressive option: stop fusion if lineages satisfies machine needs *)
-(*
-  let lineage_reg_continuity l def_reg_map =
-    let f, b = Lineage.front l, Lineage.back l in
-    match Hashtbl.find_opt def_reg_map f, Hashtbl.find_opt def_reg_map b with
-    | Some rf, Some rb ->
-        assert ((Lineage.get_reg_class l) = class_r rf);
-        class_r rf = class_r rb
-    | None, _ -> assert false
-    | _ -> true in
-*)
   let is_candidate (d, g) (c, f) =
     not (ddg_is_livein c) &&
     not (reaches_memo c g) && (reaches_memo d f) in
   let ll_same_class dg cf =
     let ldg, lcf = List.hd dg, List.hd cf in
     Lineage.get_reg_class ldg = Lineage.get_reg_class lcf in
-  (* fuse l1 & l2 is possible when both lineage reg type are the same
-   * and l1 have lineage continuity *)
-(*
-  let can_fuse dg cf =
-    let bdg, fcf = List.hd (List.rev dg), List.hd cf in
-    lineage_reg_continuity bdg def_reg_map &&
-    Lineage.get_reg_class bdg = Lineage.get_reg_class fcf in
-*)
-  (* this function merges lineages lists ldg and lcf that are in lineages
-   * if the last lineage of ldg can fuse with the first of lcf
-   * - then, we return, within lineages, the lineage list with the two merged 
-   *   lineage in the middle of ldg and lcf
-   * - else, it only merge the two lists (ldg++lcf) *)
-(*
-  let fuse_lin ldg lcf lineages =
-    let filtered = List.filter (fun l -> l <> ldg && l <> lcf) lineages in
-    let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
-    ((match can_fuse dg cf with
-      | true ->
-          debug "\nfusing lineage [%d, %d) with [%d, %d)" d g c f;
-          let (bdg, lbdg), (fcf, lfcf) =
-            match List.rev dg, cf with
-            | h1 :: t1, h2 :: t2 -> (h1, t1), (h2, t2)
-            | _ -> assert false in
-          let bdgfcf = Lineage.concat [bdg; fcf] in
-          List.concat [lbdg; [bdgfcf]; lfcf]
-      | false ->
-          debug "\npartially fusing lineage [%d, %d) with [%d, %d)" d g c f;
-          List.concat [dg; cf]), (d, f)) :: filtered in
-*)
   let enough_lineages lineages =
     let cnt_arr = Array.copy Machregsaux.nr_regs in
     List.iter (fun l ->
@@ -811,59 +763,6 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       let f, b = Lineage.front l, Lineage.back l in
       ([l], (f, b))) lineages in
     List.map fst (loop lineages ddg ht) in
-(*
-  let lineage_fusion lineages ddg ht =
-    let rec loop lineages ddg ht =
-      (* R(c, g) = 0 & R(d, f) = 1 & can't fuse to livein nodes *)
-      if aggressive_opt && enough_lineages lineages then
-        (debug "\nstopping fusion due to aggressive opt.";
-         lineages) else
-      let extract_lin = List.(concat (map fst lineages)) in
-      let s_set, e_set = List.fold_left (fun (s1, s2) l ->
-        let x1, x2 = Lineage.front l, Lineage.back l in
-        (IS.add x1 s1, IS.add x2 s2)) (IS.empty, IS.empty) extract_lin in
-      (* reordering lineage so that the fusion is done top-down *)
-      let lineages = List.fast_sort (fun (l1, _) (l2, _) ->
-        let concat_lin l =
-          List.concat (List.map Lineage.to_list l) in
-        let l1, l2 = concat_lin l1, concat_lin l2 in
-        List.compare (fun a b -> ht.(b) - ht.(a)) l1 l2) lineages in
-      let lin_seq = List.to_seq lineages in
-      let couples = Seq.(map (fun a -> map (fun b -> (a, b)) lin_seq) lin_seq |>
-                         concat |> filter (fun (a, b) -> a <> b)) in
-      (* try first to find candidates for fusion, then try the rest *)
-      match Seq.find (fun ((dg, dgc), (cf, cfc)) -> can_fuse dg cf && is_candidate dgc cfc) couples,
-            Seq.find (fun ((_ , dgc), (_ , cfc)) -> is_candidate dgc cfc) couples with
-      | Some (ldg, lcf), _
-      | _, Some (ldg, lcf) ->
-          let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
-          debug "\nfound that R(%d, %d) = 0 and R(%d, %d) = 1" c g d f;
-          (* found R(c, g) = 0 & R(d, f) = 1 *)
-          if not (can_fuse dg cf) && reaches g c ddg then
-            (* R(g,c) = 1 & impossible fuse => no change to DDG *)
-            loop (fuse_lin ldg lcf lineages) ddg ht
-          else
-            (* change DDG, height table and reachability *)
-            (debug "\nadding a sequencing edge from %d to %d" g c;
-             ddg.(g) <- (c, 0, None) :: ddg.(g);
-             let ht = compute_height ddg in
-             (* R(x,y) = 1 for all x in S that verify R(x,g) = 1, y in E that verify R(c,y) = 1 *)
-             let all_x = IS.filter (fun x ->
-               reaches_memo x g) s_set in
-             let all_y = IS.filter (fun y ->
-               reaches_memo c y) e_set in
-             IS.iter (fun e ->
-               reach_ddg.(e) <- IS.union reach_ddg.(e) all_x;
-               IS.iter (fun s ->
-                 Hashtbl.replace reach (s, e) true) all_x) all_y;
-             loop (fuse_lin ldg lcf lineages) ddg ht)
-      | _ -> lineages in
-    let lineages = List.map (fun l ->
-      let f, b = Lineage.front l, Lineage.back l in
-      ([l], (f, b))) lineages in
-    let lineages = loop lineages ddg ht in
-    List.(concat (map fst lineages)) in
-*)
 
   let lineages = lineage_fusion lineages ddg ht in
   let ddg = factorize_ddg ddg in
@@ -1019,12 +918,6 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       debug " ["; List.iter (debug " %d") (Lineage.to_list l); debug " )") l;
     debug ", color: %d\n" (p2i c)) lineages_colors;
 
-(*
-  debug "ht:\n";
-  Array.iteri (fun i t ->
-    debug " .(%d): %d\n" i t) ht;
-*)
-
   (* adding sequencing edges to lineages with same color, avoids unavoidable scheduling deadlocks
    * also adds registers if an unavoidable deadlock is found *)
   let rec remove_deadlocks ddg (lineage_colors: (Lineage.lineage list * atom) array) =
@@ -1093,25 +986,6 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
         Hashtbl.add e_colors x (Regset.singleton c)
     | Some c_s ->
         Hashtbl.replace e_colors x (Regset.add c c_s)) lineages_colors;
-
-(*
-  debug "\nddg(after deadlock removal):\n";
-  Array.iteri (fun i l ->
-    debug " .(%d):" i;
-    List.iter (fun (i, l, r) ->
-      debug " (%d, %d, %s)" i l 
-        (match r with
-         | Some r -> Printf.sprintf "Some %d" (RTLcommonaux.p2i r)
-         | None -> "None")) l;
-         debug "\n") ddg;
-
-  debug "\nlineages_color:\n";
-  Array.iteri (fun i (l, c) ->
-    debug " .(%d):" i;
-    List.iter (fun l ->
-      debug " ["; List.iter (debug " %d") (Lineage.to_list l); debug " )") l;
-    debug ", color: %d\n" (p2i c)) lineages_colors;
-*)
 
   (* register constraints *)
   let all_regs = Array.fold_left (fun s (_, c) -> Regset.add c s) Regset.empty lineages_colors in
@@ -1194,15 +1068,6 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     (* update other variables *)
     (match Hashtbl.find_opt def_reg_map i, Hashtbl.find_opt def_nreg_map i with
      | Some r, Some rs ->
-(*
-         ren_set_map := IM.mapi (fun i rs' ->
-           let ret = if regset_len rs' > 1 then
-                       Regset.diff rs' rs
-                     else rs' in
-           reg_nreg_map := PM.add (Hashtbl.find def_reg_map i) ret !reg_nreg_map;
-           ret) !ren_set_map;
-*)
-(*          ren_set_map := IM.add i rs !ren_set_map; *)
          reg_nreg_map := PM.add r rs !reg_nreg_map;
      | _ -> ());
     (* update register availability *)
