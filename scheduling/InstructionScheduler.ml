@@ -380,7 +380,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
   let times = Array.make (nr_instructions + 1) None
   and class_r r = problem.typing r in
 
-  debug_flag := true;
+  (*debug_flag := true;*)
   let _, mentions =
     match problem.reference_counting with
     | Some (l, r) -> l, r
@@ -727,16 +727,16 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
         let concat_lin l =
           List.concat (List.map Lineage.to_list l) in
         let l1, l2 = concat_lin l1, concat_lin l2 in
-        List.compare (fun a b -> ht.(a) - ht.(b)) l1 l2) lineages in
+        List.compare (fun a b -> ht.(b) - ht.(a)) l1 l2) lineages in
       let lineages = Array.of_list lineages in
       let nb_lin = Array.length lineages in
-      let bottom_up = Seq.(ints 0 |> map (fun x -> 
+      let top_down = Seq.(ints 0 |> map (fun x -> 
         map (fun y -> (x, y)) (ints 0 |> take x)) |> concat |> map (fun (x, y) -> 
           List.to_seq [(x, y); (y, x)]) |> concat |> 
           take_while (fun (ix, iy) -> ix < nb_lin && iy < nb_lin)) in
       match Seq.find (fun (ix, iy) ->
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
-        is_candidate dgc cfc && ll_same_class dg cf) bottom_up with
+        is_candidate dgc cfc && ll_same_class dg cf) top_down with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
@@ -1144,7 +1144,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           successors.(i) <- []
       | None -> advance_time ()
   done;
-  debug_flag := false;
+  (*debug_flag := false;*)
 
   match try
     let final_time = ref (-1) in
