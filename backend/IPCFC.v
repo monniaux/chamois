@@ -10,6 +10,7 @@
 (*                                                            *)
 (**************************************************************)
 
+From Coq Require Import Permutation Sorting.Sorted Sorting.Mergesort.
 Require Import Coqlib Maps List Integers HashedSet.
 Import ListNotations.
 Require Import AST.
@@ -24,13 +25,17 @@ Definition transf_sig sig :=
 
 Parameter ipcfc_pre: ident.
 
-Parameter hash_entry_sig' : qualident -> int.
-Parameter hash_exit_sig' : qualident -> int.
+(** TODO improve *)
+Fixpoint hash_list seed (l: list ident) :=
+  match l with
+  | [] => Z.zero
+  | hd::tl => Z.add (Zpos hd) (seed * (hash_list seed tl))
+  end.
 
-Definition harden_sig sig := (* Guarantee that sig is not 0 *)
-  if Int.eq sig Int.zero then Int.one else sig.
-Definition hash_entry_sig qi := harden_sig (hash_entry_sig' qi).
-Definition hash_exit_sig qi := harden_sig (hash_exit_sig' qi).
+Definition hash_entry_sig (qi: qualident) := Int.repr (hash_list 42 (proj1_sig qi)).
+Definition hash_exit_sig (qi: qualident) := Int.repr (hash_list 73 (proj1_sig qi)).
+
+Opaque hash_entry_sig hash_exit_sig.
 
 Definition harden_name qi :=
   match prefix_qualident ipcfc_pre qi with
@@ -144,9 +149,8 @@ Section transfer_function_prot.
 Definition prot_prologue gsr gsrv rts fid' :=
   Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
   Ssinstr (Iop Oxor [gsrv; rts] gsrv);;
-  Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
   Ssmerge1 (Ccompimm Cne (hash_entry_sig fid')) [gsrv] Secatch (Some false);;
-  Seinstr Inop.
+  Seinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv).
 
 Definition transf_function_prot (f : function) : Errors.res function :=
   let maxr := max_reg_function f in
@@ -181,38 +185,87 @@ End transfer_function.
 
 Open Scope error_monad_scope.
 
-(* TODO move *)
 Definition check_norepet (ids : list qualident) :=
   (fix aux l t :=
      match l with
      | [] => OK tt
      | hd::tl => match QITree.get hd t with
-               | Some _ => Error (MSG "Duplicate qualident " :: errcode_of_qualident hd)
+               | Some _ => Error (MSG "IPCFC: Duplicate qualident " :: errcode_of_qualident hd)
                | None => aux tl (QITree.set hd tt t)
                end
      end) ids QITree.empty.
 
-Lemma check_norepet_spec : forall ids,
-    check_norepet ids = OK tt ->
-    list_norepet ids.
-Proof.
-  unfold check_norepet. intros * CHECK.
-  assert (list_norepet ids /\ forall x v, QITree.get x (@QITree.empty unit) = Some v -> ~In x ids) as (?&_); auto.
-  revert CHECK.
-  generalize (@QITree.empty unit) as acc.
-  induction ids; intros ? CHECK.
-  - split; [constructor|].
-    intros * ACC IN. inv IN.
-  - destruct (QITree.get a acc) eqn:GET; [congruence|].
-    specialize (IHids _ CHECK) as (ND&NIN).
-    split; [constructor; auto|].
-    + specialize (NIN a). rewrite QITree.gsspec in NIN.
-      destruct (QITree.elt_eq _ _); try congruence; eauto.
-    + intros ?? GET' [|IN]; subst; [congruence|].
-      specialize (NIN x). rewrite QITree.gsspec in NIN.
-      destruct (QITree.elt_eq _ _); try congruence; eauto.
-      eapply NIN; eauto.
-Qed.
+Definition check_exit_sigs {F V} (ids : list (_ * globdef (AST.fundef F) V)) :=
+  mmap (fun '(id, def) =>
+          match def with
+          | Gfun (Internal _) =>
+              if Int.eq (hash_exit_sig id) Int.zero
+              then Error (msg "IPCFC: exit sig is zero (change hash function)")
+              else OK tt
+          | _ => OK tt
+          end) ids.
+
+Module IntOrder <: Orders.TotalLeBool.
+  Definition t := int.
+  Definition leb x y := negb (Int.lt y x).
+
+  Lemma leb_total : forall x y,
+      leb x y = true \/ leb y x = true.
+  Proof.
+    intros. unfold leb, Int.lt.
+    destruct (zlt _ _), (zlt _ _); simpl; auto.
+    lia.
+  Qed.
+
+  Lemma leb_trans : forall x y z,
+      leb x y = true ->
+      leb y z = true ->
+      leb x z = true.
+  Proof.
+    intros * LT1 LT2.
+    unfold leb in *. rewrite Int.not_lt, Bool.orb_true_iff in *.
+    destruct LT1, LT2.
+    all:repeat
+          match goal with
+          | H: Int.eq _ _ = true |- _ => apply Int.same_if_eq in H; subst
+          end; auto using Int.eq_true.
+    left. unfold Int.lt in *.
+    destruct (zlt _ _), (zlt _ _), (zlt _ _); try congruence.
+    lia.
+  Qed.
+
+  Lemma leb_antisym : forall x y,
+      leb x y = true ->
+      leb y x = true ->
+      Int.eq x y = true.
+  Proof.
+    intros * LE1 LE2.
+    unfold IntOrder.leb in *. rewrite Int.not_lt, Bool.orb_true_iff in *.
+    destruct LE1, LE2; auto.
+    - rewrite Int.lt_not, Bool.andb_true_iff, H in H0.
+      destruct H0; simpl in H0. congruence.
+    - now rewrite Int.eq_sym.
+  Qed.
+End IntOrder.
+
+Module IntSort := Sort(IntOrder).
+
+Fixpoint check_norepet_int acc l :=
+  match l with
+  | [] => OK tt
+  | hd::tl =>
+      if Int.eq hd acc then Error (msg "IPCFC: Duplicate entry sig")
+      else check_norepet_int hd tl
+  end.
+
+Definition check_entry_sigs {F V} (ids : list (_ * globdef (AST.fundef F) V)) :=
+  let ids := map_filter (fun '(id, def) =>
+                           match def with
+                           | Gfun (Internal _) => Some id
+                           | _ => None
+                           end) ids in
+  let sigs := IntSort.sort (List.map hash_entry_sig ids) in
+  match sigs with [] => OK tt | hd::tl => check_norepet_int hd tl end.
 
 (** Indicates which functions to protect; currently all except the private ones *)
 Definition protected (p: RTL.program) :=
@@ -251,6 +304,8 @@ Definition transf_program (p: program) :=
                            | _, _ => OK ((id, d), None)
                            end) defs;
   let defs := List.map fst defs ++ map_filter snd defs in
+  do tt <- check_exit_sigs defs;
+  do tt <- check_entry_sigs defs;
   OK (mkprogram defs (prog_public p) (prog_main p)).
 
 (** * Strong match property *)
@@ -300,7 +355,36 @@ Record match_prog (p tp: program) : Prop := {
     match_prog_norepet1: list_norepet (prog_defs_names p);
     match_prog_norepet2: list_norepet (prog_defs_names tp);
     match_prog_npref: forall id, In id (map fst (prog_defs p)) -> ~qualident_prefixed id ipcfc_pre;
+    match_prog_sigs_nzero: forall id f,
+      In (id, (Gfun (Internal f))) (prog_defs tp) -> hash_exit_sig id <> Int.zero;
+    match_prog_sigs_inj: forall id1 f1 id2 f2,
+      In (id1, (Gfun (Internal f1))) (prog_defs tp) ->
+      In (id2, (Gfun (Internal f2))) (prog_defs tp) ->
+      hash_entry_sig id1 = hash_entry_sig id2 ->
+      id1 = id2
   }.
+
+Lemma check_norepet_correct: forall ids,
+    check_norepet ids = OK tt ->
+    list_norepet ids.
+Proof.
+  unfold check_norepet. intros * CHECK.
+  assert (list_norepet ids /\ forall x v, QITree.get x (@QITree.empty unit) = Some v -> ~In x ids) as (?&_); auto.
+  revert CHECK.
+  generalize (@QITree.empty unit) as acc.
+  induction ids; intros ? CHECK.
+  - split; [constructor|].
+    intros * ACC IN. inv IN.
+  - destruct (QITree.get a acc) eqn:GET; [congruence|].
+    specialize (IHids _ CHECK) as (ND&NIN).
+    split; [constructor; auto|].
+    + specialize (NIN a). rewrite QITree.gsspec in NIN.
+      destruct (QITree.elt_eq _ _); try congruence; eauto.
+    + intros ?? GET' [|IN]; subst; [congruence|].
+      specialize (NIN x). rewrite QITree.gsspec in NIN.
+      destruct (QITree.elt_eq _ _); try congruence; eauto.
+      eapply NIN; eauto.
+Qed.
 
 Lemma transf_program_defs_norepet : forall prog tprog,
     transf_program prog = Errors.OK tprog ->
@@ -309,14 +393,14 @@ Proof.
   intros * TR.
   unfold transf_program in TR. Errors.monadInv1 TR. simpl in *.
   clear EQ1.
-  destruct x1. apply check_norepet_spec in EQ0.
+  destruct x1. apply check_norepet_correct in EQ0.
   apply Errors.mmap_inversion in EQ. apply Errors.mmap_inversion in EQ3.
   assert (Forall (fun id => ~qualident_prefixed id ipcfc_pre) (map fst (prog_defs prog))) as NPREF.
   { apply Forall_forall; intros.
     eapply list_forall2_in_left in EQ; eauto. destruct EQ as (?&_&BIND).
     destruct (qualident_eq_prefix _ _) eqn:QI; try congruence.
     rewrite <-qualident_eq_prefixed. congruence. }
-  clear EQ EQ2.
+  clear EQ EQ2 EQ4 EQ5.
   rewrite map_app. apply list_norepet_app. repeat split.
   - induction EQ3; intros; simpl in *; inv NPREF; inv EQ0; constructor; auto.
     + intros IN2. destruct a1, b1 as [[]]; simpl in *.
@@ -378,6 +462,61 @@ Proof.
   eapply list_norepet_fst_In in IN; eauto. congruence.
 Qed.
 
+Lemma check_exit_sigs_correct {F V} : forall ids tt,
+    @check_exit_sigs F V ids = OK tt ->
+    forall id f, In (id, Gfun (Internal f)) ids -> hash_exit_sig id <> Int.zero.
+Proof.
+  intros * CHECK * IN EQ.
+  eapply mmap_inversion, list_forall2_in_left in CHECK as (?&_&?); [|eauto].
+  simpl in *. cases_eq; auto; [congruence|].
+  rewrite EQ, Int.eq_true in EQ0. congruence.
+Qed.
+
+Lemma check_norepet_int_correct : forall tl hd tt,
+    check_norepet_int hd tl = OK tt ->
+    StronglySorted (fun x y => IntOrder.leb x y = true) (hd::tl) ->
+    list_norepet (hd::tl).
+Proof.
+  induction tl; intros * CHECK SORT; inv SORT; simpl in CHECK.
+  - repeat constructor. intros [].
+  - cases_eq; [inv CHECK|].
+    constructor; eauto.
+    intros [|]; subst.
+    + rewrite Int.eq_true in EQ. congruence.
+    + inv H2. inv H1. eapply Forall_forall in H6; [|eauto].
+      rewrite IntOrder.leb_antisym in EQ; auto.
+      congruence.
+Qed.
+
+Lemma check_entry_sigs_correct {F V} : forall ids,
+    @check_entry_sigs F V ids = OK tt ->
+    forall id1 f1 id2 f2,
+      In (id1, (Gfun (Internal f1))) ids ->
+      In (id2, (Gfun (Internal f2))) ids ->
+      hash_entry_sig id1 = hash_entry_sig id2 ->
+      id1 = id2.
+Proof.
+  intros * CHECK. unfold check_entry_sigs in *.
+  remember (IntSort.sort _) as sorted.
+  assert (list_norepet sorted) as ND; [|clear CHECK].
+  { destruct sorted; [constructor|].
+    eapply check_norepet_int_correct; eauto.
+    rewrite Heqsorted. eapply IntSort.StronglySorted_sort.
+    intros ??? LT1 LT2. eapply IntOrder.leb_trans; eauto.
+  }
+  remember (map_filter _ _) as filtered.
+  assert (Permutation (map hash_entry_sig filtered) sorted) as PERM.
+  { subst sorted. apply IntSort.Permuted_sort. }
+  assert (list_norepet (map hash_entry_sig filtered)) as ND'.
+  { eapply list_norepet_Perm; [|eauto]. now rewrite PERM. }
+  intros * IN1 IN2 EQ.
+  assert (In id1 filtered) as IN1'; [|clear IN1].
+  { subst filtered. eapply map_filter_In. do 2 esplit. eapply IN1. auto. }
+  assert (In id2 filtered) as IN2'; [|clear IN2 Heqfiltered].
+  { subst filtered. eapply map_filter_In. do 2 esplit. eapply IN2. auto. }
+  eapply list_norepet_map_inv in ND'; eauto.
+Qed.
+
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = Errors.OK tprog -> match_prog prog tprog.
 Proof.
@@ -391,7 +530,7 @@ Proof.
     end.
 
   assert (list_norepet (prog_defs_names prog)) as ND1.
-  { monadInv TR. destruct x1. apply check_norepet_spec in EQ0. auto. }
+  { monadInv TR. destruct x1. apply check_norepet_correct in EQ0. auto. }
 
   assert (forall id,
              (protected prog)!.id <> None ->
@@ -414,7 +553,7 @@ Proof.
     intros * IN.
     eapply Errors.mmap_inversion, list_forall2_in_left in EQ1 as (?&?&?EQ); eauto.
     cases_eq; inv EQ1.
-    apply in_prog_defmap in EQ4. eapply in_map_iff; do 2 esplit; eauto; auto.
+    apply in_prog_defmap in EQ6. eapply in_map_iff; do 2 esplit; eauto; auto.
   - (* defs *)
     intros *. destruct ((QITree_Properties.of_list (prog_defs prog))!.id) as [[[]|]|] eqn:FIND1.
     all:try
@@ -473,4 +612,6 @@ Proof.
       eapply harden_name_inj in HARD; eauto; subst.
       eexists. eapply prog_defmap_norepet; eauto.
   - destruct x2. apply type_program_correct; auto.
+  - eapply check_exit_sigs_correct; eauto.
+  - destruct x5. eapply check_entry_sigs_correct; eauto.
 Qed.

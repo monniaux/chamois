@@ -47,7 +47,8 @@ Lemma transf_prot_entry protected:
     exists abort,
       spec_seq abort (fn_code f') (fn_entrypoint f')
         (prot_prologue (gsr f) (gsrv f) (rts f) id')
-        (COneExit (fn_entrypoint f)).
+        (COneExit (fn_entrypoint f))
+    /\ (fn_code f')!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort).
 Proof.
   intros * HARD TR.
   unfold transf_function_prot in TR.
@@ -1655,7 +1656,7 @@ Proof.
   }
 
   exploit transf_prot_entry; eauto. intros; inv_seq.
-  do 2 esplit; [plus_step 5; try apply plus_one|].
+  do 2 esplit; [plus_step 4; try apply plus_one|].
   - (* callstate *)
     constructor. erewrite transf_prot_stacksize; eauto.
   - (* load gsr *)
@@ -1667,16 +1668,15 @@ Proof.
     eapply exec_Iop; eauto. simpl.
     rewrite Regmap.gss, 2 Regmap.gso, Regmap.gss, ARG2; simpl. 2,3:extlia.
     now rewrite <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
+  - (* check *)
+    eapply exec_Icond with (b:=false); eauto. simpl.
+    rewrite Regmap.gss.
+    simpl. now rewrite Int.eq_true.
   - (* store new gsr *)
     eapply exec_Istore; eauto.
     + simpl. rewrite 2 Regmap.gso, Regmap.gss; simpl; auto.
       1,2:unfold gsrv; lia.
     + rewrite Regmap.gss, GSR; simpl. eauto.
-  - (* check *)
-    eapply exec_Icond with (b:=false); eauto. simpl.
-    rewrite Regmap.gss.
-    simpl. now rewrite Int.eq_true.
-  - (* nop *) eapply exec_Inop; eauto.
   - (* match_states *)
     econstructor; eauto with ipcfc.
     + eapply match_stacks_alloc in STACKS. 2-6:eauto.

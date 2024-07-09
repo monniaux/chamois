@@ -55,10 +55,10 @@ Inductive fstep: fstate -> trace -> fstate -> Prop :=
 | exec_Icall_wrong:
   forall s f sp pc rs m sig id args res pc' fd,
     (fn_code f)!pc = Some(Icall sig (inr id) args res pc') ->
-    (* find_function ros rs = Some fd -> *)
-    (* funsig fd = sig -> *)
+    (* Necessary for same-fun call case *)
+    (exists fd, find_function ge (inr id) rs = Some fd /\ funsig fd = sig) ->
     fstep (Valid (State s f sp pc rs m))
-      [Event_fault (Fault_wrongcall fd)]
+      [Event_fault (Fault_wrongcall f id fd)]
       (Valid (Callstate (Stackframe res f sp pc' rs :: s) fd rs##args m))
 .
 

@@ -1913,16 +1913,23 @@ Section partial.
 
   Lemma transf_partial_function_entry : forall f code entry,
       transf_partial_function f = OK (code, entry) ->
-      exists abort, spec_seq abort code entry prologue (COneExit (fn_entrypoint f)).
+      exists abort,
+        spec_seq abort code entry prologue (COneExit (fn_entrypoint f))
+        /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort).
   Proof.
     intros * TR. unfold transf_partial_function, add_prologue in *.
     repeat pMonadInv.
-    do 3 esplit; eauto using concretize_seq_correct.
-    eapply add_seq_correct, spec_cseq_implies in MON2; eauto.
-    - eapply concretize_seq_wf; eauto; try congruence.
+    repeat (esplit; eauto using concretize_seq_correct).
+    - eapply add_seq_correct, spec_cseq_implies in MON2; eauto.
+      + eapply concretize_seq_wf; eauto; try congruence; extlia.
+      + congruence.
+    - erewrite <-add_seq_preserves, <-concretize_seq_preserves; eauto; simpl.
+      erewrite <-transf_partial_code_preserves; eauto; simpl.
+      3:now rewrite PTree.gss.
+      + intros * FIND'. eapply max_pc_function_sound in FIND'. extlia.
       + extlia.
-      + extlia.
-    - congruence.
+      + intros * IN. eapply concretize_seq_in_inv in IN; eauto. simpl in *.
+        destruct IN; extlia.
   Qed.
 
   Lemma transf_partial_function_correct : forall f code entry,

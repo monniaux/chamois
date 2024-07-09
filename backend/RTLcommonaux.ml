@@ -150,26 +150,4 @@ let multiplicity_of_type = function
   | AST.Tlong when Archi.splitlong -> 2
   | _ -> 1;;
 
-let hash_signature (n : node) : Integers.Int.int =
-  let i = BinNums.Zpos n in
-  (* TODO improve *)
-  i
-
 let ipcfc_prefix = "ipcfc"
-
-let harden_name prefix id =
-  let s =
-    try Hashtbl.find Camlcoq.string_of_atom id
-    with Not_found -> invalid_arg "harden_name"
-  in intern_string (Printf.sprintf "%s...%s" prefix s)
-
-(* TODO improve *)
-let rec hash_entry_sig (qi: AST.qualident) =
-  match qi with
-  | [] -> Z.zero
-  | hd::tl -> Z.add (Z.mul (Z.of_sint 2) (hash_signature hd)) (hash_entry_sig tl)
-
-let rec hash_exit_sig (qi: AST.qualident) =
-  match qi with
-  | [] -> Z.zero
-  | hd::tl -> Z.add (Z.mul (Z.of_sint 3) (hash_signature hd)) (hash_exit_sig tl)

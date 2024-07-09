@@ -72,7 +72,7 @@ Inductive eventval: Type :=
 Inductive fault: Type :=
   | Fault_invertcond {F} (f: F)
   | Fault_skipcall {F} (caller: F) (callee: qualident)
-  | Fault_wrongcall {F} (f : fundef F).
+  | Fault_wrongcall {F} (caller: F) (callee: qualident) (wcallee: fundef F).
 
 Inductive event: Type :=
   | Event_syscall: string -> list eventval -> eventval -> event

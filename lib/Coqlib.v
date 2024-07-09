@@ -1229,17 +1229,44 @@ Proof.
 - apply list_norepet_append_commut. simpl. constructor; auto. rewrite <- List.in_rev; auto.
 Qed.
 
-Lemma list_norepet_fst_In : forall A B (l: list (A * B)) x y1 y2,
+Lemma list_norepet_map_inv : forall A B (f: A -> B) l x1 x2,
+    list_norepet (map f l) ->
+    In x1 l ->
+    In x2 l ->
+    f x1 = f x2 ->
+    x1 = x2.
+Proof.
+  induction l; intros * ND IN1 IN2 EQ; inv ND; inv IN1; inv IN2; eauto.
+  - exfalso.
+    eapply H1. rewrite EQ. eauto using in_map.
+  - exfalso.
+    eapply H1. rewrite <-EQ. eauto using in_map.
+Qed.
+
+Corollary list_norepet_fst_In : forall A B (l: list (A * B)) x y1 y2,
     list_norepet (map fst l) ->
     In (x, y1) l ->
     In (x, y2) l ->
     y1 = y2.
 Proof.
   intros * ND IN1 IN2.
-  induction l as [|(?&?)]; inv ND; simpl in *; [now exfalso|].
-  destruct IN1 as [|], IN2 as [|]; subst; eauto.
-  all:repeat match goal with H:(_, _) = (_, _) |- _ => inv H end; auto.
-  1,2:exfalso; eapply H1, in_map_iff; do 2 esplit; eauto; auto.
+  eapply list_norepet_map_inv with (x1:=(_, y1)) (x2:=(_, y2)) in ND; eauto.
+  now inv ND.
+Qed.
+
+From Coq Require Import Permutation.
+
+Lemma list_norepet_Perm : forall A (l1 l2 : list A),
+    Permutation l1 l2 ->
+    list_norepet l1 ->
+    list_norepet l2.
+Proof.
+  induction 1; intros * ND; auto.
+  - inv ND.
+    constructor; auto. now rewrite <-H.
+  - inv ND. inv H2.
+    repeat constructor; eauto with datatypes.
+    intros [|]; subst; eauto with datatypes.
 Qed.
 
 (** [is_tail l1 l2] holds iff [l2] is of the form [l ++ l1] for some [l]. *)
