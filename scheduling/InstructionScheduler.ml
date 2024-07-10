@@ -380,7 +380,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
   let times = Array.make (nr_instructions + 1) None
   and class_r r = problem.typing r in
 
-  (*debug_flag := true;*)
+  debug_flag := true;
   let _, mentions =
     match problem.reference_counting with
     | Some (l, r) -> l, r
@@ -405,7 +405,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     if Seq.exists (List.exists (fun (r', ndef) -> r = r' && ndef <> Def)) rel_inst then
       Regset.add r rs
     else rs) live_regs_entry Regset.empty in
-  let nr_liveins = List.length (Regset.elements live_regs_entry) in
+  let nr_liveins = regset_len live_regs_entry in
 
   (* add block liveness info to mentions *)
   let mentions' = Array.make (nr_instructions + 1 + nr_liveins) [] in
@@ -736,25 +736,34 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           take_while (fun (ix, iy) -> ix < nb_lin && iy < nb_lin)) in
       match Seq.find (fun (ix, iy) ->
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
+        debug "\nis_candidate (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (is_candidate dgc cfc);
+        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_class dg cf);
         is_candidate dgc cfc && ll_same_class dg cf) top_down with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
           (* found R(c, g) = 0 & R(d, f) = 1 *)
-          debug "\nfound that R(%d, %d) = 0 and R(%d, %d) = 1" c g d f;
-          (* change DDG, height table and reachability *)
-          debug "\nadding a sequencing edge from %d to %d" g c;
-          ddg.(g) <- (c, 0, None) :: ddg.(g);
+          debug "\nfound that R(%d, %d) = 0 and R(%d, %d) = 1; merging [%d; %d) & [%d; %d)" c g d f d f c g;
+          let rc =  Lineage.get_reg_class (List.hd dg) in
+          let dgl = List.(hd @@ rev @@ Lineage.to_list @@ hd @@ rev dg) in
+          let seq_add = (match Hashtbl.find_opt def_reg_map dgl with
+           | Some r when rc <> (class_r r) ->
+               List.filter_map (fun (i, _, r) -> Option.map (fun _ -> (i, c)) r) ddg.(g)
+           | _ -> []) @ [(g, c)] in
+          List.iter (fun (g, c) ->
+            (* change DDG, height table and reachability *)
+            debug "\nadding a sequencing edge from %d to %d" g c;
+            ddg.(g) <- (c, 0, None) :: ddg.(g);
+            (* R(x,y) = 1 for all x in S that verify R(x,g) = 1, y in E that verify R(c,y) = 1 *)
+            let all_x = IS.filter (fun x ->
+              reaches_memo x g) s_set in
+            let all_y = IS.filter (fun y ->
+              reaches_memo c y) e_set in
+            IS.iter (fun e ->
+              reach_ddg.(e) <- IS.union reach_ddg.(e) all_x;
+              IS.iter (fun s ->
+                Hashtbl.replace reach (s, e) true) all_x) all_y) seq_add;
           let ht = compute_height ddg in
-          (* R(x,y) = 1 for all x in S that verify R(x,g) = 1, y in E that verify R(c,y) = 1 *)
-          let all_x = IS.filter (fun x ->
-            reaches_memo x g) s_set in
-          let all_y = IS.filter (fun y ->
-            reaches_memo c y) e_set in
-          IS.iter (fun e ->
-            reach_ddg.(e) <- IS.union reach_ddg.(e) all_x;
-            IS.iter (fun s ->
-              Hashtbl.replace reach (s, e) true) all_x) all_y;
           let filtered = List.filter (fun l -> l <> ldg && l <> lcf) (Array.to_list lineages) in
           let lineages = ((List.concat [dg; cf]), (d, f)) :: filtered in
           loop lineages ddg ht
@@ -920,7 +929,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
 
   (* adding sequencing edges to lineages with same color, avoids unavoidable scheduling deadlocks
    * also adds registers if an unavoidable deadlock is found *)
-  let rec remove_deadlocks ddg (lineage_colors: (Lineage.lineage list * atom) array) =
+  let rec _remove_deadlocks ddg (lineage_colors: (Lineage.lineage list * atom) array) =
     let ddg' = Array.copy ddg in
     let colors_map = Hashtbl.create 42 in
     let ht = compute_height ddg' in
@@ -970,10 +979,10 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           add_dep ll hf hb
       | _ -> ()) colors_map;
       ddg', lineage_colors
-    with Exit -> remove_deadlocks ddg lineage_colors in
+    with Exit -> _remove_deadlocks ddg lineage_colors in
 
-  let ddg, lineages_colors = remove_deadlocks ddg lineages_colors in
-  let ddg = factorize_ddg ddg in
+(*   let ddg, lineages_colors = remove_deadlocks ddg lineages_colors in *)
+(*   let ddg = factorize_ddg ddg in *)
 
   let s_colors = Hashtbl.create 42
   and e_colors = Hashtbl.create 42 in
@@ -986,6 +995,11 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
         Hashtbl.add e_colors x (Regset.singleton c)
     | Some c_s ->
         Hashtbl.replace e_colors x (Regset.add c c_s)) lineages_colors;
+
+  debug "\ne_colors:";
+  Hashtbl.iter (fun i cs ->
+    debug "\n .(%d): " i;
+    List.iter (fun r -> debug " %d" (p2i r)) (Regset.elements cs)) e_colors;
 
   (* register constraints *)
   let all_regs = Array.fold_left (fun s (_, c) -> Regset.add c s) Regset.empty lineages_colors in
@@ -1017,17 +1031,34 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       then ready.(0) <- InstrSet.add i ready.(0)) predecessors;
 
   let def_nreg_map = Hashtbl.create 42 in
-  let find_new_reg i =
+  let find_inst_lin_col i =
     Array.find_opt (fun (ll, c) ->
-      let ll = List.((map (fun l ->
-        rev (Lineage.to_list l) |> tl) ll) |> concat) in
-      List.mem i ll) lineages_colors |> Option.map snd in
+      let l = List.(concat @@ map (fun ll ->
+        tl @@ rev @@ Lineage.to_list ll) ll) in
+      List.mem i l) lineages_colors in
+  let find_new_reg i =
+    find_inst_lin_col i |> Option.map snd in
   (* fill new def map *)
   Hashtbl.iter (fun i reg ->
     match find_new_reg i with
     | Some r -> Hashtbl.replace def_nreg_map i r
     | None -> ()) def_reg_map;
 
+(*
+  let find_inst_lin i =
+    find_inst_lin_col i |> Option.map fst in
+*)
+  let get_last_lin_inst i =
+    match find_inst_lin_col i with
+    | Some (ll, c) ->
+        let l = List.(concat @@ map Lineage.to_list ll) in
+        let rec get_next l i =
+          match l with
+          | i' :: j :: [] when i' = i -> Some (j, c)
+          | _ :: l -> get_next l i
+          | _ -> None in
+        get_next l i
+    | None -> None in
   let regs_cycle = ref Regset.empty in
   let reg_nreg_map = ref PM.empty in
   Seq.iter (fun i ->
@@ -1075,8 +1106,19 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
      | Some reg_i ->
          available_regs := Regset.remove reg_i !available_regs
      | None -> ());
+    (match get_last_lin_inst i with
+     | Some (j, c) -> 
+         (match Hashtbl.find_opt e_colors j with
+          | Some cs when regset_len cs > 1 ->
+              assert (Regset.mem c cs);
+              available_regs := Regset.add c !available_regs;
+              Hashtbl.replace e_colors j (Regset.remove c cs)
+          | None -> assert false
+          | _ -> ())
+     | None -> ());
     (match Hashtbl.find_opt e_colors i with
      | Some to_free ->
+         assert (regset_len to_free = 1);
          available_regs := Regset.union to_free !available_regs
      | None -> ()) in
   let allow_instruction_regs mentions i =
@@ -1144,7 +1186,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           successors.(i) <- []
       | None -> advance_time ()
   done;
-  (*debug_flag := false;*)
+  debug_flag := false;
 
   match try
     let final_time = ref (-1) in
