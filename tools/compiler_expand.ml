@@ -18,8 +18,8 @@ let rtl_tunneling = PARTIAL, Always, Require, (Some "RTL Branch Tunneling"), "RT
 (* FIXME - The gestion of NoRequire is a bit ugly right now. *)
 let rtl_passes =
 [|
-PARTIAL, Always, Require, (Some "Control Flow Checking"), "CFC";
-PARTIAL, (Option "ip_cfc"), Require, (Some "Inter-Procedural Control Flow Checking"), "IPCFC";
+PARTIAL, (Option "intra_cfc"), Require, (Some "Control Flow Checking"), "CFC";
+PARTIAL, (Option "inter_cfc"), Require, (Some "Inter-Procedural Control Flow Checking"), "IPCFC";
 TOTAL, (Option "dup_loads"), NoRequire, (Some "Renumbering pre BTL (SB secu)"), "Renumber";
 PARTIAL, (Option "dup_loads"), NoRequire, (Some "Duplicate Loads"), "BTL_SBsecupasses";
 TOTAL, (Option "optim_tailcalls"), Require, (Some "Tail calls"), "Tailcall";

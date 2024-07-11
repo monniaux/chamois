@@ -159,8 +159,11 @@ Parameter stack_protector_all : unit -> bool.
 (* Load protection *)
 Parameter dup_loads : unit -> bool.
 
+(* Intra-procedural control-flow checking ) *)
+Parameter intra_cfc : unit -> bool.
+
 (* Inter-procedural control-flow checking *)
-Parameter ip_cfc : unit -> bool.
+Parameter inter_cfc : unit -> bool.
 
 Parameter binary_cmov : unit -> bool.
 Parameter bitfield_ops : unit -> bool.

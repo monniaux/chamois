@@ -67,9 +67,6 @@ let option_fprepass_print_makespan = ref false
 let option_fpostpass = ref true
 let option_fpostpass_sched = ref "list"
 
-(* Countermeasures insertion *)
-let option_dup_loads = ref true
-
 (* Lazy code motion *)
 let option_flct = ref false
 let option_flct_trap = ref true
@@ -162,7 +159,6 @@ let option_aarch64_has_pac = ref false
 let option_ffinal_renumber = ref true
 let option_fmax_alloc_rounds = ref 40
 let get_optims_expanse () = !option_fexpanse_rtlcond || !option_fexpanse_others
-let get_secu_cms () = !option_dup_loads
 let get_optims_scheduling () = !option_reg_renaming || !option_if_lift || !option_fprepass
 let get_btl_bb () = get_optims_expanse() || !option_flct || !option_fstore_motion
 let get_btl_sb () = get_optims_scheduling ()
@@ -173,10 +169,15 @@ let option_stack_protector =
        | "macos", "aarch64" -> true
        | _, _ -> false)
 let option_stack_protector_all = ref false
-let option_ip_cfc = ref false
 let option_fast_jumptables = ref true
 let option_binary_cmov = ref true
 let option_bitfield_ops = ref true
 let option_reduce_memcpy = ref true
 let main_function_name = ref "main"
 let option_function_sections = ref false
+
+(* Countermeasures insertion *)
+let option_dup_loads = ref true
+let get_secu_cms () = !option_dup_loads
+let option_intra_cfc = ref true
+let option_inter_cfc = ref false

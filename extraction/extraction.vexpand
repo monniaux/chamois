@@ -203,8 +203,10 @@ Extract Constant Compopts.stack_protector_all =>
   "fun _ -> !Clflags.option_stack_protector_all".
 Extract Constant Compopts.dup_loads =>
   "fun _ -> !Clflags.option_dup_loads".
-Extract Constant Compopts.ip_cfc =>
-  "fun _ -> !Clflags.option_ip_cfc".
+Extract Constant Compopts.intra_cfc =>
+  "fun _ -> !Clflags.option_intra_cfc".
+Extract Constant Compopts.inter_cfc =>
+  "fun _ -> !Clflags.option_inter_cfc".
 Extract Constant Compopts.binary_cmov =>
   "fun _ -> !Clflags.option_binary_cmov".
 Extract Constant Compopts.bitfield_ops =>
