@@ -703,8 +703,16 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     not (ddg_is_livein c) &&
     not (reaches_memo c g) && (reaches_memo d f) in
   let ll_same_class dg cf =
-    let ldg, lcf = List.hd dg, List.hd cf in
-    Lineage.get_reg_class ldg = Lineage.get_reg_class lcf in
+    let ldg, lcf = List.(hd dg, hd cf) in
+    (Lineage.get_reg_class ldg = Lineage.get_reg_class lcf) in
+  let _ll_same_class_cont dg cf =
+    let ldg, lcf = List.(hd @@ rev dg, hd cf) in
+    let ldgc = Lineage.get_reg_class ldg in
+    let dgl = List.(hd @@ rev @@ Lineage.to_list ldg) in
+    (ldgc = Lineage.get_reg_class lcf) &&
+    (match Hashtbl.find_opt def_reg_map dgl with
+     | Some r -> ldgc = (class_r r)
+     | None -> true) in
   let enough_lineages lineages =
     let cnt_arr = Array.copy Machregsaux.nr_regs in
     List.iter (fun l ->
@@ -737,33 +745,26 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       match Seq.find (fun (ix, iy) ->
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
         debug "\nis_candidate (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (is_candidate dgc cfc);
-        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_class dg cf);
+        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (is_candidate dgc cfc);
         is_candidate dgc cfc && ll_same_class dg cf) top_down with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
           (* found R(c, g) = 0 & R(d, f) = 1 *)
-          debug "\nfound that R(%d, %d) = 0 and R(%d, %d) = 1; merging [%d; %d) & [%d; %d)" c g d f d f c g;
-          let rc =  Lineage.get_reg_class (List.hd dg) in
-          let dgl = List.(hd @@ rev @@ Lineage.to_list @@ hd @@ rev dg) in
-          let seq_add = (match Hashtbl.find_opt def_reg_map dgl with
-           | Some r when rc <> (class_r r) ->
-               List.filter_map (fun (i, _, r) -> Option.map (fun _ -> (i, c)) r) ddg.(g)
-           | _ -> []) @ [(g, c)] in
-          List.iter (fun (g, c) ->
-            (* change DDG, height table and reachability *)
-            debug "\nadding a sequencing edge from %d to %d" g c;
-            ddg.(g) <- (c, 0, None) :: ddg.(g);
-            (* R(x,y) = 1 for all x in S that verify R(x,g) = 1, y in E that verify R(c,y) = 1 *)
-            let all_x = IS.filter (fun x ->
-              reaches_memo x g) s_set in
-            let all_y = IS.filter (fun y ->
-              reaches_memo c y) e_set in
-            IS.iter (fun e ->
-              reach_ddg.(e) <- IS.union reach_ddg.(e) all_x;
-              IS.iter (fun s ->
-                Hashtbl.replace reach (s, e) true) all_x) all_y) seq_add;
+          debug "\nfound that R(%d, %d) = 0 and R(%d, %d) = 1" c g d f;
+          (* change DDG, height table and reachability *)
+          debug "\nadding a sequencing edge from %d to %d" g c;
+          ddg.(g) <- (c, 0, None) :: ddg.(g);
           let ht = compute_height ddg in
+          (* R(x,y) = 1 for all x in S that verify R(x,g) = 1, y in E that verify R(c,y) = 1 *)
+          let all_x = IS.filter (fun x ->
+            reaches_memo x g) s_set in
+          let all_y = IS.filter (fun y ->
+            reaches_memo c y) e_set in
+          IS.iter (fun e ->
+            reach_ddg.(e) <- IS.union reach_ddg.(e) all_x;
+            IS.iter (fun s ->
+              Hashtbl.replace reach (s, e) true) all_x) all_y;
           let filtered = List.filter (fun l -> l <> ldg && l <> lcf) (Array.to_list lineages) in
           let lineages = ((List.concat [dg; cf]), (d, f)) :: filtered in
           loop lineages ddg ht
@@ -998,7 +999,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
 
   debug "\ne_colors:";
   Hashtbl.iter (fun i cs ->
-    debug "\n .(%d): " i;
+    debug "\n .(%d):" i;
     List.iter (fun r -> debug " %d" (p2i r)) (Regset.elements cs)) e_colors;
 
   (* register constraints *)
