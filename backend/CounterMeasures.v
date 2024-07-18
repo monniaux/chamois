@@ -1279,21 +1279,24 @@ Section total.
       rewrite MON0 in P1; auto.
   Qed.
 
-  Section transf_code.
-
-  Variable abort : node.
-
-  Definition transf_code :=
+  Definition transf_code abort :=
     ptree_mfold
       (fun pc i =>
          let '(existT _ _ (seq, cont)) := transf_instr pc i in
          do cs <- concretize_seq pc seq cont;
          add_seq abort cs).
 
+  Definition transf_function (f : function) :=
+    let initstate := mkstate (Pos.succ (max_pc_function f)) (PTree.empty _) in
+    let res := (do abort <- add_abort_blk;
+                do dummy <- transf_code abort (fn_code f);
+                add_prologue abort prologue (fn_entrypoint f)) initstate in
+    ((proj_st res).(st_code), proj_val res).
+
   (** Correctness *)
 
-  Lemma transf_code_preserves : forall code tt st st' sincr,
-      transf_code code st = R tt st' sincr ->
+  Lemma transf_code_preserves abort : forall code tt st st' sincr,
+      transf_code abort code st = R tt st' sincr ->
       forall pcl i,
         (forall pc i, code!pc = Some i -> pc < pcl) ->
         pcl < (st_nextnode st) ->
@@ -1318,8 +1321,8 @@ Section total.
         rewrite PTree.gso in LT1; [|congruence]; auto.
   Qed.
 
-  Lemma transf_code_correct : forall code tt st st' sincr,
-      transf_code code st = R tt st' sincr ->
+  Lemma transf_code_correct abort : forall code tt st st' sincr,
+      transf_code abort code st = R tt st' sincr ->
       (forall pc i, code!pc = Some i -> pc < st_nextnode st) ->
       (forall pc i, (st_code st)!pc = Some i -> pc < st_nextnode st) ->
       (abort < st_nextnode st) ->
@@ -1375,15 +1378,6 @@ Section total.
           specialize (LT1 _ _ SOME). specialize (CLT1 _ _ IN) as [|]; extlia.
         * intros. congruence.
   Qed.
-
-  End transf_code.
-
-  Definition transf_function (f : function) :=
-    let initstate := mkstate (Pos.succ (max_pc_function f)) (PTree.empty _) in
-    let res := (do abort <- add_abort_blk;
-                do dummy <- transf_code abort (fn_code f);
-                add_prologue abort prologue (fn_entrypoint f)) initstate in
-    ((proj_st res).(st_code), proj_val res).
 
   Lemma transf_function_entry : forall f code entry,
       transf_function f = (code, entry) ->
@@ -1815,6 +1809,19 @@ Section partial.
          | Error e => Error e
          end).
 
+  Close Scope error_monad_scope.
+
+  Definition transf_partial_function (f : function) :=
+    let initstate := mkstate (Pos.succ (max_pc_function f)) (PTree.empty _) in
+    Errors.bind
+      (pbind
+         (fun st => Errors.OK (add_abort_blk st))
+         (fun abort =>
+            pbind (transf_partial_code abort (fn_code f))
+              (fun _ st => Errors.OK (add_prologue abort prologue (fn_entrypoint f) st))
+         ) initstate)
+      (fun '(R val st _) => OK (st.(st_code), val)).
+
   (** Correctness *)
 
   Lemma transf_partial_code_preserves abort : forall code tt st st' sincr,
@@ -1897,19 +1904,6 @@ Section partial.
           specialize (LT1 _ _ SOME). specialize (CLT1 _ _ IN) as [|]; extlia.
         * intros. congruence.
   Qed.
-
-  Close Scope error_monad_scope.
-
-  Definition transf_partial_function (f : function) :=
-    let initstate := mkstate (Pos.succ (max_pc_function f)) (PTree.empty _) in
-    Errors.bind
-      (pbind
-         (fun st => Errors.OK (add_abort_blk st))
-         (fun abort =>
-            pbind (transf_partial_code abort (fn_code f))
-              (fun _ st => Errors.OK (add_prologue abort prologue (fn_entrypoint f) st))
-         ) initstate)
-      (fun '(R val st _) => OK (st.(st_code), val)).
 
   Lemma transf_partial_function_entry : forall f code entry,
       transf_partial_function f = OK (code, entry) ->
