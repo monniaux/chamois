@@ -198,6 +198,8 @@ Definition transfer_builtin
   | EF_annot_val _ _ _, v :: nil =>
       let av := abuiltin_arg ae am rm v in
       VA.State (set_builtin_res res av ae) am
+  | EF_observe _, _ =>
+      VA.State (set_builtin_res res Vtop ae) am
   | EF_builtin name sg, _ =>
       match lookup_builtin_function name sg with
       | Some bf => 
@@ -1255,7 +1257,7 @@ Definition is_tr_default (ef: external_function) (args: list (builtin_arg reg)) 
   | EF_vstore _, _ :: _ :: nil
   | EF_memcpy _ _, _ :: _ :: nil
   | EF_annot_val _ _ _, _ :: nil => false
-  | (EF_annot _ _ _ | EF_debug _ _ _ | EF_profiling _ _), _ => false
+  | (EF_annot _ _ _ | EF_debug _ _ _ | EF_profiling _ _ | EF_observe _), _ => false
   | EF_builtin name sg, _ =>
       match lookup_builtin_function name sg with
       | Some bf => false
@@ -1268,7 +1270,7 @@ Definition is_tr_default (ef: external_function) (args: list (builtin_arg reg)) 
 Definition bc_unchanged_builtin (ef: external_function): bool :=
   match ef with
   (* we safely ignore the arguments *)
-  | EF_vload _ | EF_vstore _ | EF_memcpy _ _ | EF_annot_val _ _ _ => true
+  | EF_vload _ | EF_vstore _ | EF_memcpy _ _ | EF_annot_val _ _ _ | EF_observe _ => true
   | _ => negb (is_tr_default ef nil)
   end.
 
@@ -1427,6 +1429,8 @@ Proof.
     inv EVAL; auto. inv H0; auto.
     inv CALL. intro_goal bc.
     eapply abuiltin_arg_sound; eauto.
+  - (* observe *)
+    inv CALL. intro_goal bc. constructor.
   - (* debug *)
     inv CALL. intro_goal bc. constructor.
   - (* profiling *)

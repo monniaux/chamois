@@ -133,6 +133,8 @@ Qed.
 Definition gsr f := Pos.succ (max_reg_function f).
 Definition rts f := Pos.succ (Pos.succ (max_reg_function f)).
 
+Ltac extlia := unfold gsr, rts in *; Coqlib.extlia.
+
 Lemma transf_function_entry :
   forall f tf,
     In (Harden CFC) (fn_attr f) ->
@@ -147,8 +149,6 @@ Proof.
   destruct (CounterMeasures.transf_function) eqn:TR; simpl.
   eapply transf_function_entry in TR; eauto; inv_seq; eauto.
 Qed.
-
-(* TODO transf_code_correct *)
 
 Lemma transf_code_correct:
   forall f tf pc i,
@@ -315,15 +315,6 @@ Proof.
     now rewrite <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
 Qed.
 
-Lemma params_of_builtin_args_In {A} : forall (r: A) arg args,
-    In arg args ->
-    In r (params_of_builtin_arg arg) ->
-    In r (params_of_builtin_args args).
-Proof.
-  intros * IN1 IN2.
-  induction args; inv IN1; simpl; auto with datatypes.
-Qed.
-
 Lemma eval_builtin_arg_match : forall rs rs' sp m a v,
     (forall r, In r (params_of_builtin_arg a) -> rs' # r = rs # r) ->
     Events.eval_builtin_arg ge (fun r => rs # r) sp m a v ->
@@ -334,6 +325,13 @@ Proof.
       apply INCL; simpl; auto. }
   all:try eapply IHa1; try eapply IHa2; eauto.
   all:intros; apply INCL; simpl; auto with datatypes.
+Qed.
+
+Fact eval_builtin_args_BA : forall ge rs sp m args,
+    Events.eval_builtin_args ge (fun x => rs # x) sp m
+      (map (@BA _) args) (rs ## args).
+Proof.
+  induction args; repeat constructor; auto.
 Qed.
 
 Lemma step_simulation:
@@ -465,14 +463,13 @@ Proof.
         assert (forall r, In r args -> r <> rts f) as NORTS.
         { intros.
           eapply max_reg_function_use in H7; eauto.
-          unfold rts in *. extlia. }
+          extlia. }
         assert (rs' ## args = rs ## args) as EQARGS by repeat imply.
-
-        (* the transformation happens here *)
         destruct REGS as (REGS1 & REGS2). specialize (REGS2 i) as (?&?&SIGS'&GSR).
         rewrite EQ in SIGS'; inv SIGS'.
+
         do 2 esplit.
-        + plus_step 6; try apply plus_one.
+        + plus_step 7; try apply plus_one.
           * (* Assertion *)
             eapply exec_Iassert; eauto.
             -- repeat (econstructor; eauto).
@@ -481,18 +478,20 @@ Proof.
             eapply exec_Icond; eauto.
             rewrite EQARGS; eauto.
           * (* Set rts *)
-            instantiate (1:=if b then _ else _).
+            instantiate (1:=State _ _ _ _ (if b then _ else _) _).
             destruct b; eapply exec_Iop; eauto; simpl; eauto.
+          * (* Observe *)
+            eapply exec_Ibuiltin; eauto; [|constructor].
+            eapply eval_builtin_args_BA.
           * (* Actual condition *)
-            instantiate (1:=if b then _ else _).
+            simpl. instantiate (1:=if b then _ else _).
             destruct b; eapply exec_Icond; eauto.
-            1,2:replace (rs' # _ <- _ ## args) with (rs ## args); eauto.
-            1,2:rewrite <- EQARGS.
-            1,2:apply map_ext_in; intros * IN; rewrite Regmap.gso; auto.
+            1,2:rewrite regs_gsso, EQARGS; eauto.
+            1,2:intros IN; specialize (NORTS _ IN); congruence.
           * (* Set gsr *)
             instantiate (1:=if b then _ else _).
             destruct b; eapply exec_Iop; eauto; simpl.
-            1,2:rewrite Regmap.gss, Regmap.gso; [rewrite GSR; simpl|unfold gsr, rts; lia].
+            1,2:rewrite ? MATCHR, ? Regmap.gss, Regmap.gso; try extlia; rewrite GSR; simpl.
             1,2:rewrite <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l; eauto.
           * (* Test *)
             instantiate (1:=if b then _ else _).
@@ -503,7 +502,7 @@ Proof.
             destruct b; simpl; eapply exec_Inop; eauto.
         + destruct b; econstructor; eauto.
           1,2:split; eauto.
-          1,3:intros * Lt; rewrite ? Regmap.gso; eauto; unfold rts, gsr; lia.
+          1,3:intros * Lt; rewrite ? Regmap.gso, ? MATCHR, ? Regmap.gso; eauto; try extlia.
           1,2:intros; repeat (esplit; eauto); rewrite Regmap.gss; auto.
 
       - (* Ijumptable *) inv SIGS.

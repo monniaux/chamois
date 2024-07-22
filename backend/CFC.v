@@ -106,10 +106,12 @@ Definition add_test {e} sig next : seqinstr e :=
   next.
 
 Definition transf_cond pc c rs pc1 pc2 pred :=
+  let sig := get_sig pc in
   let sig1 := get_sig pc1 in
   let sig2 := get_sig pc2 in
-  Ssinstr (Iassert (Ccompimm Ceq (get_sig pc)) [AA_reg gsr]);;
-  set_xor_gsr c rs (get_sig pc) sig1 sig2 pred;;
+  Ssinstr (Iassert (Ccompimm Ceq sig) [AA_reg gsr]);;
+  set_xor_gsr c rs sig sig1 sig2 pred;;
+  Ssinstr (Ibuiltin (EF_observe (type_of_condition c)) (List.map (@BA _) rs) BR_none);;
   Second c rs
     (add_test sig1 (Seinstr Inop))
     (add_test sig2 (Seinstr Inop))

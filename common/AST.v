@@ -833,6 +833,8 @@ Inductive external_function : Type :=
      (** Another form of annotation that takes one argument, produces
          an event carrying the text and the value of this argument,
          and returns the value of the argument. *)
+  | EF_observe (targ: list typ)
+     (** A register/memory observer *)
   | EF_inline_asm (text: string) (sg: signature) (clobbers: list string)
      (** Inline [asm] statements.  Semantically, treated like an
          annotation with no parameters ([EF_annot text nil]).  To be
@@ -865,6 +867,7 @@ Definition ef_sig (ef: external_function): signature :=
   | EF_memcpy sz al => mksignature (Tptr :: Tptr :: nil) Tvoid cc_default
   | EF_annot kind text targs => mksignature targs Tvoid cc_default
   | EF_annot_val kind text targ => mksignature (targ :: nil) targ cc_default
+  | EF_observe targs => mksignature targs Tvoid cc_default
   | EF_inline_asm text sg clob => sg
   | EF_debug kind text targs => mksignature targs Tvoid cc_default
   | EF_profiling id kind => mksignature nil Tvoid cc_default
@@ -885,6 +888,7 @@ Definition ef_inline (ef: external_function) : bool :=
   | EF_memcpy sz al => true
   | EF_annot kind text targs => true
   | EF_annot_val kind Text rg => true
+  | EF_observe _ => true
   | EF_inline_asm text sg clob => true
   | EF_debug kind text targs => true
   | EF_profiling id kind => true
@@ -1060,6 +1064,15 @@ Fixpoint params_of_builtin_arg (A: Type) (a: builtin_arg A) : list A :=
 
 Definition params_of_builtin_args (A: Type) (al: list (builtin_arg A)) : list A :=
   List.fold_right (fun a l => params_of_builtin_arg a ++ l) nil al.
+
+Lemma params_of_builtin_args_In {A} : forall (r: A) arg args,
+    In arg args ->
+    In r (params_of_builtin_arg arg) ->
+    In r (params_of_builtin_args args).
+Proof.
+  intros * IN1 IN2.
+  induction args; inv IN1; simpl; auto with datatypes.
+Qed.
 
 Fixpoint params_of_builtin_res (A: Type) (a: builtin_res A) : list A :=
   match a with

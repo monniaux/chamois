@@ -555,6 +555,10 @@ Definition do_ef_annot_val (text: string) (targ: typ)
   | _ => None
   end.
 
+Definition do_ef_observe
+  (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
+  Some (w, E0, Vundef, m).
+
 Definition do_ef_debug (kind: positive) (text: ident) (targs: list typ)
        (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
   Some(w, E0, Vundef, m).
@@ -583,6 +587,7 @@ Definition do_external (ef: external_function):
   | EF_memcpy sz al => do_ef_memcpy sz al
   | EF_annot kind text targs => do_ef_annot text targs
   | EF_annot_val kind text targ => do_ef_annot_val text targ
+  | EF_observe _ => do_ef_observe
   | EF_inline_asm text sg clob => do_inline_assembly text sg ge
   | EF_debug kind text targs => do_ef_debug kind text targs
   | EF_profiling id kind => do_ef_profiling id
@@ -650,6 +655,9 @@ Proof with try congruence.
   unfold do_ef_annot_val. destruct vargs... destruct vargs... mydestr.
   split. constructor. apply eventval_of_val_sound; auto.
   econstructor. constructor; eauto. constructor.
+- (* EF_observe *)
+  unfold do_ef_observe. intros EQ; inv EQ.
+  repeat constructor.
 - (* EF_inline_asm *)
   eapply do_inline_assembly_sound; eauto.
 - (* EF_debug *)
@@ -708,6 +716,8 @@ Proof.
 - (* EF_annot_val *)
   inv H; unfold do_ef_annot_val. inv H0. inv H6. inv H4.
   rewrite (eventval_of_val_complete _ _ _ H1). auto.
+- (* EF_observe *)
+  inv H. inv H0. reflexivity.
 - (* EF_inline_asm *)
   eapply do_inline_assembly_complete; eauto.
 - (* EF_debug *)

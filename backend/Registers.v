@@ -70,6 +70,18 @@ Notation "a # b <- c" := (Regmap.set b c a) (at level 1, b at next level) : rtl.
 
 Open Scope rtl.
 
+(** Properties of list gss *)
+
+Lemma regs_gsso {A} : forall r (v: A) rs args,
+    ~In r args ->
+    (rs # r <- v) ## args = rs ## args.
+Proof.
+  induction args; intros * NIN; simpl; auto.
+  f_equal; auto with datatypes.
+  rewrite Regmap.gso; auto.
+  intros ?; subst; auto with datatypes.
+Qed.
+
 (** Pointwise "less defined than" relation between register maps. *)
 
 Definition regs_lessdef (rs1 rs2: Regmap.t val) : Prop :=

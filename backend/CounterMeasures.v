@@ -161,6 +161,7 @@ Ltac pMonadInv :=
   | H: Error _ = OK _ |- _ => inv H
   | H: Errors.bind _ _ = OK _ |- _ =>
       apply Errors.bind_inversion in H as (?&?MON&?MON)
+  | x: unit |- _ => destruct x
   | H: _ |- _ => monadInv
   end; simpl in *.
 
@@ -211,7 +212,7 @@ Inductive exits : Type :=
 Fact exits_eq_dec : forall e1 e2 : exits, {e1 = e2} + {e1 <> e2}.
 Proof. intros. decide equality. Qed.
 
-Local Ltac inv_existT_eq :=
+Global Ltac inv_existT_eq :=
   match goal with
   | H: existT _ _ _ = existT _ _ _ |- _ =>
       apply Eqdep_dec.inj_pair2_eq_dec in H; subst; auto using exits_eq_dec
@@ -2180,7 +2181,7 @@ Section partial.
     - right.
       erewrite <-concretize_seq_preserves in FIND; eauto; simpl in *.
       eapply transf_partial_code_inv in MON1 as ([(?&i'&?&?&?&?&FIND'&TR&?&CONC&SLT&IN&SPEC)|]&IND2&IND3); eauto.
-      + assert (spec_seq_inv (fun pc => pc <> st_nextnode x3) (Pos.succ (max_pc_function f)) (st_code s') pc i x x6 x7) as SPEC'.
+      + assert (spec_seq_inv (fun pc => pc <> st_nextnode x3) (Pos.succ (max_pc_function f)) (st_code s') pc i x x4 x5) as SPEC'.
         { repeat (esplit; eauto).
           eapply spec_cseq_code, spec_cseq_implies in SPEC; eauto; try extlia.
           - intros * ?IN ?FIND.

@@ -170,6 +170,8 @@ Ltac do_step :=
       eapply RTL.exec_Inop; eauto; simpl; eauto
   | H: _ ! ?pc = Some (Iop _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
       eapply RTL.exec_Iop; eauto; simpl; eauto
+  | H: _ ! ?pc = Some (Ibuiltin _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
+      eapply RTL.exec_Ibuiltin; eauto; [|constructor]
   | H: _ ! ?pc = Some (Icond _ _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
       eapply RTL.exec_Icond; eauto; try imply_condition; simpl
   (* fstep *)
@@ -185,6 +187,9 @@ Ltac do_step :=
   | H: _ ! ?pc = Some (Iop _ _ _ _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
       constructor;
       eapply exec_Iop; eauto; simpl; eauto
+  | H: _ ! ?pc = Some (Ibuiltin _ _ _ _) |- fstep _ (Valid (RTL.State _ _ _ ?pc _ _)) _ _ =>
+      constructor;
+      eapply RTL.exec_Ibuiltin; eauto; [|constructor]
   | H: _ ! ?pc = Some (Icond _ _ _ _ _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
       constructor;
       eapply exec_Icond; eauto; try imply_condition; simpl
@@ -272,24 +277,24 @@ Proof.
     destruct (peq x7 x8); subst; [right|left].
     + (* same dest *)
       do 3 esplit; [|split].
-      * star_step 5; repeat do_step; simpl.
+      * star_step 6; repeat do_step; simpl; eauto using eval_builtin_args_BA.
         1,2:repeat simplify_ctx; eauto.
         all:repeat do_step.
       * constructor.
-      * star_step 6. 1-5:repeat do_step; simpl.
+      * star_step 7. 1-6:repeat do_step; simpl; eauto using eval_builtin_args_BA.
         1,2:repeat simplify_ctx; eauto.
         repeat do_step.
     + (* different dest *)
       eapply compute_sigs_robust in n; eauto.
-      star_step 6; repeat do_step; simpl.
+      star_step 7; repeat do_step; simpl; eauto using eval_builtin_args_BA.
       1,2:repeat simplify_ctx; eauto.
       all:repeat do_step.
       Unshelve. auto using Caught.
   - (* the condition was inverted *)
     assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
-    { do 3 step_back; repeat simplify_ctx; inv_gsr. }
+    { do 4 step_back; repeat simplify_ctx; inv_gsr. }
     assert (rs # (rts f) = Vint (Int.xor (get_sig x1 x4) (if b then get_sig x1 x7 else get_sig x1 x8))) as RTS.
-    { do 2 step_back.
+    { do 3 step_back; simpl in *.
       1,2:repeat simplify_ctx.
       1,2:assert (b0 = b) by (now imply_condition); subst.
       1,2:destruct b; simpl in *; auto; try congruence.
@@ -313,7 +318,7 @@ Proof.
       Unshelve. auto using Caught with bool.
   - (* the check in the first branch was inverted *)
     assert (b = false); subst.
-    { do 5 step_back; inv_gsr.
+    { do 6 step_back; inv_gsr.
       all:repeat simplify_ctx; try reflexivity.
       all:destruct (peq x7 x8); subst; repeat simplify_ctx; auto.
       exfalso. eapply compute_sigs_robust in n; eauto.
@@ -328,7 +333,7 @@ Proof.
 
   - (* the check in the second branch was inverted *)
     assert (b = false); subst.
-    { do 5 step_back; inv_gsr.
+    { do 6 step_back; inv_gsr.
       all:repeat simplify_ctx; try reflexivity.
       all:destruct (peq x7 x8); subst; repeat simplify_ctx; auto.
       exfalso. eapply compute_sigs_robust in n; eauto.
@@ -340,58 +345,6 @@ Proof.
 
     left.
     star_step 2; repeat do_step.
-Qed.
-
-Lemma multi_step: forall st0 st1 st2 t1 (attacked: function) t2,
-    In (Harden CFC) (fn_attr attacked) ->
-    RTL.initial_state tprog st0 ->
-    star step tge st0 t1 st1 ->
-    star fstep tge (Valid st1) t2 st2 ->
-    last_event_is_fault (Fault_invertcond attacked) t2 ->
-    gets_caught tprog st2
-    \/ (exists st' t',
-          star fstep tge st2 t' (Valid st')
-          /\ nofault t'
-          /\ star step tge st1 (ignore_faults t2 ** t') st').
-Proof.
-  intros * HARDEN.
-  remember (Valid st1) as st1'.
-  intros INIT PSTEP FSTEP FAULT. revert st1 t1 Heqst1' PSTEP.
-  induction FSTEP; subst; intros.
-  - (* no step, impossible *)
-    inv FAULT.
-  - (* one step, fault now or later? *)
-    apply last_event_is_fault_app_inv in FAULT as [(F1&NIL2)|(NF1&F2)]; subst.
-    + (* now *)
-      apply fstep_trace_length in H as LEN.
-      repeat
-        match goal with
-        | H: last_event_is_fault _ _ |- _ => inv H; simpl in *; try lia
-        end.
-      eapply fault_step in H as [CAUGHT|(st'&?&FSTEP'&NFAULT&STEPS)]; eauto.
-      * left. unfold gets_caught in *.
-        eapply star_determinacy in FSTEP as [DET|(DET&NIL)]; eauto. 2:constructor.
-        apply Caught_stuck in DET as Stuck. destruct Stuck; subst; auto.
-      * destruct (Caught_or_not s3); subst; [left; constructor|right].
-        destruct s3; try congruence.
-        eapply star_determinacy in FSTEP' as [DET|(DET&NIL)]; eauto; subst.
-        apply star_fstep_step in DET.
-        exists s, E0.
-        split; [|split]; auto. 1,3:constructor.
-        eapply star_trans; eauto.
-    + (* later *)
-      destruct s2.
-      2:{ apply Caught_stuck in FSTEP as (?&_); subst.
-          inv F2. }
-      apply fstep_step in H as STEP1; auto.
-      assert (star step tge st0 (t0 ** t1) s) as SSTEP by eauto using star_right.
-      specialize (IHFSTEP F2 _ _ eq_refl SSTEP).
-      destruct IHFSTEP as [CAUGHT|(st'&?&FSTEP'&NFAULT&STEPS)]; auto.
-      right.
-      do 2 esplit. split; [|split]; eauto.
-      rewrite ignore_faults_app, Eapp_assoc.
-      eapply star_left; eauto.
-      rewrite nofault_ignore_faults; auto.
 Qed.
 
 Theorem transf_program_secure: forall (attacked: function),

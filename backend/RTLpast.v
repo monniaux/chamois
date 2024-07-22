@@ -131,6 +131,12 @@ Ltac falsify_returnstate :=
         repeat simplify_predecessors; try congruence
     end.
 
+Ltac step_back_simplify :=
+  simpl in *;
+  match goal with
+  | H: extcall_observe_sem _ _ _ _ _ _ |- _ => inv H
+  end.
+
 Ltac step_back' :=
   match goal with
   | EQ1: (fn_code _) ! ?x = _, EQ2: (fn_code _) ! ?x = _ |- _ =>
@@ -147,7 +153,8 @@ Ltac step_back' :=
   end.
 
 Ltac step_back :=
-  rewrite ? star_star' in *; do 4 step_back'.
+  rewrite ? star_star' in *; do 4 step_back';
+  repeat step_back_simplify.
 
 Definition in_stack st f :=
   match st with

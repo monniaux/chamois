@@ -519,7 +519,7 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
               | _ =>
                   empty_numbering
               end
-          | EF_vload _ | EF_annot _ _ _ | EF_annot_val _ _ _ | EF_debug _ _ _ | EF_profiling _ _ | EF_cm_catch =>
+          | EF_vload _ | EF_annot _ _ _ | EF_annot_val _ _ _ | EF_observe _ | EF_debug _ _ _ | EF_profiling _ _ | EF_cm_catch =>
               set_res_unknown before res
           end
       | Icond cond args ifso ifnot _ =>

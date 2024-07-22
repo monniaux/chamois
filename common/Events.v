@@ -1420,6 +1420,47 @@ Proof.
   repeat constructor. congruence.
 Qed.
 
+(** ** Semantics of observe *)
+
+Inductive extcall_observe_sem (ge: Senv.t) : list val -> mem -> trace -> val -> mem -> Prop :=
+  | extcall_observe_sem_intro: forall vargs m,
+      extcall_observe_sem ge vargs m E0 Vundef m.
+
+Lemma extcall_observe_ok:
+  forall targs,
+    extcall_properties extcall_observe_sem
+      (mksignature targs Tvoid cc_default).
+Proof.
+  intros; constructor; intros.
+(* well typed *)
+- inv H. constructor.
+(* symbols *)
+- destruct H as (A & B & C). inv H0. econstructor; eauto.
+(* valid blocks *)
+- inv H; auto.
+(* perms *)
+- inv H; auto.
+(* readonly *)
+- inv H; auto.
+(* mem extends *)
+- inv H. repeat (esplit; eauto with mem).
+(* mem inject *)
+- inv H0.
+  exists f; exists Vundef; exists m1'; intuition auto with mem.
+  econstructor; eauto.
+  red; intros; congruence.
+(* trace length *)
+- inv H; simpl; lia.
+(* receptive *)
+- assert (t1 = t2). inv H; inv H0; auto. subst t2.
+  exists vres1; exists m1; auto.
+(* determ *)
+- inv H; inv H0. split; auto. constructor.
+(* no fault *)
+- intros; inv H.
+  repeat constructor.
+Qed.
+
 Inductive extcall_debug_sem (ge: Senv.t):
               list val -> mem -> trace -> val -> mem -> Prop :=
   | extcall_debug_sem_intro: forall vargs m,
@@ -1623,6 +1664,7 @@ Definition external_call (ef: external_function): extcall_sem :=
   | EF_memcpy sz al      => extcall_memcpy_sem sz al
   | EF_annot kind txt targs   => extcall_annot_sem txt targs
   | EF_annot_val kind txt targ => extcall_annot_val_sem txt targ
+  | EF_observe _ => extcall_observe_sem
   | EF_inline_asm txt sg clb => inline_assembly_sem txt sg
   | EF_debug kind txt targs => extcall_debug_sem
   | EF_profiling id kind  => extcall_profiling_sem
@@ -1644,6 +1686,7 @@ Proof.
 - apply extcall_memcpy_ok.
 - apply extcall_annot_ok.
 - apply extcall_annot_val_ok.
+- apply extcall_observe_ok.
 - apply inline_assembly_properties.
 - apply extcall_debug_ok.
 - apply extcall_profiling_ok.
