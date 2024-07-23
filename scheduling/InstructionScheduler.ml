@@ -380,7 +380,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
   let times = Array.make (nr_instructions + 1) None
   and class_r r = problem.typing r in
 
-  (*debug_flag := true;*)
+  debug_flag := true;
   let _, mentions =
     match problem.reference_counting with
     | Some (l, r) -> l, r
@@ -701,7 +701,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
   (* aggressive option: stop fusion if lineages satisfies machine needs *)
   let is_candidate_param strong (d, g) (c, f) =
     not (ddg_is_livein c) &&
-    not (reaches_memo c g) && (if strong then not else Fun.id) (reaches_memo d f) in
+    not (reaches_memo c g) && (if strong then Fun.id else not) (reaches_memo d f) in
   let ll_get_class ll =
     Lineage.get_reg_class @@ List.hd ll in
   let ll_same_class dg cf =
@@ -770,6 +770,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       ([l], (f, b))) lineages in
     debug "\nfusing lineages with strong condition";
     let lineages = loop lineages ddg ht (is_candidate_param true) in
+    if aggressive_opt then List.map fst lineages else
     let ht = compute_height ddg in
     debug "\nfusing lineages with weak condition";
     List.map fst (loop lineages ddg ht (is_candidate_param false)) in
@@ -918,8 +919,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           (lin_len b) - (lin_len a)) l in
         (c, sl) :: ca) color_map [] in
       Array.of_list (reduce_loop (reorder_assq color_assq))
-    else
-      lineages_colors in
+    else lineages_colors in
 
   debug "\nlineages_color (after recoloration):\n";
   Array.iteri (fun i (l, c) ->
@@ -966,11 +966,11 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
                  change_lineage_colors lineage_colors ll;
                  raise Exit
              | false, true ->
-                 debug "\nadding a sequencing edge from %d to %d" lb hf;
+                 debug "\nadding a sequencing edge from %d to %d" lf hf;
                  ddg'.(lf) <- (hf, 0, None) :: ddg'.(lf);
                  add_dep lll lf hb
              | _ ->
-                 debug "\nadding a sequencing edge from %d to %d" hb lf;
+                 debug "\nadding a sequencing edge from %d to %d" hf lf;
                  ddg'.(hf) <- (lf, 0, None) :: ddg'.(hf);
                  add_dep lll hf lb)
         | _ -> () in
@@ -982,18 +982,33 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       ddg', lineage_colors
     with Exit -> remove_deadlocks ddg lineage_colors in
 
+(*
   let ddg, lineages_colors = 
     if aggressive_opt 
     then
-      let ddg, lineages_colors = remove_deadlocks ddg lineages_colors in
-      debug "\nlineages_color (after removing deadlocks):\n";
-      Array.iteri (fun i (l, c) ->
-        debug " .(%d):" i;
-        List.iter (fun l ->
-          debug " ["; List.iter (debug " %d") (Lineage.to_list l); debug " )") l;
-        debug ", color: %d\n" (p2i c)) lineages_colors;
+*)
+  let ddg, lineages_colors = remove_deadlocks ddg lineages_colors in
+  debug "\nlineages_color (after removing deadlocks):\n";
+  Array.iteri (fun i (l, c) ->
+    debug " .(%d):" i;
+    List.iter (fun l ->
+      debug " ["; List.iter (debug " %d") (Lineage.to_list l); debug " )") l;
+    debug ", color: %d\n" (p2i c)) lineages_colors;
+(*
       factorize_ddg ddg, lineages_colors
     else ddg, lineages_colors in
+*)
+  let ddg = factorize_ddg ddg in
+
+  debug "\nddg(after deadlock removal):\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (i, l, r) ->
+      debug " (%d, %d, %s)" i l 
+        (match r with
+         | Some r -> Printf.sprintf "Some %d" (RTLcommonaux.p2i r)
+         | None -> "None")) l;
+         debug "\n") ddg;
 
   let s_colors = Hashtbl.create 42
   and e_colors = Hashtbl.create 42 in
@@ -1169,7 +1184,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
           successors.(i) <- []
       | None -> advance_time ()
   done;
-  (*debug_flag := false;*)
+  debug_flag := false;
 
   match try
     let final_time = ref (-1) in
@@ -1192,8 +1207,14 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
   | Some times when (not rename_opt) -> Some (times, None)
   | Some times -> (* ... *)
 
+  let last_def_liveout =
+    Seq.(map fst (List.to_seq predecessors.(ddg_liveout)) |> 
+         filter (Hashtbl.mem def_reg_map)) |> IS.of_seq in
+
   let ren_map = Seq.fold_left (fun rm i ->
+    if ddg_is_liveout i || ddg_is_livein i then rm else
     let r =  Hashtbl.find def_reg_map i in
+    if IS.mem i last_def_liveout then IM.add i (r, r) rm else
     let nr = Hashtbl.find def_nreg_map i in
     IM.add i (r, nr) rm) IM.empty (Hashtbl.to_seq_keys def_reg_map) in
 
