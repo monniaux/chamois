@@ -173,11 +173,13 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Ogetcanary, nil => canary_aval
   | OEaddimm n, v1::nil => add v1 (I n)
   | OEsubimm n, v1::nil => sub v1 (I n)
-  | OErsubimm n, v1::nil => sub (I n) v1
-  | OEandiimm n, v1::nil => and v1 (I n)
-  | OEandbimm n, v1::nil => and v1 (notint (I n))
-  | OEorimm n, v1::nil => or v1 (I n)
-  | OExorimm n, v1::nil => xor v1 (I n)
+  | OErsbimm n, v1::nil => sub (I n) v1
+  | OEandimm n, v1::nil => and v1 (I n)
+  | OEbicimm n, v1::nil => and v1 (notint (I n))
+  | OEorrimm n, v1::nil => or v1 (I n)
+  | OEeorimm n, v1::nil => xor v1 (I n)
+  | OEmovimm n, nil => I n
+  | OEmvnimm n, nil => notint (I n)
   | _, _ => Vbot
   end.
 
@@ -323,6 +325,7 @@ Proof.
   apply of_optbool_sound. eapply eval_static_condition_sound; eauto.
   apply select_sound; auto. eapply eval_static_condition_sound; eauto.
   fold (Val.sub (Vint i) a1). auto with va.
+  unfold notint. auto with va.
   unfold notint. auto with va.
 Qed.
 

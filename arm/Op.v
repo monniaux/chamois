@@ -162,11 +162,13 @@ Inductive operation : Type :=
   (* Expansed instructions *)
   | OEaddimm: int -> operation          (**r [rd = r1 + n] *)
   | OEsubimm: int -> operation          (**r [rd = r1 - n] *)
-  | OErsubimm: int -> operation         (**r [rd = n - r1] *)
-  | OEandiimm: int -> operation         (**r [rd = r1 & n] *)
-  | OEandbimm: int -> operation         (**r [rd = r1 & n] *)
-  | OEorimm: int -> operation           (**r [rd = r1 | n] *)
-  | OExorimm: int -> operation.         (**r [rd = r1 ^ n] *)
+  | OErsbimm: int -> operation          (**r [rd = n - r1] *)
+  | OEandimm: int -> operation          (**r [rd = r1 & n] *)
+  | OEbicimm: int -> operation          (**r [rd = r1 & ~n] *)
+  | OEorrimm: int -> operation          (**r [rd = r1 | n] *)
+  | OEeorimm: int -> operation          (**r [rd = r1 ^ n] *)
+  | OEmovimm: int -> operation          (**r [rd = r1] *)
+  | OEmvnimm: int -> operation.         (**r [rd = ~r1] *)
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -175,7 +177,7 @@ Inductive addressing: Type :=
   | Aindexed: int -> addressing         (**r Address is [r1 + offset] *)
   | Aindexed2: addressing               (**r Address is [r1 + r2] *)
   | Aindexed2shift: shift -> addressing (**r Address is [r1 + shifted r2] *)
-  | Ainstack: ptrofs -> addressing.        (**r Address is [stack_pointer + offset] *)
+  | Ainstack: ptrofs -> addressing.     (**r Address is [stack_pointer + offset] *)
 
 (** Comparison functions (used in module [CSE]). *)
 
@@ -339,11 +341,13 @@ Definition eval_operation
   | Ogetcanary, nil => Some (canary_val tt)
   | OEaddimm n, v1 :: nil => Some (Val.add v1 (Vint n))
   | OEsubimm n, v1 :: nil => Some (Val.sub v1 (Vint n))
-  | OErsubimm n, v1 :: nil => Some (Val.sub (Vint n) v1)
-  | OEandiimm n, v1 :: nil => Some (Val.and v1 (Vint n))
-  | OEandbimm n, v1 :: nil => Some (Val.and v1 (Val.notint (Vint n)))
-  | OEorimm n, v1 :: nil => Some (Val.or v1 (Vint n))
-  | OExorimm n, v1 :: nil => Some (Val.xor v1 (Vint n))
+  | OErsbimm n, v1 :: nil => Some (Val.sub (Vint n) v1)
+  | OEandimm n, v1 :: nil => Some (Val.and v1 (Vint n))
+  | OEbicimm n, v1 :: nil => Some (Val.and v1 (Val.notint (Vint n)))
+  | OEorrimm n, v1 :: nil => Some (Val.or v1 (Vint n))
+  | OEeorimm n, v1 :: nil => Some (Val.xor v1 (Vint n))
+  | OEmovimm n, nil => Some (Vint n)
+  | OEmvnimm n, nil => Some (Val.notint (Vint n))
   | _, _ => None
   end.
 
@@ -486,11 +490,13 @@ Definition type_of_operation (op: operation) : list typ * typ :=
 
   | OEaddimm _ => (Tint :: nil, Tint)
   | OEsubimm _ => (Tint :: nil, Tint)
-  | OErsubimm _ => (Tint :: nil, Tint)
-  | OEandiimm _ => (Tint :: nil, Tint)
-  | OEandbimm _ => (Tint :: nil, Tint)
-  | OEorimm _ => (Tint :: nil, Tint)
-  | OExorimm _ => (Tint :: nil, Tint)
+  | OErsbimm _ => (Tint :: nil, Tint)
+  | OEandimm _ => (Tint :: nil, Tint)
+  | OEbicimm _ => (Tint :: nil, Tint)
+  | OEorrimm _ => (Tint :: nil, Tint)
+  | OEeorimm _ => (Tint :: nil, Tint)
+  | OEmovimm _ => (nil, Tint)
+  | OEmvnimm _ => (nil, Tint)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=

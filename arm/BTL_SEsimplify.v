@@ -19,6 +19,7 @@ Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 Require Import Compopts.
 Require Import OptionMonad.
+Require Import Archi.
 
 Import SvalNotations.
 
@@ -104,18 +105,17 @@ Definition decompose_int (n: int) : list int :=
   | l   => l
   end.
 
-Definition iterate_op (op1: int -> operation) (op2: int -> operation) (l: list int) (fsv1: sval) :=
+Definition iterate_op (op1: int -> operation) (op2: int -> operation) (l: list int) (lfsv: list_sval) :=
   match l with
   | nil =>
-      let lfsv := make_lfsv_single fsv1 in
-      fSop (op1 Int.zero) lfsv              (**r should never happen *)
+      fSop (op1 Int.zero) lfsv (**r should never happen *)
   | x :: l' =>
       List.fold_left (fun fsv i =>
         fSop (op2 i) (make_lfsv_single fsv))
-      l' (fSop (op1 x) (make_lfsv_single fsv1))
+      l' (fSop (op1 x) lfsv)
   end.
 
-(** Smart constructors for integer immediate arguments. *)
+(** Smart construcors for integer immediate arguments. *)
 Definition addimm (fsv1: sval) (n: int) :=
   if Int.ltu (Int.repr (-256)) n then
     let lfsv := make_lfsv_single fsv1 in
@@ -123,27 +123,46 @@ Definition addimm (fsv1: sval) (n: int) :=
   else
    (let d1 := decompose_int n in
     let d2 := decompose_int (Int.neg n) in
+    let lfsv := (make_lfsv_single fsv1) in
     if Nat.leb (List.length d1) (List.length d2)
-    then iterate_op OEaddimm OEaddimm d1 fsv1
-    else iterate_op OEsubimm OEsubimm d2 fsv1).
+    then iterate_op OEaddimm OEaddimm d1 lfsv
+    else iterate_op OEsubimm OEsubimm d2 lfsv).
 
 Definition rsubimm (fsv1: sval) (n: int) :=
-  iterate_op OErsubimm OEaddimm (decompose_int n) fsv1.
+  iterate_op OErsbimm OEaddimm (decompose_int n) (make_lfsv_single fsv1).
 
 Definition andimm (fsv1: sval) (n: int) :=
   if is_immed_arith n
-  then fSop (OEandiimm n) (make_lfsv_single fsv1)
-  else iterate_op OEandbimm OEandbimm (decompose_int (Int.not n)) fsv1.
+  then fSop (OEandimm n) (make_lfsv_single fsv1)
+  else iterate_op OEbicimm OEbicimm (decompose_int (Int.not n)) (make_lfsv_single fsv1).
 
 Definition orimm (fsv1: sval) (n: int) :=
-  iterate_op OEorimm OEorimm (decompose_int n) fsv1.
+  iterate_op OEorrimm OEorrimm (decompose_int n) (make_lfsv_single fsv1).
 
 Definition xorimm (fsv1: sval) (n: int) :=
-  iterate_op OExorimm OExorimm (decompose_int n) fsv1.
+  iterate_op OEeorimm OEeorimm (decompose_int n) (make_lfsv_single fsv1).
+
+Definition loadimm (n: int) :=
+  let d1 := decompose_int n in
+  let d2 := decompose_int (Int.not n) in
+  let l1 := List.length d1 in
+  let l2 := List.length d2 in
+  if Nat.leb l1 1%nat then
+    fSop (OEmovimm n) fSnil
+  else if Nat.leb l2 1%nat then
+    fSop (OEmvnimm (Int.not n)) fSnil
+  else if Archi.thumb2_support then
+    fSop (Ointconst n) fSnil (* we keep the same behavior in Thumb2, because movt can't be an operation *)
+  else if Nat.leb l1 l2 then
+    iterate_op OEmovimm OEorrimm d1 fSnil
+  else
+    iterate_op OEmvnimm OEbicimm d2 fSnil.
 
 (** Target op expansions using "fake" values *)
 Function target_op_expanse (op: operation) (lsv: list sval) :=
   match op, lsv with
+  | Ointconst n, nil =>
+       Some (loadimm n)
   | Oaddimm n, sv1 :: nil =>
       Some (addimm sv1 n)
   | Orsubimm n, sv1 :: nil =>

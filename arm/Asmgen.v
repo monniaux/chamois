@@ -229,7 +229,7 @@ Definition transl_cond
   match cond, args with
   | Ccomp c, a1 :: a2 :: nil =>
       do r1 <- ireg_of a1; do r2 <- ireg_of a2;
-      OK (Pcmp r1(SOreg r2) :: k)
+      OK (Pcmp r1 (SOreg r2) :: k)
   | Ccompu c, a1 :: a2 :: nil =>
       do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (Pcmp r1 (SOreg r2) :: k)
@@ -645,21 +645,27 @@ Definition transl_op
   | OEsubimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Psub r r1 (SOimm n) :: k)
-  | OErsubimm n, a1 :: nil =>
+  | OErsbimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Prsb r r1 (SOimm n) :: k)
-  | OEandiimm n, a1 :: nil =>
+  | OEandimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Pand r r1 (SOimm n) :: k)
-  | OEandbimm n, a1 :: nil =>
+  | OEbicimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Pbic r r1 (SOimm n) :: k)
-  | OEorimm n, a1 :: nil =>
+  | OEorrimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Porr r r1 (SOimm n) :: k)
-  | OExorimm n, a1 :: nil =>
+  | OEeorimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Peor r r1 (SOimm n) :: k)
+  | OEmovimm n, nil =>
+      do r <- ireg_of res;
+      OK (Pmov r (SOimm n) :: k)
+  | OEmvnimm n, nil =>
+      do r <- ireg_of res;
+      OK (Pmvn r (SOimm n) :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

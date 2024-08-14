@@ -186,35 +186,72 @@ Proof.
   apply decompose_int_arm_add. apply decompose_int_thumb_add.
 Qed.
 
-Lemma simplify_iterate_op_correct f1 f2 ctx sv1 v op1 op2:
+Lemma iterate_op_correct v v0 f ctx lfsv op1 op2:
 forall
-  (H1: eval_sval ctx sv1 = Some v)
-  (H2: forall k v',
-       Some (f1 v' k) =
-       eval_operation (cge ctx) (csp ctx) (op1 k) (v' :: nil) (cm1 ctx))
+  (H1: eval_list_sval ctx lfsv = Some v)
+  (H2: forall k,
+       eval_operation (cge ctx) (csp ctx) (op1 k) v (cm1 ctx) =
+       Some (f v0 k))
   (H3: forall k v',
-       Some (f2 v' k) =
-       eval_operation (cge ctx) (csp ctx) (op2 k) (v' :: nil) (cm1 ctx)),
-  forall x l,
-  Some (fold_left f2 l (f1 v x)) =
-  eval_sval ctx (iterate_op op1 op2 (x :: l) sv1).
+       eval_operation (cge ctx) (csp ctx) (op2 k) (v' :: nil) (cm1 ctx) =
+       Some (f v' k)),
+  forall n,
+  eval_sval ctx (iterate_op op1 op2 (decompose_int n) lfsv) =
+  Some (List.fold_left f (decompose_int n) v0).
 Proof.
-  intros.
-  simpl.
+  intros. simpl.
+  unfold iterate_op. destruct (decompose_int n) eqn:DI.
+  unfold decompose_int in DI. destruct (decompose_int_base n); congruence.
   pattern l. apply List.rev_ind; simpl; intros.
   repeat (rewrite List.fold_left_app). simpl. rewrite H1.
   - rewrite H2. reflexivity.
-  - repeat (rewrite List.fold_left_app). simpl. rewrite <- H.
+  - repeat (rewrite List.fold_left_app). simpl. rewrite H.
     rewrite H3. reflexivity.
 Qed.
-
+ 
 Lemma decompose_int_nil: forall n, decompose_int n <> nil.
 Proof.
   intros n. destruct (decompose_int n) eqn:DI.
   unfold decompose_int in DI. destruct (decompose_int_base n); congruence.
   congruence.
 Qed.
-  
+
+Lemma simplify_loadimm_correct (ctx: iblock_common_context) args l hlsv n:
+  forall
+   (LMAP: lmap_sv (fun sv => Some sv) nil = Some l)
+   (ELSVEQ: list_sval_equiv ctx l hlsv)
+   (OK: eval_list_sval ctx hlsv = Some args),
+   eval_sval ctx (loadimm n) =
+   eval_operation (cge ctx) (csp ctx) (Ointconst n) args (cm1 ctx).
+Proof.
+  unfold loadimm.
+  set (l1 := length (decompose_int n)).
+  set (l2 := length (decompose_int (Int.not n))).
+  destruct (Nat.leb l1 1%nat).
+  (* single mov *)
+  - try_simplify_someHyps.
+  - destruct (Nat.leb l2 1%nat).
+    (* single movn *)
+    + try_simplify_someHyps. rewrite Int.not_involutive. reflexivity.
+    + destruct Archi.thumb2_support.
+      (* unchanged case *)
+      * try_simplify_someHyps.
+      * destruct (Nat.leb l1 l2).
+        (* mov - orr* *)
+        -- repeat (try_simplify_someHyps; try autodestruct). intros.
+           replace (Vint n) with (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int n) Vzero).
+           ++ apply (iterate_op_correct nil); intros; auto.
+              simpl. rewrite Int.or_zero_l. reflexivity.
+           ++ rewrite decompose_int_or. simpl. rewrite Int.or_zero_l. reflexivity.
+        (* mvn - bic* *)
+        -- repeat (try_simplify_someHyps; try autodestruct). intros.
+           replace (Vint n) with (List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int (Int.not n)) (Vint Int.mone)).
+           ++ apply (iterate_op_correct nil); intros; auto.
+              simpl. rewrite Int.and_mone_l. reflexivity.
+           ++ rewrite decompose_int_bic. rewrite Int.not_involutive.
+              simpl. rewrite Int.and_mone_l. reflexivity.
+Qed.
+
 Lemma simplify_addimm_correct (ctx: iblock_common_context) args sv1 l hlsv n:
   forall
    (LMAP: lmap_sv (fun sv => Some sv) (sv1 :: nil) = Some l)
@@ -232,17 +269,15 @@ Proof.
     (* add - add* *)
     + intros. replace (Val.add v (Vint n)) with
       (fold_left (fun v i => Val.add v (Vint i)) (decompose_int n) v).
-      * symmetry. destruct (decompose_int n) eqn:DI.
-        apply decompose_int_nil in DI. destruct DI.
-        apply simplify_iterate_op_correct; auto.
+      * apply (iterate_op_correct (v :: nil)); auto.
+        try_simplify_someHyps.
       * apply decompose_int_add.
     (* sub - sub* *)
     + repeat (try_simplify_someHyps; try autodestruct). intros.
       replace (Val.add v (Vint n)) with
       (fold_left (fun v i => Val.sub v (Vint i)) (decompose_int (Int.neg n)) v).
-      * symmetry. destruct (decompose_int (Int.neg n)) eqn:DI.
-        apply decompose_int_nil in DI. destruct DI.
-        apply simplify_iterate_op_correct; auto.
+      * apply (iterate_op_correct (v :: nil)); auto.
+        try_simplify_someHyps.
       * rewrite decompose_int_sub. apply Val.sub_opp_add.
 Qed.
 
@@ -259,11 +294,9 @@ Proof.
   1,3: repeat (try_simplify_someHyps; try autodestruct).
   - intros. replace (Val.sub (Vint n) v) with
     (List.fold_left (fun v i => Val.add v (Vint i)) (decompose_int n) (Val.neg v)).
-    + symmetry. destruct (decompose_int n) eqn:DI.
-      apply decompose_int_nil in DI. destruct DI. simpl List.fold_left.
-      apply (simplify_iterate_op_correct (fun a b => Val.add (Val.neg a) (Vint b)));
+    + apply (iterate_op_correct (v :: nil));
       repeat (try_simplify_someHyps; try autodestruct).
-      rewrite Int.add_commut. rewrite Int.sub_add_opp. reflexivity.
+      intros. rewrite Int.sub_add_opp. rewrite Int.add_commut. reflexivity.
     + rewrite decompose_int_add.
       destruct v; simpl; auto. rewrite Int.sub_add_opp. rewrite Int.add_commut.
       reflexivity.
@@ -281,9 +314,7 @@ Proof.
   repeat (try_simplify_someHyps; try autodestruct).
   intros. replace (Val.and v (Vint n)) with
   (List.fold_left (fun v i => Val.and v (Vint (Int.not i))) (decompose_int (Int.not n)) v).
-  - symmetry. destruct (decompose_int (Int.not n)) eqn:DI.
-    apply decompose_int_nil in DI. destruct DI.
-    apply simplify_iterate_op_correct; auto.
+  - apply (iterate_op_correct (v :: nil)); try_simplify_someHyps.
   - rewrite decompose_int_bic. rewrite Int.not_involutive. reflexivity.
 Qed.
 
@@ -299,9 +330,7 @@ Proof.
   repeat (try_simplify_someHyps; try autodestruct).
   intros. replace (Val.or v (Vint n)) with
   (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int n) v).
-  - symmetry. destruct (decompose_int n) eqn:DI.
-    apply decompose_int_nil in DI. destruct DI.
-    apply simplify_iterate_op_correct; auto.
+  - apply (iterate_op_correct (v :: nil)); try_simplify_someHyps.
   - rewrite decompose_int_or. reflexivity.
 Qed.
 
@@ -317,9 +346,7 @@ Proof.
   repeat (try_simplify_someHyps; try autodestruct).
   intros. replace (Val.xor v (Vint n)) with
   (List.fold_left (fun v i => Val.xor v (Vint i)) (decompose_int n) v).
-  - symmetry. destruct (decompose_int n) eqn:DI.
-    apply decompose_int_nil in DI. destruct DI.
-    apply simplify_iterate_op_correct; auto.
+  - apply (iterate_op_correct (v :: nil)); try_simplify_someHyps.
   - rewrite decompose_int_xor. reflexivity.
 Qed.
 
@@ -332,6 +359,7 @@ Lemma target_op_expanse_correct ctx op lsv l hlsv fsv args: forall
    eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) op args (cm1 ctx).
 Proof.
   functional inversion 1.
+  - eapply simplify_loadimm_correct; eauto.
   - eapply simplify_addimm_correct; eauto.
   - eapply simplify_rsubimm_correct; eauto.
   - eapply simplify_andimm_correct; eauto.
