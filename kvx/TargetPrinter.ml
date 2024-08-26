@@ -201,6 +201,9 @@ module Target (*: TARGET*) =
 
     let name_of_section = function
       | Section_text         -> ".text"
+      | Section_text_function name ->
+        Printf.sprintf ".section .text.%s"
+          (PrintAST.name_of_qualident name)
       | Section_data(Init, true) ->
          ".section .tdata,\"awT\",@progbits"
       | Section_data(Uninit, true) ->        

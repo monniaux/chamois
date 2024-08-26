@@ -289,6 +289,13 @@ let expand_builtin_vstore chunk args =
   | _ ->
       assert false
 
+(* Handling of cm_catch *)
+
+let expand_builtin_catch () =
+  emit (Pmovw (IR0, coqint_of_camlint 21l));
+  emit (Pblsymb ([intern_string "exit"],
+                 { sig_args = [Tint]; sig_res = Tvoid; sig_cc = cc_default }))
+
 (* Handling of varargs *)
 
 let align n a = (n + a - 1) land (-a)
@@ -642,6 +649,7 @@ let expand_instruction instr =
 	   | EF_memcpy(sz, al) ->
 	      expand_builtin_memcpy (Int32.to_int (camlint_of_coqint sz))
 		(Int32.to_int (camlint_of_coqint al)) args
+       | EF_cm_catch -> expand_builtin_catch ()
 	   | EF_annot _ | EF_debug _ | EF_inline_asm _ | EF_profiling _ ->
               emit instr
 	   | _ ->

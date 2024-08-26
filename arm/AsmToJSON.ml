@@ -188,7 +188,9 @@ let pp_instructions pp ic =
         | EF_memcpy _
         | EF_runtime _
         | EF_vload _
-        | EF_vstore _ -> assert false
+        | EF_vstore _
+        | EF_cm_catch
+        | EF_observe _ -> assert false
       end
     (* Stackframe, should not occur *)
     | Pallocframe _ -> assert false

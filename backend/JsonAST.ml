@@ -43,6 +43,7 @@ let pp_section pp sec =
 
   match sec with
   | Section_text -> pp_simple "Text"
+  | Section_text_function name -> pp_simple "Text" (* FIXME *)
   | Section_data(init, thread_local) -> pp_complex "Data" init (* FIXME *)
   | Section_small_data init -> pp_complex "Small Data" init
   | Section_const init -> pp_complex "Const" init

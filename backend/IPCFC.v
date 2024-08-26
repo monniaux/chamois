@@ -85,13 +85,13 @@ Variable abort : node.
 
 Definition transf_call' {e} sig id' args r : seqinstr e -> seqinstr e :=
   fun seq =>
-    Ssinstr (Iassert (Ccomp Ceq) [AA_load Mint32 (Aindexed Ptrofs.zero) [gsr]; AA_reg gsrv]);;
+    Ssinstr (Iassert (Ccomp Ceq) [AA_load Mint32 (Aindexed' Int.zero) [gsr]; AA_reg gsrv]);;
     Ssinstr (Iop (Oxorimm (hash_entry_sig id')) [gsrv] tmp1);;
     Ssinstr (Icall (transf_sig sig) (inr id') (gsr::tmp1::args) r);;
-    Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] tmp1);;
+    Ssinstr (Iload TRAP Mint32 (Aindexed' Int.zero) [gsr] tmp1);;
     Ssinstr (Iop (Oxorimm (hash_exit_sig id')) [tmp1] tmp1);;
     Ssmerge1 (Ccomp Cne) [tmp1; gsrv] Secatch (Some false);;
-    Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);; seq.
+    Ssinstr (Istore Mint32 (Aindexed' Int.zero) [gsr] gsrv);; seq.
 
 Definition transf_call sig ros args r (_ : node) :=
   match ros with
@@ -107,7 +107,7 @@ Definition transf_call sig ros args r (_ : node) :=
 Definition transf_return o :=
   OK (Ssinstr (Iop Oxor [rts; gsrv] rts);;
       Ssinstr (Iop (Oxorimm (hash_exit_sig fid')) [rts] rts);;
-      Ssinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] rts);;
+      Ssinstr (Istore Mint32 (Aindexed' Int.zero) [gsr] rts);;
       Sereturn (Ireturn o)).
 
 End transfer_instruction.
@@ -147,10 +147,10 @@ End transfer_function_init_prot.
 Section transfer_function_prot.
 
 Definition prot_prologue gsr gsrv rts fid' :=
-  Ssinstr (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv);;
+  Ssinstr (Iload TRAP Mint32 (Aindexed' Int.zero) [gsr] gsrv);;
   Ssinstr (Iop Oxor [gsrv; rts] gsrv);;
   Ssmerge1 (Ccompimm Cne (hash_entry_sig fid')) [gsrv] Secatch (Some false);;
-  Seinstr (Istore Mint32 (Aindexed Ptrofs.zero) [gsr] gsrv).
+  Seinstr (Istore Mint32 (Aindexed' Int.zero) [gsr] gsrv).
 
 Definition transf_function_prot (f : function) : Errors.res function :=
   let maxr := max_reg_function f in

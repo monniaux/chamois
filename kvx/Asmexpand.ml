@@ -291,6 +291,12 @@ let expand_builtin_vstore chunk args =
   | _ ->
       assert false
 
+(* Handling of cm_catch *)
+
+let expand_builtin_catch () =
+  emit (Pmake (Asmvliw.GPR0, coqint_of_camlint 21l));
+  emit (Pcall [intern_string "exit"])
+
 (* Handling of varargs *)
 
 (* Size in words of the arguments to a function.  This includes both
@@ -596,6 +602,8 @@ let expand_instruction instr =
      | EF_inline_asm _ -> emit instr
      | EF_runtime _ -> failwith "asmexpand: runtime"
      | EF_profiling _ -> emit instr
+     | EF_cm_catch -> expand_builtin_catch ()
+     | EF_observe _ -> failwith "asmexpand: observe"
      end
   | _ ->
      emit instr

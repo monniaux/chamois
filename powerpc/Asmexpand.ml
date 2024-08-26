@@ -354,6 +354,13 @@ let expand_builtin_vstore chunk args =
   | [addr; src] -> expand_builtin_vstore_1 chunk addr src
   | _ -> assert false
 
+(* Handling of cm_catch *)
+
+let expand_builtin_catch () =
+  emit (Paddi (GPR3, GPR0, Cint (coqint_of_camlint 21l)));
+  emit (Pbl ([intern_string "exit"],
+             { sig_args = [Tint]; sig_res = Tvoid; sig_cc = cc_default }))
+
 (* Handling of varargs *)
 let linkregister_offset = ref  _0
 
@@ -931,6 +938,7 @@ let expand_instruction instr =
           expand_builtin_memcpy (Z.to_int sz) (Z.to_int al) args
       | EF_annot_val(kind,txt, targ) ->
           expand_annot_val kind txt targ args res
+      | EF_cm_catch -> expand_builtin_catch ()
       | EF_annot _ | EF_debug _ | EF_inline_asm _ ->
           emit instr
       | _ ->

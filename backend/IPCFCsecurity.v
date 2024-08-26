@@ -437,7 +437,7 @@ Proof.
   eapply transf_prot_entry in TR; eauto. inv_transf_function.
 
   do 2 step_back. inv_equalities. inv_gsr.
-  destruct (rs0 # (gsr x2)) eqn:GSRP; simpl in *; try congruence.
+  destruct (rs0 # (gsr x2)) eqn:GSRP; simpl in *; try now inv LOAD.
 
   destruct (QualIdent.eq x4 id); subst.
   - (* same function *) right.
@@ -463,7 +463,7 @@ Proof.
   + eapply step_fstep, exec_function_internal; eauto using surjective_pairing.
   + eapply step_fstep, exec_Iload; eauto; simpl.
     eapply has_loaded_normal; simpl.
-    * rewrite PARAMS; simpl. rewrite Regmap.gss, Regmap.gso; try extlia; eauto.
+    * rewrite PARAMS; simpl. now (rewrite Regmap.gss, Regmap.gso; try extlia).
     * rewrite GSRP; simpl.
       eapply Mem.load_alloc_other; eauto using surjective_pairing.
   + eapply step_fstep, exec_Iop; eauto; simpl.

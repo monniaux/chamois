@@ -625,10 +625,10 @@ with match_stacks_prot (m m': mem) (j: meminj):
     (GSRBELOW: Plt bgsr bound')
     (GSRV: rs' # (gsrv f) = Vint vgsr)
     (RTS: rs' # (rts f) = Vint (Int.xor vgsr' vgsr))
-    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (tmp1 f) pcxor2))
+    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed' Int.zero) [gsr f] (tmp1 f) pcxor2))
     (XOR2: (fn_code f') ! pcxor2 = Some (Iop (Oxorimm (hash_exit_sig id')) [tmp1 f] (tmp1 f) pccheck))
     (CHECK: (fn_code f') ! pccheck = Some (Icond (Ccomp Cne) [tmp1 f; gsrv f] pcabort pcstore (Some false)))
-    (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pcnop2))
+    (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed' Int.zero) [gsr f] (gsrv f) pcnop2))
     (NOP2: (fn_code f') ! pcnop2 = Some (Inop pc)),
     match_stacks_prot m m' j (Stackframe res f (Vptr sp Ptrofs.zero) pc rs :: stk)
       (Stackframe res f' (Vptr sp' Ptrofs.zero) pc' rs' :: stk')
@@ -647,10 +647,10 @@ with match_stacks_prot (m m': mem) (j: meminj):
     (GSRABOVE: Ple sp' bgsr)
     (GSRBELOW: Plt bgsr bound')
     (GSRV: rs' # (gsrv f) = Vint vgsr)
-    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed Ptrofs.zero) [gsr f] (tmp1 f) pcxor2))
+    (LOAD: (fn_code f') ! pc' = Some (Iload TRAP Mint32 (Aindexed' Int.zero) [gsr f] (tmp1 f) pcxor2))
     (XOR2: (fn_code f') ! pcxor2 = Some (Iop (Oxorimm (hash_exit_sig id')) [tmp1 f] (tmp1 f) pccheck))
     (CHECK: (fn_code f') ! pccheck = Some (Icond (Ccomp Cne) [tmp1 f; gsrv f] pcabort pcstore (Some false)))
-    (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed Ptrofs.zero) [gsr f] (gsrv f) pcret))
+    (STORE: (fn_code f') ! pcstore = Some (Istore Mint32 (Aindexed' Int.zero) [gsr f] (gsrv f) pcret))
     (RET: (fn_code f') ! pcret = Some (Ireturn (match sig_res (fn_sig f) with Tvoid => None | _ => Some (tmp3 f) end))),
     match_stacks_prot m m' j stk
       (Stackframe (tmp3 f) f' (Vptr sp' Ptrofs.zero) pc' rs' :: stk')
@@ -1663,7 +1663,7 @@ Proof.
     rewrite PARAMS.
     eapply exec_Iload; eauto. econstructor; simpl.
     + now rewrite Regmap.gss, GSR.
-    + simpl. erewrite Mem.load_alloc_unchanged; eauto.
+    + simpl. setoid_rewrite Mem.load_alloc_unchanged; eauto.
   - (* xor rts *)
     eapply exec_Iop; eauto. simpl.
     rewrite Regmap.gss, 2 Regmap.gso, Regmap.gss, ARG2; simpl. 2,3:extlia.
@@ -1674,9 +1674,9 @@ Proof.
     simpl. now rewrite Int.eq_true.
   - (* store new gsr *)
     eapply exec_Istore; eauto.
-    + simpl. rewrite 2 Regmap.gso, Regmap.gss; simpl; auto.
+    + simpl. rewrite 2 Regmap.gso, Regmap.gss; simpl; auto; try reflexivity.
       1,2:unfold gsrv; lia.
-    + rewrite Regmap.gss, GSR; simpl. eauto.
+    + rewrite Regmap.gss, GSR; simpl. apply STORE'.
   - (* match_states *)
     econstructor; eauto with ipcfc.
     + eapply match_stacks_alloc in STACKS. 2-6:eauto.
@@ -2221,8 +2221,8 @@ Proof.
         reflexivity.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
-           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
-        -- rewrite Regmap.gss; eauto.
+           rewrite GSR; simpl; rewrite ? Ptrofs.add_zero; reflexivity.
+        -- rewrite Regmap.gss. apply STORE'.
       * assert (bgsr <> sp') as NEQ.
         { inv STACKS; extlia. }
         destruct stk.
@@ -2252,8 +2252,8 @@ Proof.
             rewrite ? Z.add_0_r in FREE'. erewrite transf_prot_stacksize; eauto.
           - eapply exec_return; eauto.
           - eapply exec_Iload; eauto. econstructor; simpl.
-            + rewrite Regmap.gso, GSR0; [|extlia]. simpl. now rewrite Ptrofs.add_zero.
-            + simpl. erewrite Mem.load_free, Mem.load_store_same. 2:eapply STORE'. all:eauto.
+            + rewrite Regmap.gso, GSR0; [|extlia]. simpl. now rewrite ? Ptrofs.add_zero.
+            + simpl. setoid_rewrite Mem.load_free. setoid_rewrite Mem.load_store_same. 2:eapply STORE'. all:eauto.
           - eapply exec_Iop; eauto. simpl.
             rewrite Regmap.gss. simpl.
             now rewrite Int.xor_assoc, Int.xor_idem, Int.xor_zero.
@@ -2262,8 +2262,8 @@ Proof.
             now rewrite Int.eq_true.
           - eapply exec_Istore; eauto; simpl.
             + rewrite ? Regmap.gso, GSR0; try extlia. simpl.
-              now rewrite Ptrofs.add_zero.
-            + simpl. rewrite ? Regmap.gso, GSRV0; try extlia; eauto.
+              now rewrite ? Ptrofs.add_zero.
+            + simpl. rewrite ? Regmap.gso, GSRV0; try extlia. apply STORE2'.
           - eapply exec_Ireturn; eauto.
           - eapply match_return_init_prot; eauto.
             + inv STACKS0; [|inv STACKS]; repeat (constructor; eauto).
@@ -2356,11 +2356,11 @@ Proof.
     + (* initialize GSR *)
       eapply exec_Iop; eauto. reflexivity.
     + (* store GSR *)
-      eapply exec_Istore; eauto. simpl; eauto.
-      rewrite Regmap.gss, Ptrofs.add_zero. simpl. rewrite Ptrofs.unsigned_zero.
+      eapply exec_Istore; eauto. reflexivity.
+      simpl. rewrite ? Regmap.gss, Ptrofs.add_zero. simpl. rewrite Ptrofs.unsigned_zero.
       apply MSTORE.
     + (* get stack pointer on GSR *)
-      eapply exec_Iop; eauto. reflexivity.
+      eapply exec_Iop; eauto. simpl. reflexivity.
     + (* assert *)
       eapply exec_Iassert; eauto.
       * repeat econstructor.
@@ -2459,7 +2459,7 @@ Proof.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
-           rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss; eauto.
@@ -2468,8 +2468,8 @@ Proof.
         now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l, Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
-           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
-        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
+        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. apply STORE'.
       * eapply exec_Inop; eauto.
       * eapply match_states_prot with (id:=cid0); eauto.
         -- eapply match_stacks_mem; eauto using STACKS0, Mem.perm_store_1 with ipcfc.
@@ -2509,7 +2509,7 @@ Proof.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
-           rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss. simpl.
@@ -2519,8 +2519,8 @@ Proof.
         now rewrite Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
-           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
-        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
+        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. apply STORE'.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
       * eapply match_states_unprot; eauto.
@@ -2556,7 +2556,7 @@ Proof.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
-           rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss. simpl.
@@ -2566,8 +2566,8 @@ Proof.
         now rewrite Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
-           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
-        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
+        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. apply STORE'.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
       * eapply match_states_prot; eauto.
@@ -2612,7 +2612,7 @@ Proof.
       * eapply exec_Iload; eauto.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
-           rewrite GSR; simpl. rewrite Ptrofs.add_zero; eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss. simpl.
@@ -2622,8 +2622,8 @@ Proof.
         now rewrite Int.eq_true.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
-           rewrite GSR; simpl. now rewrite Ptrofs.add_zero.
-        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. eauto.
+           rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
+        -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV. apply STORE'.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
       * eapply match_states_prot; eauto.

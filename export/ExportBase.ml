@@ -229,6 +229,8 @@ let external_function p = function
               signatur sg
               (print_list coqstring) clob
   | EF_profiling(_ ,_) -> failwith "EF_profiling in export"
+  | EF_cm_catch -> fprintf p "EF_cm_catch"
+  | EF_observe _ -> failwith "EF_observe in export"
 
 (* Variables *)
 

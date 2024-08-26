@@ -78,6 +78,13 @@ Proof.
   pose proof (f_padding_nonneg f).
   lia.
 Qed.
+
+Lemma canary_needed_getcanary : forall f,
+    canary_needed f = true -> getcanary <> None.
+Proof.
+  intros * NEEDED GET.
+  unfold canary_needed in NEEDED. rewrite GET in NEEDED. congruence.
+Qed.
   
 Lemma eval_getcanary: forall canary_op
     (GET : getcanary = Some canary_op)
@@ -424,7 +431,20 @@ Proof.
   eapply Mem.perm_alloc_1. eassumption.
   apply CANARY_PERM. assumption.
 Qed.
-  
+
+Lemma canary_perm_alloc': forall f m1 m2 sp,
+  Mem.alloc m1 0 (fn_stacksize f + extra_canary_size f) = (m2, sp) ->
+  canary_perm m2 f sp.
+Proof.
+  intros * ALLOC.
+  intros ofs RANGE.
+  eapply Mem.perm_alloc_2; eauto.
+  assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as [|] by lia.
+  - rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
+    lia.
+  - lia.
+Qed.
+
 Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi
   (CANARY_PERM : canary_present m1 f sp0)
   (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
@@ -812,11 +832,16 @@ Ltac take_step :=
       eapply exec_Icond; eauto
   | H: _!?pc = Some (Ijumptable _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
       eapply exec_Ijumptable; eauto
+  | H: _!?pc = Some (Icall _ _ _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Icall with (fd:=transf_fundef _); eauto
+  | H: _!?pc = Some (Itailcall _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
+      eapply exec_Itailcall with (fd:=transf_fundef _); eauto
   | H: _!?pc = Some (Ireturn _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
       eapply exec_Ireturn; eauto
   | H: _!?pc = Some (Iassert _ _ _) |- step _ (State _ _ _ ?pc _ _) _ _ =>
       eapply exec_Iassert; eauto
-  | _ => idtac
+  | |- step _ (Callstate _ _ _ _) _ _ => econstructor; eauto
+  | |- step _ _ _ (Returnstate _ _ _) => econstructor; eauto
   end.
 
 Ltac transf f :=
@@ -828,7 +853,7 @@ Ltac transf f :=
 
 Ltac one_step TR :=
   do 2 esplit;
-  [apply plus_one; rewrite TR; take_step|try rewrite <-TR].
+  [apply plus_one; rewrite TR; try take_step|try rewrite <-TR].
 
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
@@ -836,6 +861,39 @@ Lemma step_simulation:
   exists s2', plus step tge s1' t s2' /\ match_states s2 s2'.
 Proof.
   intros. inv STEP; inv MS.
+
+  Ltac subgoals :=
+    simpl;
+    match goal with
+    | |- step _ _ _ _ => take_step; simpl; eauto; simpl
+    | |- has_loaded _ _ _ _ _ _ _ _ _ => econstructor; simpl; [eauto; try reflexivity|simpl]
+    | |- context [Ptrofs.add Ptrofs.zero _] => rewrite Ptrofs.add_zero_l
+    | |- context [Ptrofs.unsigned (Ptrofs.repr (canary_offset _))] =>
+        rewrite Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption)
+    | |- find_function _ _ _ = Some (transf_fundef _) =>
+        eapply find_function_translated, find_function_lessdef; eauto
+    | MATCH: match_regs ?f _ _ |- forall r, _ -> _ =>
+        intros; subst;
+        assert (r <= max_reg_function f)%positive by repeat subgoals
+    | |- (_ <= max_reg_function _)%positive =>
+        eapply max_reg_function_use; eauto; simpl; auto
+    | MATCH: match_regs _ _ _ |- Val.lessdef _ _ =>
+        eapply MATCH; eauto
+    | |- funsig (transf_fundef _) = funsig _ => apply sig_preserved
+    | |- _ => rewrite eval_negate_condition
+    | |- _ => rewrite cmp_canary_ok
+    | |- _ => rewrite Int.eq_true
+    | |- _ => rewrite Int64.eq_true
+    | |- _ => rewrite Regmap.gso; [|extlia]
+    | |- _ => rewrite Regmap.gss
+    | |- match_states _ _ => econstructor; eauto
+    | |- match_stacks _ _ _ _ _ =>
+        eauto using match_stacks_free, match_stacks_advance, Ple_refl
+    | MATCH: match_regs ?f _ _ |- Val.lessdef_list _ _ => apply match_regs_args with (f:=f)
+    | ros: _ + _ |- _ => now (destruct ros; simpl; auto)
+    | |- match_regs _ _ _ => apply match_regs_above; [|extlia]; auto
+    | |- _ => now eauto
+    end.
 
   (* Inop *)
   - transf f; one_step TR; econstructor; eauto.
@@ -897,7 +955,7 @@ Proof.
       left. reflexivity. }
     destruct (Mem.storev_extends _ _ _ _ _ _ _ _ MEM STORE ADDR_LESSDEF SRC_LESSDEF) as (m2' & STORE' & EXTENDS').
     transf f; one_step TR.
-    1,3:(rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved; eauto).
+    all:try (rewrite eval_addressing_preserved with (ge1 := ge) by apply symbols_preserved; eauto).
     1,2:econstructor; eauto.
     1,6:eapply mem_storev_valid_block_1; eassumption.
     1,5:eapply canary_perm_storev; eassumption.
@@ -911,10 +969,8 @@ Proof.
       intros r IN. eapply max_reg_function_use; eauto.
       destruct ros; simpl; auto. }
     transf f; one_step TR.
-    1,3:eapply exec_Icall with (fd:=transf_fundef fd); eauto using sig_preserved.
-    1,2:(eapply find_function_translated, find_function_lessdef; eauto;
-         intros; subst; eapply REGS, max_reg_function_use; eauto; simpl; auto).
-    1,2:rewrite <-TR; do 2 (econstructor; eauto); eapply max_reg_function_def; eauto.
+    all:repeat subgoals.
+    1,2:econstructor; eauto; eapply max_reg_function_def; eauto.
 
   (* Itailcall *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
@@ -928,36 +984,12 @@ Proof.
       unfold Mem.valid_block in *. extlia. }
     transf f.
     + (* with canary *)
-      do 2 esplit. plus_step 3; try apply plus_one.
-      all:try rewrite TR; take_step.
-      * econstructor; simpl; eauto. simpl.
-        rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
-        eauto.
-      * simpl; eauto.
-      * simpl. rewrite Regmap.gso, 2 Regmap.gss; try lia.
-        rewrite eval_negate_condition, cmp_canary_ok; simpl; auto.
-      * eapply exec_Itailcall with (fd:=transf_fundef fd); eauto.
-        -- eapply find_function_translated, find_function_lessdef; eauto.
-           intros; subst.
-           assert (r <= max_reg_function f)%positive as ?LE.
-           { eapply max_reg_function_use; eauto; simpl; auto. }
-           rewrite 2 Regmap.gso; try lia. eapply REGS; eauto.
-        -- rewrite sig_preserved; eauto.
-      * constructor; eauto.
-        -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
-        -- apply match_regs_args with (f := f); auto.
-           2:(intros r IN; eapply max_reg_function_use; eauto; destruct ros; simpl; auto).
-           repeat (apply match_regs_above; auto); extlia.
+      try now (exfalso; eapply canary_needed_getcanary in CANARY; eauto).
+      all:(do 2 esplit; plus_step 3; try apply plus_one).
+      all:try rewrite TR; simpl; eauto.
+      all:repeat subgoals.
     + (* without canary *)
-      one_step TR. eapply exec_Itailcall with (fd:=transf_fundef fd); eauto.
-      * eapply find_function_translated, find_function_lessdef; eauto.
-        intros; subst; eapply REGS, max_reg_function_use; eauto; simpl; auto.
-      * apply sig_preserved.
-      * econstructor; eauto.
-        -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
-        -- apply match_regs_args with (f := f); auto.
-           intros r IN. eapply max_reg_function_use; eauto.
-           destruct ros; simpl; auto.
+      one_step TR; repeat subgoals.
 
   (* Ibuiltin *)
   - rename m' into m2. rename m'0 into m'.
@@ -1014,7 +1046,7 @@ Proof.
       intros r IN. eapply max_reg_function_use; eauto. }
     transf f; [|one_step TR].
     exists (State stk' (transf_function f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m').
-    split; [eapply plus_two; try rewrite TR; take_step; simpl; eauto|].
+    split; [eapply plus_two; try rewrite TR; try take_step; simpl; eauto|].
     1,4:eapply eval_condition_lessdef; eauto.
     destruct b; take_step.
     1,2:econstructor; eauto.
@@ -1040,21 +1072,13 @@ Proof.
       unfold Mem.valid_block in *. extlia. }
     transf f.
     + (* with canary *)
-      do 2 esplit. plus_step 3; try apply plus_one.
-      all:try rewrite TR; take_step.
-      * econstructor; simpl; eauto. simpl.
-        rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
-        eauto.
-      * simpl; eauto.
-      * simpl. rewrite Regmap.gso, 2 Regmap.gss; try lia.
-        rewrite eval_negate_condition, cmp_canary_ok; simpl; auto.
-      * take_step.
-      * constructor; eauto.
-        -- eapply match_stacks_free, match_stacks_advance with (bound := stk) in STACKS; eauto using Ple_refl.
-        -- destruct or; auto. simpl.
-           eapply max_reg_function_use in H as ?LE; simpl; eauto.
-           rewrite 2 Regmap.gso; try extlia.
-           eapply REGS, max_reg_function_use; eauto. simpl; auto.
+      try now (exfalso; eapply canary_needed_getcanary in CANARY; eauto).
+      all:(do 2 esplit; plus_step 3; try apply plus_one).
+      all:try rewrite TR; simpl; eauto.
+      all:repeat subgoals.
+      all:destruct or; [|now auto]; simpl.
+      all:eapply max_reg_function_use in H as ?LE; simpl; eauto.
+      all:repeat subgoals.
     + (* without canary *)
       one_step TR.
       econstructor; eauto.
@@ -1104,50 +1128,32 @@ Proof.
         apply canary_offset_correct.
       }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
-      do 2 esplit. plus_step 3; try apply plus_one.
-      * econstructor; eauto.
-      * rewrite TR. simpl. take_step. simpl; eauto.
-      * take_step; simpl; eauto. simpl.
-        rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
-        rewrite Regmap.gss. eauto.
-      * take_step.
-      * rewrite <-TR. constructor.
-        -- eapply Mem.valid_new_block. exact ALLOC.
-        -- eapply canary_perm_store. 2: exact STORE'.
-           intros ofs RANGE.
-           cbn in ALLOC'.
-           eapply Mem.perm_alloc_2. exact ALLOC'.
-           assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as ZZ by lia.
-           destruct ZZ.
-           { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
-             lia. }
-           lia.
-        -- intros ofs RANGE. unfold loc_out_of_bounds.
-           intro PERM.
-           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
-           lia.
-        -- unfold canary_present. intro TRUE.
-           erewrite Mem.load_store_same. 2: exact STORE'.
-           f_equal; apply load_canary_ok.
-        -- unfold match_regs. split.
-           ++ intros.
-              repeat rewrite Regmap.gso by lia.
-              apply init_regs_lessdef; assumption.
-           ++ intros. apply init_regs_undef. intros r' IN.
-              pose proof (max_reg_function_params f r' IN).
-              mylia.
-        -- eapply Mem.store_outside_extends. exact EXTENDS'.
-           exact STORE'.
-           intros ofs PERM RANGE.
-           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
-           unfold canary_offset in RANGE.
-           pose proof (f_padding_nonneg f).
-           lia.
-        -- eapply match_stacks_create_frame.
-           apply Ple_refl.
-           { rewrite (Mem.alloc_result _ _ _ _ _ ALLOC).
-             exact STACKS. }
-           all:eauto.
+      assert (OUT': f_out_of_bounds m2 f stk).
+      { intros ?? PERM. eapply Mem.perm_alloc_3 in PERM; eauto. extlia. }
+      assert (PRES': canary_present m2'' f stk).
+      { intros ?. erewrite Mem.load_store_same, load_canary_ok; eauto. }
+      assert (EXT': Mem.extends m2 m2'').
+      { eapply Mem.store_outside_extends; eauto.
+        intros ? PERM RANGE.
+        eapply Mem.perm_alloc_3 in PERM; eauto.
+        unfold canary_offset in RANGE.
+        pose proof (f_padding_nonneg f).
+        lia. }
+      assert (STACKS': match_stacks stk m2 m2'' s s').
+      { eapply match_stacks_create_frame; eauto using Ple_refl.
+        rewrite (Mem.alloc_result _ _ _ _ _ ALLOC); auto. }
+      assert (REGS': match_regs f (init_regs args (fn_params f)) (init_regs args' (fn_params (transf_function f)))).
+      { split; intros.
+        - apply init_regs_lessdef; assumption.
+        - intros. apply init_regs_undef. intros r' IN.
+          pose proof (max_reg_function_params f r' IN).
+          mylia. }
+
+      try now (exfalso; eapply canary_needed_getcanary in CANARY; eauto).
+      all:(do 2 esplit; plus_step 3; try apply plus_one).
+      all:rewrite ? TR; repeat subgoals; eauto.
+      all:(setoid_rewrite <-TR; repeat subgoals;
+           eauto using Mem.valid_new_block, canary_perm_store, canary_perm_alloc').
     + do 2 esplit; eauto.
       * apply plus_one. apply exec_function_internal. eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
