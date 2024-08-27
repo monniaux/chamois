@@ -1610,6 +1610,7 @@ Proof.
   intros.
   destruct trap; try (simpl in *; discriminate).
   destruct chunk; simpl in H.
+  discriminate.
   eapply transl_load_int_correct; eauto.
   eapply transl_load_int_correct; eauto.
   eapply transl_load_int_correct; eauto.
@@ -1632,6 +1633,7 @@ Lemma transl_store_correct:
    /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_store chunk addr) -> rs'#r = rs#r.
 Proof.
   intros. destruct chunk; simpl in H.
+- discriminate.
 - assert (Mem.storev Mint8unsigned m a (rs (preg_of src)) = Some m').
     rewrite <- H1. destruct a; simpl; auto. symmetry. apply Mem.store_signed_unsigned_8.
   clear H1. eapply transl_store_int_correct; eauto.
