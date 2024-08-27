@@ -1,3 +1,4 @@
 [submodule "test"]
 	path = test
-	url = https://github.com/AbsInt/CompCert-small-tests
+	url = https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-test
+	branch = main
