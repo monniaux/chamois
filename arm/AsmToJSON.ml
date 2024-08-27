@@ -198,6 +198,7 @@ let pp_instructions pp ic =
     | Pcfi_rel_offset _ -> assert false
     (* Should be eliminated in constant expansion step *)
     | Pflis(r1, f) -> assert false
+    | Pflid(r1, f) -> assert false
     | Ploadsymbol(r1, id, ofs) -> assert false
     (* ARM instructions *)
     | Padc(r1, r2, so) -> instruction pp "Padc" [Ireg r1; Ireg r2; Shift so]
@@ -235,7 +236,6 @@ let pp_instructions pp ic =
     | Pfdivs(r1, r2, r3) -> instruction pp "Pfdivs" [SFreg r1; SFreg r2; SFreg r3]
     | Pfldd(r1, r2, n) | Pfldd_a(r1, r2, n) -> instruction pp "Pfldd" [DFreg r1; Ireg r2; Long n]
     | Pflds(r1, r2, n) -> instruction pp "Pflds" [SFreg r1; Ireg r2; Long n]
-    | Pflid(r1, f) -> instruction pp "Pflid" [DFreg r1; Float64 f]
     | Pfmuld(r1, r2, r3) -> instruction pp "Pfmuld" [DFreg r1; DFreg r2; DFreg r3]
     | Pfmlad(r1, r2, r3) -> instruction pp "Pfmlad" [DFreg r1; DFreg r2; DFreg r3]
     | Pfmlsd(r1, r2, r3) -> instruction pp "Pfmlsd" [DFreg r1; DFreg r2; DFreg r3]
