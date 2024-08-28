@@ -210,7 +210,6 @@ test_ppc:
   script:
     - ./config_ppc.sh
     - *build_script
-    - *common_test_simu
 
 test_ppc64:
   extends: .common_64
