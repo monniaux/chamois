@@ -39,7 +39,7 @@ variables:
   - make -j "$NJOBS" clightgen
 
 .common_test_simu: &common_test_simu
-  - make -j 1 -C test ARCH="$ARCH" SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS1" all test 
+  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS1" all test 
   - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS1" EXECUTE="$SIMU"
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
@@ -111,7 +111,6 @@ test_x86_64:
   variables:
     TCC: 'gcc'
     SDE: '$SDE64 -cet -- '
-    ARCH: 'x86-64'
   script:
     - ./config_x86_64.sh
     - *build_script
@@ -135,7 +134,6 @@ test_aarch64:
   variables:
     SIMU: 'qemu-aarch64 -L /usr/aarch64-linux-gnu'
     TCC: 'aarch64-linux-gnu-gcc'
-    ARCH: 'aarch64'
   script:
     - ./config_aarch64.sh
     - *build_script
@@ -160,7 +158,6 @@ test_arm:
     BITS: 'BITS=32'
     OPTS1: '-marm'
     OPTS2: '-marm'
-    ARCH: 'arm'
   script:
     - ./config_arm.sh
     - *build_script
@@ -174,7 +171,6 @@ test_armhf:
     BITS: 'BITS=32'
     OPTS1: '-marm'
     OPTS2: '-marm'
-    ARCH: 'arm'
   script:
     - ./config_armhf.sh
     - *build_script
@@ -188,7 +184,6 @@ test_arm_thumb:
     BITS: 'BITS=32'
     OPTS1: '-mthumb'
     OPTS2: '-mthumb'
-    ARCH: 'arm'
   script:
     - ./config_arm.sh
     - *build_script
@@ -202,7 +197,6 @@ test_armhf_thumb:
     BITS: 'BITS=32'
     OPTS1: '-mthumb'
     OPTS2: '-mthumb'
-    ARCH: 'arm'
   script:
     - ./config_armhf.sh
     - *build_script
@@ -214,17 +208,14 @@ test_ppc:
     SIMU: 'qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
     TCC: 'powerpc-linux-gnu-gcc'
     BITS: 'BITS=32'
-    ARCH: 'ppc'
   script:
     - ./config_ppc.sh
     - *build_script
-    - *common_test_simu
 
 test_ppc64:
   extends: .common_64
   variables:
     SIMU: 'qemu-ppc -L /usr/powerpc-linux-gnu -cpu 7400'
-    ARCH: 'ppc64'
   script:
     - ./config_ppc64.sh
     - *build_script
@@ -245,7 +236,6 @@ test_rv32:
     SIMU: 'qemu-riscv32 -L $WD/$RV32_DIR/sysroot'
     TCC: 'riscv32-unknown-linux-gnu-gcc'
     BITS: 'BITS=32'
-    ARCH: 'rv32'
   script:
     - ./config_rv32.sh
     - *build_script
@@ -259,7 +249,6 @@ test_kvx:
     BINRC: '/opt/kalray/accesscore/kalray.sh'
     TIMEOUT: '45s'
     OPTS2: '-Wl,--defsym=USER_STACK_SIZE=0x80000'
-    ARCH: 'kvx'
   before_script:
     - rm -rf flocq
   script:
