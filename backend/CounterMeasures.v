@@ -1065,7 +1065,7 @@ Section add_seq.
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s2); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + eapply IHs2, spec_cseq_implies in MON1; eauto; add_seq_correct.
         * intros * FIND * SUCC IN.
@@ -1073,13 +1073,13 @@ Section add_seq.
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s1); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + edestruct (cseq_pc_in abort s1).
-        edestruct PNODE with (pc:=cseq_pc s1); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s1)); eauto with rtlcm; subst.
         add_seq_correct.
       + edestruct (cseq_pc_in abort s2).
-        edestruct PNODE with (pc:=cseq_pc s2); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s2)); eauto with rtlcm; subst.
         add_seq_correct.
     - (* Sejumptable *) add_seq_correct.
     - (* Secatch *) add_seq_correct.
@@ -1093,10 +1093,10 @@ Section add_seq.
         * intros ? * FIND * SUCC IN. add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm.
              add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + edestruct (cseq_pc_in abort s).
-        edestruct PNODE with (pc:=cseq_pc s); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s)); eauto with rtlcm; subst.
         add_seq_correct.
     - (* Ssmerge2 *)
       add_seq_correct.
@@ -1118,7 +1118,7 @@ Section add_seq.
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s2); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + eapply IHs2, spec_cseq_code in MON1; eauto; add_seq_correct.
         * intros * ??. erewrite <- add_seq_preserves; eauto.
@@ -1130,7 +1130,7 @@ Section add_seq.
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s1); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + edestruct (cseq_pc_in abort s1) as (?&IN1).
         edestruct (cseq_pc_in abort s2) as (?&IN2).
@@ -1147,16 +1147,16 @@ Section add_seq.
              ++ edestruct (cseq_pc_in abort s1); add_seq_correct.
              ++ edestruct (cseq_pc_in abort s2); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + edestruct (cseq_pc_in abort s1).
-        edestruct PNODE with (pc:=cseq_pc s1); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s1)); eauto with rtlcm; subst.
         add_seq_correct.
       + edestruct (cseq_pc_in abort s2).
-        edestruct PNODE with (pc:=cseq_pc s2); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s2)); eauto with rtlcm; subst.
         add_seq_correct.
       + edestruct (cseq_pc_in abort s3).
-        edestruct PNODE with (pc:=cseq_pc s3); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s3)); eauto with rtlcm; subst.
         add_seq_correct.
     - (* Ssmerge1 *)
       add_seq_correct.
@@ -1178,7 +1178,7 @@ Section add_seq.
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s2); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + eapply IHs2, spec_cseq_code in MON1; eauto; add_seq_correct.
         * intros * FIND * SUCC IN.
@@ -1186,13 +1186,13 @@ Section add_seq.
           -- destruct SUCC as [|[|[]]]; subst; auto.
              edestruct (cseq_pc_in abort s1); add_seq_correct.
           -- eapply NSUCC in SUCC; subst; eauto with rtlcm; add_seq_correct.
-        * intros * INCS. edestruct PNODE with (pc:=pc0); eauto with rtlcm; subst.
+        * intros * INCS. edestruct (PNODE pc0); eauto with rtlcm; subst.
           add_seq_correct.
       + edestruct (cseq_pc_in abort s1).
-        edestruct PNODE with (pc:=cseq_pc s1); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s1)); eauto with rtlcm; subst.
         add_seq_correct.
       + edestruct (cseq_pc_in abort s2).
-        edestruct PNODE with (pc:=cseq_pc s2); eauto with rtlcm; subst.
+        edestruct (PNODE (cseq_pc s2)); eauto with rtlcm; subst.
         add_seq_correct.
   Qed.
 

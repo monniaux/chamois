@@ -162,23 +162,15 @@ Ltac do_step :=
   simpl;
   match goal with
   (* step *)
-  | |- step _ (RTL.State _ _ _ (if ?b then _ else _) _ _) _ _ =>
-      try (instantiate (1:=if b then _ else _)); destruct b
-  | |- step _ (if ?b then _ else _) _ _ =>
-      try (instantiate (1:=if b then _ else _)); destruct b
   | H: _ ! ?pc = Some (Inop _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
-      eapply RTL.exec_Inop; eauto; simpl; eauto
+      eapply RTL.exec_Inop; [eauto]; simpl; eauto
   | H: _ ! ?pc = Some (Iop _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
-      eapply RTL.exec_Iop; eauto; simpl; eauto
+      eapply RTL.exec_Iop; [now eauto|]; simpl; eauto
   | H: _ ! ?pc = Some (Ibuiltin _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
       eapply RTL.exec_Ibuiltin; eauto; [|constructor]
   | H: _ ! ?pc = Some (Icond _ _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
       eapply RTL.exec_Icond; eauto; try imply_condition; simpl
   (* fstep *)
-  | |- fstep _ (Valid (State _ _ _ (if ?b then _ else _) _ _)) _ _ =>
-      try (instantiate (1:=if b then _ else _)); destruct b eqn:Hb
-  | |- fstep _ (if ?b then _ else _) _ _ =>
-      try (instantiate (1:=if b then _ else _)); destruct b eqn:Hb
   | |- fstep _ _ _ (Valid _) =>
       instantiate (1:=RTL.State _ _ _ _ _ _); simpl
   | H: _ ! ?pc = Some (Inop _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
@@ -277,19 +269,18 @@ Proof.
     destruct (peq x7 x8); subst; [right|left].
     + (* same dest *)
       do 3 esplit; [|split].
-      * star_step 6; repeat do_step; simpl; eauto using eval_builtin_args_BA.
+      * destruct b; star_step 6; repeat do_step; simpl; eauto using eval_builtin_args_BA.
+        1,3:repeat simplify_ctx; eauto; simpl; eauto.
+        all:try congruence; repeat do_step.
+      * constructor.
+      * destruct b; star_step 7. 1-6,8-14:repeat do_step; simpl; eauto using eval_builtin_args_BA.
         1,2:repeat simplify_ctx; eauto.
         all:repeat do_step.
-      * constructor.
-      * star_step 7. 1-6:repeat do_step; simpl; eauto using eval_builtin_args_BA.
-        1,2:repeat simplify_ctx; eauto.
-        repeat do_step.
     + (* different dest *)
       eapply compute_sigs_robust in n; eauto.
-      star_step 7; repeat do_step; simpl; eauto using eval_builtin_args_BA.
-      1,2:repeat simplify_ctx; eauto.
+      destruct b; star_step 7; repeat do_step; simpl; eauto using eval_builtin_args_BA.
+      1,4:repeat simplify_ctx; eauto.
       all:repeat do_step.
-      Unshelve. auto using Caught.
   - (* the condition was inverted *)
     assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
     { do 4 step_back; repeat simplify_ctx; inv_gsr. }
@@ -303,19 +294,18 @@ Proof.
     destruct (peq x7 x8); subst; [right|left].
     + (* same dest *)
       do 3 esplit; [|split].
-      * star_step 3; repeat do_step; simpl.
+      * destruct b; star_step 3; repeat do_step; simpl.
+        1,3:repeat simplify_ctx; eauto; simpl; eauto.
+        all:try congruence; repeat do_step.
+      * constructor.
+      * destruct b; star_step 4. 1-3,5-7:repeat do_step; simpl.
         1,2:repeat simplify_ctx; eauto.
         all:repeat do_step.
-      * constructor.
-      * star_step 4. 1-3:repeat do_step; simpl.
-        1,2:repeat simplify_ctx; eauto.
-        repeat do_step.
     + (* different dest *)
       eapply compute_sigs_robust in n; eauto.
-      star_step 4; repeat do_step; simpl.
-      1,2:repeat simplify_ctx; reflexivity.
+      destruct b; star_step 4; repeat do_step; simpl.
+      1,4:repeat simplify_ctx; reflexivity.
       all:repeat do_step.
-      Unshelve. auto using Caught with bool.
   - (* the check in the first branch was inverted *)
     assert (b = false); subst.
     { do 6 step_back; inv_gsr.
