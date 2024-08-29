@@ -104,10 +104,11 @@ Definition allocatable_registers (_: unit) :=
 
 Definition loc_result (s: signature) : rpair mreg :=
   match s.(sig_res) with
-   | Tvoid => One R0
-   | Tint8signed => One R0
-   | Tint8unsigned => One R0
-   | Tint16signed => One R0
+   | Tbool
+   | Tvoid 
+   | Tint8signed
+   | Tint8unsigned 
+   | Tint16signed
    | Tint16unsigned => One R0
    | Tint | Tany32 => One R0
    | Tfloat | Tsingle | Tany64 => One R0
@@ -157,7 +158,7 @@ Qed.
 Lemma loc_result_exten:
   forall s1 s2, s1.(sig_res) = s2.(sig_res) -> loc_result s1 = loc_result s2.
 Proof.
-  intros. unfold loc_result. rewrite H; auto.  
+  intros. unfold loc_result. rewrite H. reflexivity.  
 Qed.
 
 (** ** Location of function arguments *)
