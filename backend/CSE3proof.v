@@ -240,7 +240,7 @@ Qed.
 
 Inductive match_stackframes: list stackframe -> list stackframe -> signature -> Prop :=
   | match_stackframes_nil: forall sg,
-      sg.(sig_res) = Tint ->
+      sg.(sig_res) = Xint ->
       match_stackframes nil nil sg
   | match_stackframes_cons:
       forall res f sp pc rs s tf ts sg tenv

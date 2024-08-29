@@ -20,6 +20,8 @@ Require Import String Coqlib.
 Require Import AST Integers Floats Values.
 Require Import Builtins0.
 
+Local Open Scope asttyp_scope.
+
 Inductive platform_builtin : Type :=
 | BI_bits_of_float
 | BI_bits_of_double
@@ -37,16 +39,16 @@ Definition platform_builtin_table : list (string * platform_builtin) :=
 
 Definition platform_builtin_sig (b: platform_builtin) : signature :=
   match b with
-  | BI_bits_of_float => Tsingle ::: nil ---> Tint
-  | BI_bits_of_double => Tfloat :::: nil ---> Tlong
-  | BI_float_of_bits => Tint :::: nil -> Tsingle
-  | BI_double_of_bits => Tlong ::: nil ---> Tfloat
+  | BI_bits_of_float => [Xsingle ---> Xint]
+  | BI_bits_of_double => [Xfloat ---> Xlong]
+  | BI_float_of_bits => [Xint ---> Xsingle]
+  | BI_double_of_bits => [Xlong ---> Xfloat]
   end.
 
 Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (platform_builtin_sig b)) :=
   match b with
-  | BI_bits_of_float => mkbuiltin_n1t Tsingle Tint Float32.to_bits
-  | BI_bits_of_double => mkbuiltin_n1t Tfloat Tlong Float.to_bits
-  | BI_float_of_bits => mkbuiltin_n1t Tint Tsingle Float32.of_bits
-  | BI_double_of_bits => mkbuiltin_n1t Tlong Tfloat Float.of_bits
+  | BI_bits_of_float => mkbuiltin_n1t Tsingle Xint Float32.to_bits
+  | BI_bits_of_double => mkbuiltin_n1t Tfloat Xlong Float.to_bits
+  | BI_float_of_bits => mkbuiltin_n1t Tint Xsingle Float32.of_bits
+  | BI_double_of_bits => mkbuiltin_n1t Tlong Xfloat Float.of_bits
   end.

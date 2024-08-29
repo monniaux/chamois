@@ -103,17 +103,10 @@ Definition allocatable_registers (_: unit) :=
 
 
 Definition loc_result (s: signature) : rpair mreg :=
-  match s.(sig_res) with
-   | Tbool
-   | Tvoid 
-   | Tint8signed
-   | Tint8unsigned 
-   | Tint16signed
-   | Tint16unsigned => One R0
-   | Tint | Tany32 => One R0
-   | Tfloat | Tsingle | Tany64 => One R0
-   | Tlong => if Archi.ptr64 then One R0 else One R0
-   end.
+  match proj_sig_res s with
+  | Tint | Tlong | Tany32 | Tany64 => One R0
+  | Tfloat | Tsingle => One R0
+  end.
 
 (** The result registers have types compatible with that given in the signature. *)
 
@@ -121,8 +114,8 @@ Lemma loc_result_type:
   forall sig,
   subtype (proj_sig_res sig) (typ_rpair mreg_type (loc_result sig)) = true.
 Proof.
-  intros. unfold proj_sig_res, loc_result, mreg_type.
-  destruct (sig_res sig); try destruct Archi.ptr64; cbn; trivial; destruct t; trivial.
+  intros. unfold loc_result.
+  destruct (proj_sig_res sig); trivial.
 Qed.
 
 (** The result locations are caller-save registers *)
@@ -131,8 +124,7 @@ Lemma loc_result_caller_save:
   forall (s: signature),
   forall_rpair (fun r => is_callee_save r = false) (loc_result s).
 Proof.
-  intros. unfold loc_result, is_callee_save;
-            destruct (sig_res s); cbn; auto; try destruct Archi.ptr64; cbn; auto; try destruct t; cbn; auto.
+  intros. unfold loc_result. destruct (proj_sig_res s); cbn; trivial.
 Qed.
 
 (** If the result is in a pair of registers, those registers are distinct and have type [Tint] at least. *)
@@ -148,9 +140,7 @@ Lemma loc_result_pair:
   end.
 Proof.
   intros.
-  unfold loc_result; destruct (sig_res sg); auto;
-    unfold mreg_type; try destruct Archi.ptr64; auto;
-      destruct t; auto.
+  unfold loc_result; destruct (proj_sig_res sg); cbn; trivial.
 Qed.
 
 (** The location of the result depends only on the result part of the signature *)
@@ -158,7 +148,7 @@ Qed.
 Lemma loc_result_exten:
   forall s1 s2, s1.(sig_res) = s2.(sig_res) -> loc_result s1 = loc_result s2.
 Proof.
-  intros. unfold loc_result. rewrite H. reflexivity.  
+  intros. unfold loc_result, proj_sig_res. rewrite H. reflexivity.  
 Qed.
 
 (** ** Location of function arguments *)
@@ -234,10 +224,10 @@ Definition hybrid_arg (regs: list mreg) (rn: Z) (ofs: Z) (ty: typ)
   end.
 
 Fixpoint loc_arguments_rec (va: bool)
-    (tyl: list rettype) (r ofs: Z) {struct tyl} : list (rpair loc) :=
+    (tyl: list xtype) (r ofs: Z) {struct tyl} : list (rpair loc) :=
   match tyl with
   | nil => nil
-  | ty :: tys => one_arg param_regs r ofs (proj_rettype ty) (loc_arguments_rec va tys)
+  | ty :: tys => one_arg param_regs r ofs (proj_xtype ty) (loc_arguments_rec va tys)
 (*
   | (Tint | Tany32) as ty :: tys =>
       one_arg int_param_regs r ofs ty (loc_arguments_rec va tys)
@@ -362,20 +352,7 @@ Proof.
   unfold OK. eauto.
   induction tyl as [ | ty1 tyl]; intros until ofs; intros OO; cbn.
   - red; cbn; tauto.
-  - destruct ty1.  
-+ (* int *) apply A; auto.
-+ (* float *) 
-  apply A; auto.
-+ (* long *)
-  apply A; auto.
-+ (* single *)
-  apply A; auto.
-+ (* any32 *)
-  apply A; auto.
-+ (* any64 *)
-  apply A; auto.
-+ (* Tvoid *)
-  apply A; auto.
+  - destruct ty1; auto.
 Qed.
 
 Lemma loc_arguments_acceptable:
@@ -442,6 +419,6 @@ Qed.
 
 (** No normalization needed. *)
 
-Definition return_value_needs_normalization (t: rettype): bool := false.
-Definition parameter_needs_normalization (t: rettype): bool := false.
+Definition return_value_needs_normalization (t: xtype): bool := false.
+Definition parameter_needs_normalization (t: xtype): bool := false.
 

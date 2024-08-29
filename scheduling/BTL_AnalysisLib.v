@@ -127,6 +127,7 @@ Module BTL_IRspec <: IRspec.
   Definition node := RTL.node.
   Definition fn_stacksize := BTL.fn_stacksize.
   Definition fn_params := BTL.fn_params.
+  Definition fn_sig := BTL.fn_sig.
   Definition funsig := BTL.funsig.
 End BTL_IRspec.
 

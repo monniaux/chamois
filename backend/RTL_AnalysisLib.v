@@ -22,6 +22,7 @@ Module RTL_IRspec <: IRspec.
   Definition node := RTL.node.
   Definition fn_stacksize := RTL.fn_stacksize.
   Definition fn_params := RTL.fn_params.
+  Definition fn_sig := RTL.fn_sig.
   Definition funsig := RTL.funsig.
 End RTL_IRspec.
 
