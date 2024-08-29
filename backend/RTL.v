@@ -608,7 +608,7 @@ Definition successors_map (f: function) : PTree.t (list node) :=
 
 (** The registers used by an instruction *)
 
-Fixpoint params_of_assert_arg (a: assert_arg) : list reg :=
+Definition params_of_assert_arg (a: assert_arg) : list reg :=
   match a with
   | AA_reg x => x :: nil
   | AA_load _ _ args => args
