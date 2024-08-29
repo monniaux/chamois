@@ -175,6 +175,7 @@ Defined.
 Definition has_rettype (v: val) (r: rettype) : Prop :=
   match r, v with
   | Tret t, _ => has_type v t
+  | Tbool, Vint n => n = Int.zero \/ n = Int.one
   | Tint8signed, Vint n => n = Int.sign_ext 8 n
   | Tint8unsigned, Vint n => n = Int.zero_ext 8 n
   | Tint16signed, Vint n => n = Int.sign_ext 16 n
@@ -1186,12 +1187,18 @@ Definition load_result (chunk: memory_chunk) (v: val) :=
   | _, _ => Vundef
   end.
 
+Lemma norm_bool_cases:
+  forall v, norm_bool v = Vundef \/ norm_bool v = Vfalse \/ norm_bool v = Vtrue.
+Proof.
+  intros. unfold norm_bool, is_bool.
+  destruct (eq v Vtrue); auto. destruct (eq v Vfalse); auto.
+Qed.
+
 Lemma load_result_rettype:
   forall chunk v, has_rettype (load_result chunk v) (rettype_of_chunk chunk).
 Proof.
   intros. unfold has_rettype; destruct chunk; destruct v; simpl; auto.
-- unfold norm_bool. destruct is_bool; auto. 
-  rewrite Int.zero_ext_idem by lia; auto.
+- destruct (norm_bool_cases (Vint (Int.zero_ext 8 i))) as [A | [A | A]]; rewrite A; simpl; auto.
 - rewrite Int.sign_ext_idem by lia; auto.
 - rewrite Int.zero_ext_idem by lia; auto.
 - rewrite Int.sign_ext_idem by lia; auto.
