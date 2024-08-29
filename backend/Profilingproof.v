@@ -660,7 +660,8 @@ Proof.
     + constructor; auto.
   - econstructor; split.
     + apply plus_one. apply exec_function_internal.
-      rewrite stacksize_preserved. eassumption.
+      * assumption.
+      * rewrite stacksize_preserved. eassumption.
     + constructor; auto.
   - econstructor; split.
     + apply plus_one. apply exec_function_external.

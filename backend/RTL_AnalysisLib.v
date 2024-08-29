@@ -308,7 +308,7 @@ Proof.
     ecase function_init as (? & gh' & ? & ? & ?); eauto.
     ecase analyze_entrypoint as (aa' & ? & ?); eauto.
     exists gh'; econstructor; eauto.
-    apply Mem.alloc_result in H; subst stk.
+    apply Mem.alloc_result in H0; subst stk.
     eapply sound_stack_succ; eauto.
   - (* exec_function_external *)
     ecase sound_external_call as (gh' & VRS & SUCC); eauto.

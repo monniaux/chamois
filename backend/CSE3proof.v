@@ -1206,7 +1206,8 @@ Proof.
     destruct (transf_function_is_typable f tf EQ) as [tenv TENV].
     econstructor; split.
     + apply exec_function_internal.
-      rewrite stacksize_preserved with (f:=f); eauto.
+      * erewrite sig_preserved2 by eassumption. assumption.
+      * rewrite stacksize_preserved with (f:=f); eauto.
     + rewrite params_preserved with (tf:=tf) (f:=f) by assumption.
       rewrite entrypoint_preserved with (tf:=tf) (f:=f) by assumption.
       econstructor; eauto.

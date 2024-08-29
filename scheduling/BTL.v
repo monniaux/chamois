@@ -711,6 +711,7 @@ Inductive step: state -> trace -> state -> Prop :=
       (STEP: iblock_step stack f sp rs m bc ib.(entry) t s)
       :step (State stack f sp pc rs m bc) t s
   | exec_function_internal stack f args m bc m' bc' stk
+      (ARGS: Val.has_argtype_list args f.(fn_sig).(sig_args))
       (ALLOC: Mem.alloc m 0 f.(fn_stacksize) = (m', stk))
       :step (Callstate stack (Internal f) args m bc)
          E0 (State stack
@@ -1063,7 +1064,7 @@ Module Undef_to_Lax.
       eapply exec_iblock; eauto.
       exists rs1', m1', fin; tauto.
     - eapply Mem.alloc_extends in ALLOC as (m1' & ? & ?); try apply Z.le_refl; eauto.
-      eexists _; split; econstructor; eauto using init_regs_lessdef.
+      eexists _; split; econstructor; eauto using init_regs_lessdef, Val.has_argtype_list_lessdef.
     - eapply external_call_mem_extends in EXTCALL as (vres' & m1' & ? & ? & ? & _); eauto.
       eexists _; split; econstructor; eauto.
     - inv STACK; inv H1.

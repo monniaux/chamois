@@ -571,6 +571,12 @@ Proof.
   destruct f; reflexivity.
 Qed.
 
+Lemma sig_function_preserved:
+  forall f, fn_sig (transf_function f) = fn_sig f.
+Proof.
+  intros. reflexivity.
+Qed.
+
 Lemma find_function_translated:
   forall ros rs fd,
   find_function ge ros rs = Some fd ->
@@ -1601,7 +1607,7 @@ Proof.
         
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
-    rename H into ALLOC.
+    rename H0 into ALLOC.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
@@ -1632,7 +1638,9 @@ Proof.
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
       eexists. split.
       * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
-        { constructor. eassumption. }
+        { constructor. 2: eassumption.
+          rewrite sig_function_preserved.
+          eapply Val.has_argtype_list_lessdef; eassumption. }
         eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
         { eapply exec_Iop.
           exact OP0.
@@ -1694,7 +1702,9 @@ Proof.
            exact EXTENDS'.
            exact STORE'.
     + eexists. split.
-      * apply plus_one. apply exec_function_internal. eassumption.
+      * apply plus_one. apply exec_function_internal. 2: eassumption.
+        rewrite sig_function_preserved.
+        eapply Val.has_argtype_list_lessdef; eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
         { unfold transf_function. rewrite NEEDED. reflexivity. }
         rewrite ENTRYPOINT.

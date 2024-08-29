@@ -508,7 +508,9 @@ Proof.
     + econstructor; eauto.
 (* exec_function_internal *)
   - inversion TRANSF as [dupmap f0 f0' MATCHF|]; subst. eexists. split.
-    + eapply exec_function_internal. erewrite <- preserv_fnstacksize; eauto.
+    + eapply exec_function_internal.
+      * erewrite <- preserv_fnsig; eauto. 
+      * erewrite <- preserv_fnstacksize; eauto.
     + erewrite preserv_fnparams; eauto.
       econstructor; eauto. apply dupmap_entrypoint. assumption.
 (* exec_function_external *)

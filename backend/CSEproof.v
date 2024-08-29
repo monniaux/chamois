@@ -1620,7 +1620,9 @@ Proof.
   exploit Mem.alloc_extends; eauto. apply Z.le_refl. apply Z.le_refl.
   intros (m'' & A & B).
   econstructor; split.
-  { eapply exec_function_internal; simpl; eauto. }
+  { eapply exec_function_internal.
+    * eapply Val.has_argtype_list_lessdef. 2: eassumption. assumption.
+    * simpl; eauto. }
   clear A; simpl.
   inv SOUND.
   exploit (allocate_stack ge); eauto.
