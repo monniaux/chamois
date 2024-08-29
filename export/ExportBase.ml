@@ -188,7 +188,7 @@ let callconv p cc =
 
 let signatur p sg =
   fprintf p "@[<hov 2>(mksignature@ %a@ %a@ %a)@]"
-     (print_list asttype) sg.sig_args
+     (print_list asttype) (List.map rettype) sg.sig_args
      astrettype sg.sig_res
      callconv sg.sig_cc
 

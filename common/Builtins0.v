@@ -18,6 +18,7 @@
 
 Require Import String Coqlib.
 Require Import AST Integers Floats Values Memdata.
+Local Open Scope asttyp_scope.
 
 (** This module provides definitions and mechanisms to associate semantics
   with names of built-in functions.
@@ -448,44 +449,43 @@ Definition standard_builtin_table : list (string * standard_builtin) :=
 
 Definition standard_builtin_sig (b: standard_builtin) : signature :=
   match b with
-  | BI_copy t =>
-      mksignature (t :: Tint :: nil) t cc_default
+  | BI_copy t => t ::: nil ---> t
   | BI_select t =>
-      mksignature (Tint :: t :: t :: nil) t cc_default
+      Tint ::: t ::: t ::: nil ---> t
   | BI_fabs | BI_fsqrt =>
-      mksignature (Tfloat :: nil) Tfloat cc_default
+      Tfloat ::: nil ---> Tfloat
   | BI_fabsf | BI_fsqrtf =>
-      mksignature (Tsingle :: nil) Tsingle cc_default
+      Tsingle ::: nil ---> Tsingle
   | BI_negl =>
-      mksignature (Tlong :: nil) Tlong cc_default
+      Tlong ::: nil ---> Tlong
   | BI_addl | BI_subl | BI_i64_umulh| BI_i64_smulh 
   | BI_i64_sdiv | BI_i64_udiv | BI_i64_smod | BI_i64_umod
   | BI_i64_sdiv_exact | BI_i64_udiv_exact =>
-      mksignature (Tlong :: Tlong :: nil) Tlong cc_default
+     Tlong ::: Tlong ::: nil ---> Tlong
   | BI_i32_sdiv_exact | BI_i32_udiv_exact =>
-      mksignature (Tint :: Tint :: nil) Tint cc_default
+     Tint ::: Tint ::: nil ---> Tint
   | BI_mull =>
-      mksignature (Tint :: Tint :: nil) Tlong cc_default
+      Tint ::: Tint ::: nil ---> Tlong
   | BI_i32_bswap =>
-      mksignature (Tint :: nil) Tint cc_default
+      Tint ::: nil ---> Tint
   | BI_i64_bswap =>
-      mksignature (Tlong :: nil) Tlong cc_default
+      Tlong ::: nil ---> Tlong
   | BI_i16_bswap =>
-      mksignature (Tint :: nil) Tint cc_default
+      Tint ::: nil ---> Tint
   | BI_unreachable =>
       mksignature nil Tvoid cc_default
   | BI_i64_shl  | BI_i64_shr | BI_i64_sar =>
-      mksignature (Tlong :: Tint :: nil) Tlong cc_default
+      Tlong ::: Tint ::: nil ---> Tlong
   | BI_i64_dtos | BI_i64_dtou =>
-      mksignature (Tfloat :: nil) Tlong cc_default
+      Tfloat ::: nil ---> Tlong
   | BI_i64_stod | BI_i64_utod =>
-      mksignature (Tlong :: nil) Tfloat cc_default
+      Tlong ::: nil ---> Tfloat
   | BI_i64_stof | BI_i64_utof =>
-      mksignature (Tlong :: nil) Tsingle cc_default
-  | BI_isnanf | BI_isinff | BI_isfinitef =>
-     mksignature (Tsingle :: nil) Tint cc_default
+      Tlong ::: nil ---> Tsingle
   | BI_isnan | BI_isinf | BI_isfinite =>
-    mksignature (Tfloat :: nil) Tint cc_default
+      Tfloat ::: nil ---> Tbool
+  | BI_isnanf | BI_isinff | BI_isfinitef =>
+      Tsingle ::: nil ---> Tbool
   end.
 
 Program Definition standard_builtin_sem (b: standard_builtin) : builtin_sem (sig_res (standard_builtin_sig b)) :=
@@ -536,17 +536,17 @@ Program Definition standard_builtin_sem (b: standard_builtin) : builtin_sem (sig
   | BI_i32_sdiv_exact => mkbuiltin_v2p Tint Val.divs_exact _ _
   | BI_i32_udiv_exact => mkbuiltin_v2p Tint Val.divu_exact _ _
   | BI_isnanf =>
-      mkbuiltin_n1t Tsingle Tint (fun f => if Binary.is_nan _ _ f then Int.one else Int.zero)
+      mkbuiltin_n1t Tsingle Tbool (fun f => if Binary.is_nan _ _ f then Int.one else Int.zero)
   | BI_isnan =>
-      mkbuiltin_n1t Tfloat Tint (fun f => if Binary.is_nan _ _ f then Int.one else Int.zero)
+      mkbuiltin_n1t Tfloat Tbool (fun f => if Binary.is_nan _ _ f then Int.one else Int.zero)
   | BI_isinff =>
-      mkbuiltin_n1t Tsingle Tint (fun f => if negb (Binary.is_finite _ _ f || Binary.is_nan _ _ f) then Int.one else Int.zero)
+      mkbuiltin_n1t Tsingle Tbool (fun f => if negb (Binary.is_finite _ _ f || Binary.is_nan _ _ f) then Int.one else Int.zero)
   | BI_isinf =>
-      mkbuiltin_n1t Tfloat Tint (fun f => if negb (Binary.is_finite _ _ f || Binary.is_nan _ _ f) then Int.one else Int.zero)
+      mkbuiltin_n1t Tfloat Tbool (fun f => if negb (Binary.is_finite _ _ f || Binary.is_nan _ _ f) then Int.one else Int.zero)
   | BI_isfinitef =>
-      mkbuiltin_n1t Tsingle Tint (fun f => if Binary.is_finite _ _ f then Int.one else Int.zero)
+      mkbuiltin_n1t Tsingle Tbool (fun f => if Binary.is_finite _ _ f then Int.one else Int.zero)
   | BI_isfinite =>
-      mkbuiltin_n1t Tfloat Tint (fun f => if Binary.is_finite _ _ f then Int.one else Int.zero)
+      mkbuiltin_n1t Tfloat Tbool (fun f => if Binary.is_finite _ _ f then Int.one else Int.zero)
   end.
 Next Obligation.
   apply Val.normalize_type.

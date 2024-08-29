@@ -33,8 +33,8 @@ Definition platform_builtin_table : list (string * platform_builtin) :=
 
 Definition platform_builtin_sig (b: platform_builtin) : signature :=
   match b with
-  | BI_bits_of_float => mksignature (Tsingle :: nil) Tint cc_default
-  | BI_float_of_bits => mksignature (Tint :: nil) Tsingle cc_default
+  | BI_bits_of_float => Tsingle ::: nil ---> Tint
+  | BI_float_of_bits => Tint ::: nil ---> Tsingle
   end.
 
 Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (platform_builtin_sig b)) :=

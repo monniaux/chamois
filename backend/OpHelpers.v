@@ -18,16 +18,16 @@ Require Import Op CminorSel.
   runtime library functions.  The following type class collects
   the names of these functions. *)
 
-Definition sig_l_l := mksignature (Tlong :: nil) Tlong cc_default.
-Definition sig_l_f := mksignature (Tlong :: nil) Tfloat cc_default.
-Definition sig_l_s := mksignature (Tlong :: nil) Tsingle cc_default.
-Definition sig_f_l := mksignature (Tfloat :: nil) Tlong cc_default.
-Definition sig_ll_l := mksignature (Tlong :: Tlong :: nil) Tlong cc_default.
-Definition sig_li_l := mksignature (Tlong :: Tint :: nil) Tlong cc_default.
-Definition sig_ii_l := mksignature (Tint :: Tint :: nil) Tlong cc_default.
-Definition sig_ii_i := mksignature (Tint :: Tint :: nil) Tint cc_default.
-Definition sig_ff_f := mksignature (Tfloat :: Tfloat :: nil) Tfloat cc_default.
-Definition sig_ss_s := mksignature (Tsingle :: Tsingle :: nil) Tsingle cc_default.
+Definition sig_l_l := (Tlong ::: nil ---> Tlong)%asttyp.
+Definition sig_l_f := (Tlong ::: nil ---> Tfloat)%asttyp.
+Definition sig_l_s := (Tlong ::: nil ---> Tsingle)%asttyp.
+Definition sig_f_l := (Tfloat ::: nil ---> Tlong)%asttyp.
+Definition sig_ll_l := (Tlong ::: Tlong ::: nil ---> Tlong)%asttyp.
+Definition sig_li_l := (Tlong ::: Tint ::: nil ---> Tlong)%asttyp.
+Definition sig_ii_l := (Tint ::: Tint ::: nil ---> Tlong)%asttyp.
+Definition sig_ii_i := (Tint ::: Tint ::: nil ---> Tint)%asttyp.
+Definition sig_ff_f := (Tfloat ::: Tfloat ::: nil ---> Tfloat)%asttyp.
+Definition sig_ss_s := (Tsingle ::: Tsingle ::: nil ---> Tsingle)%asttyp.
 
 Class helper_functions := mk_helper_functions {
   i64_dtos: ident;                      (**r float64 -> signed long *)

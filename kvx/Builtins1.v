@@ -62,38 +62,26 @@ Definition platform_builtin_table : list (string * platform_builtin) :=
   :: ("__builtin_absl", BI_absl)
   :: nil.
 
+Local Open Scope asttyp_scope.
+
+
 Definition platform_builtin_sig (b: platform_builtin) : signature :=
   match b with
-  | BI_fmin | BI_fmax =>
-      mksignature (Tfloat :: Tfloat :: nil) Tfloat cc_default
-  | BI_fminf | BI_fmaxf =>
-      mksignature (Tsingle :: Tsingle :: nil) Tsingle cc_default
-  | BI_fma =>
-      mksignature (Tfloat :: Tfloat :: Tfloat :: nil) Tfloat cc_default
-  | BI_fmaf =>
-      mksignature (Tsingle :: Tsingle :: Tsingle :: nil) Tsingle cc_default
-  | BI_lround_ne | BI_luround_ne =>
-      mksignature (Tfloat :: nil) Tlong cc_default
-  | BI_fp_udiv32 =>
-      mksignature (Tint :: Tint :: nil) Tint cc_default
-  | BI_fp_udiv64 =>
-      mksignature (Tlong :: Tlong :: nil) Tlong cc_default
-  | BI_fp_umod32 =>
-      mksignature (Tint :: Tint :: nil) Tint cc_default
-  | BI_fp_umod64 =>
-      mksignature (Tlong :: Tlong :: nil) Tlong cc_default
-  | BI_fp_sdiv32 =>
-      mksignature (Tint :: Tint :: nil) Tint cc_default
-  | BI_fp_sdiv64 =>
-      mksignature (Tlong :: Tlong :: nil) Tlong cc_default
-  | BI_fp_smod32 =>
-      mksignature (Tint :: Tint :: nil) Tint cc_default
-  | BI_fp_smod64 =>
-      mksignature (Tlong :: Tlong :: nil) Tlong cc_default
-  | BI_abs =>
-      mksignature (Tint :: nil) Tint cc_default
-  | BI_absl =>
-      mksignature (Tlong :: nil) Tlong cc_default
+  | BI_fmin | BI_fmax => Tfloat ::: Tfloat ::: nil ---> Tfloat
+  | BI_fminf | BI_fmaxf => Tsingle ::: Tsingle ::: nil ---> Tsingle
+  | BI_fma => Tfloat ::: Tfloat ::: Tfloat ::: nil ---> Tfloat
+  | BI_fmaf => Tsingle ::: Tsingle ::: Tsingle ::: nil ---> Tsingle
+  | BI_lround_ne | BI_luround_ne => Tfloat ::: nil ---> Tlong
+  | BI_fp_udiv32 => Tint ::: Tint ::: nil ---> Tint
+  | BI_fp_udiv64 => Tlong ::: Tlong ::: nil ---> Tlong
+  | BI_fp_umod32 => Tint ::: Tint ::: nil ---> Tint
+  | BI_fp_umod64 => Tlong ::: Tlong ::: nil ---> Tlong
+  | BI_fp_sdiv32 => Tint ::: Tint ::: nil ---> Tint
+  | BI_fp_sdiv64 => Tlong ::: Tlong ::: nil ---> Tlong
+  | BI_fp_smod32 => Tint ::: Tint ::: nil ---> Tint
+  | BI_fp_smod64 => Tlong ::: Tlong ::: nil ---> Tlong
+  | BI_abs => Tint ::: nil ---> Tint
+  | BI_absl => Tlong ::: nil ---> Tlong
   end.
 
 Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (platform_builtin_sig b)) :=

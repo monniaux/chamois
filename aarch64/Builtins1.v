@@ -37,10 +37,10 @@ Definition platform_builtin_table : list (string * platform_builtin) :=
 
 Definition platform_builtin_sig (b: platform_builtin) : signature :=
   match b with
-  | BI_bits_of_float => mksignature (Tsingle :: nil) Tint cc_default
-  | BI_bits_of_double => mksignature (Tfloat :: nil) Tlong cc_default
-  | BI_float_of_bits => mksignature (Tint :: nil) Tsingle cc_default
-  | BI_double_of_bits => mksignature (Tlong :: nil) Tfloat cc_default
+  | BI_bits_of_float => Tsingle ::: nil ---> Tint
+  | BI_bits_of_double => Tfloat :::: nil ---> Tlong
+  | BI_float_of_bits => Tint :::: nil -> Tsingle
+  | BI_double_of_bits => Tlong ::: nil ---> Tfloat
   end.
 
 Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (platform_builtin_sig b)) :=

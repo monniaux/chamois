@@ -298,9 +298,11 @@ let expand_builtin_vstore chunk args =
 
 let rec args_size sz = function
   | [] -> sz
-  | (Tint | Tsingle | Tany32) :: l ->
+  | (Tret (Tint | Tsingle | Tany32) | Tbool | Tvoid |
+       Tint8signed | Tint8unsigned |
+       Tint16signed | Tint16unsigned) :: l ->
       args_size (sz + 1) l
-  | (Tlong | Tfloat | Tany64) :: l ->
+  | Tret (Tlong | Tfloat | Tany64) :: l ->
       args_size (if Archi.ptr64 then sz + 1 else align sz 2 + 2) l
 
 let arguments_size sg =

@@ -234,10 +234,10 @@ Definition hybrid_arg (regs: list mreg) (rn: Z) (ofs: Z) (ty: typ)
   end.
 
 Fixpoint loc_arguments_rec (va: bool)
-    (tyl: list typ) (r ofs: Z) {struct tyl} : list (rpair loc) :=
+    (tyl: list rettype) (r ofs: Z) {struct tyl} : list (rpair loc) :=
   match tyl with
   | nil => nil
-  | ty :: tys => one_arg param_regs r ofs ty (loc_arguments_rec va tys)
+  | ty :: tys => one_arg param_regs r ofs (proj_rettype ty) (loc_arguments_rec va tys)
 (*
   | (Tint | Tany32) as ty :: tys =>
       one_arg int_param_regs r ofs ty (loc_arguments_rec va tys)
@@ -373,6 +373,8 @@ Proof.
 + (* any32 *)
   apply A; auto.
 + (* any64 *)
+  apply A; auto.
++ (* Tvoid *)
   apply A; auto.
 Qed.
 

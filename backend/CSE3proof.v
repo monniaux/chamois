@@ -272,7 +272,7 @@ Inductive match_states: state -> state -> Prop :=
       forall s f args m ts tf
         (STACKS: match_stackframes s ts (funsig tf))
         (FUN: param_transf_fundef params f = OK tf)
-        (WTARGS: Val.has_type_list args (sig_args (funsig tf))),
+        (WTARGS: Val.has_type_list args (proj_sig_args (funsig tf))),
       match_states (Callstate s f args m)
                    (Callstate ts tf args m)
   | match_states_return:
@@ -553,7 +553,6 @@ Proof.
            rewrite H0 in FIND_SOUND.
            rewrite FIND_SOUND; auto.
            unfold fmap_sem.
-           Set Printing All.
            change RB.t with (option RELATION.t).
            fold invs. fold invs in INV_PC.
            rewrite INV_PC.
