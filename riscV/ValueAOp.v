@@ -107,10 +107,10 @@ Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
 Definition select01_long (vb : aval) (vt : aval) (vf : aval) :=
   match vb with
   | I b =>
-    if Int.eq b Int.one then add_undef vt
-    else if Int.eq b Int.zero then add_undef vf
-         else add_undef (vlub vt vf)
-  | _ => add_undef (vlub vt vf)
+    if Int.eq b Int.one then vnormalize_type Tlong vt
+    else if Int.eq b Int.zero then vnormalize_type Tlong vf
+         else add_undef (vnormalize_type Tlong (vlub vt vf))
+  | _ => add_undef (vnormalize_type Tlong (vlub vt vf))
   end.
 
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
@@ -314,45 +314,22 @@ Lemma select01_long_sound:
 Proof.
   intros.
   inv MATCH_b; cbn; try apply add_undef_undef.
-  - destruct (Int.eq i Int.one). { apply add_undef_normalize; trivial. }
-    destruct (Int.eq i Int.zero). { apply add_undef_normalize; trivial. }
-    cbn. apply add_undef_undef.
-  - destruct (Int.eq i Int.one).
-    { apply add_undef_normalize.
-      apply vmatch_lub_l.
-      trivial. }
+  { destruct (Int.eq i Int.one).
+    { apply vnormalize_type_sound; trivial. }
     destruct (Int.eq i Int.zero).
-    { apply add_undef_normalize.
-      apply vmatch_lub_r.
-      trivial. }
-    cbn. apply add_undef_undef.
-  - destruct (Int.eq i Int.one).
-    { apply add_undef_normalize.
-      apply vmatch_lub_l.
-      trivial. }
-    destruct (Int.eq i Int.zero).
-    { apply add_undef_normalize.
-      apply vmatch_lub_r.
-      trivial. }
-    cbn. apply add_undef_undef.
-  - destruct (Int.eq i Int.one).
-    { apply add_undef_normalize.
-      apply vmatch_lub_l.
-      trivial. }
-    destruct (Int.eq i Int.zero).
-    { apply add_undef_normalize.
-      apply vmatch_lub_r.
-      trivial. }
-    cbn. apply add_undef_undef.
-  - destruct (Int.eq i Int.one).
-    { apply add_undef_normalize.
-      apply vmatch_lub_l.
-      trivial. }
-    destruct (Int.eq i Int.zero).
-    { apply add_undef_normalize.
-      apply vmatch_lub_r.
-      trivial. }
-    cbn. apply add_undef_undef.
+    { apply vnormalize_type_sound; trivial. }
+    apply add_undef_undef. }
+  all: destruct (Int.eq i Int.one);
+    [ apply add_undef_sound ;
+      apply vnormalize_type_sound ;
+      apply vmatch_lub_l ;
+      trivial |
+      destruct (Int.eq i Int.zero);
+      [ apply add_undef_sound ;
+        apply vnormalize_type_sound ;
+        apply vmatch_lub_r ;
+        trivial |
+        apply add_undef_undef] ].
 Qed.
 
 Hint Resolve bits_of_single_sound bits_of_float_sound single_of_bits_sound float_of_bits_sound select01_long_sound : va.

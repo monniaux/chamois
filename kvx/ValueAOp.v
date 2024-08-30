@@ -325,9 +325,9 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | (Oextfsl stop start), v0::nil => eval_static_extfsl stop start v0
   | (Oinsf stop start), v0::v1::nil => eval_static_insf stop start v0 v1
   | (Oinsfl stop start), v0::v1::nil => eval_static_insfl stop start v0 v1
-  | Osel c ty, v1::v2::vc::nil => select (eval_static_condition0 c vc) v1 v2
-  | Oselimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (I imm)
-  | Osellimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (L imm)
+  | Osel c ty, v1::v2::vc::nil => select (eval_static_condition0 c vc) v1 v2 ty
+  | Oselimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (I imm) Tint
+  | Osellimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (L imm) Tlong
   | Oabsdiff, v1::v2::nil => absdiff v1 v2
   | (Oabsdiffimm n2), v1::nil => absdiff v1 (I n2)
   | Oabsdiffl, v1::v2::nil => absdiffl v1 v2
@@ -599,7 +599,11 @@ Proof.
     end)  with (Val.add (Vint n) (Val.shl a1 (Vint (int_of_shift1_4 shift)))).
     + eauto with va.
     + destruct a1; destruct shift; reflexivity.
-  - (*revsubimm*) inv H1; constructor.
+  - change (match a1 with
+            | Vint n2 => Vint (Int.sub n n2)
+            | _ => Vundef
+            end) with (Val.sub (Vint n) a1).
+    apply sub_sound. constructor. assumption.
   - replace (match Val.shl a1 (Vint (int_of_shift1_4 shift)) with
    | Vint n2 => Vint (Int.sub n n2)
    | _ => Vundef
