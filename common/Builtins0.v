@@ -453,7 +453,7 @@ Definition standard_builtin_table : list (string * standard_builtin) :=
 Definition standard_builtin_sig (b: standard_builtin) : signature :=
   match b with
   | BI_copy t =>
-      let t := inj_type t in [ t ---> t ]
+      let t := inj_type t in [ t; Xint ---> t ]
   | BI_select t =>
       let t := inj_type t in [Xint; t; t ---> t]
   | BI_fabs | BI_fsqrt =>
