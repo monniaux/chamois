@@ -159,7 +159,6 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Olowlong, v1::nil => loword v1
   | Ohighlong, v1::nil => hiword v1
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
-  | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2
   | Obits_of_single, v1::nil => bits_of_single v1
   | Osingle_of_bits, v1::nil => single_of_bits v1
   | (Osbfx lsb sz), v1::nil =>
@@ -171,6 +170,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | (Obfc lsb sz), v1::nil =>
       eval_static_clearf lsb sz v1
   | Ogetcanary, nil => canary_aval
+  | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2 ty
   | _, _ => Vbot
   end.
 
