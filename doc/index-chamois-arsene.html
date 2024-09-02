@@ -1,0 +1,313 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<HTML>
+<HEAD>
+<TITLE>The CompCert verified compiler</TITLE>
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=iso-8859-1">
+
+<style type="text/css">
+body {
+  color: black; background: white;
+  margin-left: 5%; margin-right: 5%;
+  max-width:1000px;
+  text-align:justify;
+}
+h2 { margin-left: -5%;}
+h3 { margin-left: -3%; }
+h1,h2,h3 { font-family: sans-serif; }
+hr { margin-left: -5%; margin-right:-5%; }
+a:visited {color : #416DFF; text-decoration : none; font-weight : bold}
+a:link {color : #416DFF; text-decoration : none; font-weight : bold}
+a:hover {color : Red; text-decoration : underline; }
+a:active {color : Red; text-decoration : underline; }
+</style>
+
+</HEAD>
+<BODY>
+
+<H1 align="center">The CompCert verified compiler</H1>
+<H2 align="center">Commented Coq development</H2>
+<H3 align="center">Version 3.14, Chamois-Arsene fork, 2024-09-02</H3>
+
+<H2>The Chamois-Arsene fork</H2>
+<p>This page is focused on the changes applied to Chamois-CompCert in the context of the Arsene PEPR.
+General documentation on CompCert can be found <a href="index.html">here</a>.
+</p>
+
+<p>The people responsible for this version are</p>
+<ul>
+<li>Sylvain Boulm&eacute; (Grenoble-INP, Verimag)</li>
+<li>L&eacute;o Gourdin (UGA, Verimag)</li>
+<li>David Monniaux (CNRS, Verimag)</li>
+<li>Basile Pesin (UGA, Verimag)</li>
+<li>Marie-Laure Potet (Grenoble-INP, Verimag)</li>
+</ul>
+
+<H2>Overview</H2>
+
+<p>
+The additions included in this version of CompCert are focused on defending
+against fault injections, that is hardware attacks that may change the behavior
+of the software by skipping instructions, changing the content of memory, etc...
+They are primarily focused on the RiscV (32bits) architecture, although the
+changes introduced in this version should be back-compatible with all
+architectures supported by mainline Chamois-CompCert.
+
+The work exclusive to this branch focuses on implementing three separate
+countermeasures against fault injection as program transformations.
+Inter and intra procedural control flow checking protect the control flow of the
+program at the level of conditional branching and function calls respectively.
+Load duplication protects data loaded from memory from mutation.
+
+<H2>Paper cross-references</H2>
+
+<p>
+The paper <a href="TODO">Formally verified hardening of C programs against
+  hardware fault injection</a> by Boulmé, Monniaux, Pesin and Potet gives a
+  high-level overview of our work.
+All formalized definitions in the paper correspond to a Coq definition or proof,
+  as referenced below.
+<ul>
+  <li>Figure 2. RTL semantics of operation and conditional branch:
+    <a href="html/compcert.backend.RTL.html#exec_Iop">exec_Iop</a>
+    and <a href="html/compcert.backend.RTL.html#exec_Icond">exec_Icond</a>
+  </li>
+  <li>Listing 2. RTL sequence AST:
+    <a href="html/compcert.backend.CounterMeasures.html#seqinstr">seqinstr</a>
+  </li>
+  <li>Figure 4. Implementing the SWIFT transformation:
+    <a href="html/compcert.backend.CFC.html#transf_cond">transf_cond</a>
+  </li>
+  <li>Listing 3. Transforming each instruction in the CFG:
+    <a href="html/compcert.backend.CounterMeasures.html#transf_code">transf_code</a>
+  </li>
+  <li>Listing 4. Specification generator:
+    <a href="html/compcert.backend.CounterMeasures.html#spec_cseq">spec_cseq</a>
+  </li>
+  <li>Theorem 4.1. Forward correctness of CFG rewriting:
+    <a href="html/compcert.backend.CounterMeasures.html#transf_function_correct">
+      transf_function_correct</a>
+  </li>
+  <li>Theorem 4.2. Backward correctness of CFG rewriting:
+    <a href="html/compcert.backend.CounterMeasures.html#transf_function_inv">
+      transf_function_inv</a>
+  </li>
+  <li>Figure 6. Simulation relation for CFI:
+    <a href="html/compcert.backend.CFCproof.html#match_states">match_states</a>
+  </li>
+  <li>Figure 7. Transitions in faulted model:
+    <a href="html/compcert.backend.RTLfault.html#exec_nofault">exec_nofault</a>,
+    <a href="html/compcert.backend.RTLfault.html#exec_IbuiltinCatch">exec_IbuiltinCatch</a> and
+    <a href="html/compcert.backend.RTLfault.html#exec_Icond_inverted">exec_Icond_inverted</a>
+  </li>
+  <li>Definition 4.3. Robustness fo a single-fault attack:
+    <a href="html/compcert.backend.RTLfault.html#secure_against">secure_against</a>
+  </li>
+  <li>Theorem 4.4. Robustness of the CFI countermeasure:
+    <a href="html/compcert.backend.CFCsecurity.html#transf_program_secure">transf_program_secure</a>
+  </li>
+  <li>Listing 5. Robustness proof sketch:
+    <a href="html/compcert.backend.CounterMeasures.html#protected_multi_step">protected_multi_step</a>
+    and <a href="html/compcert.backend.CFCsecurity.html#fault_step">fault_step</a>
+  </li>
+  <li>Figure 8. Semantic rule for <code>assert</code>:
+    <a href="html/compcert.backend.RTL.html#exec_Iassert">exec_Iassert</a>
+  </li>
+  <li>Figure 10. Attacker models for inter-procedural SWIFT:
+    <a href="html/compcert.backend.RTLfault.html#exec_Icall_skip">exec_Icall_skip</a>
+    and <a href="html/compcert.backend.RTLfault.html#exec_Icall_wrong">exec_Icall_wrong</a>
+  </li>
+</ul>
+</p>
+
+<H2>Usage</H2>
+
+<H3>Installation</H3>
+
+<p>
+  This fork of CompCert has been tested with Coq v8.14.1 and v8.19.1
+  It should work with all versions in between.
+  Its dependencies may be installed by typing
+  <pre>opam install coq.8.19.1 menhir</pre>
+</p>
+
+<p>
+Chamois-CompCert for RiscV (32bits) can then be compiled with the following commands:
+<pre>
+./config_rv32.sh
+make
+</pre>
+This should generate a <code>ccomp</code> executable for the compiler.
+</p>
+
+<H3>Example usage</H3>
+
+<p>
+After generating the <code>ccomp</code> executable, the compiler can be used to
+compile the <code>verify_pin</code> example from the article by running:
+<pre>
+./ccomp -stdlib runtime -dasm -o verify_pin.exe test/secu/verify_pin.c
+</pre>
+This will generate a RiscV executable <code>verify_pin.exe</code>, as well as
+the corresponding assembly code in <code>verify_pin.s</code>.
+The executable may then be run, using <code>qemu</code> for instance:
+<pre>
+qemu-riscv32 verify_pin.exe
+</pre>
+</p>
+
+<H3>Compiler options</H3>
+
+<p>
+  The application of countermeasures is controlled by the following compiler
+  options:
+  <ul>
+    <li><code>-fsecu-cfc<code> intra-procedural control-flow checking [on]</li>
+    <li><code>-fsecu-ip-cfc<code> inter-procedural control-flow checking [off]</li>
+    <li><code>-fsecu-dup-loads<code> load duplication [on]</li>
+  </ul>
+</p>
+
+<H3>Countermeasure annotations</H3>
+
+<p>
+Although intra-procedural control-flow checking and load duplication are
+activated by default, they are only applied on marked function and memory loads.
+</p>
+
+<p>
+Intra-procedural control-flow checking is activated for a given function by
+adding the <code>harden</code> attribute, as shown below.
+<pre>
+__attribute__((harden("control_flow_checking")))
+int main() {
+  int x = 0;
+  while(x < 42) x++;
+  return x;
+}
+</pre>
+</p>
+
+<p>
+Load duplication is activated for a given memory load by encapsulating it with
+the <code>__builtin_secu_wd_int</code> builtin, as shown below.
+<pre>
+int f(int *x) {
+  return __builtin_secu_wd_int(x[4]) + 7;
+}
+</pre>
+</p>
+
+<H2>New files and major changes</H2>
+
+Our work involved adding and changing a lot of definitions in CompCert.
+The new files and changes to existing definitions are listed below.
+
+<H3>RTL framework</H3>
+
+<ul>
+  <li><a href="html/compcert.backend.CounterMeasures.html">CounterMeasures</a>: framework to write CFG transformations</li>
+  <li><a href="html/compcert.backend.RTLfault.html">RTLfault</a>: formalization
+  of faulted executions
+  <li><a href="html/compcert.backend.RTLpast.html">RTLpast</a>: lemmas and tactic for inverting a semantic derivation</li>
+</ul>
+
+<H3>Qualified identifiers</H3>
+<p>
+In order to write interprocedural transformations that introduce new functions
+in the program, we had to generalize the definition of global identifiers into
+qualified identifiers, made up of a list of identifiers; this allows to check
+and reason on the absence of some classes of identifiers in a program.
+This required adding and modifying definitions in numerous files, in particular:
+</p>
+
+<ul>
+  <li><a href="html/compcert.lib.Maps.html#QITree">Maps.QITree</a>: qualified identifier
+    trees</li>
+  <li><a href="html/compcert.common.AST.html#program">AST.program</a>:
+  definition of programs</li>
+  <li><a href="html/compcert.riscV.Op.html">Op</a> and
+    <a href="html/compcert.riscV.Asm.html">Asm</a>: instructions that
+    manipulate global symbols</li>
+</ul>
+
+<H3>Observe and opaque copies</H3>
+<p>
+To prevent countermeasures from being removed by later optimizations, we
+introduce opaque copies that should not be optimized by the compiler.
+Concretely, a countermeasure pass may add a call to the <code>observe</code>
+builtin, with the the registers to observe as a parameter.
+A subsequent pass then expand all <code>observe</code> into a sequence of opaque copies.
+These copy instructions already existed in previous versions, but we generalized their
+typing to facilitate proving the correctness proof of the observe expansion
+pass.
+</p>
+
+<ul>
+  <li><a href="html/compcert.common.AST.html#EF_observe">AST.EF_observe</a>:
+  observing values</li>
+  <li><a href="html/compcert.riscV.Op.html#Ocopy">Op.Ocopy</a>: opaque copy instruction</li>
+  <li><a href="html/compcert.riscV.Op.html">Op</a>
+    and <a href="html/compcert.backend.RTLtyping.html">RTLtyping</a>:
+  typing of polymorphic instructions (move, copy, select)
+</ul>
+
+<H3>Compilation passes</H3>
+
+<TABLE cellpadding="5%">
+<TR valign="top">
+  <TH align=left>Pass</TH>
+  <TH align=left>Source &amp; target</TH>
+  <TH align=left>Compiler&nbsp;code</TH>
+  <TH align=left>Correctness&nbsp;proof</TH>
+  <TH align=left>Robustness&nbsp;proof</TH>
+</TR>
+
+<TR valign="top">
+  <TD colspan="5"><b>Passes introduced in RTL</b></TD>
+</TR>
+
+<TR valign="top">
+  <TD>Intra-procedural SWIFT</TD>
+  <TD>RTL to RTL</TD>
+<TD><A HREF="html/compcert.backend.CFC.html">CFC</A></TD>
+<TD><A HREF="html/compcert.backend.CFCproof.html">CFCproof</A></TD>
+<TD><A HREF="html/compcert.backend.CFCsecurity.html">CFCsecurity</A></TD>
+</TR>
+
+<TR valign="top">
+  <TD>Inter-procedural SWIFT</TD>
+  <TD>RTL to RTL</TD>
+<TD><A HREF="html/compcert.backend.IPCFC.html">IPCFC</A></TD>
+<TD><A HREF="html/compcert.backend.IPCFCproof.html">IPCFCproof</A></TD>
+<TD><A HREF="html/compcert.backend.IPCFCsecurity.html">IPCFCsecurity</A></TD>
+</TR>
+
+<TR valign="top">
+  <TD>Expansion of <code>builtin_observe</code></TD>
+  <TD>RTL to RTL</TD>
+<TD><A HREF="html/compcert.backend.ExpandObserve.html">ExpandObserve</A></TD>
+<TD><A HREF="html/compcert.backend.ExpandObserveproof.html">ExpandObserveproof</A></TD>
+<TD>N/A</TD>
+</TR>
+
+
+<TR valign="top">
+  <TD colspan="5"><b>Passes introduced in BTL</b></TD>
+</TR>
+
+<TR valign="top">
+  <TD>Load Duplication</TD>
+  <TD>BTL to BTL</TD>
+  <TD><A HREF="html/compcert.scheduling.BTLpasses.html#BTL_SBsecupasses">BTL_SBsecupasses</A></TD>
+  <TD><A HREF="html/compcert.scheduling.BTL_BlockSimulationproof.html">BTL_BlockSimulationproof</A></TD>
+  <TD>N/A</TD>
+</TR>
+
+</TABLE>
+
+<HR>
+<ADDRESS>basile.pesin@univ-grenoble-alpes.fr</ADDRESS>
+<HR>
+
+</BODY>
+</HTML>
