@@ -19,7 +19,7 @@ endif
 MAX=129
 PREFIX=ran%06.f
 
-TARGET_CFLAGS=
+TARGET_CFLAGS= -O
 CCOMPOPTS=
 CCOMPFLAGS+= -funprototyped -fbitfields -fno-cse2 -stdlib ../../../runtime
 
