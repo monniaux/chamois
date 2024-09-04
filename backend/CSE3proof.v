@@ -880,7 +880,9 @@ Proof.
       rewrite rel_leb_correct in *.
       eapply rel_ge.
       eassumption.
-      apply store_sound with (a0:=a) (m0:=m); unfold ctx; eauto with cse3.
+      (apply store_sound with (a0:=a) (m0:=m) ||
+       apply store_sound with (a:=a) (m:=m))
+      ; unfold ctx; eauto with cse3.
       (* END INVARIANT *)
       
   - (* Icall *)

@@ -1261,11 +1261,13 @@ Module PTree <: TREE.
     - inv H; inv H0.
     - destruct (Node l o r); try (inv H0; inv H1; fail).
       unfold combine_mostdef_r in H0.
-      eapply gmay_map_filter1 with (i0:=i) in H0.
+      eapply gmay_map_filter1 with (i0:=i) in H0 || (* compat hack *)
+      eapply gmay_map_filter1 with (i:=i) in H0.
       generalize H0; clear H0; unfold f_mostdef; repeat autodestruct.
     - unfold combine_mostdef_nonopt in H0; rewrite unroll_tree_rec2_NE in H0 by auto.
       unfold combine_mostdef_l in H0.
-      eapply gmay_map_filter1 with (i0:=i) in H0.
+      eapply gmay_map_filter1 with (i0:=i) in H0 || (* compat hack *)
+      eapply gmay_map_filter1 with (i:=i) in H0.
       generalize H0; clear H0; unfold f_mostdef; repeat autodestruct.
     - unfold combine_mostdef_nonopt in H1; rewrite unroll_tree_rec2_NN in H1 by auto.
       generalize H1; clear H1; do 3 autodestruct; intros. inv H1.
@@ -1762,16 +1764,16 @@ Module PTree <: TREE.
               match o with None => nil | Some x => (prev j, x) :: nil end ++
               l1);
       exists l2; split.
-      rewrite EQ, ! app_ass. auto.
-      rewrite EQ', ! app_ass. auto.
+      * rewrite EQ, ! app_assoc. auto.
+      * rewrite EQ', ! app_assoc. auto.
     + destruct (IHm i (xO j) H0) as (l1 & l2 & EQ & EQ').
       exists l1;
       exists (l2 ++
               match o with None => nil | Some x => (prev j, x) :: nil end ++
               xelements r (xI j));
       split.
-      rewrite EQ, ! app_ass. auto.
-      rewrite EQ', ! app_ass. auto.
+      * rewrite EQ, <- ! app_assoc. auto.
+      * rewrite EQ', <- ! app_assoc. auto.
     + subst o. exists (xelements l (xO j)); exists (xelements r (xI j)); split.
       rewrite prev_append_prev. auto.
       auto.
@@ -2286,7 +2288,7 @@ Proof.
   intros m EQV. apply H_base.
   intros. destruct (T.get k m) as [v|] eqn:G; auto.
   apply EQV in G. contradiction.
-Qed.
+Defined.
 
 Let H_rec':
   forall k v l a,
@@ -2305,7 +2307,7 @@ Proof.
   + apply EQV. simpl; auto.
   + congruence.
   + apply EQV in H. simpl in H. intuition congruence.
-Qed.
+Defined.
 
 Lemma fold_ind_aux:
   forall l,

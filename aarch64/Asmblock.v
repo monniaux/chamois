@@ -4,12 +4,10 @@
 (*                                                             *)
 (*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
 (*           Justus Fasse       UGA, VERIMAG                   *)
-(*           Xavier Leroy       INRIA Paris-Rocquencourt       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
-(*           Cyril Six          Kalray                         *)
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -337,11 +335,11 @@ Inductive basic : Type :=
   | Pcvtsw2x (rd: ireg) (r1: ireg)                                    (**r sign-extend 32-bit int to 64-bit *)
   | Pcvtuw2x (rd: ireg) (r1: ireg)                                    (**r zero-extend 32-bit int to 64-bit *)
   | Pcvtx2w (rd: ireg)                                                (**r retype a 64-bit int as a 32-bit int *)
-  | Pnop (real: bool)                                                 (**r no operation *)
-(* NOT USED IN THE SEMANTICS !
+| Pnop (real: bool)                                                 (**r no operation *)
+  (* not in semantics
   | Pcfi_adjust (ofs: int)                                            (**r .cfi_adjust debug directive *)
+  *)
   | Pcfi_rel_offset (ofs: int)                                        (**r .cfi_rel_offset debug directive *)
-*)
 .
 
 Coercion PCtlFlow: cf_instruction >-> control.
@@ -433,10 +431,7 @@ Fixpoint size_blocks (l: bblocks): Z :=
 
 Lemma to_nat_pos : forall z:Z, (Z.to_nat z > 0)%nat -> z > 0.
 Proof.
-  intros. destruct z; auto.
-  - contradict H. cbn. apply gt_irrefl.
-  - apply Zgt_pos_0.
-  - contradict H. cbn. apply gt_irrefl.
+  lia.
 Qed.
 
 Lemma size_positive (b:bblock): size b > 0.
@@ -959,7 +954,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
       Next (rs#rd <- (Val.longofintu rs#r1)) m
   | Pcvtx2w rd =>
       Next (rs#rd <- (Val.loword rs#rd)) m
-  | Pnop _ => Next rs m
+  | Pnop _ | Pcfi_rel_offset _ => Next rs m
   end.
 
 (**  execution of the body of a bblock *)

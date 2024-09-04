@@ -5190,7 +5190,9 @@ Proof.
   intros. unfold loadbytes; inv H2.
 - (* Gl id ofs *)
   destruct (rm!id) as [[ab|]|] eqn:RM.
-  + exploit H0; eauto. intros ((A&B) & C); eauto. eapply ablock_loadbytes_sound; eauto.
+  + exploit H0; eauto. intros (A & B). (* intros ((A&B) & C); eauto. *)
+    destruct (A ab eq_refl).
+    eapply ablock_loadbytes_sound; eauto.
   + destruct (am_glob am)!id as [ab|] eqn:GL.
     eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
@@ -5199,7 +5201,10 @@ Proof.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.
 - (* Glo id *)
   destruct (rm!id) as [[ab|]|] eqn:RM.
-  + exploit H0; eauto. intros ((A & B) & C); eauto. eapply ablock_loadbytes_sound; eauto.
+  + exploit H0; eauto.
+    intros (A & B).
+    destruct (A ab eq_refl).
+    eapply ablock_loadbytes_sound; eauto.
   + destruct (am_glob am)!id as [ab|] eqn:GL.
     eapply ablock_loadbytes_sound; eauto. eapply mmatch_glob; eauto.
     eapply smatch_loadbytes; eauto. eapply mmatch_nonstack; eauto with va.

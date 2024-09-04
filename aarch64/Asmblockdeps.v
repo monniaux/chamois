@@ -4,10 +4,9 @@
 (*                                                             *)
 (*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
-(*           Cyril Six          Kalray                         *)
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -1241,7 +1240,7 @@ Definition trans_basic (b: basic) : inst :=
   | Pcvtsw2x rd r1 => [(#rd, Op (Cvtsw2x) (PReg (#r1) @ Enil))]
   | Pcvtuw2x rd r1 => [(#rd, Op (Cvtuw2x) (PReg (#r1) @ Enil))]
   | Pcvtx2w rd => [(#rd, Op (Cvtx2w) (PReg (#rd) @ Enil))]
-  | Pnop _ => []
+  | Pnop _ | Pcfi_rel_offset _ => []
   end.
 
 Fixpoint trans_body (b: list basic) : list L.inst :=
@@ -1845,6 +1844,8 @@ Local Ltac preg_eq_discr r rd :=
       * rewrite Pregmap.gso, !assign_diff; auto; apply ppos_discr in n; auto.
     + rewrite <- sp_xsp; rewrite MLOAD; reflexivity.
   - (* Nop *)
+    Simpl sr.
+  - (* Pcfi_rel_offset *)
     Simpl sr.
 Qed.
 

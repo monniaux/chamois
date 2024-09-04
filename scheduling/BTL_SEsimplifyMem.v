@@ -78,7 +78,8 @@ Section IsIndexedAddr.
   Proof.
     specialize (ADDR F V genv sp args). revert ADDR.
     destruct (eval_addressing genv sp addr args) as [[]|]; simpl; eauto.
-    intros [[bofs EQ] _]. reflexivity.
+    intro EQV.
+    destruct (EQV b i) as [[bofs EQ] _]. reflexivity.
     case EQ as [-> ->]; eauto.
   Qed.
 

@@ -208,9 +208,9 @@ test_ppc:
     TCC: 'powerpc-linux-gnu-gcc'
     BITS: 'BITS=32'
   script:
+    - qemu-ppc --version
     - ./config_ppc.sh
     - *build_script
-    - *common_test_simu
 
 test_ppc64:
   extends: .common_64

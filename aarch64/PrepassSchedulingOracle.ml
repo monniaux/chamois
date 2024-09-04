@@ -4,7 +4,6 @@
 (*                                                             *)
 (*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
-(*           Cyril Six          Kalray                         *)
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*           Nicolas Nardino    ENS-Lyon, VERIMAG              *)
 (*                                                             *)

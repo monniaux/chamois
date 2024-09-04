@@ -15,7 +15,9 @@ Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify.
 
 Import SvalNotations.
 
-(* Main proof of simplification *)
+Local Open Scope impure_scope.
+
+(* Trivial proofs for expansions *)
 
 Lemma rewrite_ops_correct RRULES ctx op lsv iinfo l hlsv fsv pre args: forall
    (H: rewrite_ops RRULES op lsv iinfo = Some (fsv, pre))
