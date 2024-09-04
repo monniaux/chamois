@@ -82,10 +82,13 @@ let expand_annot_val kind txt targ args res =
 (* The ARM has strict alignment constraints for 2 and 4 byte accesses.
    8-byte accesses must be 4-aligned. *)
 
-(* TODO why -128..128 ?! *)
-let memcpy_small_arg sz arg tmp =
+let memcpy_small_arg sz al arg tmp =
   let offset_in_range ofs =
-    let n = camlint_of_coqint ofs in n <= 128l && n >= -128l in
+    let n = camlint_of_coqint ofs in
+      if (al <= 1) ||
+         (al >= 4 && (not !Clflags.option_ffpu || sz <= 4))
+      then n <= 4095l && n >= -4095l (* only LDR/STR/LDRB/STRB will be used *)
+      else n <= 255l && n >= -255l in
   match arg with
   | BA (IR r) ->
       (r, _0)
@@ -112,8 +115,8 @@ let base_reg arg =
 let expand_builtin_memcpy_small sz al (src : Asm.preg AST.builtin_arg) (dst : Asm.preg AST.builtin_arg) =
   let tsrc = if (base_reg dst) <> IR2 then IR2 else IR3 in
   let tdst = if (base_reg src) <> IR3 then IR3 else IR2 in
-  let (rsrc, osrc) = memcpy_small_arg sz src tsrc in
-  let (rdst, odst) = memcpy_small_arg sz dst tdst in
+  let (rsrc, osrc) = memcpy_small_arg sz al src tsrc in
+  let (rdst, odst) = memcpy_small_arg sz al dst tdst in
   let rec copy osrc odst sz  =
     if sz >= 8 && al >= 4 && !Clflags.option_ffpu then begin
       emit (Pfldd (FR7,rsrc,osrc));
