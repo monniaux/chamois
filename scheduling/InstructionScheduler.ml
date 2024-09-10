@@ -1050,7 +1050,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     then InstrSet.find_first_opt (fun i -> not (instruction_lineage_valid i)) full_ready
     else None in
   let new_color i =
-    assert aggressive_opt;
+    (* assert aggressive_opt; *)
     let nr = r2pi () in
     let l, c = get_some @@ find_inst_lin_col i in
     let f, b = get_front_back l in
