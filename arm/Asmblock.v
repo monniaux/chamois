@@ -25,7 +25,6 @@ NOTE: this file is inspired from
    - kvx/Asmblock.v
 *)
 
-
 (** Abstract syntax and semantics for arm assembly language *)
 
 Require Import Coqlib Zbits Maps.
@@ -310,6 +309,7 @@ Coercion PArithDRRRR: arith_drrrr >-> Funclass.
 Coercion PArithComparisonF: arith_comparison_f >-> Funclass.
 Coercion PArithComparisonFF: arith_comparison_ff >-> Funclass.
 Coercion PArithComparisonRO: arith_comparison_ro >-> Funclass.
+Coercion PArith: ar_instruction >-> basic.
 
 (** * Definition of a bblock
 
