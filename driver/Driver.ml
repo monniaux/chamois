@@ -195,7 +195,7 @@ let chamois_optims_opts =
                         <optim>=regpres_old: old variant of regpres,
                         <optim>=mris: list scheduling with minimum register
                         instruction sequence,
-                        <optim>=mris_agg: a more aggrevvise version of the mris scheduler,
+                        <optim>=mris_lazy: lazy version of the mris scheduler,
                         <optim>=mris_ren: like mris, but virtual registers are renamed,
                         <optim>=zigzag: zigzag scheduling,
                         <optim>=ilp: ILP, <optim>=greedy: just packing bundles)

@@ -588,7 +588,7 @@ let prepass_scheduler_by_name name problem seqa olast =
         match inst with Bcond (_, _, _, _, _) -> true | _ -> false) seqa in
       zigzag_scheduler problem early_ones
   | "mris" -> mris_scheduler problem false false
-  | "mris_agg" -> mris_scheduler problem false true 
+  | "mris_lazy" -> mris_scheduler problem false true
   | "mris_ren" -> mris_scheduler problem true false
   | _ -> scheduler_by_name name problem
 

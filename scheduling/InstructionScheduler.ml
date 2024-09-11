@@ -373,7 +373,7 @@ module Lineage =
     let get_reg_class x = x.reg_class
   end
 
-let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution option =
+let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let nr_instructions = get_nr_instructions problem in
   let live_regs_entry = problem.live_regs_entry in
   let successors = get_successors problem in
@@ -692,7 +692,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     IS.mem y visited in
 
   (* lineage fusion *)
-  (* aggressive option: stop fusion if lineages satisfies machine needs *)
+  (* lazy option: stop fusion if lineages satisfies machine needs *)
   let is_candidate_param strong (d, g) (c, f) ddg =
     not (ddg_is_livein c) &&
     not (reaches c g ddg) && (if strong then Fun.id else not) (reaches d f ddg) in
@@ -700,14 +700,14 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     Lineage.get_reg_class @@ List.hd ll in
   let ll_same_class dg cf =
     (ll_get_class dg = ll_get_class cf) in
-  let enough_class ll cnt_arr aggressive_opt =
-    aggressive_opt && cnt_arr.(Machregsaux.class_of_type (ll_get_class ll)) >= 0 in
+  let enough_class ll cnt_arr =
+    cnt_arr.(Machregsaux.class_of_type (ll_get_class ll)) >= 0 in
   let enough_lineages cnt_arr =
     Array.for_all (fun a -> a >= 0) cnt_arr in
   let lineage_fusion lineages ddg ht =
     let rec loop lineages ddg ht is_candidate =
       let cnt_arr = Array.copy Machregsaux.nr_regs in
-      if aggressive_opt &&
+      if lazy_opt &&
         (List.iter (fun l ->
            let typ = Lineage.get_reg_class (List.hd (fst l)) in
            let rc = Machregsaux.class_of_type typ in
@@ -735,8 +735,8 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
         debug "\nis_candidate (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (is_candidate dgc cfc ddg);
         debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_class dg cf);
-        debug "\nenough_class (%d, %d): %b" (fst dgc) (snd dgc) (enough_class dg cnt_arr aggressive_opt);
-        ll_same_class dg cf && not (enough_class dg cnt_arr aggressive_opt) && is_candidate dgc cfc ddg) top_down with
+        debug "\nenough_class (%d, %d): %b" (fst dgc) (snd dgc) (enough_class dg cnt_arr);
+        ll_same_class dg cf && not (enough_class dg cnt_arr) && is_candidate dgc cfc ddg) top_down with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
@@ -764,7 +764,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       ([l], (f, b))) lineages in
     debug "\nfusing lineages with strong condition";
     let lineages = loop lineages ddg ht (is_candidate_param true) in
-    if aggressive_opt then List.map fst lineages else
+    if lazy_opt then List.map fst lineages else
     let ht = compute_height ddg in
     debug "\nfusing lineages with weak condition";
     List.map fst (loop lineages ddg ht (is_candidate_param false)) in
@@ -860,9 +860,9 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
       debug " ["; List.iter (debug " %d") (Lineage.to_list l); debug " )") l;
     debug ", color: %d\n" (p2i c)) lineages_colors;
 
-  (* slightly increasing register usage [aggressive] *)
+  (* slightly increasing register usage [lazy] *)
   let lineages_colors =
-    if aggressive_opt then
+    if lazy_opt then
       let color_map = Hashtbl.create 42 in
       let class_of_assq ll =
         let typ = Lineage.get_reg_class (List.hd (List.hd ll)) in
@@ -1050,7 +1050,7 @@ let mris_scheduler (problem : problem) rename_opt aggressive_opt: solution optio
     then InstrSet.find_first_opt (fun i -> not (instruction_lineage_valid i)) full_ready
     else None in
   let new_color i =
-    (* assert aggressive_opt; *)
+    (* assert lazy_opt; *)
     let nr = r2pi () in
     let l, c = get_some @@ find_inst_lin_col i in
     let f, b = get_front_back l in
