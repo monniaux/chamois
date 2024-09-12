@@ -1397,6 +1397,13 @@ Proof.
   intros * F2; induction F2; simpl; constructor; auto.
 Qed.
 
+Lemma list_forall2_same {A} : forall (R: A -> A -> Prop) l,
+    (forall x, In x l -> R x x) ->
+    list_forall2 R l l.
+Proof.
+  induction l; constructor; simpl in *; eauto.
+Qed.
+
 Lemma list_forall2_swap [A B] (P : A -> B -> Prop) u v:
   list_forall2 P u v <-> list_forall2 (fun y x => P x y) v u.
 Proof.

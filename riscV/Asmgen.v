@@ -483,10 +483,10 @@ Definition transl_op
       | FR r, FR a => OK (Pfmv r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>      
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
   | Ointconst n, nil =>

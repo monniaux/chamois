@@ -3823,41 +3823,41 @@ Definition select (ab: abool) (x y: aval) :=
   end.
 
 Lemma select_sound:
-  forall ob v w ab x y ty,
+  forall ob v w ab x y,
   cmatch ob ab -> vmatch v x -> vmatch w y ->
-  vmatch (Val.select ob v w ty) (select ab x y).
+  vmatch (Val.select ob v w) (select ab x y).
 Proof.
   unfold Val.select, select; intros. inv H.
 - auto with va.
-- apply add_undef_normalize; destruct b; auto.
+- apply add_undef_sound. destruct b; auto.
 - apply add_undef_undef.
-- apply add_undef_normalize; destruct b; auto.
+- apply add_undef_sound. destruct b; auto.
 - destruct ob as [b|]. 
-+ apply add_undef_normalize. destruct b; [apply vmatch_lub_l|apply vmatch_lub_r]; auto.
-+ apply add_undef_undef.
+  + apply add_undef_sound. destruct b; [apply vmatch_lub_l|apply vmatch_lub_r]; auto.
+  + apply add_undef_undef.
 Qed.
 
 (** Copy *)
-Definition copy (ty : typ) (av : aval) := Vtop.
+Definition copy (av : aval) := Vtop.
 
 Lemma copy_sound :
-  forall ty v av (MATCH : vmatch v av),
-    (vmatch v (copy ty av)).
+  forall v av (MATCH : vmatch v av),
+    (vmatch v (copy av)).
 Proof.
   intros.
   inv MATCH; unfold copy; cbn; try constructor.
   all: inv H; constructor; congruence.
 Qed.
 
-Lemma normalize_copy_sound :
-  forall ty v av (MATCH : vmatch v av),
-    (vmatch (Val.normalize v ty) (copy ty av)).
-Proof.
-  intros.
-  inv MATCH; unfold copy; destruct ty; cbn; try constructor.
-  all: inv H; try destruct Archi.ptr64;
-  repeat constructor; congruence.
-Qed.
+(* Lemma normalize_copy_sound : *)
+(*   forall ty v av (MATCH : vmatch v av), *)
+(*     (vmatch (Val.normalize v ty) (copy ty av)). *)
+(* Proof. *)
+(*   intros. *)
+(*   inv MATCH; unfold copy; destruct ty; cbn; try constructor. *)
+(*   all: inv H; try destruct Archi.ptr64; *)
+(*   repeat constructor; congruence. *)
+(* Qed. *)
 
 (** Bitwise conversion between floating-point values and integers *)
 
@@ -5937,6 +5937,6 @@ Global Hint Resolve cnot_sound symbol_address_sound
        maskzero_sound
        bits_of_single_sound bits_of_float_sound
        single_of_bits_sound float_of_bits_sound
-       normalize_copy_sound copy_sound
+       copy_sound
        canary_aval_sound
        vundef_ntop1 vundef_ntop2 : va.

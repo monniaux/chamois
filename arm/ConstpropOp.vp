@@ -130,13 +130,13 @@ Nondetfunction make_cmp (c: condition) (args: list reg) (vl: list aval) :=
       make_cmp_base c args vl
   end.
 
-Definition make_select (c: condition) (ty: typ)
+Definition make_select (c: condition)
                        (r1 r2: reg) (args: list reg) (vl: list aval) :=
   match resolve_branch (eval_static_condition c vl) with
   | Some b => (Omove, (if b then r1 else r2) :: nil)
   | None =>
       let (c', args') := cond_strength_reduction c args vl in
-      (Osel c' ty, r1 :: r2 :: args')
+      (Osel c', r1 :: r2 :: args')
   end.
 
 Definition make_addimm (n: int) (r: reg) :=
@@ -292,7 +292,7 @@ Nondetfunction op_strength_reduction
   | Oshr, r1 :: r2 :: nil, v1 :: I n2 :: nil => make_shrimm n2 r1 r2
   | Oshru, r1 :: r2 :: nil, v1 :: I n2 :: nil => make_shruimm n2 r1 r2
   | Ocmp c, args, vl => make_cmp c args vl
-  | Osel c ty, r1 :: r2 :: args, v1 :: v2 :: vl => make_select c ty r1 r2 args vl
+  | Osel c, r1 :: r2 :: args, v1 :: v2 :: vl => make_select c r1 r2 args vl
   | Omulf, r1 :: r2 :: nil, v1 :: F n2 :: nil => make_mulfimm n2 r1 r1 r2
   | Omulf, r1 :: r2 :: nil, F n1 :: v2 :: nil => make_mulfimm n1 r2 r1 r2
   | Omulfs, r1 :: r2 :: nil, v1 :: FS n2 :: nil => make_mulfsimm n2 r1 r1 r2

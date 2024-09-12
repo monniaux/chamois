@@ -970,7 +970,7 @@ Theorem eval_select:
   eval_condition cond vl m = Some b ->
   exists v, 
      eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
 Proof.
   unfold select; intros.
   pose proof (same_expr_pure_correct le a1 a2 v1 v2) as PURE.
@@ -988,7 +988,7 @@ Proof.
   - (* Tint *)
     inv H. TrivialExists.
     + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
+    + cbn. f_equal.
       rewrite H3. destruct b.
       * rewrite ExtValues.select01_long_true. apply normalize_low_long; assumption.
       * rewrite ExtValues.select01_long_false. apply normalize_low_long; assumption.

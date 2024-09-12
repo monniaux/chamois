@@ -365,7 +365,7 @@ Lemma eval_sel_select:
   eval_expr tge sp e m le a3 v3 ->
   Val.bool_of_val v1 b ->
   exists v, eval_expr tge sp e m le (sel_select ty a1 a2 a3) v
-        /\  Val.lessdef (Val.select (Some b) v2 v3 ty) v.
+        /\  Val.lessdef (Val.normalize (Val.select (Some b) v2 v3) ty) v.
 Proof.
   unfold sel_select; intros.
   specialize (eval_condition_of_expr _ _ _ _ H H2). 
@@ -374,7 +374,7 @@ Proof.
 - eapply eval_select; eauto. 
 - exists (if b then v2 else v3); split.
   econstructor; eauto. eapply eval_condexpr_of_expr; eauto. destruct b; auto.
-  apply Val.lessdef_normalize.
+  simpl. apply Val.lessdef_normalize.
 Qed.
 
 (** Known built-in functions *)
@@ -396,17 +396,17 @@ Proof.
       inv SEL. inv SEM.
       destruct (build_case_intconst a0); inv H2.
       * eexists. split. econstructor. constructor. eassumption. constructor.
-        reflexivity. constructor.
+        reflexivity. apply Val.lessdef_normalize.
       * eexists. split. econstructor. constructor. eassumption. constructor.
-      eassumption. constructor. reflexivity. constructor.
+        eassumption. constructor. reflexivity. apply Val.lessdef_normalize.
 + (* select *)
   inv ARGS; try discriminate. inv H0; try discriminate. inv H2; try discriminate. inv H3; try discriminate.
   inv SEL.
   simpl in SEM. destruct v1; inv SEM.
-  replace (Val.normalize (if Int.eq i Int.zero then v2 else v0) t)
-     with (Val.select (Some (negb (Int.eq i Int.zero))) v0 v2 t)
-       by (destruct (Int.eq i Int.zero); reflexivity).
-  eapply eval_sel_select; eauto. constructor.
+  edestruct eval_sel_select with (v1:=Vint i) (v2:=v0) as (?&?EQ&?LESS); eauto. constructor.
+  do 2 esplit; eauto.
+  eapply Val.lessdef_trans; [|eauto].
+  destruct (Int.eq _ _); apply Val.lessdef_refl.
 + (* fabs *)
   inv ARGS; try discriminate. inv H0; try discriminate.
   inv SEL.  
@@ -903,7 +903,7 @@ Lemma sel_select_opt_correct:
   Val.has_type v2 ty ->
   Val.bool_of_val vcond b ->
   env_lessdef e e' -> Mem.extends m m' ->
-  exists v', eval_expr tge sp e' m' le a v' /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v'.
+  exists v', eval_expr tge sp e' m' le a v' /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v'.
 Proof.
   unfold sel_select_opt; intros. 
   destruct (condition_of_expr (sel_expr cond)) as [cnd args] eqn:C.
@@ -915,7 +915,7 @@ Proof.
   exploit eval_select; eauto. intros (v' & X & Y). 
   exists v'; split; eauto. 
   eapply Val.lessdef_trans; [|eexact Y].
-  apply Val.select_lessdef; auto.
+  apply Val.normalize_lessdef, Val.select_lessdef; auto.
 Qed.
 
 Lemma sel_builtin_arg_correct:
@@ -1114,9 +1114,9 @@ Proof.
   assert (TY1: Val.has_type v1 ty) by (eapply wt_eval_expr; eauto).
   assert (TY2: Val.has_type v2 ty) by (eapply wt_eval_expr; eauto).
   exploit sel_select_opt_correct; eauto. intros (v' & EV' & LD).
-  simpl in LD. rewrite Val.normalize_idem in LD by (destruct b; auto).
+  simpl in LD. rewrite Val.normalize_idem in LD.
   exists v1, v2, v'; intuition auto.
-  constructor. eexact EV'.
+  constructor. eexact EV'. destruct b; auto.
 Qed.
 
 Lemma if_conversion_correct:

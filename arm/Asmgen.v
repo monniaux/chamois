@@ -353,10 +353,10 @@ Definition transl_op
       | FR r, FR a => OK (Pfcpyd r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
   | Ointconst n, nil =>
@@ -592,7 +592,7 @@ Definition transl_op
       do r <- ireg_of res;
       transl_cond cmp args
         (Pmovite (cond_for_cond cmp) r (SOimm Int.one) (SOimm Int.zero) :: k)
-  | Osel cmp ty, a1 :: a2 :: args =>
+  | Osel cmp, a1 :: a2 :: args =>
       match preg_of res with
       | IR r => 
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;

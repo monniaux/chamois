@@ -1205,7 +1205,7 @@ Proof.
 Qed.
 
 Lemma mk_sel_correct:
-  forall xc ty rd r2 k c ob rs m,
+  forall xc rd r2 k c ob rs m,
   mk_sel xc rd r2 k = OK c ->
   rd <> r2 ->
   match ob with
@@ -1214,7 +1214,7 @@ Lemma mk_sel_correct:
   end ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
-  /\ Val.lessdef (Val.select ob rs#rd rs#r2 ty) rs'#rd
+  /\ Val.lessdef (Val.select ob rs#rd rs#r2) rs'#rd
   /\ forall r, data_preg r = true -> r <> rd -> rs'#r = rs r.
 Proof.
   intros. destruct xc; monadInv H; simpl in H1.
@@ -1227,7 +1227,7 @@ Proof.
      end).
   split. rewrite nextinstr_inv, Pregmap.gss by eauto with asmgen.
   destruct ob; simpl; auto. destruct H1 as [_ B]; unfold v; rewrite B. 
-  destruct b; apply Val.lessdef_normalize.
+  destruct b; auto.
   intros; Simplifs.
 - econstructor; split.
   eapply exec_straight_two. 
@@ -1250,17 +1250,17 @@ Proof.
   destruct (eval_testcond (negate_testcond c2) rs) as [b2|]; try discriminate.
   inv B. apply negb_sym in H1. subst b.
   replace v2 with (if b2 then rs#r2 else v1).
-  unfold v1. destruct b1, b2; apply Val.lessdef_normalize.
+  unfold v1. destruct b1, b2; auto.
   unfold v2. destruct b2; symmetry; Simplifs.
   intros; Simplifs.
 Qed.
 
 Lemma transl_sel_correct:
-  forall ty cond args rd r2 k c rs m,
+  forall cond args rd r2 k c rs m,
   transl_sel cond args rd r2 k = OK c ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
-  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#rd rs#r2 ty) rs'#rd
+  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#rd rs#r2) rs'#rd
   /\ forall r, data_preg r = true -> r <> rd -> rs'#r = rs r.
 Proof.
   unfold transl_sel; intros. destruct (ireg_eq rd r2); monadInv H. 
@@ -1271,7 +1271,7 @@ Proof.
   intros; Simplifs.
 - destruct (transl_cond_correct _ _ _ _ rs m EQ0) as (rs1 & A & B & C).
   rewrite <- negate_testcond_for_condition in B.
-  destruct (mk_sel_correct _ ty _ _ _ _ _ rs1 m EQ n B) as (rs2 & D & E & F).
+  destruct (mk_sel_correct _ _ _ _ _ _ rs1 m EQ n B) as (rs2 & D & E & F).
   exists rs2; split. 
   eapply exec_straight_trans; eauto. 
   split. rewrite ! C in E by auto with asmgen. exact E.
@@ -1327,23 +1327,6 @@ Transparent destroyed_by_op.
 (* move *)
   { exploit mk_mov_correct; eauto. intros [rs2 [A [B C]]].
   apply SAME. exists rs2. eauto. }
-(* copy *)
-  { eexists. split.
-    { apply exec_straight_one. reflexivity. reflexivity. }
-    split.
-    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
-      apply Val.lessdef_normalize.
-    }
-    intros. apply nextinstr_inv1. assumption.
-  }
-  { eexists. split.
-    { apply exec_straight_one. reflexivity. reflexivity. }
-    split.
-    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
-      apply Val.lessdef_normalize.
-    }
-    intros. apply nextinstr_inv1. assumption.
-  }
 
 (* intconst *)
   apply SAME. destruct (Int.eq_dec n Int.zero). subst n. TranslOp. TranslOp.

@@ -516,7 +516,7 @@ Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
      | Tsingle => true
      | _ => false
      end
-  then Some (Eop (Osel cond ty) (e1 ::: e2 ::: args))
+  then Some (Eop (Osel cond) (e1 ::: e2 ::: args))
   else None.
 
 (** ** Integer conversions *)

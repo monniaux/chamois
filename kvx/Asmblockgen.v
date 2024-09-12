@@ -416,10 +416,10 @@ Definition transl_op
       | IR r, IR a => OK (Pmv r a ::i k)
       |  _  ,  _   => Error(msg "Asmgenblock.transl_op: Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false ::i k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false ::i k)
   | Ointconst n, nil =>
@@ -895,7 +895,7 @@ Definition transl_op
       do rd  <- ireg_of res; do rs <- ireg_of a1;
       OK (Pinsfl stop start rd rs ::i k)
 
-  | Osel cond0 ty, aT :: aF :: aC :: nil =>
+  | Osel cond0, aT :: aF :: aC :: nil =>
     assertion (mreg_eq aT res);
       do rT <- ireg_of aT;
       do rF <- ireg_of aF;

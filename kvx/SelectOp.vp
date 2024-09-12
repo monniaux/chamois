@@ -122,7 +122,7 @@ Nondetfunction select0 (ty : typ) (cond0 : condition0) (e1 e2 e3: expr) :=
     (Eop (Osellimm cond0 imm) (e1 ::: e3 ::: Enil))
   | Tlong, cond0, (Eop (Olongconst imm) Enil), e2, e3 =>
     (Eop (Osellimm (negate_condition0 cond0) imm) (e2 ::: e3 ::: Enil))
-  | _, _, _ => (Eop (Osel cond0 ty) (e1 ::: e2 ::: e3 ::: Enil))
+  | _, _, _ => (Eop (Osel cond0) (e1 ::: e2 ::: e3 ::: Enil))
   end.
 
 Definition same_expr_pure (e1 e2: expr) :=

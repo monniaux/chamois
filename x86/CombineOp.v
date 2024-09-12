@@ -152,13 +152,13 @@ Function combine_op (op: operation) (args: list valnum) : option(operation * lis
           | None => None
           end
       end
-  | Osel cond ty, x :: y :: args =>
+  | Osel cond, x :: y :: args =>
       match combine_cond' cond args with
       | Some b => Some (Omove, (if b then x else y) :: nil)
       | None =>
           if eq_valnum x y then Some (Omove, x :: nil) else
           match combine_cond cond args with
-          | Some (cond', args') => Some (Osel cond' ty, x :: y :: args')
+          | Some (cond', args') => Some (Osel cond', x :: y :: args')
           | None => None
           end
       end

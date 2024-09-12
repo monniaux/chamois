@@ -91,14 +91,14 @@ Inductive wt_instr : instruction -> Prop :=
       forall s,
       valid_successor s ->
       wt_instr (Inop s)
-  | wt_Iopmove:
-      forall r1 r s,
-      env r = env r1 ->
+  | wt_Iopspecial:
+      forall op args res s,
       valid_successor s ->
-      wt_instr (Iop Omove (r1 :: nil) r s)
+      wt_special_op op (map env args) (env res) ->
+      wt_instr (Iop op args res s)
   | wt_Iop:
       forall op args res s,
-      op <> Omove ->
+      is_special_op op = false ->
       map env args = fst (type_of_operation op) ->
       env res = snd (type_of_operation op) ->
       valid_successor s ->
@@ -195,16 +195,6 @@ Definition wt_program (p: program): Prop :=
 (** Type inference reuses the generic solver for unification constraints
   defined in module [Unityping]. *)
 
-Module RTLtypes <: TYPE_ALGEBRA.
-
-Definition t := typ.
-Definition eq := typ_eq.
-Definition default := Tint.
-
-End RTLtypes.
-
-Module S := UniSolver(RTLtypes).
-
 Section INFERENCE.
 
 Local Open Scope error_monad_scope.
@@ -275,11 +265,7 @@ Definition type_instr (e: S.typenv) (i: instruction) : res S.typenv :=
       do x <- check_successor s; OK e
   | Iop op args res s =>
       do x <- check_successor s;
-      if is_move op then
-        match args with
-        | arg :: nil => do (changed, e') <- S.move e res arg; OK e'
-        | _ => Error (msg "ill-formed move")
-        end
+      if is_special_op op then type_special_op e op args res
       else
        (let (targs, tres) := type_of_operation op in
         do e1 <- S.set_list e args targs; S.set e1 res tres)
@@ -465,9 +451,9 @@ Lemma type_instr_incr:
 Proof.
   intros; destruct i; try (monadInv H); eauto with ty.
 - (* op *)
-  destruct (is_move o) eqn:ISMOVE.
-  destruct l; try discriminate. destruct l; monadInv EQ0. eauto with ty.
-  destruct (type_of_operation o) as [targs tres] eqn:TYOP. monadInv EQ0. eauto with ty.
+  destruct (is_special_op o) eqn:ISSPECIAL.
+  + eapply type_special_op_incr; eauto.
+  + destruct (type_of_operation o) as [targs tres] eqn:TYOP. monadInv EQ0. eauto with ty.
 - (* tailcall *)
   destruct (rettype_eq (sig_res s) (sig_res (fn_sig f))); try discriminate.
   destruct (tailcall_is_possible s) eqn:TCIP; inv EQ2.
@@ -492,15 +478,10 @@ Proof.
 - (* nop *)
   constructor; eauto with ty.
 - (* op *)
-  destruct (is_move o) eqn:ISMOVE.
-  (* move *)
-  + assert (o = Omove) by (unfold is_move in ISMOVE; destruct o; congruence).
-    subst o.
-    destruct l; try discriminate. destruct l; monadInv EQ0.
-    constructor. eapply S.move_sound; eauto. eauto with ty.
+  destruct (is_special_op o) eqn:ISSPECAL.
+  + constructor; eauto using type_special_op_sound, check_successor_sound.
   + destruct (type_of_operation o) as [targs tres] eqn:TYOP. monadInv EQ0.
-    apply wt_Iop.
-    unfold is_move in ISMOVE; destruct o; congruence.
+    apply wt_Iop; auto.
     rewrite TYOP. eapply S.set_list_sound; eauto with ty.
     rewrite TYOP. eapply S.set_sound; eauto with ty.
     eauto with ty.
@@ -661,17 +642,17 @@ Proof.
   induction 2; simpl.
 - (* nop *)
   econstructor; split. rewrite check_successor_complete; simpl; eauto. auto.
-- (* move *)
-  exploit S.move_complete; eauto. intros (changed & e' & A & B).
-  exists e'; split. rewrite check_successor_complete by auto; simpl. rewrite A; auto. auto.
+- (* special instruction *)
+  replace (is_special_op op) with true by (now inv H1).
+  rewrite check_successor_complete by auto; simpl.
+  eapply type_special_op_complete; eauto.
 - (* other op *)
   destruct (type_of_operation op) as [targ tres]. simpl in *.
   exploit S.set_list_complete. eauto. eauto. intros [e1 [A B]].
   exploit S.set_complete. eexact B. eauto. intros [e2 [C D]].
   exists e2; split; auto.
   rewrite check_successor_complete by auto; simpl.
-  replace (is_move op) with false. rewrite A; simpl; rewrite C; auto.
-  destruct op; reflexivity || congruence.
+  rewrite H0, A; simpl; rewrite C; auto.
 - (* load *)
   exploit S.set_list_complete. eauto. eauto. intros [e1 [A B]].
   exploit S.set_complete. eexact B. eauto. intros [e2 [C D]].
@@ -836,11 +817,15 @@ Lemma wt_exec_Iop:
   wt_regset env rs ->
   wt_regset env (rs#res <- v).
 Proof.
-  intros. inv H.
-  simpl in H0. inv H0. apply wt_regset_assign; auto.
-  rewrite H4; auto.
-  eapply wt_regset_assign; auto.
-  rewrite H8. eapply type_of_operation_sound; eauto.
+  intros. apply wt_regset_assign; auto.
+  inv H.
+  - (* special operation *)
+    eapply wt_exec_special_op; eauto.
+    rewrite list_forall2_map1, list_forall2_map2. apply list_forall2_same.
+    intros. apply H1.
+  - (* general operations *)
+    rewrite H8; auto.
+    eapply type_of_operation_sound; eauto.
 Qed.
 
 Lemma wt_exec_Iload:

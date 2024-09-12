@@ -528,7 +528,7 @@ Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
      | Tlong => Archi.ppc64
      | _ => false
      end
-  then Some (Eop (Osel cond ty) (e1 ::: e2 ::: args))
+  then Some (Eop (Osel cond) (e1 ::: e2 ::: args))
   else None.
 
 (** ** Recognition of addressing modes for load and store operations *)

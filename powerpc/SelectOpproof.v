@@ -1013,15 +1013,15 @@ Theorem eval_select:
 
   exists v,
      eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
 Proof.
   unfold select; intros.
   destruct (match ty with Tint => true | Tfloat => true | Tsingle => true | Tlong => Archi.ppc64 | _ => false end); inv H.
-  exists (Val.select (Some b) v1 v2 ty); split.
+  exists (Val.select (Some b) v1 v2); split.
   apply eval_Eop with (v1 :: v2 :: vl).
   constructor; auto. constructor; auto.
   simpl. rewrite H3; auto.
-  auto.
+  auto using Val.lessdef_normalize.
 Qed.
 
 Theorem eval_addressing:
