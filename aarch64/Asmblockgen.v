@@ -637,10 +637,10 @@ Definition transl_op
       | FR r, FR a => OK (Pfmov r a ::bi k)
       |  _  ,  _   => Error(msg "Asmgenblock.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false ::bi k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false ::bi k)
   | Ointconst n, nil =>
@@ -1025,7 +1025,7 @@ Definition transl_op
       do rd <- ireg_of res;
       transl_cond c args (Pcset rd (cond_for_cond c) ::bi k)
   (** Conditional move *)
-  | Osel cmp ty, a1 :: a2 :: args =>
+  | Osel cmp, a1 :: a2 :: args =>
       match preg_of res with
       | IR r => 
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;

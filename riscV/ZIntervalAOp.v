@@ -61,7 +61,8 @@ Definition eval_static_condition  (cond: condition) (vl: list ival): ibool :=
 Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   match op, vl with
   | Omove, v1::nil => v1
-  | Ocopy ty,          v1::v2::nil => Itop
+  | Ocopy,             v1::v2::nil   => Itop
+  | Ocopyimm _,        v1::nil      => Itop
   | Ointconst n,       nil         => intconst n
   | Olongconst n,      nil         => longconst n
   | Ofloatconst n,     nil         => Itop

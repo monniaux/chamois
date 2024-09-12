@@ -272,9 +272,9 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
   | BI_standard (BI_copy ty), e1 ::: e2 ::: Enil =>
       match build_case_intconst e2 with
       | case_intconst_other _ =>
-          Some (Eop (Ocopy ty) (e1 ::: e2 ::: Enil))
+          Some (Eop (Ocopy) (e1 ::: e2 ::: Enil))
       | case_intconst_int n =>
-          Some (Eop (Ocopyimm ty n) (e1 ::: Enil))
+          Some (Eop (Ocopyimm n) (e1 ::: Enil))
       end
   | BI_standard BI_fabs, a1 ::: Enil =>
       Some (SelectOp.absf a1)

@@ -1017,11 +1017,10 @@ Theorem eval_select:
   eval_condition cond vl m = Some b ->
   exists v, 
      eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
 Proof.
-  unfold select; intros.
-  destruct (match ty with Tint | Tlong | Tfloat | Tsingle => true | _ => false end); inv H.
-  rewrite <- H3; TrivialExists. 
+  unfold select; intros. inv H.
+  rewrite <- H3. do 2 esplit; [EvalOp|eapply Val.lessdef_normalize].
 Qed.
 
 (** Addressing modes *)

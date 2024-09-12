@@ -1189,7 +1189,7 @@ Lemma transl_op_correct_same:
   forall op args res k c (rs: regset) m v,
   transl_op op args res k = OK c ->
   eval_operation ge rs#IR13 op (map rs (map preg_of args)) m = Some v ->
-  match op with Ocopy _ | Ocopyimm _ _ | Ocmp _ | Osel _ _ | Oaddrstack _ => False
+  match op with Ocopy | Ocopyimm _ | Ocmp _ | Osel _ | Oaddrstack _ => False
            | _ => True end ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
@@ -1204,8 +1204,6 @@ Proof.
   econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
    econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
   }
-  (* Ocopy *)
-  contradiction. contradiction.
   (* Ointconst *)
   generalize (loadimm_correct x i k rs m). intros [rs' [A [B C]]].
   exists rs'; auto with asmgen.
@@ -1389,7 +1387,7 @@ Proof.
     { apply exec_straight_one; reflexivity. }
     split.
     { rewrite nextinstr_inv1 by apply preg_of_data.
-      apply Val.lessdef_normalize. }
+      apply Val.lessdef_refl. }
     intros. apply nextinstr_inv1; assumption.
 
   - (* Ocopy *)
@@ -1399,7 +1397,7 @@ Proof.
     { apply exec_straight_one; reflexivity. }
     split.
     { rewrite nextinstr_inv1 by apply preg_of_data.
-      apply Val.lessdef_normalize. }
+      apply Val.lessdef_refl. }
     intros. apply nextinstr_inv1; assumption.
     
 - (* Oaddrstack *)
@@ -1435,7 +1433,7 @@ Proof.
     split; intros; Simpl.
     rewrite ! C by auto.
     destruct (eval_condition c0 rs ## (preg_of ## args) m) as [b|]; simpl; auto.
-    destruct B as [B1 B2]; rewrite B1. destruct b; apply Val.lessdef_normalize.
+    destruct B as [B1 B2]; rewrite B1. destruct b; apply Val.lessdef_refl.
 + inv EQ2. rewrite (freg_of_eq _ _ EQ), (freg_of_eq _ _ EQ1) in *.
   destruct (freg_eq x x0); inv H0.
   * econstructor; split.
@@ -1449,7 +1447,7 @@ Proof.
     split; intros; Simpl.
     rewrite ! C by auto.
     destruct (eval_condition c0 rs ## (preg_of ## args) m) as [b|]; simpl; auto.
-    destruct B as [B1 B2]; rewrite B1. destruct b; apply Val.lessdef_normalize.
+    destruct B as [B1 B2]; rewrite B1. destruct b; apply Val.lessdef_refl.
 Qed.
 
 (** Translation of loads and stores. *)

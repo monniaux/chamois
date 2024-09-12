@@ -215,14 +215,14 @@ Proof.
   (* sel cond true *)
   - exists (valu x). simpl in H0.
     destruct (eval_condition cond (map valu args1) m) eqn:?; simpl; split; auto; inv H0; auto.
-    rewrite (combine_cond'_sound cond args1 b true); eauto.  destruct (valu x), ty; auto.
+    rewrite (combine_cond'_sound cond args1 b true); eauto.
   (* sel cond false *)
   - exists (valu y). simpl in H0.
     destruct (eval_condition cond (map valu args1) m) eqn:?; simpl; split; auto; inv H0; auto.
-    rewrite (combine_cond'_sound cond args1 b false); eauto.  destruct (valu y), ty; auto.
+    rewrite (combine_cond'_sound cond args1 b false); eauto.
   (* sel cond same *)
   - exists (valu y); split; auto. inv H0. destruct (eval_condition cond (map valu args1) m); auto.
-    simpl. destruct b, (valu y), ty; auto.
+    simpl. destruct b; auto.
   - exists r; split; auto. rewrite <- H0.
     simpl. erewrite combine_cond_sound; eauto.
 Qed.

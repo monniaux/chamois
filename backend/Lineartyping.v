@@ -69,13 +69,11 @@ Definition wt_instr (i: instruction) : bool :=
   | Lsetstack r sl ofs ty =>
       slot_valid sl ofs ty && slot_writable sl
   | Lop op args res =>
-      match is_move_operation op args with
-      | Some arg =>
-          subtype (mreg_type arg) (mreg_type res)
-      | None =>
+      if is_special_op op then
+        wt_linear_special_op op args res
+      else
           let (targs, tres) := type_of_operation op in
           subtype tres (mreg_type res)
-      end
   | Lload trap chunk addr args dst =>
       subtype (type_of_chunk chunk) (mreg_type dst)
   | Ltailcall sg ros =>
@@ -312,22 +310,18 @@ Local Opaque mreg_type.
   econstructor; eauto.
   apply wt_setstack. apply wt_undef_regs; auto.
 - (* op *)
-  simpl in *. destruct (is_move_operation op args) as [src | ] eqn:ISMOVE.
-  + (* move *)
-    InvBooleans. exploit is_move_operation_correct; eauto. intros [EQ1 EQ2]; subst.
-    simpl in H. inv H.
-    econstructor; eauto. apply wt_setreg. eapply Val.has_subtype; [eauto|apply WTRS].
-    apply wt_undef_regs; auto.
+  simpl in *. InvBooleans.
+  econstructor; eauto.
+  apply wt_setreg; auto; try (apply wt_undef_regs; auto).
+  destruct is_special_op eqn:ISSPECIAL.
+  + (* special *)
+    eapply special_op_linear_type_preservation; eauto.
+    unfold reglist. rewrite list_forall2_map1.
+    apply list_forall2_same. intros. eapply WTRS.
   + (* other ops *)
-    destruct (type_of_operation op) as [ty_args ty_res] eqn:TYOP. InvBooleans.
-    econstructor; eauto.
- 
-    apply wt_setreg; auto; try (apply wt_undef_regs; auto).
+    destruct (type_of_operation op) as [ty_args ty_res] eqn:TYOP.
     eapply Val.has_subtype; eauto.
     change ty_res with (snd (ty_args, ty_res)). rewrite <- TYOP. eapply type_of_operation_sound; eauto.
-    red; intros; subst op. simpl in ISMOVE.
-    destruct args; try discriminate. destruct args; discriminate.
-    (* no longer needed apply wt_undef_regs; auto. *)
 - (* load *)
   simpl in *; InvBooleans.
   econstructor; eauto.

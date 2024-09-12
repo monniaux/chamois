@@ -1556,14 +1556,14 @@ Lemma eval_select0:
   eval_expr ge sp e m le a2 v2 ->
   exists v, 
      eval_expr ge sp e m le (select0 ty cond0 a1 a2 ac) v
-  /\ Val.lessdef (Val.select (eval_condition0 cond0 vc m) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition0 cond0 vc m) v1 v2) ty) v.
 Proof.
   intros.
   unfold select0.
   destruct (select0_match ty cond0 a1 a2 ac).
   all: InvEval; econstructor; split;
-    try  repeat (try econstructor; try eassumption).
-  all: rewrite eval_neg_condition0; rewrite select_neg; constructor.
+    try  repeat (try econstructor; try eassumption); eauto using Val.lessdef_normalize.
+  all: rewrite eval_neg_condition0, select_neg; constructor.
 Qed.
 
 Lemma bool_cond0_ne:
@@ -1685,7 +1685,7 @@ Theorem eval_select:
   eval_condition cond vl m = Some b ->
   exists v, 
      eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
 Proof.
   unfold select.
   intros until b.

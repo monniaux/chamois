@@ -88,8 +88,8 @@ Definition eval_static_clearf lsb sz prev :=
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
-  | Ocopy ty, v1::v2::nil => copy ty v1
-  | Ocopyimm ty _, v1::nil => copy ty v1
+  | Ocopy, v1::v2::nil => copy v1
+  | Ocopyimm _, v1::nil => copy v1
   | Ointconst n, nil => I n
   | Ofloatconst n, nil => if propagate_float_constants tt then F n else ntop
   | Osingleconst n, nil => if propagate_float_constants tt then FS n else ntop
@@ -159,6 +159,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Olowlong, v1::nil => loword v1
   | Ohighlong, v1::nil => hiword v1
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
+  | Osel c, v1::v2::vl => select (eval_static_condition c vl) v1 v2
   | Obits_of_single, v1::nil => bits_of_single v1
   | Osingle_of_bits, v1::nil => single_of_bits v1
   | (Osbfx lsb sz), v1::nil =>
@@ -170,7 +171,6 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | (Obfc lsb sz), v1::nil =>
       eval_static_clearf lsb sz v1
   | Ogetcanary, nil => canary_aval
-  | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2 ty
   | _, _ => Vbot
   end.
 

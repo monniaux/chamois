@@ -88,8 +88,8 @@ Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
-  | Ocopy ty, v1::v2::nil => copy ty v1
-  | Ocopyimm ty uid, v1::nil => copy ty v1
+  | Ocopy, v1::v2::nil => copy v1
+  | Ocopyimm uid, v1::nil => copy v1
   | Ointconst n, nil => I n
   | Olongconst n, nil => L n
   | Ofloatconst n, nil => if propagate_float_constants tt then F n else ntop
@@ -221,7 +221,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Osingleoflongu, v1::nil => singleoflongu v1
 
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
-  | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2 ty
+  | Osel c, v1::v2::vl => select (eval_static_condition c vl) v1 v2
 
   | Obits_of_single, v1::nil => bits_of_single v1
   | Obits_of_float, v1::nil => bits_of_float v1

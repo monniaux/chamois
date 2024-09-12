@@ -1264,12 +1264,12 @@ Proof.
 Qed.
   
 Lemma transl_select_op_correct:
-  forall cond args ty r1 r2 rd k rs m c,
+  forall cond args r1 r2 rd k rs m c,
   transl_select_op cond args r1 r2 rd k = OK c ->
   important_preg rd = true -> important_preg r1 = true -> important_preg r2 = true ->
   exists rs',
   exec_straight ge fn c rs m k rs' m
-  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#r1 rs#r2 ty) rs'#rd
+  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#r1 rs#r2) rs'#rd
   /\ forall r, important_preg r = true  -> r <> rd -> rs'#r = rs#r.
 Proof.
   intros until c.  intros TR IMP1 IMP2 IMP3.
@@ -1295,12 +1295,12 @@ Proof.
 Qed.
 
 Lemma transl_fselect_op_correct:
-  forall cond args ty r1 r2 rd k rs m c,
+  forall cond args r1 r2 rd k rs m c,
   transl_fselect_op cond args r1 r2 rd k = OK c ->
   important_preg rd = true -> important_preg r1 = true -> important_preg r2 = true ->
   exists rs',
   exec_straight ge fn c rs m k rs' m
-  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#r1 rs#r2 ty) rs'#rd
+  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#r1 rs#r2) rs'#rd
   /\ forall r, important_preg r = true  -> r <> rd -> rs'#r = rs#r.
 Proof.
   intros until c.  intros TR IMP1 IMP2 IMP3.
@@ -1346,22 +1346,6 @@ Opaque Int.eq.
   destruct (preg_of res) eqn:RES; destruct (preg_of m0) eqn:ARG; inv H.
   TranslOpSimpl.
   TranslOpSimpl.
-- (* Ocopy *)
-   eexists. split.
-   { apply exec_straight_one. reflexivity. reflexivity. }
-   split.
-   { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
-     apply Val.lessdef_normalize.
-   }
-   intros. apply nextinstr_inv2. assumption.
-- (* Ocopyimm *)
-   eexists. split.
-   { apply exec_straight_one. reflexivity. reflexivity. }
-   split.
-   { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
-     apply Val.lessdef_normalize.
-   }
-   intros. apply nextinstr_inv2. assumption.
 - (* Ointconst *)
   destruct (loadimm_correct x i k rs m) as [rs' [A [B C]]].
   exists rs'. rewrite B. auto with asmgen.
@@ -1532,9 +1516,9 @@ Opaque Val.add.
     auto with asmgen. }
   destruct (preg_of res) eqn:RES; monadInv H; rewrite <- RES.
   + rewrite (ireg_of_eq _ _ EQ), (ireg_of_eq _ _ EQ0), (ireg_of_eq _ _ EQ1) in *.
-    destruct (transl_select_op_correct _ _ t _ _ _ _ rs m _ EQ3) as (rs' & A & B & C); eauto.
+    destruct (transl_select_op_correct _ _ _ _ _ _ rs m _ EQ3) as (rs' & A & B & C); eauto.
   + rewrite (freg_of_eq _ _ EQ), (freg_of_eq _ _ EQ0), (freg_of_eq _ _ EQ1) in *.
-  destruct (transl_fselect_op_correct _ _ t _ _ _ _ rs m _ EQ3) as (rs' & A & B & C); eauto.
+  destruct (transl_fselect_op_correct _ _ _ _ _ _ rs m _ EQ3) as (rs' & A & B & C); eauto.
 Qed.
 
 Lemma transl_op_correct:

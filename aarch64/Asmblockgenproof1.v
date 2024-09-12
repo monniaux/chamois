@@ -1454,11 +1454,11 @@ Local Opaque Int.eq Int64.eq Val.add Val.addl Int.zwordsize Int64.zwordsize.
     destruct (preg_of res), (preg_of m0); try destruct d; try destruct d0; inv TR; TranslOpSimpl.
   - (* copy *)
     eexists. split. constructor. reflexivity. split.
-    { apply Val.lessdef_normalize. }
+    { apply Val.lessdef_refl. }
     auto.
   - (* copyimm *)
     eexists. split. constructor. reflexivity. split.
-    { apply Val.lessdef_normalize. }
+    { apply Val.lessdef_refl. }
     auto.
   - (* intconst *)
     exploit exec_loadimm32. intros (rs' & A & B & C).
@@ -1638,7 +1638,7 @@ Local Opaque Int.eq Int64.eq Val.add Val.addl Int.zwordsize Int64.zwordsize.
       econstructor; split.
       eapply exec_straight_trans. eexact A. apply exec_straight_one. simpl; eauto.
       split. Simpl. destruct (eval_condition cond (map rs (map preg_of args)) m) as [b|]; simpl in *.
-      rewrite (B b) by auto. rewrite !C. apply Val.lessdef_normalize.
+      rewrite (B b) by auto. rewrite !C. apply Val.lessdef_refl.
       rewrite <- E2; auto with asmgen. rewrite <- E1; auto with asmgen.
       auto.
       intros; Simpl.
@@ -1648,7 +1648,7 @@ Local Opaque Int.eq Int64.eq Val.add Val.addl Int.zwordsize Int64.zwordsize.
       econstructor; split.
       eapply exec_straight_trans. eexact A. apply exec_straight_one. simpl; eauto.
       split. Simpl. destruct (eval_condition cond (map rs (map preg_of args)) m) as [b|]; simpl in *.
-      rewrite (B b) by auto. rewrite !C. apply Val.lessdef_normalize.
+      rewrite (B b) by auto. rewrite !C. apply Val.lessdef_refl.
       rewrite <- E2; auto with asmgen. rewrite <- E1; auto with asmgen.
       auto.
       intros; Simpl.

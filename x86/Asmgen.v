@@ -342,10 +342,10 @@ Definition transl_op
   match op, args with
   | Omove, a1 :: nil =>
       mk_mov (preg_of res) (preg_of a1) k
-  | Ocopy _, a1 :: a2 :: nil =>      
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
   | Ointconst n, nil =>
@@ -638,7 +638,7 @@ Definition transl_op
   | Ocmp c, args =>
       do r <- ireg_of res;
       transl_cond c args (mk_setcc (testcond_for_condition c) r k)
-  | Osel c ty, a1 :: a2 :: args =>
+  | Osel c, a1 :: a2 :: args =>
       assertion (mreg_eq a1 res);
       do r <- ireg_of res; do r2 <- ireg_of a2;
                            transl_sel c args r r2 k

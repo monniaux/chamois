@@ -175,8 +175,8 @@ Definition absdiffl := binop_long
 Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   match op, vl with
   | Omove, v1::nil => v1
-  | Ocopy ty, v1::v2::nil => copy ty v1
-  | Ocopyimm ty uid, v1::nil => copy ty v1
+  | Ocopy, v1::v2::nil => copy v1
+  | Ocopyimm uid, v1::nil => copy v1
   | Ointconst n, nil => I n
   | Olongconst n, nil => L n
   | Ofloatconst n, nil => if propagate_float_constants tt then F n else ntop
@@ -325,9 +325,9 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | (Oextfsl stop start), v0::nil => eval_static_extfsl stop start v0
   | (Oinsf stop start), v0::v1::nil => eval_static_insf stop start v0 v1
   | (Oinsfl stop start), v0::v1::nil => eval_static_insfl stop start v0 v1
-  | Osel c ty, v1::v2::vc::nil => select (eval_static_condition0 c vc) v1 v2 ty
-  | Oselimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (I imm) Tint
-  | Osellimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (L imm) Tlong
+  | Osel c, v1::v2::vc::nil => select (eval_static_condition0 c vc) v1 v2
+  | Oselimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (I imm)
+  | Osellimm c imm, v1::vc::nil => select (eval_static_condition0 c vc) v1 (L imm)
   | Oabsdiff, v1::v2::nil => absdiff v1 v2
   | (Oabsdiffimm n2), v1::nil => absdiff v1 (I n2)
   | Oabsdiffl, v1::v2::nil => absdiffl v1 v2
@@ -577,7 +577,22 @@ Proof.
 Qed.
 
 Hint Resolve vmatch_vint_ntop1 vmatch_vlong_ntop1: va.
-       
+
+Lemma select_sound' : forall c v1 v2 ty ac a1 a2,
+    cmatch c ac ->
+    vmatch bc v1 a1 ->
+    vmatch bc v2 a2 ->
+    vmatch bc (Val.normalize (Val.select c v1 v2) ty) (select ac a1 a2).
+Proof.
+  intros * M1 M2 M3. inv M1; simpl.
+  - constructor.
+  - apply add_undef_normalize. destruct b; auto.
+  - apply add_undef_undef.
+  - apply add_undef_normalize. destruct b; auto.
+  - destruct c as [[]|]; simpl;
+      auto using add_undef_undef, add_undef_normalize, vmatch_lub_l, vmatch_lub_r.
+Qed.
+
 Theorem eval_static_operation_sound:
   forall op vargs m vres aargs,
   eval_operation ge (Vptr sp Ptrofs.zero) op vargs m = Some vres ->
@@ -660,9 +675,9 @@ Proof.
     (* select *)
   - apply select_sound; auto. eapply eval_static_condition0_sound; eauto.
     (* select imm *)
-  - apply select_sound; auto with va. eapply eval_static_condition0_sound; eauto.
+  - apply select_sound'; auto with va. eapply eval_static_condition0_sound; eauto.
     (* select long imm *)
-  - apply select_sound; auto with va. eapply eval_static_condition0_sound; eauto.
+  - apply select_sound'; auto with va. eapply eval_static_condition0_sound; eauto.
     (* Oabsdiff *)
   - apply absdiff_sound; auto with va.
   - apply absdiff_sound; auto with va.

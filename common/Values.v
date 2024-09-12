@@ -1164,8 +1164,8 @@ Definition offset_ptr (v: val) (delta: ptrofs) : val :=
   | _ => Vundef
   end.
 
-(** Normalize a value to the given type, turning it into Vundef if it does not
-    match the type. *)
+(** Normalize a value to the given type, turning it into Vundef if it does not *)
+(*     match the type. *)
 
 Definition normalize (v: val) (ty: typ) : val :=
   match v, ty with
@@ -1207,9 +1207,9 @@ Qed.
 
 (** Select between two values based on the result of a comparison. *)
 
-Definition select (cmp: option bool) (v1 v2: val) (ty: typ) :=
+Definition select (cmp: option bool) (v1 v2: val) :=
   match cmp with
-  | Some b => normalize (if b then v1 else v2) ty
+  | Some b => if b then v1 else v2
   | None => Vundef
   end.
 
@@ -2553,15 +2553,15 @@ Proof.
 Qed.
 
 Lemma select_lessdef:
-  forall ob ob' v1 v1' v2 v2' ty,
+  forall ob ob' v1 v1' v2 v2',
   ob = None \/ ob = ob' ->
   lessdef v1 v1' -> lessdef v2 v2' ->
-  lessdef (select ob v1 v2 ty) (select ob' v1' v2' ty).
+  lessdef (select ob v1 v2) (select ob' v1' v2').
 Proof.
   intros; unfold select. destruct H.
 - subst ob; auto.
 - subst ob'; destruct ob as [b|]; auto.
-  apply normalize_lessdef. destruct b; auto.
+  destruct b; auto.
 Qed.
 
 Lemma has_argtype_lessdef: forall v r v',
@@ -2883,15 +2883,14 @@ Proof.
 Qed.
 
 Lemma select_inject:
-  forall ob ob' v1 v1' v2 v2' ty,
+  forall ob ob' v1 v1' v2 v2',
   ob = None \/ ob = ob' ->
   inject f v1 v1' -> inject f v2 v2' ->
-  inject f (select ob v1 v2 ty) (select ob' v1' v2' ty).
+  inject f (select ob v1 v2) (select ob' v1' v2').
 Proof.
   intros; unfold select. destruct H.
 - subst ob; auto.
-- subst ob'; destruct ob as [b|]; auto.
-  apply normalize_inject. destruct b; auto.
+- subst ob'; destruct ob as [[]|]; auto.
 Qed.
 
 Lemma has_argtype_inject: forall v r v',

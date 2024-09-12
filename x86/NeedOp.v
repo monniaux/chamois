@@ -55,8 +55,8 @@ Definition needs_of_addressing (addr: addressing) (nv: nval): list nval :=
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => op1 nv
-  | Ocopy _ => op2 (default nv)
-  | Ocopyimm _ _ => op1 (default nv)                   
+  | Ocopy => op2 (default nv)
+  | Ocopyimm _ => op1 (default nv)
   | Ointconst n => nil
   | Olongconst n => nil
   | Ofloatconst n => nil
@@ -122,7 +122,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Ointoffloat | Ofloatofint | Ointofsingle | Osingleofint => op1 (default nv)
   | Olongoffloat | Ofloatoflong | Olongofsingle | Osingleoflong => op1 (default nv)
   | Ocmp c => needs_of_condition c
-  | Osel c ty => nv :: nv :: needs_of_condition c
+  | Osel c => nv :: nv :: needs_of_condition c
   | Ogetcanary => nil
   end.
 

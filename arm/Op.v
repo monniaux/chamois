@@ -34,6 +34,9 @@ Require Import Memory.
 Require Import Globalenvs.
 Require Import Events.
 Require Import ExtValues.
+Require Import Errors.
+Require Import Unityping.
+Open Scope error_monad_scope.
 
 Set Implicit Arguments.
 Local Transparent Archi.ptr64.
@@ -73,8 +76,8 @@ Inductive condition : Type :=
 
 Inductive operation : Type :=
   | Omove: operation                    (**r [rd = r1] *)
-  | Ocopy (ty : typ)                    (**r [rd = r1] but unknown to the optimizations *)
-  | Ocopyimm (ty : typ) (uid : int)      
+  | Ocopy
+  | Ocopyimm (uid : int)
   | Ointconst: int -> operation         (**r [rd] is set to the given integer constant *)
   | Ofloatconst: float -> operation     (**r [rd] is set to the given 64-bit float constant *)
   | Osingleconst: float32 -> operation  (**r [rd] is set to the given 32-bit float constant *)
@@ -149,7 +152,7 @@ Inductive operation : Type :=
   | Ohighlong: operation                (**r [rd = high-word(r1)] *)
 (*c Boolean tests: *)
   | Ocmp: condition -> operation        (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
-  | Osel: condition -> typ -> operation (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
+  | Osel: condition -> operation        (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
   | Oubfx: forall (lsb sz : int), operation (* rd = extract unsigned bitfield from rs1 starting at lsb of size sz *)
   | Osbfx: forall (lsb sze : int), operation (* rd = extract signed bitfield from rs1 starting at lsb of size sz *)
   | Obfc: forall (lsb sz : int), operation (* rd = clear bitfield in (rs1=rd) starting from lsb of size sz *)                                 
@@ -250,8 +253,8 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
-  | (Ocopy ty), v1::v2::nil => Some (Val.normalize v1 ty)
-  | (Ocopyimm ty _), v1::nil => Some (Val.normalize v1 ty)
+  | Ocopy, v1::v2::nil => Some v1
+  | Ocopyimm _, v1::nil => Some v1
   | Ointconst n, nil => Some (Vint n)
   | Ofloatconst n, nil => Some (Vfloat n)
   | Osingleconst n, nil => Some (Vsingle n)
@@ -321,7 +324,7 @@ Definition eval_operation
   | Olowlong, v1::nil => Some(Val.loword v1)
   | Ohighlong, v1::nil => Some(Val.hiword v1)
   | Ocmp c, _ => Some(Val.of_optbool (eval_condition c vl m))
-  | Osel c ty, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2 ty)
+  | Osel c, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2)
   | Obits_of_single, v1::nil => Some (Val.bits_of_single v1)
   | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
   | (Osbfx lsb sz), v1::nil =>
@@ -390,9 +393,11 @@ Definition type_of_condition (c: condition) : list typ :=
 
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
-  | Omove => (nil, Tint)   (* treated specially *)
-  | Ocopy ty => (ty :: Tint :: nil, ty)
-  | Ocopyimm ty uid => (ty :: nil, ty)
+  (* special instructions *)
+  | Omove | Ocopyimm _ => (Tint :: nil, Tint)
+  | Ocopy => (Tint :: Tint :: nil, Tint)
+  | Osel c => (Tint :: Tint :: type_of_condition c, Tint)
+  (* normal cases *)
   | Ointconst _ => (nil, Tint)
   | Ofloatconst f => (nil, Tfloat)
   | Osingleconst f => (nil, Tsingle)
@@ -462,7 +467,6 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Olowlong => (Tlong :: nil, Tint)
   | Ohighlong => (Tlong :: nil, Tint)
   | Ocmp c => (type_of_condition c, Tint)
-  | Osel c ty => (ty :: ty :: type_of_condition c, ty)
 
   | Obits_of_single => (Tsingle :: nil, Tint)
   | Osingle_of_bits => (Tint :: nil, Tsingle)
@@ -479,6 +483,111 @@ Definition type_of_addressing (addr: addressing) : list typ :=
   | Ainstack _ => nil
   end.
 
+Inductive wt_special_op : operation -> list typ -> typ -> Prop :=
+| wt_Omove : forall ty,
+    wt_special_op Omove (ty :: nil) ty
+| wt_Ocopy : forall ty,
+    wt_special_op Ocopy (ty :: Tint :: nil) ty
+| wt_Ocopyimm : forall uid ty,
+    wt_special_op (Ocopyimm uid) (ty :: nil) ty
+| wt_Osel : forall c ty,
+    wt_special_op (Osel c) (ty :: ty :: type_of_condition c) ty.
+
+Module RTLtypes <: TYPE_ALGEBRA.
+
+Definition t := typ.
+Definition eq := typ_eq.
+Definition default := Tint.
+
+End RTLtypes.
+
+Module S := UniSolver(RTLtypes).
+
+Definition type_special_op (e: S.typenv) (op: operation) args res : Errors.res S.typenv :=
+  match op with
+  | Omove | Ocopyimm _ =>
+      match args with
+      | arg :: nil => do (changed, e') <- S.move e res arg; OK e'
+      | _ => Error (msg "ill-formed move")
+      end
+  | Ocopy =>
+      match args with
+      | arg :: uid :: nil =>
+          do e' <- S.set e uid Tint;
+          do (changed, e') <- S.move e' res arg;
+          OK e'
+      | _ => Error (msg "ill-formed copy")
+      end
+  | Osel c =>
+      match args with
+      | arg1 :: arg2 :: args =>
+          do e' <- S.set_list e args (type_of_condition c);
+          do (changed, e') <- S.move e' res arg1;
+          do (changed, e') <- S.move e' res arg2;
+          OK e'
+      | _ => Error (msg "ill-formed select")
+      end
+  | _ => Error (msg "non-special instruction")
+  end.
+
+Lemma type_special_op_incr:
+  forall e op args res e' te,
+    type_special_op e op args res = OK e' -> S.satisf te e' -> S.satisf te e.
+Proof.
+  intros ? [] * TYP SAT; simpl in TYP; try congruence.
+  all:repeat (destruct args as [|? args]; try congruence; []).
+  all:monadInv TYP.
+  all:eauto using S.move_incr, S.set_incr, S.set_list_incr.
+Qed.
+
+Lemma type_special_op_sound:
+  forall e op args res e' te,
+  type_special_op e op args res = OK e' ->
+  S.satisf te e' ->
+  wt_special_op op (map te args) (te res).
+Proof.
+  intros ? [] * TYP SATISF; simpl in TYP; try congruence.
+  all:repeat (destruct args as [|? args]; try congruence; []).
+  all:monadInv TYP; simpl.
+  - (* move *)
+    eapply S.move_sound in EQ as <-; eauto. constructor.
+  - (* copy *)
+    eapply S.set_sound with (te:=te) in EQ as ->; eauto using S.move_incr.
+    eapply S.move_sound in EQ1 as <-; eauto. constructor.
+  - (* copyimm *)
+    eapply S.move_sound in EQ as <-; eauto. constructor.
+  - (* sel *)
+    eapply S.set_list_sound with (te:=te) in EQ as ->; eauto using S.move_incr.
+    eapply S.move_sound in EQ1 as <-; eauto using S.move_incr.
+    eapply S.move_sound in EQ0 as ->; eauto. constructor.
+Qed.
+
+Lemma type_special_op_complete:
+  forall te e op args res,
+    S.satisf te e ->
+    wt_special_op op (map te args) (te res) ->
+    exists e', type_special_op e op args res = OK e' /\ S.satisf te e'.
+Proof.
+  intros * SAT WT; inv WT; simpl.
+  all:repeat (destruct args as [|? args]; simpl in *; try congruence; []).
+  all:repeat (match goal with H:_::_ = _::_ |- _ => inv H end).
+  - (* move *)
+    edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl.
+    do 2 esplit; eauto.
+  - (* copy *)
+    edestruct S.set_complete as (?&->&?SAT); eauto; simpl.
+    edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl.
+    do 2 esplit; eauto.
+  - (* copyimm *)
+    edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl.
+    do 2 esplit; eauto.
+  - (* sel *)
+    rewrite H3.
+    edestruct S.set_list_complete as (?&->&?SAT); eauto; simpl.
+    do 2 (edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl).
+    do 2 esplit; eauto.
+Qed.
+
 (** Weak type soundness results for [eval_operation]:
   the result values, when defined, are always of the type predicted
   by [type_of_operation]. *)
@@ -488,9 +597,15 @@ Section SOUNDNESS.
 Variable A V: Type.
 Variable genv: Genv.t A V.
 
+Definition is_special_op op :=
+  match op with
+  | Omove | Ocopy | Ocopyimm _ | Osel _ => true
+  | _ => false
+  end.
+
 Lemma type_of_operation_sound:
   forall op vl sp v m,
-  op <> Omove ->
+  is_special_op op = false ->
   eval_operation genv sp op vl m = Some v ->
   Val.has_type v (snd (type_of_operation op)).
 Proof with (try exact I; try reflexivity).
@@ -498,9 +613,6 @@ Proof with (try exact I; try reflexivity).
     intros. unfold eval_shift. destruct s; destruct v; simpl; auto; rewrite s_range; exact I.
   intros.
   destruct op; simpl; simpl in H0; FuncInv; try subst v...
-  - congruence.
-  - apply Val.normalize_type.
-  - apply Val.normalize_type.
   - unfold Genv.symbol_address.
     destruct (Genv.find_symbol genv q)...
   - destruct sp...
@@ -574,7 +686,6 @@ Proof with (try exact I; try reflexivity).
   - destruct v0...
   - destruct v0...
   - destruct (eval_condition c vl m)... destruct b...
-  - unfold Val.select. destruct (eval_condition c vl m). apply Val.normalize_type. exact I.
   - destruct v0; simpl; trivial.
     destruct Int.ltu; simpl; trivial.
   - destruct v0; simpl; trivial.
@@ -619,6 +730,24 @@ Proof.
   all: try (destruct vl1 as [ | vh2 vl2]; try discriminate).
   all: try (destruct vl2 as [ | vh3 vl3]; try discriminate).
   all: try (destruct vl3 as [ | vh4 vl4]; try discriminate).
+Qed.
+
+Lemma wt_exec_special_op:
+  forall sp op targs tres args m v,
+  wt_special_op op targs tres ->
+  eval_operation genv sp op args m = Some v ->
+  list_forall2 Val.has_type args targs ->
+  Val.has_type v tres.
+Proof.
+  inversion 1; subst; intros * EVAL WTREGS; simpl in *.
+  all:repeat (destruct args as [|? args]; simpl in *; try congruence; []).
+  all:repeat (match goal with
+              | H:list_forall2 _ (_::_) _ |- _ => inv H
+              | H: Some _ = Some _ |- _ => inv H
+              end); auto.
+  - (* select *)
+    unfold Val.select. destruct eval_condition as [[]|]; auto.
+    constructor.
 Qed.
 End SOUNDNESS.
 
@@ -801,7 +930,7 @@ Definition cond_depends_on_memory (c: condition) : bool :=
 Definition op_depends_on_memory (op: operation) : bool :=
   match op with
   | Ocmp c => cond_depends_on_memory c
-  | Osel c ty => cond_depends_on_memory c
+  | Osel c => cond_depends_on_memory c
   | _ => false
   end.
 
@@ -999,8 +1128,6 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
-  - apply Val.normalize_inject; assumption.
-  - apply Val.normalize_inject; assumption.
   - apply GL; simpl; auto.
   - apply Val.offset_ptr_inject; auto.
   - inv H4; simpl; auto.

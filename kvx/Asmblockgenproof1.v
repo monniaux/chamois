@@ -1440,14 +1440,14 @@ Proof.
 Qed.
 
 Lemma select_same_lessdef:
-  forall ty c v,
-    Val.lessdef (Val.select c v v ty) v.
+  forall c v,
+    Val.lessdef (Val.select c v v) v.
 Proof.
   intros.
   unfold Val.select.
   destruct c; try econstructor.
   replace (if b then v else v) with v by (destruct b ; trivial).
-  destruct v; destruct ty; simpl; econstructor.
+  destruct v; simpl; econstructor.
 Qed.
 
 Lemma if_neg : forall X,
@@ -1501,11 +1501,11 @@ Opaque Int.eq.
   destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl.
 - (* Ocopy *)
   eexists. split. constructor. reflexivity. split.
-  { apply Val.lessdef_normalize. }
+  { apply Val.lessdef_refl. }
   auto.
 - (* Ocopyimm *)
   eexists. split. constructor. reflexivity. split.
-  { apply Val.lessdef_normalize. }
+  { apply Val.lessdef_refl. }
   auto.
 - (* Oaddrsymbol *)
   destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).

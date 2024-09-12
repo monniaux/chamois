@@ -28,7 +28,7 @@ module Cortex_R5=
       | Ointconst n ->
          List.length (Asmgen.loadimm Asm.IR3 n []) 
       | Omove
-      | Ocopy _ | Ocopyimm _ -> 1
+      | Ocopy | Ocopyimm _ -> 1
       | Ofloatconst _ -> 4 (* TODO *)
       | Osingleconst _ -> 4 (* TODO *)
       | Oaddrsymbol(_, _) -> 4 (* TODO *)
@@ -104,7 +104,7 @@ module Cortex_R5=
          | Cnotcompfszero _ -> 1
          | _ -> 1)
 
-      | Osel(cmp, _) -> (* TODO CHECK *)
+      | Osel cmp -> (* TODO CHECK *)
          (match cmp with
          | Ccompf _
          | Cnotcompf _
@@ -127,7 +127,7 @@ module Cortex_R5=
     let resources_of_op (op : operation) (nargs : int) =
       match op with
       | Omove
-      | Ocopy _ | Ocopyimm _
+      | Ocopy | Ocopyimm _
       | Ointconst _ -> res_no_alu
       | Ofloatconst _
       | Osingleconst _
@@ -197,7 +197,7 @@ module Cortex_R5=
       | Olowlong
       | Ohighlong
       | Ocmp _
-      | Osel(_, _)
+      | Osel _
     
       | Osingle_of_bits
       | Obits_of_single -> res_alu
