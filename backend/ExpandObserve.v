@@ -13,6 +13,7 @@
 
 Require Import Coqlib Maps List Integers Errors.
 Import ListNotations.
+Require Import Compopts.
 Require Import AST.
 Require Import Op Registers RTL RTLpast.
 Require Import CounterMeasures.
@@ -38,7 +39,9 @@ Section transf_instr.
 
   Definition transf_builtin (_ : node) ef args des (pc' : node) :=
     if is_observe ef des then
-      opaque_copies pc' (map_filter (fun a => match a with BA r => Some r | _ => None end) args)
+      if Compopts.opaque_copies tt then
+        opaque_copies pc' (map_filter (fun a => match a with BA r => Some r | _ => None end) args)
+      else Seinstr Inop
     else Seinstr (Ibuiltin ef args des).
 
 End transf_instr.

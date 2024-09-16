@@ -285,7 +285,10 @@ Proof.
     + unfold transf_builtin in *.
       destruct (is_observe ef res) eqn:OBS; inv_transf_function.
       * destruct ef, res; simpl in *; inv OBS. inv H9.
-        eapply step_opaque_copies in H as (?&PLUS&MATCHR); eauto using match_states.
+        destruct Compopts.opaque_copies.
+        -- eapply step_opaque_copies in H as (?&PLUS&MATCHR); eauto using match_states.
+        -- inv_transf_function.
+           do 2 esplit; [eapply plus_one, exec_Inop|]; eauto using match_states.
       * one_step exec_Ibuiltin.
         -- eapply Events.eval_builtin_args_preserved; eauto using symbols_preserved.
            eapply list_forall2_imply; eauto.

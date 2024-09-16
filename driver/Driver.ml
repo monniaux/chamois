@@ -281,6 +281,7 @@ let chamois_codegen_opts =
     -finterval-prop  Perform global interval propagation  [on]
     -fstack-protector     Add "canaries" to functions
     -fstack-protector-all Force adding "canaries" to all functions (needs -fstack-protector)
+    -fsecu-opaque-copies  Use opaque copies to protect countermeasures [on]
     -fsecu-dup-loads      Duplicate well defined loads [on]
     -fsecu-cfc            Add intra-procedural control-flow checking to marked functions [on]
     -fsecu-ip-cfc         Add inter-procedural control-flow checking to all functions [off]
@@ -628,6 +629,7 @@ let cmdline_actions =
   @ f_opt "va-strict" option_va_strict
   @ f_opt "stack-protector" option_stack_protector
   @ f_opt "stack-protector-all" option_stack_protector_all
+  @ f_opt "secu-opaque-copies" option_opaque_copies
   @ f_opt "secu-dup-loads" option_dup_loads
   @ f_opt "secu-cfc" option_intra_cfc
   @ f_opt "secu-ip-cfc" option_inter_cfc

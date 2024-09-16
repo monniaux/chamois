@@ -201,6 +201,8 @@ Extract Constant Compopts.stack_protector =>
   "fun _ -> !Clflags.option_stack_protector".
 Extract Constant Compopts.stack_protector_all =>
   "fun _ -> !Clflags.option_stack_protector_all".
+Extract Constant Compopts.opaque_copies =>
+  "fun _ -> !Clflags.option_opaque_copies".
 Extract Constant Compopts.dup_loads =>
   "fun _ -> !Clflags.option_dup_loads".
 Extract Constant Compopts.intra_cfc =>

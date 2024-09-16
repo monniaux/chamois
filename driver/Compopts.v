@@ -156,6 +156,9 @@ Parameter final_renumber : unit -> bool.
 Parameter stack_protector : unit -> bool.
 Parameter stack_protector_all : unit -> bool.
 
+(* Introduce opaque copies during secu passes *)
+Parameter opaque_copies : unit -> bool.
+
 (* Load protection *)
 Parameter dup_loads : unit -> bool.
 

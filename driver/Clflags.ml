@@ -177,6 +177,7 @@ let main_function_name = ref "main"
 let option_function_sections = ref false
 
 (* Countermeasures insertion *)
+let option_opaque_copies = ref true
 let option_dup_loads = ref true
 let get_secu_cms () = !option_dup_loads
 let option_intra_cfc = ref true
