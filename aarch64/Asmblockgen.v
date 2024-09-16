@@ -573,7 +573,7 @@ Definition cond_for_cond (cond: condition) :=
   end.
 
 (** Translation of a conditional branch.  Prepends to [k] the instructions
-  that evaluate the condition and ranch to [lbl] if it holds.
+  that evaluate the condition and branch to [lbl] if it holds.
   We recognize some conditional branches that can be implemented
   without setting then testing condition flags.  *)
 

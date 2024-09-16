@@ -27,6 +27,7 @@ Require Import Locations.
 Require Import Mach.
 Require Import Asm.
 Require Import Asmgen.
+Require Import Asmblockgen.
 Require Import Conventions.
 
 (** * Processor registers and register states *)

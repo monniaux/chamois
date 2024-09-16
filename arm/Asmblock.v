@@ -89,15 +89,23 @@ Inductive ldi: Type :=
 *)
   .
 
+Inductive coerce_ldi: Type :=
+  | Pcldi (ld: ldi) (rd ra: ireg) (o: shift_op)
+  .
+
 Inductive ldf: Type :=
   | Pfldd         (**r float64 load *)
   | Pfldd_a       (**r any64 load to FP reg *)
   | Pflds         (**r float32 load *)
   .
 
+Inductive coerce_ldf: Type :=
+  | Pcldf (ld: ldf) (rd: freg) (ra: ireg) (i: int)
+  .
+
 Inductive ld_instruction: Type :=
-  | PLdi (ld: ldi) (rd ra: ireg) (o: shift_op)
-  | PLdf (ld: ldf) (rd: freg) (ra: ireg) (i: int)
+  | PLdi (ld: coerce_ldi)
+  | PLdf (ld: coerce_ldf)
   .
 
 (* Stores *)
@@ -113,21 +121,33 @@ Inductive sti: Type :=
 *)
   .
 
+Inductive coerce_sti: Type :=
+  | Pcsti (st: sti) (rd ra: ireg) (o: shift_op)
+  .
+
 Inductive stf: Type :=
   | Pfstd         (**r float64 store *)
   | Pfstd_a       (**r any64 store from FP reg *)
   | Pfsts         (**r float32 store *)
   .
 
-Inductive st_instruction: Type :=
-  | PSti (st: sti) (rd ra: ireg) (o: shift_op)
-  | PStf (st: stf) (rd: freg) (ra: ireg) (i: int)
+Inductive coerce_stf: Type :=
+  | Pcstf (st: stf) (rd: freg) (ra: ireg) (i: int)
   .
 
-Coercion PLdi: ldi >-> Funclass.
-Coercion PLdf: ldf >-> Funclass.
-Coercion PSti: sti >-> Funclass.
-Coercion PStf: stf >-> Funclass.
+Inductive st_instruction: Type :=
+  | PSti (st: coerce_sti)
+  | PStf (st: coerce_stf)
+  .
+
+Coercion Pcldi: ldi >-> Funclass.
+Coercion Pcldf: ldf >-> Funclass.
+Coercion Pcsti: sti >-> Funclass.
+Coercion Pcstf: stf >-> Funclass.
+Coercion PLdi: coerce_ldi >-> ld_instruction.
+Coercion PLdf: coerce_ldf >-> ld_instruction.
+Coercion PSti: coerce_sti >-> st_instruction.
+Coercion PStf: coerce_stf >-> st_instruction.
 
 (* Arithmetics *)
 Inductive arith_rr: Type :=
@@ -255,6 +275,8 @@ Inductive ar_instruction: Type :=
   | PArithComparisonF (i: arith_comparison_f) (r1: freg)
   | PArithComparisonFF (i: arith_comparison_ff) (r1 r2: freg)
   | PArithComparisonRO (i: arith_comparison_ro) (r1: ireg) (o: shift_op)
+  (* PArithR *)
+  | Pgetcanary (rd: ireg)
   (* PArithF *)
   | Pflis (rd: freg) (f: float32)                         (**r load float constant *)
   (* PArithRF *)
@@ -274,6 +296,7 @@ Inductive ar_instruction: Type :=
   | Pftosizs (rd: ireg) (rs: freg)                        (**r float to signed int *)
   | Pftouizs (rd: ireg) (rs: freg)                        (**r float to unsigned int *)
   | Pmovite (c: testcond) (rd: ireg) (o1 o2: shift_op)    (**r integer conditional move *)
+  | Pfmovite (c: testcond) (rd r1 r2: freg)               (**r FP conditional move *)
   .
 
 Inductive basic: Type :=
@@ -448,17 +471,17 @@ Definition chunk_stf (st: stf) :=
 
 Definition exec_load (ld: ld_instruction) (rs: regset) (m: mem) :=
   match ld with
-  | PLdi ldi r1 r2 o =>
+  | PLdi (Pcldi ldi r1 r2 o) =>
       exec_load_aux (chunk_ldi ldi) (Val.add rs#r2 (eval_shift_op o rs)) r1 rs m
-  | PLdf ldf r1 r2 i =>
+  | PLdf (Pcldf ldf r1 r2 i) =>
       exec_load_aux (chunk_ldf ldf) (Val.add rs#r2 (Vint i)) r1 rs m
   end.
 
 Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   match st with
-  | PSti sti r1 r2 o =>
+  | PSti (Pcsti sti r1 r2 o) =>
       exec_store_aux (chunk_sti sti) (Val.add rs#r2 (eval_shift_op o rs)) r1 rs m
-  | PStf stf r1 r2 i =>
+  | PStf (Pcstf stf r1 r2 i) =>
       exec_store_aux (chunk_stf stf) (Val.add rs#r2 (Vint i)) r1 rs m
   end.
 
@@ -545,87 +568,87 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) :=
       end
   end.
 
-Definition arith_eval_rr i v :=
+Definition exec_arith_rr i d s rs :=
   match i with
-  | Pubfx lsb sz => Val.zero_ext (Int.unsigned sz) (Val.shru v (Vint (lsb)))
-  | Psbfx lsb sz => Val.sign_ext (Int.unsigned sz) (Val.shru v (Vint (lsb)))
+  | Pubfx lsb sz => rs#d <- (Val.zero_ext (Int.unsigned sz) (Val.shru rs#s (Vint (lsb))))
+  | Psbfx lsb sz => rs#d <- (Val.sign_ext (Int.unsigned sz) (Val.shru rs#s (Vint (lsb))))
   end.
 
-Definition arith_eval_ff i v :=
+Definition exec_arith_ff i d s rs :=
   match i with
-  | Pfcpyd => v
-  | Pfabsd => Val.absf v
-  | Pfnegd => Val.negf v
-  | Pfabss => Val.absfs v
-  | Pfnegs => Val.negfs v
-  | Pfcvtsd => Val.singleoffloat v
-  | Pfcvtds => Val.floatofsingle v
+  | Pfcpyd => rs#d <- (rs#s)
+  | Pfabsd => rs#d <- (Val.absf rs#s)
+  | Pfnegd => rs#d <- (Val.negf rs#s)
+  | Pfabss => rs#d <- (Val.absfs rs#s)
+  | Pfnegs => rs#d <- (Val.negfs rs#s)
+  | Pfcvtsd => rs#d <- (Val.singleoffloat rs#s)
+  | Pfcvtds => rs#d <- (Val.floatofsingle rs#s)
   end.
 
-Definition arith_eval_fr i v :=
+Definition exec_arith_fr i d s rs :=
   match i with
-  | Pfsitod => Val.maketotal (Val.floatofint v)
-  | Pfuitod => Val.maketotal (Val.floatofintu v)
-  | Pfsitos => Val.maketotal (Val.singleofint v)
-  | Pfuitos => Val.maketotal (Val.singleofintu v)
-  | Psingle_of_bits => Val.single_of_bits v
+  | Pfsitod => rs#d <- (Val.maketotal (Val.floatofint rs#s))
+  | Pfuitod => rs#d <- (Val.maketotal (Val.floatofintu rs#s))
+  | Pfsitos => rs#d <- (Val.maketotal (Val.singleofint rs#s))
+  | Pfuitos => rs#d <- (Val.maketotal (Val.singleofintu rs#s))
+  | Psingle_of_bits => rs#d <- (Val.single_of_bits rs#s)
   end.
 
-Definition arith_eval_ro i vo :=
+Definition exec_arith_ro i d o rs :=
   match i with
-  | Pmov => vo
-  | Pmvn => Val.notint vo
+  | Pmov => nextinstr_nf rs#d <- (eval_shift_op o rs)
+  | Pmvn => nextinstr_nf rs#d <- (Val.notint (eval_shift_op o rs))
   end.
 
-Definition arith_eval_rrr i v1 v2 :=
+Definition exec_arith_rrr i d s1 s2 rs :=
   match i with
-  | Pasr => Val.shr v1 v2
-  | Plsl => Val.shl v1 v2
-  | Plsr => Val.shru v1 v2
-  | Pmul => Val.mul v1 v2
+  | Pasr => nextinstr_nf rs#d <- (Val.shr rs#s1 rs#s2)
+  | Plsl => nextinstr_nf rs#d <- (Val.shl rs#s1 rs#s2)
+  | Plsr => nextinstr_nf rs#d <- (Val.shru rs#s1 rs#s2)
+  | Pmul => rs#d <- (Val.mul rs#s1 rs#s2)
   end.
 
-Definition arith_eval_fff i v1 v2 :=
+Definition exec_arith_fff i d s1 s2 rs :=
   match i with
-  | Pfaddd => Val.addf v1 v2
-  | Pfdivd => Val.divf v1 v2
-  | Pfmuld => Val.mulf v1 v2
-  | Pfsubd => Val.subf v1 v2
-  | Pfadds => Val.addfs v1 v2
-  | Pfdivs => Val.divfs v1 v2
-  | Pfmuls => Val.mulfs v1 v2
-  | Pfsubs => Val.subfs v1 v2
+  | Pfaddd => rs#d <- (Val.addf rs#s1 rs#s2)
+  | Pfdivd => rs#d <- (Val.divf rs#s1 rs#s2)
+  | Pfmuld => rs#d <- (Val.mulf rs#s1 rs#s2)
+  | Pfsubd => rs#d <- (Val.subf rs#s1 rs#s2)
+  | Pfadds => rs#d <- (Val.addfs rs#s1 rs#s2)
+  | Pfdivs => rs#d <- (Val.divfs rs#s1 rs#s2)
+  | Pfmuls => rs#d <- (Val.mulfs rs#s1 rs#s2)
+  | Pfsubs => rs#d <- (Val.subfs rs#s1 rs#s2)
   end.
 
-Definition arith_eval_rro i v vo :=
+Definition exec_arith_rro i d s o rs :=
   match i with
-  | Padd => Val.add v vo
-  | Pand => Val.and v vo
-  | Pbic => Val.and v (Val.notint vo)
-  | Peor => Val.xor v vo
-  | Porr => Val.or v vo
-  | Prsb => Val.sub vo v
-  | Psub => Val.sub v vo
+  | Padd => nextinstr_nf rs#d <- (Val.add rs#s (eval_shift_op o rs))
+  | Pand => nextinstr_nf rs#d <- (Val.and rs#s (eval_shift_op o rs))
+  | Pbic => nextinstr_nf rs#d <- (Val.and rs#s (Val.notint (eval_shift_op o rs)))
+  | Peor => nextinstr_nf rs#d <- (Val.xor rs#s (eval_shift_op o rs))
+  | Porr => nextinstr_nf rs#d <- (Val.or rs#s (eval_shift_op o rs))
+  | Prsb => nextinstr_nf rs#d <- (Val.sub (eval_shift_op o rs) rs#s)
+  | Psub => nextinstr_nf rs#d <- (Val.sub rs#s (eval_shift_op o rs))
   end.
 
-Definition arith_eval_afff i vs v1 v2 :=
+Definition exec_arith_afff i d s1 s2 rs :=
   match i with
-  | Pfmlad => Val.addf vs (Val.mulf v1 v2)
-  | Pfmlsd => Val.subf vs (Val.mulf v1 v2)
-  | Pfmlas => Val.addfs vs (Val.mulfs v1 v2)
-  | Pfmlss => Val.subfs vs (Val.mulfs v1 v2)
+  | Pfmlad => rs#d <- (Val.addf rs#d (Val.mulf rs#s1 rs#s2))
+  | Pfmlsd => rs#d <- (Val.subf rs#d (Val.mulf rs#s1 rs#s2))
+  | Pfmlas => rs#d <- (Val.addfs rs#d (Val.mulfs rs#s1 rs#s2))
+  | Pfmlss => rs#d <- (Val.subfs rs#d (Val.mulfs rs#s1 rs#s2))
   end.
 
-Definition arith_eval_arrrr i v1 v2 v3 :=
+Definition exec_arith_arrrr i d s1 s2 s3 rs :=
   match i with
-  | Pmla => Val.add (Val.mul v1 v2) v3
-  | Pmls => Val.sub v3 (Val.mul v1 v2)
+  | Pmla => rs#d <- (Val.add (Val.mul rs#s1 rs#s2) rs#s3)
+  | Pmls => rs#d <- (Val.sub rs#s3 (Val.mul rs#s1 rs#s2))
   end.
 
-Definition arith_eval_drrrr i v1 v2 :=
+Definition exec_arith_drrrr i d1 d2 s1 s2 rs :=
   match i with
-  | Psmull => (Val.mul v1 v2, Val.mulhs v1 v2)
-  | Pumull => (Val.mul v1 v2, Val.mulhu v1 v2)
+  | Psmull => rs#d1 <- (Val.mul rs#s1 rs#s2) #d2 <- (Val.mulhs rs#s1 rs#s2)
+  | Pumull => rs#d1 <- (Val.mul rs#s1 rs#s2) #d2 <- (Val.mulhu rs#s1 rs#s2)
   end.
 
 Definition arith_prepare_comparison_f i (v: val) :=
@@ -664,18 +687,16 @@ Definition arith_comparison_ro_compare i :=
 
 Definition exec_arith_instr (ai: ar_instruction) (rs: regset) (m: mem): regset :=
   match ai with
-  | PArithRR i d s => rs#d <- (arith_eval_rr i rs#s)
-  | PArithFF i d s => rs#d <- (arith_eval_ff i rs#s)
-  | PArithFR i d s => rs#d <- (arith_eval_fr i rs#s)
-  | PArithRO i d o => rs#d <- (arith_eval_ro i (eval_shift_op o rs))
-  | PArithRRR i d s1 s2 => rs#d <- (arith_eval_rrr i rs#s1 rs#s2)
-  | PArithFFF i d s1 s2 => rs#d <- (arith_eval_fff i rs#s1 rs#s2)
-  | PArithRRO i d s o => rs#d <- (arith_eval_rro i rs#s (eval_shift_op o rs))
-  | PArithAFFF i d s1 s2 => rs#d <- (arith_eval_afff i rs#d rs#s1 rs#s2)
-  | PArithARRRR i d s1 s2 s3 => rs#d <- (arith_eval_arrrr i rs#s1 rs#s2 rs#s3)
-  | PArithDRRRR i d1 d2 s1 s2 =>
-      let (res1, res2) := arith_eval_drrrr i rs#s1 rs#s2 in
-      rs#d1 <- res1 #d2 <- res2
+  | PArithRR i d s => exec_arith_rr i d s rs
+  | PArithFF i d s => exec_arith_ff i d s rs
+  | PArithFR i d s => exec_arith_fr i d s rs
+  | PArithRO i d o => exec_arith_ro i d o rs
+  | PArithRRR i d s1 s2 => exec_arith_rrr i d s1 s2 rs
+  | PArithFFF i d s1 s2 => exec_arith_fff i d s1 s2 rs
+  | PArithRRO i d s o => exec_arith_rro i d s o rs
+  | PArithAFFF i d s1 s2 => exec_arith_afff i d s1 s2 rs
+  | PArithARRRR i d s1 s2 s3 => exec_arith_arrrr i d s1 s2 s3 rs
+  | PArithDRRRR i d1 d2 s1 s2 => exec_arith_drrrr i d1 d2 s1 s2 rs
   | PArithComparisonF i s =>
       let (v1, v2) := arith_prepare_comparison_f i rs#s in
       arith_comparison_f_compare i rs v1 v2
@@ -703,6 +724,13 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset) (m: mem): regset :
                | Some false => eval_shift_op ifnot rs
                | None => Vundef
                end
+  | Pfmovite c d ifso ifnot =>
+      rs #d <- match eval_testcond c rs with
+        | Some true => rs#ifso
+        | Some false => rs#ifnot
+        | None => Vundef
+        end
+  | Pgetcanary d => rs #d <- (canary_val tt)
   end.
 
 (* basic exec *)

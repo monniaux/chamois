@@ -124,7 +124,7 @@ Definition iregsp_of_preg (p : Asm.preg) : res iregsp :=
 
 Definition basic_to_instruction (b: basic) : res Asm.instruction :=
   match b with
-  (* Aithmetic instructions *)
+  (* Arithmetic instructions *)
   | PArith (PArithP (Padrp id ofs)   rd) => do rd' <- ireg_of_preg rd;
                                             OK (Asm.Padrp rd' id ofs)
   | PArith (PArithP (Pmovz sz n pos) rd) => do rd' <- ireg_of_preg rd;

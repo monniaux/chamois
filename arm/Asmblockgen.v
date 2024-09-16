@@ -20,7 +20,7 @@
 Require Import Coqlib.
 Require Import Errors AST Integers Floats Op.
 Require Import Locations Compopts.
-Require Import Mach Asm Asmblock.
+Require Import Machblock Asm Asmblock.
 
 Local Open Scope list_scope.
 Local Open Scope error_monad_scope.
@@ -30,24 +30,24 @@ Local Open Scope error_monad_scope.
 Definition bcode := list basic.
 
 Program Definition single_basic (bi: basic): bblock :=
-  {| header := nil; body:= bi::nil; exit := None |}.
+  {| header := nil; body:= bi :: nil; exit := None |}.
 
 (* insert [bi] at the head of [k] *)
-Program Definition insert_basic (bi: basic) (k:bblocks): bblocks :=
+Program Definition insert_basic (bi: basic) (k: bblocks): bblocks :=
   match k with
   | bb :: k' =>
     match bb.(header) with
-    | nil => {| header := nil; body := bi :: (body bb); exit := exit bb |}::k'
-    | _ => (single_basic bi)::k
+    | nil => {| header := nil; body := bi :: (body bb); exit := exit bb |} :: k'
+    | _ => (single_basic bi) :: k
     end
-  | _ => (single_basic bi)::k
+  | _ => (single_basic bi) :: k
   end.
 
 Notation "bi ::b k" := (insert_basic bi k) (at level 49, right associativity).
 
 (* NB: this notation helps the Coq typechecker to infer coercion [PArith] in [bcode] expressions *)
 (** Alignment check for symbols *)
-Notation "i ::bi k" := (cons (A:=basic) i k) (at level 49, right associativity).
+Notation "i ::bi k" := (cons (A := basic) i k) (at level 49, right associativity).
 Notation "a @@ b" := (app a b) (at level 49, right associativity).
 
 (* The pop_bc and push_bc functions are used to adapt the output of some definitions
@@ -286,8 +286,124 @@ Definition transl_shift (s: shift) (r: ireg) : shift_op :=
   | Sror n => SOror r (s_amount n)
   end.
 
-(** Translation of the arithmetic operation [r <- op(args)].
-  The corresponding instructions are prepended to [k]. *)
+(** Translation of a condition.  Prepends to [k] the instructions
+  for the conditional evaluation. *)
+
+Definition transl_cond (cond: condition) (args: list mreg) (k: bcode) :=
+  match cond, args with
+  | Ccomp c, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Pcmp r1 (SOreg r2) ::bi k)
+  | Ccompu c, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Pcmp r1 (SOreg r2) ::bi k)
+  | Ccompshift c s, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Pcmp r1 (transl_shift s r2) ::bi k)
+  | Ccompushift c s, a1 :: a2 :: nil =>
+      do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Pcmp r1 (transl_shift s r2) ::bi k)
+  | Ccompimm c n, a1 :: nil =>
+      do r1 <- ireg_of a1;
+      OK (if is_immed_arith n then
+            Pcmp r1 (SOimm n) ::bi k
+          else if is_immed_arith (Int.neg n) then
+            Pcmn r1 (SOimm (Int.neg n)) ::bi k
+          else
+            loadimm IR14 n (Pcmp r1 (SOreg IR14) ::bi k))
+  | Ccompuimm c n, a1 :: nil =>
+      do r1 <- ireg_of a1;
+      OK (if is_immed_arith n then
+            Pcmp r1 (SOimm n) ::bi k
+          else if is_immed_arith (Int.neg n) then
+            Pcmn r1 (SOimm (Int.neg n)) ::bi k
+          else
+            loadimm IR14 n (Pcmp r1 (SOreg IR14) ::bi k))
+  | Ccompf cmp, a1 :: a2 :: nil =>
+      do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfcmpd r1 r2 ::bi k)
+  | Cnotcompf cmp, a1 :: a2 :: nil =>
+      do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfcmpd r1 r2 ::bi k)
+  | Ccompfzero cmp, a1 :: nil =>
+      do r1 <- freg_of a1;
+      OK (Pfcmpzd r1 ::bi k)
+  | Cnotcompfzero cmp, a1 :: nil =>
+      do r1 <- freg_of a1;
+      OK (Pfcmpzd r1 ::bi k)
+  | Ccompfs cmp, a1 :: a2 :: nil =>
+      do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfcmps r1 r2 ::bi k)
+  | Cnotcompfs cmp, a1 :: a2 :: nil =>
+      do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfcmps r1 r2 ::bi k)
+  | Ccompfszero cmp, a1 :: nil =>
+      do r1 <- freg_of a1;
+      OK (Pfcmpzs r1 ::bi k)
+  | Cnotcompfszero cmp, a1 :: nil =>
+      do r1 <- freg_of a1;
+      OK (Pfcmpzs r1 ::bi k)
+  | _, _ =>
+      Error(msg "Asmgen.transl_cond")
+  end.
+
+Definition cond_for_signed_cmp (cmp: comparison) :=
+  match cmp with
+  | Ceq => TCeq
+  | Cne => TCne
+  | Clt => TClt
+  | Cle => TCle
+  | Cgt => TCgt
+  | Cge => TCge
+  end.
+
+Definition cond_for_unsigned_cmp (cmp: comparison) :=
+  match cmp with
+  | Ceq => TCeq
+  | Cne => TCne
+  | Clt => TClo
+  | Cle => TCls
+  | Cgt => TChi
+  | Cge => TChs
+  end.
+
+Definition cond_for_float_cmp (cmp: comparison) :=
+  match cmp with
+  | Ceq => TCeq
+  | Cne => TCne
+  | Clt => TCmi
+  | Cle => TCls
+  | Cgt => TCgt
+  | Cge => TCge
+  end.
+
+Definition cond_for_float_not_cmp (cmp: comparison) :=
+  match cmp with
+  | Ceq => TCne
+  | Cne => TCeq
+  | Clt => TCpl
+  | Cle => TChi
+  | Cgt => TCle
+  | Cge => TClt
+  end.
+
+Definition cond_for_cond (cond: condition) :=
+  match cond with
+  | Ccomp cmp => cond_for_signed_cmp cmp
+  | Ccompu cmp => cond_for_unsigned_cmp cmp
+  | Ccompshift cmp s => cond_for_signed_cmp cmp
+  | Ccompushift cmp s => cond_for_unsigned_cmp cmp
+  | Ccompimm cmp n => cond_for_signed_cmp cmp
+  | Ccompuimm cmp n => cond_for_unsigned_cmp cmp
+  | Ccompf cmp => cond_for_float_cmp cmp
+  | Cnotcompf cmp => cond_for_float_not_cmp cmp
+  | Ccompfzero cmp => cond_for_float_cmp cmp
+  | Cnotcompfzero cmp => cond_for_float_not_cmp cmp
+  | Ccompfs cmp => cond_for_float_cmp cmp
+  | Cnotcompfs cmp => cond_for_float_not_cmp cmp
+  | Ccompfszero cmp => cond_for_float_cmp cmp
+  | Cnotcompfszero cmp => cond_for_float_not_cmp cmp
+  end.
 
 Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
   match op, args with
@@ -421,5 +537,495 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
   | Obicshift s, a1 :: a2 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1; do r2 <- ireg_of a2;
       OK (Pbic r r1 (transl_shift s r2) ::bi k)
+  | Onot, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pmvn r (SOreg r1) ::bi k)
+  | Onotshift s, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pmvn r (transl_shift s r1) ::bi k)
+  | Oshl, a1 :: a2 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Plsl r r1 r2 ::bi k)
+  | Oshr, a1 :: a2 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Pasr r r1 r2 ::bi k)
+  | Oshru, a1 :: a2 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+      OK (Plsr r r1 r2 ::bi k)
+  | Oshift s, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pmov r (transl_shift s r1) ::bi k)
+  | Oshrximm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      if Int.eq n Int.zero then
+        OK (Pmov r (SOreg r1) ::bi k)
+      else if Int.eq n Int.one then
+        OK (Padd IR14 r1 (SOlsr r1 (Int.repr 31)) ::bi
+            Pmov r (SOasr IR14 n) ::bi k)
+      else
+        OK (Pmov IR14 (SOasr r1 (Int.repr 31)) ::bi
+            Padd IR14 r1 (SOlsr IR14 (Int.sub Int.iwordsize n)) ::bi
+            Pmov r (SOasr IR14 n) ::bi k)
+  | Onegf, a1 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1;
+      OK (Pfnegd r r1 ::bi k)
+  | Oabsf, a1 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1;
+      OK (Pfabsd r r1 ::bi k)
+  | Oaddf, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfaddd r r1 r2 ::bi k)
+  | Osubf, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfsubd r r1 r2 ::bi k)
+  | Omulf, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfmuld r r1 r2 ::bi k)
+  | Omlaf, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlad r1 r2 r3 ::bi k)
+  | Omlsf, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlsd r1 r2 r3 ::bi k)
+  | Odivf, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfdivd r r1 r2 ::bi k)
+  | Onegfs, a1 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1;
+      OK (Pfnegs r r1 ::bi k)
+  | Oabsfs, a1 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1;
+      OK (Pfabss r r1 ::bi k)
+  | Oaddfs, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfadds r r1 r2 ::bi k)
+  | Osubfs, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfsubs r r1 r2 ::bi k)
+  | Omulfs, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfmuls r r1 r2 ::bi k)
+  | Omlafs, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlas r1 r2 r3 ::bi k)
+  | Omlsfs, a1 :: a2 :: a3 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- freg_of a1; do r2 <- freg_of a2; do r3 <- freg_of a3;
+      OK (Pfmlss r1 r2 r3 ::bi k)
+  | Odivfs, a1 :: a2 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1; do r2 <- freg_of a2;
+      OK (Pfdivs r r1 r2 ::bi k)
+  | Osingleoffloat, a1 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1;
+      OK (Pfcvtsd r r1 ::bi k)
+  | Ofloatofsingle, a1 :: nil =>
+      do r <- freg_of res; do r1 <- freg_of a1;
+      OK (Pfcvtds r r1 ::bi k)
+  | Ointoffloat, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- freg_of a1;
+      OK (Pftosizd r r1 ::bi k)
+  | Ointuoffloat, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- freg_of a1;
+      OK (Pftouizd r r1 ::bi k)
+  | Ofloatofint, a1 :: nil =>
+      do r <- freg_of res; do r1 <- ireg_of a1;
+      OK (Pfsitod r r1 ::bi k)
+  | Ofloatofintu, a1 :: nil =>
+      do r <- freg_of res; do r1 <- ireg_of a1;
+      OK (Pfuitod r r1 ::bi k)
+  | Ointofsingle, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- freg_of a1;
+      OK (Pftosizs r r1 ::bi k)
+  | Ointuofsingle, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- freg_of a1;
+      OK (Pftouizs r r1 ::bi k)
+  | Osingleofint, a1 :: nil =>
+      do r <- freg_of res; do r1 <- ireg_of a1;
+      OK (Pfsitos r r1 ::bi k)
+  | Osingleofintu, a1 :: nil =>
+      do r <- freg_of res; do r1 <- ireg_of a1;
+      OK (Pfuitos r r1 ::bi k)
+  | Ocmp cmp, _ =>
+      do r <- ireg_of res;
+      transl_cond cmp args
+        (Pmovite (cond_for_cond cmp) r (SOimm Int.one) (SOimm Int.zero) ::bi k)
+  | Osel cmp ty, a1 :: a2 :: args =>
+      match preg_of res with
+      | IR r => 
+          do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+         if ireg_eq r1 r2 then
+           OK (Pmov r (SOreg r1) ::bi k)
+         else
+           transl_cond cmp args
+             (Pmovite (cond_for_cond cmp) r (SOreg r1) (SOreg r2) ::bi k)
+      | FR r =>
+          do r1 <- freg_of a1; do r2 <- freg_of a2;
+         if freg_eq r1 r2 then
+           OK (Pfcpyd r r1 ::bi k)
+         else
+           transl_cond cmp args
+             (Pfmovite (cond_for_cond cmp) r r1 r2 ::bi k)
+      | _ =>
+          Error(msg "Asmgen.Osel")
+      end
+  | Obits_of_single, a1 :: nil =>
+      do r <- ireg_of res;
+      do r1 <- freg_of a1;
+      OK (Pbits_of_single r r1 ::bi k)
+  | Osingle_of_bits, a1 :: nil =>
+      do r <- freg_of res;
+      do r1 <- ireg_of a1;
+      OK (Psingle_of_bits r r1 ::bi k)
+  | (Osbfx lsb sz), a1 :: nil =>
+      do r  <- ireg_of res; 
+      do r1 <- ireg_of a1;
+      OK (Psbfx lsb sz r r1 ::bi k)
+  | (Oubfx lsb sz), a1 :: nil =>
+      do r  <- ireg_of res; 
+      do r1 <- ireg_of a1;
+      OK (Pubfx lsb sz r r1 ::bi k)
+  | (Obfc lsb sz), a1 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- ireg_of a1;
+      OK (Pbfc r1 lsb sz ::bi k) 
+  | (Obfi lsb sz), a1 :: a2 :: nil =>
+      assertion (mreg_eq a1 res);
+      do r1 <- ireg_of a1;
+      do r2 <- ireg_of a2;
+      OK (Pbfi r1 r2 lsb sz ::bi k)
+  | Ogetcanary, nil =>
+      do r <- ireg_of res;
+      OK (Pgetcanary r ::bi k)
+  | OEaddimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Padd r r1 (SOimm n) ::bi k)
+  | OEsubimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Psub r r1 (SOimm n) ::bi k)
+  | OErsbimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Prsb r r1 (SOimm n) ::bi k)
+  | OEandimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pand r r1 (SOimm n) ::bi k)
+  | OEbicimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Pbic r r1 (SOimm n) ::bi k)
+  | OEorrimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Porr r r1 (SOimm n) ::bi k)
+  | OEeorimm n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (Peor r r1 (SOimm n) ::bi k)
+  | OEmovimm n, nil =>
+      do r <- ireg_of res;
+      OK (Pmov r (SOimm n) ::bi k)
+  | OEmvnimm n, nil =>
+      do r <- ireg_of res;
+      OK (Pmvn r (SOimm n) ::bi k)
   | _, _ => Error (msg "Asmblockgen.transl_op")
   end.
+
+(** Accessing data in the stack frame. *)
+
+Definition indexed_memory_access
+    (mk_instr: ireg -> int -> basic)
+    (mk_immed: int -> int)
+    (base: ireg) (n: int) (k: bcode) :=
+  let n1 := mk_immed n in
+  if Int.eq n n1
+  then mk_instr base n ::bi k
+  else addimm IR14 base (Int.sub n n1) (mk_instr IR14 n1 ::bi k).
+
+Definition loadind_int (base: ireg) (ofs: ptrofs) (dst: ireg) (k: bcode) :=
+  indexed_memory_access (fun base n => Pldr dst base (SOimm n)) mk_immed_mem_word base (Ptrofs.to_int ofs) k.
+
+Definition loadind (base: ireg) (ofs: ptrofs) (ty: typ) (dst: mreg) (k: bcode) :=
+  let ofs := Ptrofs.to_int ofs in
+  match ty, preg_of dst with
+  | Tint, IR r =>
+      OK (indexed_memory_access (fun base n => Pldr r base (SOimm n)) mk_immed_mem_word base ofs k)
+  | Tany32, IR r =>
+      OK (indexed_memory_access (fun base n => Pldr_a r base (SOimm n)) mk_immed_mem_word base ofs k)
+  | Tsingle, FR r =>
+      OK (indexed_memory_access (Pflds r) mk_immed_mem_float base ofs k)
+  | Tfloat, FR r =>
+      OK (indexed_memory_access (Pfldd r) mk_immed_mem_float base ofs k)
+  | Tany64, FR r =>
+      OK (indexed_memory_access (Pfldd_a r) mk_immed_mem_float base ofs k)
+  | _, _ =>
+      Error (msg "Asmgen.loadind")
+  end.
+
+Definition storeind (src: mreg) (base: ireg) (ofs: ptrofs) (ty: typ) (k: bcode) :=
+  let ofs := Ptrofs.to_int ofs in
+  match ty, preg_of src with
+  | Tint, IR r =>
+      OK (indexed_memory_access (fun base n => Pstr r base (SOimm n)) mk_immed_mem_word base ofs k)
+  | Tany32, IR r =>
+      OK (indexed_memory_access (fun base n => Pstr_a r base (SOimm n)) mk_immed_mem_word base ofs k)
+  | Tsingle, FR r =>
+      OK (indexed_memory_access (Pfsts r) mk_immed_mem_float base ofs k)
+  | Tfloat, FR r =>
+      OK (indexed_memory_access (Pfstd r) mk_immed_mem_float base ofs k)
+  | Tany64, FR r =>
+      OK (indexed_memory_access (Pfstd_a r) mk_immed_mem_float base ofs k)
+  | _, _ =>
+      Error (msg "Asmgen.storeind")
+  end.
+
+(** This is a variant of [storeind] that is used to save the return address
+  at the beginning of a function.  It uses [R12] instead of [R14] as
+  temporary register. *)
+
+Definition save_lr (ofs: ptrofs) (k: bcode) :=
+  let n := Ptrofs.to_int ofs in
+  let n1 := mk_immed_mem_word n in
+  if Int.eq n n1
+  then Pstr IR14 IR13 (SOimm n) ::bi k
+  else addimm IR12 IR13 (Int.sub n n1) (Pstr IR14 IR12 (SOimm n1) ::bi k).
+
+Definition save_lr_preserves_R12 (ofs: ptrofs) : bool :=
+  let n := Ptrofs.to_int ofs in
+  let n1 := mk_immed_mem_word n in
+  Int.eq n n1.
+
+(** Translation of memory accesses *)
+
+Definition transl_memory_access
+     (mk_instr_imm: ireg -> int -> basic)
+     (mk_instr_gen: option (ireg -> shift_op -> basic))
+     (mk_immed: int -> int)
+     (addr: addressing) (args: list mreg) (k: bcode) :=
+  match addr, args with
+  | Aindexed n, a1 :: nil =>
+      do r1 <- ireg_of a1;
+      OK (indexed_memory_access mk_instr_imm mk_immed r1 n k)
+  | Aindexed2, a1 :: a2 :: nil =>
+      match mk_instr_gen with
+      | Some f =>
+          do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+          OK (f r1 (SOreg r2) :: k)
+      | None =>
+          Error (msg "Asmgen.Aindexed2")
+      end
+  | Aindexed2shift s, a1 :: a2 :: nil =>
+      match mk_instr_gen with
+      | Some f =>
+          do r1 <- ireg_of a1; do r2 <- ireg_of a2;
+          OK (f r1 (transl_shift s r2) :: k)
+      | None =>
+          Error (msg "Asmgen.Aindexed2shift")
+      end
+  | Ainstack n, nil =>
+      OK (indexed_memory_access mk_instr_imm mk_immed IR13 (Ptrofs.to_int n) k)
+  | _, _ =>
+      Error(msg "Asmgen.transl_memory_access")
+  end.
+
+Definition transl_memory_access_int
+     (mk_instr: ireg -> ireg -> shift_op -> basic)
+     (mk_immed: int -> int)
+     (dst: mreg) (addr: addressing) (args: list mreg) (k: bcode) :=
+  do rd <- ireg_of dst;
+  transl_memory_access
+    (fun r n => mk_instr rd r (SOimm n))
+    (Some (mk_instr rd))
+    mk_immed addr args k.
+
+Definition transl_memory_access_float
+     (mk_instr: freg -> ireg -> int -> basic)
+     (mk_immed: int -> int)
+     (dst: mreg) (addr: addressing) (args: list mreg) (k: bcode) :=
+  do rd <- freg_of dst;
+  transl_memory_access
+    (mk_instr rd)
+    None
+    mk_immed addr args k.
+
+Definition transl_load (trap : trapping_mode)
+           (chunk: memory_chunk) (addr: addressing)
+           (args: list mreg) (dst: mreg) (k: bcode) :=
+  match trap with
+  | NOTRAP => Error (msg "Asmgen.transl_load non-trapping loads unsupported on Arm")
+  | TRAP =>
+  match chunk with
+  | Mint8signed =>
+      transl_memory_access_int (fun r => Pldrsb r) mk_immed_mem_small dst addr args k
+  | Mint8unsigned =>
+      transl_memory_access_int (fun r => Pldrb r) mk_immed_mem_word dst addr args k
+  | Mint16signed =>
+      transl_memory_access_int (fun r => Pldrsh r) mk_immed_mem_small dst addr args k
+  | Mint16unsigned =>
+      transl_memory_access_int (fun r => Pldrh r) mk_immed_mem_small dst addr args k
+  | Mint32 =>
+      transl_memory_access_int (fun r => Pldr r) mk_immed_mem_word dst addr args k
+  | Mfloat32 =>
+      transl_memory_access_float (fun r => Pflds r) mk_immed_mem_float dst addr args k
+  | Mfloat64 =>
+      transl_memory_access_float (fun r => Pfldd r) mk_immed_mem_float dst addr args k
+  | _ =>
+      Error (msg "Asmgen.transl_load")
+  end
+  end.
+
+Definition transl_store (chunk: memory_chunk) (addr: addressing)
+                       (args: list mreg) (src: mreg) (k: bcode) :=
+  match chunk with
+  | Mint8signed =>
+      transl_memory_access_int (fun r => Pstrb r) mk_immed_mem_small src addr args k
+  | Mint8unsigned =>
+      transl_memory_access_int (fun r => Pstrb r) mk_immed_mem_word src addr args k
+  | Mint16signed =>
+      transl_memory_access_int (fun r => Pstrh r) mk_immed_mem_small src addr args k
+  | Mint16unsigned =>
+      transl_memory_access_int (fun r => Pstrh r) mk_immed_mem_small src addr args k
+  | Mint32 =>
+      transl_memory_access_int (fun r => Pstr r) mk_immed_mem_word src addr args k
+  | Mfloat32 =>
+      transl_memory_access_float (fun r => Pfsts r) mk_immed_mem_float src addr args k
+  | Mfloat64 =>
+      transl_memory_access_float (fun r => Pfstd r) mk_immed_mem_float src addr args k
+  | _ =>
+      Error (msg "Asmgen.transl_store")
+  end.
+
+(** Translation of a Machblock instruction. *)
+
+Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
+                              (r12_is_parent: bool) (k: bcode) :=
+  match i with
+  | MBgetstack ofs ty dst =>
+      loadind IR13 ofs ty dst k
+  | MBsetstack src ofs ty =>
+      storeind src IR13 ofs ty k
+  | MBgetparam ofs ty dst =>
+      do c <- loadind IR12 ofs ty dst k;
+      OK (if r12_is_parent
+          then c
+          else loadind_int IR13 f.(fn_link_ofs) IR12 c)
+  | MBop op args res =>
+      transl_op op args res k
+  | MBload trap chunk addr args dst =>
+      transl_load trap chunk addr args dst k
+  | MBstore chunk addr args src =>
+      transl_store chunk addr args src k
+  end.
+
+(** Translation of a code sequence *)
+
+Definition it1_is_parent (before: bool) (i: Machblock.basic_inst) : bool :=
+  match i with
+  | MBsetstack src ofs ty => before
+  | MBgetparam ofs ty dst => negb (mreg_eq dst R12)
+  | MBop Omove args res => before && negb (mreg_eq res R12)
+  | _ => false
+  end.
+
+Fixpoint transl_basic_code (f: Machblock.function) (il: list Machblock.basic_inst) (it1p: bool) :=
+  match il with
+  | nil => OK nil
+  | i1 :: il' =>
+      do k1 <- transl_basic_code f il' (it1_is_parent it1p i1);
+      transl_instr_basic f i1 it1p k1
+  end.
+
+Program Definition cons_bblocks (ll: list label) (bdy: list basic) (ex: option control): bblocks :=
+  match ex with
+  | None =>
+    match bdy with
+    | nil => {| header := ll; body:= Pnop false ::nil; exit := None |} :: nil
+    | _ => {| header := ll; body:= bdy; exit := None |} :: nil
+    end
+  | _ =>
+    match bdy with
+    | nil => {| header := ll; body:= nil; exit := ex |} :: nil
+    | _ => {| header := ll; body:= bdy; exit := ex |} :: nil
+    end
+  end.
+Next Obligation.
+  induction bdy. congruence.
+  simpl. auto.
+Qed.
+Next Obligation.
+  destruct ex. simpl. auto.
+  congruence.
+Qed.
+Next Obligation.
+  induction bdy. congruence.
+  simpl. auto.
+Qed.
+
+Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res (bcode * control) :=
+  match ctl with
+  | MBcall sig (inl arg) =>
+      do r <- ireg_of arg;
+      OK (nil, PCtlFlow (Pblreg r sig))
+  | MBcall sig (inr symb) =>
+      OK (nil, PCtlFlow (Pblsymb symb sig))
+  | MBtailcall sig (inl arg) =>
+      do r <- ireg_of arg;
+      OK (loadind_int IR13 f.(fn_retaddr_ofs) IR14
+           (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil), PCtlFlow (Pbreg r sig))
+  | MBtailcall sig (inr symb) =>
+      OK (loadind_int IR13 f.(fn_retaddr_ofs) IR14
+           (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil), PCtlFlow (Pbsymb symb sig))
+  | MBbuiltin ef args res =>
+      OK (nil, Pbuiltin ef (List.map (map_builtin_arg preg_of) args) (map_builtin_res preg_of res))
+  | MBgoto lbl =>
+      OK (nil, PCtlFlow (Pb lbl))
+  | MBcond cond args lbl =>
+      do ccode <- transl_cond cond args nil;
+      OK (ccode, PCtlFlow (Pbc (cond_for_cond cond) lbl))
+  | MBreturn =>
+      OK (loadind_int IR13 f.(fn_retaddr_ofs) IR14
+            (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil),
+            PCtlFlow (Pbreg IR14 f.(Machblock.fn_sig)))
+  | MBjumptable arg tbl =>
+      do r <- ireg_of arg;
+      OK (nil, PCtlFlow (Pbtbl r tbl))
+  end.
+
+Definition transl_exit (f: Machblock.function) (ext: option control_flow_inst) : res (bcode*option control) :=
+  match ext with
+    Some ctl => do (b,c) <- transl_control f ctl; OK (b, Some c)
+  | None => OK (nil, None)
+  end.
+
+Definition transl_block (f: Machblock.function) (fb: Machblock.bblock) (ep: bool) : res (list bblock) :=
+  do (bdy2, ex) <- transl_exit f fb.(Machblock.exit);
+  do bdy1 <- transl_basic_code f fb.(Machblock.body) ep;
+  OK (cons_bblocks fb.(Machblock.header) (bdy1 @@ bdy2) ex).
+
+Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep: bool) :=
+  match lmb with
+  | nil => OK nil
+  | mb :: lmb => 
+      do lb <- transl_block f mb (if Machblock.header mb then ep else false);
+      do lb' <- transl_blocks f lmb false;
+      OK (lb @@ lb')
+  end.
+
+Program Definition transl_function (f: Machblock.function): res Asmblock.function :=
+  do lb <- transl_blocks f f.(Machblock.fn_code) (save_lr_preserves_R12 f.(fn_retaddr_ofs));
+  OK (mkfunction f.(Machblock.fn_sig)
+    ({| header := nil; body :=
+      Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
+      save_lr f.(fn_retaddr_ofs)
+        (Pcfi_rel_offset (Ptrofs.to_int f.(fn_retaddr_ofs)) ::bi nil);
+        exit := None |} :: lb)).
+
+Definition transf_function (f: Machblock.function) : res Asmblock.function :=
+  do tf <- transl_function f;
+  if zlt Ptrofs.max_unsigned (size_blocks tf.(fn_blocks))
+  then Error (msg "code size exceeded")
+  else OK tf.
+
+Definition transf_fundef (f: Machblock.fundef) : res Asmblock.fundef :=
+  transf_partial_fundef transf_function f.
+
+Definition transf_program (p: Machblock.program) : res Asmblock.program :=
+  transform_partial_program transf_fundef p.
