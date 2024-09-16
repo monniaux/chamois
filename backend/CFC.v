@@ -100,10 +100,10 @@ Definition set_xor_gsr {e} c rs sig sig1 sig2 pred : _ -> seqinstr e :=
     (Seinstr (Iop (Ointconst (Int.xor sig sig2)) [] rts))
     pred.
 
-Definition add_test {e} sig next : seqinstr e :=
+Definition add_test sig : seqinstr OneExit :=
   Ssinstr (Iop Oxor [gsr;rts] gsr) ;;
-  Ssmerge1 (Ccompimm Cne sig) [gsr] Secatch (Some false) ;;
-  next.
+  Ssmerge1 (Ccompimm Cne sig) [gsr] Secatch (Some false);;
+  Seinstr (Ibuiltin (EF_observe [Tint]) [BA gsr] BR_none).
 
 Definition transf_cond pc c rs pc1 pc2 pred :=
   let sig := get_sig pc in
@@ -112,10 +112,7 @@ Definition transf_cond pc c rs pc1 pc2 pred :=
   Ssinstr (Iassert (Ccompimm Ceq sig) [AA_reg gsr]);;
   set_xor_gsr c rs sig sig1 sig2 pred;;
   Ssinstr (Ibuiltin (EF_observe (type_of_condition c)) (List.map (@BA _) rs) BR_none);;
-  Second c rs
-    (add_test sig1 (Seinstr Inop))
-    (add_test sig2 (Seinstr Inop))
-    pred.
+  Second c rs (add_test sig1) (add_test sig2) pred.
 
 Definition transf_nop pc pc1 :=
   transf_join pc pc1 Inop.

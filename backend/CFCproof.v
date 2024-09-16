@@ -480,7 +480,7 @@ Proof.
           * (* Set rts *)
             instantiate (1:=State _ _ _ _ (if b then _ else _) _).
             destruct b; eapply exec_Iop; eauto; simpl; eauto.
-          * (* Observe *)
+          * (* Observe condition *)
             eapply exec_Ibuiltin; eauto; [|constructor].
             eapply eval_builtin_args_BA.
           * (* Actual condition *)
@@ -498,9 +498,10 @@ Proof.
             destruct b; eapply exec_Icond; eauto; simpl.
             1,2:rewrite Regmap.gss; simpl.
             1,2:rewrite Int.eq_true; reflexivity.
-          * instantiate (1:=if b then _ else _).
-            destruct b; simpl; eapply exec_Inop; eauto.
-        + destruct b; econstructor; eauto.
+          * (* Observe gsr *)
+            instantiate (1:=if b then _ else _).
+            destruct b; (eapply exec_Ibuiltin; eauto; repeat econstructor).
+        + simpl. destruct b; econstructor; eauto.
           1,2:split; eauto.
           1,3:intros * Lt; rewrite ? Regmap.gso, ? MATCHR, ? Regmap.gso; eauto; try extlia.
           1,2:intros; repeat (esplit; eauto); rewrite Regmap.gss; auto.

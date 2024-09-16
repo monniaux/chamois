@@ -159,7 +159,6 @@ Ltac imply_condition :=
   end.
 
 Ltac do_step :=
-  simpl;
   match goal with
   (* step *)
   | H: _ ! ?pc = Some (Inop _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
@@ -167,24 +166,20 @@ Ltac do_step :=
   | H: _ ! ?pc = Some (Iop _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
       eapply RTL.exec_Iop; [now eauto|]; simpl; eauto
   | H: _ ! ?pc = Some (Ibuiltin _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
-      eapply RTL.exec_Ibuiltin; eauto; [|constructor]
+      eapply RTL.exec_Ibuiltin; eauto; [|constructor]; repeat econstructor
   | H: _ ! ?pc = Some (Icond _ _ _ _ _) |- step _ (RTL.State _ _ _ ?pc _ _) _ _ =>
-      eapply RTL.exec_Icond; eauto; try imply_condition; simpl
+      eapply RTL.exec_Icond; eauto; simpl; try imply_condition; simpl
   (* fstep *)
   | |- fstep _ _ _ (Valid _) =>
       instantiate (1:=RTL.State _ _ _ _ _ _); simpl
   | H: _ ! ?pc = Some (Inop _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
-      constructor;
-      eapply exec_Inop; eauto; simpl; eauto
+      constructor
   | H: _ ! ?pc = Some (Iop _ _ _ _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
-      constructor;
-      eapply exec_Iop; eauto; simpl; eauto
+      constructor
   | H: _ ! ?pc = Some (Ibuiltin _ _ _ _) |- fstep _ (Valid (RTL.State _ _ _ ?pc _ _)) _ _ =>
-      constructor;
-      eapply RTL.exec_Ibuiltin; eauto; [|constructor]
+      constructor
   | H: _ ! ?pc = Some (Icond _ _ _ _ _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
-      constructor;
-      eapply exec_Icond; eauto; try imply_condition; simpl
+      constructor
   | H: _ ! ?pc = Some (Ibuiltin EF_cm_catch _ _ _) |- fstep _ (Valid (State _ _ _ ?pc _ _)) _ _ =>
       eapply exec_IbuiltinCatch; eauto
   end.
@@ -271,11 +266,11 @@ Proof.
       do 3 esplit; [|split].
       * destruct b; star_step 6; repeat do_step; simpl; eauto using eval_builtin_args_BA.
         1,3:repeat simplify_ctx; eauto; simpl; eauto.
-        all:try congruence; repeat do_step.
+        1,2:repeat do_step.
       * constructor.
-      * destruct b; star_step 7. 1-6,8-14:repeat do_step; simpl; eauto using eval_builtin_args_BA.
+      * destruct b; star_step 7. 1-6,8-13:repeat do_step; simpl; eauto using eval_builtin_args_BA; repeat econstructor.
         1,2:repeat simplify_ctx; eauto.
-        all:repeat do_step.
+        1,2:repeat do_step.
     + (* different dest *)
       eapply compute_sigs_robust in n; eauto.
       destruct b; star_step 7; repeat do_step; simpl; eauto using eval_builtin_args_BA.
@@ -285,7 +280,7 @@ Proof.
     assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
     { do 4 step_back; repeat simplify_ctx; inv_gsr. }
     assert (rs # (rts f) = Vint (Int.xor (get_sig x1 x4) (if b then get_sig x1 x7 else get_sig x1 x8))) as RTS.
-    { do 3 step_back; simpl in *.
+    { do 4 step_back; simpl in *.
       1,2:repeat simplify_ctx.
       1,2:assert (b0 = b) by (now imply_condition); subst.
       1,2:destruct b; simpl in *; auto; try congruence.
