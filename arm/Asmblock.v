@@ -72,9 +72,7 @@ Inductive control: Type :=
 
 (** Basic instructions *)
 
-(* Loads
- * Use dreg because exec_load is defined in terms of it, thus allowing us to
- * treat integer and floating point loads the same. *)
+(* Loads *)
 Inductive ldi: Type :=
   | Pldr          (**r int32 load *)
   | Pldr_a        (**r any32 load to int register *)
@@ -426,14 +424,14 @@ Variable ge: genv.
 Definition exec_load_aux (chunk: memory_chunk) (addr: val) (r: preg)
                          (rs: regset) (m: mem) :=
   match Mem.loadv chunk m addr with
-  | Some v => Next (nextinstr (rs#r <- v)) m
+  | Some v => Next (rs#r <- v) m
   | None => Stuck
   end.
 
 Definition exec_store_aux (chunk: memory_chunk) (addr: val) (r: preg)
                           (rs: regset) (m: mem) :=
   match Mem.storev chunk m addr (rs r) with
-  | Some m' => Next (nextinstr rs) m'
+  | Some m' => Next rs m'
   | None => Stuck
   end.
 
@@ -552,11 +550,11 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) :=
   | Pbsymb id sg =>
       Next (rs#PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
   | Pblsymb id sg =>
-      Next (rs#IR14 <- (Val.add rs#PC Vone) #PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
+      Next (rs#RA <- (rs#PC) #PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
   | Pbreg r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pblreg r sg =>
-      Next (rs#IR14 <- (Val.add rs#PC Vone) #PC <- (rs#r)) m
+      Next (rs#RA <- (rs#PC) #PC <- (rs#r)) m
   | Pbtbl r tbl =>
       match rs#r with
       | Vint n =>
@@ -596,15 +594,25 @@ Definition exec_arith_fr i d s rs :=
 
 Definition exec_arith_ro i d o rs :=
   match i with
-  | Pmov => nextinstr_nf rs#d <- (eval_shift_op o rs)
-  | Pmvn => nextinstr_nf rs#d <- (Val.notint (eval_shift_op o rs))
+  | Pmov =>
+      let rs' := undef_flags rs in
+      rs'#d <- (eval_shift_op o rs')
+  | Pmvn =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.notint (eval_shift_op o rs'))
   end.
 
 Definition exec_arith_rrr i d s1 s2 rs :=
   match i with
-  | Pasr => nextinstr_nf rs#d <- (Val.shr rs#s1 rs#s2)
-  | Plsl => nextinstr_nf rs#d <- (Val.shl rs#s1 rs#s2)
-  | Plsr => nextinstr_nf rs#d <- (Val.shru rs#s1 rs#s2)
+  | Pasr =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.shr rs'#s1 rs'#s2)
+  | Plsl =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.shl rs'#s1 rs'#s2)
+  | Plsr =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.shru rs'#s1 rs'#s2)
   | Pmul => rs#d <- (Val.mul rs#s1 rs#s2)
   end.
 
@@ -622,13 +630,27 @@ Definition exec_arith_fff i d s1 s2 rs :=
 
 Definition exec_arith_rro i d s o rs :=
   match i with
-  | Padd => nextinstr_nf rs#d <- (Val.add rs#s (eval_shift_op o rs))
-  | Pand => nextinstr_nf rs#d <- (Val.and rs#s (eval_shift_op o rs))
-  | Pbic => nextinstr_nf rs#d <- (Val.and rs#s (Val.notint (eval_shift_op o rs)))
-  | Peor => nextinstr_nf rs#d <- (Val.xor rs#s (eval_shift_op o rs))
-  | Porr => nextinstr_nf rs#d <- (Val.or rs#s (eval_shift_op o rs))
-  | Prsb => nextinstr_nf rs#d <- (Val.sub (eval_shift_op o rs) rs#s)
-  | Psub => nextinstr_nf rs#d <- (Val.sub rs#s (eval_shift_op o rs))
+  | Padd =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.add rs'#s (eval_shift_op o rs'))
+  | Pand =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.and rs'#s (eval_shift_op o rs'))
+  | Pbic =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.and rs'#s (Val.notint (eval_shift_op o rs')))
+  | Peor =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.xor rs'#s (eval_shift_op o rs'))
+  | Porr =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.or rs'#s (eval_shift_op o rs'))
+  | Prsb =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.sub (eval_shift_op o rs') rs'#s)
+  | Psub =>
+      let rs' := undef_flags rs in
+      rs'#d <- (Val.sub rs'#s (eval_shift_op o rs'))
   end.
 
 Definition exec_arith_afff i d s1 s2 rs :=
@@ -707,17 +729,17 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset) (m: mem): regset :
       let (v1, v2) := arith_prepare_comparison_ro i rs#s (eval_shift_op o rs) in
       arith_comparison_ro_compare i rs v1 v2 m
   | Pflis d f => rs#d <- (Vsingle f)
-  | Pbits_of_single d f => rs#d <- (Val.single_of_bits rs#f)
+  | Pbits_of_single d f => rs#d <- (Val.bits_of_single rs#f)
   | Pmovw d i => rs#d <- (Vint i)
   | Pmovt d i => rs#d <- (Val.or (Val.and rs#d (Vint (Int.repr 65535)))
                                  (Vint (Int.shl i (Int.repr 16))))
   | Pbfc d lsb sz => rs#d <- (ExtValues.clearf lsb sz (rs#d))
   | Pbfi d s lsb sz => rs#d <- (ExtValues.insf lsb sz (rs#d) (rs#s))
   | Pflid d f => rs#IR14 <- Vundef #d <- (Vfloat f)
-  | Pftosizd d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intoffloat rs#d))
-  | Pftouizd d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intuoffloat rs#d))
-  | Pftosizs d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intofsingle rs#d))
-  | Pftouizs d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intuofsingle rs#d))
+  | Pftosizd d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intoffloat rs#s))
+  | Pftouizd d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intuoffloat rs#s))
+  | Pftosizs d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intofsingle rs#s))
+  | Pftouizs d s => rs #FR6 <- Vundef #d <- (Val.maketotal (Val.intuofsingle rs#s))
   | Pmovite c d ifso ifnot =>
       rs #d <- match eval_testcond c rs with
                | Some true => eval_shift_op ifso rs
@@ -744,7 +766,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
       let sp := (Vptr stk Ptrofs.zero) in
       match Mem.storev Mint32 m1 (Val.offset_ptr sp pos) rs#IR13 with
       | None => Stuck
-      | Some m2 => Next (nextinstr (rs #IR12 <- (rs#IR13) #IR13 <- sp)) m2
+      | Some m2 => Next (rs #IR12 <- (rs#IR13) #IR13 <- sp) m2
       end
   | Pfreeframe sz pos =>
       match Mem.loadv Mint32 m (Val.offset_ptr rs#IR13 pos) with
@@ -754,35 +776,35 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
           | Vptr stk ofs =>
               match Mem.free m stk 0 sz with
               | None => Stuck
-              | Some m' => Next (nextinstr (rs#IR13 <- v)) m'
+              | Some m' => Next (rs#IR13 <- v) m'
               end
           | _ => Stuck
           end
       end
   | Ploadsymbol rd id pos =>
-      Next (nextinstr (rs#rd <- (Genv.symbol_address ge id pos))) m
+      Next (rs#rd <- (Genv.symbol_address ge id pos)) m
   | Psdiv rd r1 r2 =>
       match Val.divs rs#r1 rs#r2 with
       | Some v => if Archi.hardware_idiv tt then
-                    Next (nextinstr (rs#rd <- v)) m
+                    Next (rs#rd <- v) m
                   else
                     let rs := undef_regs
                        (IR IR0 :: IR IR1 :: IR IR2 :: IR IR3 :: IR IR12
                         :: FR FR0 :: FR FR1 :: FR FR2 :: FR FR3
                         :: FR FR4 :: FR FR5 :: FR FR6 :: FR FR7 :: nil) rs in
-                    Next (nextinstr (rs#rd <- v)) m
+                    Next (rs#rd <- v) m
       | None => Stuck
       end
   | Pudiv rd r1 r2 =>
       match Val.divu rs#r1 rs#r2 with
       | Some v => if Archi.hardware_idiv tt then
-                    Next (nextinstr (rs#rd <- v)) m
+                    Next (rs#rd <- v) m
                   else
                     let rs := undef_regs
                        (IR IR0 :: IR IR1 :: IR IR2 :: IR IR3 :: IR IR12
                         :: FR FR0 :: FR FR1 :: FR FR2 :: FR FR3
                         :: FR FR4 :: FR FR5 :: FR FR6 :: FR FR7 :: nil) rs in
-                    Next (nextinstr (rs#rd <- v)) m
+                    Next (rs#rd <- v) m
       | None => Stuck
       end
   | Pnop _ | Pcfi_rel_offset _ => Next rs m
@@ -847,9 +869,6 @@ Fixpoint find_bblock (pos: Z) (lb: bblocks) {struct lb} : option bblock :=
   end.
 
 (** Execution of the instruction at [rs PC]. *)
-
-Inductive state: Type :=
-  | State: regset -> mem -> state.
 
 Inductive step: state -> trace -> state -> Prop :=
   | exec_step_internal:

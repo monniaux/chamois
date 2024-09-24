@@ -743,6 +743,9 @@ Definition indexed_memory_access
 Definition loadind_int (base: ireg) (ofs: ptrofs) (dst: ireg) (k: bcode) :=
   indexed_memory_access (fun base n => Pldr dst base (SOimm n)) mk_immed_mem_word base (Ptrofs.to_int ofs) k.
 
+Definition storeind_int (base: ireg) (ofs: ptrofs) (dst: ireg) (k: bcode) :=
+  indexed_memory_access (fun base n => Pstr dst base (SOimm n)) mk_immed_mem_word base (Ptrofs.to_int ofs) k.
+
 Definition loadind (base: ireg) (ofs: ptrofs) (ty: typ) (dst: mreg) (k: bcode) :=
   let ofs := Ptrofs.to_int ofs in
   match ty, preg_of dst with
@@ -959,6 +962,9 @@ Next Obligation.
   simpl. auto.
 Qed.
 
+Definition make_epilogue (f: Machblock.function) : bcode :=
+  loadind_int SP f.(fn_retaddr_ofs) RA (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil).
+
 Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res (bcode * control) :=
   match ctl with
   | MBcall sig (inl arg) =>
@@ -968,11 +974,9 @@ Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res
       OK (nil, PCtlFlow (Pblsymb symb sig))
   | MBtailcall sig (inl arg) =>
       do r <- ireg_of arg;
-      OK (loadind_int IR13 f.(fn_retaddr_ofs) IR14
-           (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil), PCtlFlow (Pbreg r sig))
+      OK (make_epilogue f, PCtlFlow (Pbreg r sig))
   | MBtailcall sig (inr symb) =>
-      OK (loadind_int IR13 f.(fn_retaddr_ofs) IR14
-           (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil), PCtlFlow (Pbsymb symb sig))
+      OK (make_epilogue f, PCtlFlow (Pbsymb symb sig))
   | MBbuiltin ef args res =>
       OK (nil, Pbuiltin ef (List.map (map_builtin_arg preg_of) args) (map_builtin_res preg_of res))
   | MBgoto lbl =>
@@ -981,9 +985,7 @@ Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res
       do ccode <- transl_cond cond args nil;
       OK (ccode, PCtlFlow (Pbc (cond_for_cond cond) lbl))
   | MBreturn =>
-      OK (loadind_int IR13 f.(fn_retaddr_ofs) IR14
-            (Pfreeframe f.(fn_stacksize) f.(fn_link_ofs) ::bi nil),
-            PCtlFlow (Pbreg IR14 f.(Machblock.fn_sig)))
+      OK (make_epilogue f, PCtlFlow (Pbreg RA f.(Machblock.fn_sig)))
   | MBjumptable arg tbl =>
       do r <- ireg_of arg;
       OK (nil, PCtlFlow (Pbtbl r tbl))
@@ -1009,14 +1011,17 @@ Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep:
       OK (lb @@ lb')
   end.
 
-Program Definition transl_function (f: Machblock.function): res Asmblock.function :=
-  do lb <- transl_blocks f f.(Machblock.fn_code) (save_lr_preserves_R12 f.(fn_retaddr_ofs));
-  OK (mkfunction f.(Machblock.fn_sig)
-    ({| header := nil; body :=
+Program Definition make_prologue (f: Machblock.function) (lb: bblocks) :=
+  {| header := nil; body :=
       Pallocframe f.(fn_stacksize) f.(fn_link_ofs) ::bi
       save_lr f.(fn_retaddr_ofs)
         (Pcfi_rel_offset (Ptrofs.to_int f.(fn_retaddr_ofs)) ::bi nil);
-        exit := None |} :: lb)).
+        exit := None |} :: lb.
+
+Definition transl_function (f: Machblock.function): res Asmblock.function :=
+  do lb <- transl_blocks f f.(Machblock.fn_code) (save_lr_preserves_R12 f.(fn_retaddr_ofs));
+  OK (mkfunction f.(Machblock.fn_sig)
+    (make_prologue f lb)).
 
 Definition transf_function (f: Machblock.function) : res Asmblock.function :=
   do tf <- transl_function f;

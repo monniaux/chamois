@@ -20,12 +20,24 @@ Require Import AST Integers Floats Values Memory Globalenvs Linking Compopts.
 Require Import Op Locations Machblock Conventions Lia.
 Require Import Asmblock Asmblockgen Asmblockgenproof0 Asmblockprops.
 
-Local Transparent Archi.ptr64.
-
 Module MB := Machblock.
 Module AB := Asmblock.
 
 (** Useful properties of the R14 registers. *)
+
+Lemma ireg_of_not_R13:
+  forall m r, ireg_of m = OK r -> IR r <> IR IR13.
+Proof.
+  intros. erewrite <- ireg_of_eq; eauto with asmgen.
+Qed.
+Global Hint Resolve ireg_of_not_R13: asmgen.
+
+Lemma ireg_of_not_R13':
+  forall m r, ireg_of m = OK r -> r <> IR13.
+Proof.
+  intros. generalize (ireg_of_not_R13 _ _ H). congruence.
+Qed.
+Global Hint Resolve ireg_of_not_R13': asmgen.
 
 Lemma ireg_of_not_R14:
   forall m r, ireg_of m = OK r -> IR r <> IR IR14.
@@ -40,14 +52,6 @@ Proof.
   intros. generalize (ireg_of_not_R14 _ _ H). congruence.
 Qed.
 Global Hint Resolve ireg_of_not_R14': asmgen.
-
-(** [undef_flags] and [nextinstr_nf] *)
-
-Lemma nextinstr_nf_pc:
-  forall rs, (nextinstr_nf rs)#PC = Val.offset_ptr rs#PC Ptrofs.one.
-Proof.
-  intros. reflexivity.
-Qed.
 
 Definition if_preg (r: preg) : bool :=
   match r with
@@ -68,14 +72,14 @@ Proof.
 Qed.
 Global Hint Resolve data_if_preg if_preg_not_PC: asmgen.
 
-Lemma nextinstr_nf_inv:
-  forall r rs, if_preg r = true -> (nextinstr_nf rs)#r = rs#r.
+Lemma undef_flags_rs_eq: forall rs r,
+  if_preg r = true -> (undef_flags rs) r = rs  r.
 Proof.
   intros. destruct r; reflexivity || discriminate.
 Qed.
 
-Lemma nextinstr_nf_inv1:
-  forall r rs, data_preg r = true -> (nextinstr_nf rs)#r = rs#r.
+Lemma undef_flags_rs_eq': forall rs (r: ireg),
+  (undef_flags rs) r = rs  r.
 Proof.
   intros. destruct r; reflexivity || discriminate.
 Qed.
@@ -83,12 +87,9 @@ Qed.
 (** Useful simplification tactic *)
 
 Ltac Simplif :=
-  ((rewrite nextinstr_inv by eauto with asmgen)
-  || (rewrite nextinstr_inv1 by eauto with asmgen)
-  || (rewrite nextinstr_nf_inv by eauto with asmgen)
+  ((rewrite undef_flags_rs_eq by eauto with asmgen)
+  || (rewrite undef_flags_rs_eq' by eauto with asmgen)
   || (rewrite Pregmap.gss)
-  || (rewrite nextinstr_pc)
-  || (rewrite nextinstr_nf_pc)
   || (rewrite Pregmap.gso by eauto with asmgen)); auto with asmgen.
 
 Ltac Simpl := repeat Simplif.
@@ -98,7 +99,8 @@ Ltac Simpl := repeat Simplif.
 Section CONSTRUCTORS.
 
 Variable ge: genv.
-Variable fn: function.
+
+Local Transparent Archi.ptr64.
 
 (** Decomposition of an integer constant *)
 
@@ -286,10 +288,10 @@ Lemma iterate_op_correct:
   forall op1 op2 (f: val -> int -> val) (rs: regset) (r: ireg) m v0 n k,
   (forall (rs:regset) n,
     exec_basic ge (op2 (SOimm n)) rs m =
-    Next (nextinstr_nf (rs#r <- (f (rs#r) n))) m) ->
+    Next ((undef_flags rs)#r <- (f (rs#r) n)) m) ->
   (forall n,
     exec_basic ge (op1 (SOimm n)) rs m =
-    Next (nextinstr_nf (rs#r <- (f v0 n))) m) ->
+    Next ((undef_flags rs)#r <- (f v0 n)) m) ->
   exists rs',
      exec_straight ge (iterate_op op1 op2 (decompose_int n) k) rs m  k rs' m
   /\ rs'#r = List.fold_left f (decompose_int n) v0
@@ -309,7 +311,7 @@ Proof.
   destruct (H (op2 (SOimm x) :: k)) as [rs' [A [B C]]].
   econstructor.
   split. eapply exec_straight_trans. eexact A. apply exec_straight_one.
-  rewrite SEM2. reflexivity. 
+  rewrite SEM2. reflexivity.
   split. rewrite fold_left_app; simpl. Simpl. rewrite B. auto.
   intros; Simpl.
 Qed.
@@ -411,7 +413,7 @@ Lemma andimm_correct:
 Proof.
   intros. unfold andimm. destruct (is_immed_arith n).
   (* andi *)
-  exists (nextinstr_nf (rs#r1 <- (Val.and rs#r2 (Vint n)))).
+  exists ((undef_flags rs)#r1 <- (Val.and rs#r2 (Vint n))).
   split. apply exec_straight_one; auto. split; intros; Simpl.
   (* bic - bic* *)
   replace (Val.and (rs r2) (Vint n))
@@ -590,31 +592,26 @@ Proof.
   econstructor; split.
   apply exec_straight_one. simpl. unfold exec_store. rewrite H, <- H1.
   unfold exec_store_aux. rewrite H2, H0 by auto with asmgen; eauto. auto.
-  intros; Simpl.
 - (* float *)
   apply indexed_memory_access_correct; intros.
   econstructor; split.
   apply exec_straight_one. simpl. unfold exec_store. rewrite H, <- H1.
   unfold exec_store_aux. rewrite H2, H0 by auto with asmgen; eauto. auto.
-  intros; Simpl.
 - (* single *)
   apply indexed_memory_access_correct; intros.
   econstructor; split.
   apply exec_straight_one. simpl. unfold exec_store. rewrite H, <- H1.
   unfold exec_store_aux. rewrite H2, H0 by auto with asmgen; eauto. auto.
-  intros; Simpl.
 - (* any32 *)
   apply indexed_memory_access_correct; intros.
   econstructor; split.
   apply exec_straight_one. simpl. unfold exec_store. rewrite H, <- H1.
   unfold exec_store_aux. rewrite H2, H0 by auto with asmgen; eauto. auto.
-  intros; Simpl.
 - (* any64 *)
   apply indexed_memory_access_correct; intros.
   econstructor; split.
   apply exec_straight_one. simpl. unfold exec_store. rewrite H, <- H1.
   unfold exec_store_aux. rewrite H2, H0 by auto with asmgen; eauto. auto.
-  intros; Simpl.
 Qed.
 
 (** Saving the link register *)
@@ -634,7 +631,6 @@ Proof.
   destruct (Int.eq n n1).
 - econstructor; split. apply exec_straight_one. simpl; unfold exec_store. rewrite <- EQ.
   unfold exec_store_aux. rewrite H; reflexivity. auto.
-  split. intros; Simpl. intros; Simpl.
 - destruct (addimm_correct IR12 IR13 (Int.sub n n1) (Pstr IR14 IR12 (SOimm n1) ::bi k) rs m)
   as (rs1 & A & B & C).
   econstructor; split.
@@ -646,7 +642,7 @@ Proof.
   rewrite Int.add_neg_zero. rewrite Int.add_zero. 
   rewrite <- EQ. unfold exec_store_aux. rewrite C by eauto with asmgen. rewrite H. reflexivity.
   auto.
-  split. intros; Simpl. congruence.
+  split. intros; Simpl. apply C. exact H1. exact H0. congruence.
 Qed.
 
 (** Translation of shift immediates *)
@@ -821,80 +817,32 @@ Proof.
   repeat Simplif.
 Qed.
 
-Lemma cond_for_float_cmp_correct:
-  forall c n1 n2 rs,
-  eval_testcond (cond_for_float_cmp c)
-                (compare_float rs (Vfloat n1) (Vfloat n2)) =
-  Some(Float.cmp c n1 n2).
+Lemma cond_for_float_cmp_correct: forall c v1 v2 b rs,
+  Val.cmpf_bool c v1 v2 = Some b ->
+  eval_testcond (cond_for_float_cmp c) (compare_float rs v1 v2) = Some b.
 Proof.
-  intros.
-  generalize (compare_float_spec rs n1 n2).
-  set (rs' := compare_float rs (Vfloat n1) (Vfloat n2)).
-  intros [A [B [C D]]].
-  unfold eval_testcond. rewrite A; rewrite B; rewrite C; rewrite D.
-  destruct c; simpl.
-(* eq *)
-  destruct (Float.cmp Ceq n1 n2); auto.
-(* ne *)
-  rewrite Float.cmp_ne_eq. destruct (Float.cmp Ceq n1 n2); auto.
-(* lt *)
-  destruct (Float.cmp Clt n1 n2); auto.
-(* le *)
-  rewrite Float.cmp_le_lt_eq.
-  destruct (Float.cmp Clt n1 n2); destruct (Float.cmp Ceq n1 n2); auto.
-(* gt *)
-  destruct (Float.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float.cmp Clt n1 n2) eqn:LT;
-  destruct (Float.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float.cmp_lt_gt_false; eauto.
-  exfalso; eapply Float.cmp_gt_eq_false; eauto.
-  exfalso; eapply Float.cmp_lt_gt_false; eauto.
-(* ge *)
-  rewrite Float.cmp_ge_gt_eq.
-  destruct (Float.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float.cmp Clt n1 n2) eqn:LT;
-  destruct (Float.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float.cmp_lt_gt_false; eauto.
+  intros. destruct v1; try discriminate; destruct v2; simpl in H; inv H. 
+  generalize (compare_float_spec rs f f0). 
+  set (rs' := compare_float rs (Vfloat f) (Vfloat f0)).
+  intros (B & C & D & E).
+  unfold eval_testcond; rewrite B, C, D, E.
+Local Transparent Float.cmp Float.ordered.
+  unfold Float.cmp, Float.ordered;
+  destruct c; destruct (Float.compare f f0) as [[]|]; reflexivity.
 Qed.
 
-Lemma cond_for_float_not_cmp_correct:
-  forall c n1 n2 rs,
-  eval_testcond (cond_for_float_not_cmp c)
-                (compare_float rs (Vfloat n1) (Vfloat n2)) =
-  Some(negb(Float.cmp c n1 n2)).
+Lemma cond_for_float_not_cmp_correct: forall c v1 v2 b rs,
+  option_map negb (Val.cmpf_bool c v1 v2) = Some b ->
+  eval_testcond (cond_for_float_not_cmp c) (compare_float rs v1 v2) = Some b.
 Proof.
-  intros.
-  generalize (compare_float_spec rs n1 n2).
-  set (rs' := compare_float rs (Vfloat n1) (Vfloat n2)).
-  intros [A [B [C D]]].
-  unfold eval_testcond. rewrite A; rewrite B; rewrite C; rewrite D.
-  destruct c; simpl.
-(* eq *)
-  destruct (Float.cmp Ceq n1 n2); auto.
-(* ne *)
-  rewrite Float.cmp_ne_eq. destruct (Float.cmp Ceq n1 n2); auto.
-(* lt *)
-  destruct (Float.cmp Clt n1 n2); auto.
-(* le *)
-  rewrite Float.cmp_le_lt_eq.
-  destruct (Float.cmp Clt n1 n2) eqn:LT; destruct (Float.cmp Ceq n1 n2) eqn:EQ; auto.
-(* gt *)
-  destruct (Float.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float.cmp Clt n1 n2) eqn:LT;
-  destruct (Float.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float.cmp_lt_gt_false; eauto.
-  exfalso; eapply Float.cmp_gt_eq_false; eauto.
-  exfalso; eapply Float.cmp_lt_gt_false; eauto.
-(* ge *)
-  rewrite Float.cmp_ge_gt_eq.
-  destruct (Float.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float.cmp Clt n1 n2) eqn:LT;
-  destruct (Float.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float.cmp_lt_gt_false; eauto.
+  intros. destruct v1; try discriminate; destruct v2; simpl in H; inv H. 
+  generalize (compare_float_spec rs f f0). 
+  set (rs' := compare_float rs (Vfloat f) (Vfloat f0)).
+  intros (B & C & D & E).
+  unfold eval_testcond; rewrite B, C, D, E.
+Local Transparent Float.cmp Float.ordered.
+  unfold Float.cmp, Float.ordered;
+  destruct c; destruct (Float.compare f f0) as [[]|]; reflexivity.
 Qed.
 
 Lemma compare_float32_spec:
@@ -920,87 +868,32 @@ Proof.
   repeat Simplif.
 Qed.
 
-Lemma compare_float32_nextpc:
-  forall rs v1 v2,
-  nextinstr (compare_float32 rs v1 v2) PC = Val.offset_ptr (rs PC) Ptrofs.one.
+Lemma cond_for_float32_cmp_correct: forall c v1 v2 b rs,
+  Val.cmpfs_bool c v1 v2 = Some b ->
+  eval_testcond (cond_for_float_cmp c) (compare_float32 rs v1 v2) = Some b.
 Proof.
-  intros. unfold compare_float32. destruct v1; destruct v2; reflexivity.
+  intros. destruct v1; try discriminate; destruct v2; simpl in H; inv H.
+  generalize (compare_float32_spec rs f f0). 
+  set (rs' := compare_float rs (Vsingle f) (Vsingle f0)).
+  intros (B & C & D & E).
+  unfold eval_testcond; rewrite B, C, D, E.
+Local Transparent Float32.cmp Float32.ordered.
+  unfold Float32.cmp, Float32.ordered;
+  destruct c; destruct (Float32.compare f f0) as [[]|]; reflexivity.
 Qed.
 
-Lemma cond_for_float32_cmp_correct:
-  forall c n1 n2 rs,
-  eval_testcond (cond_for_float_cmp c)
-                (compare_float32 rs (Vsingle n1) (Vsingle n2)) =
-  Some(Float32.cmp c n1 n2).
+Lemma cond_for_float32_not_cmp_correct: forall c v1 v2 b rs,
+  option_map negb (Val.cmpfs_bool c v1 v2) = Some b ->
+  eval_testcond (cond_for_float_not_cmp c) (compare_float32 rs v1 v2) = Some b.
 Proof.
-  intros.
-  generalize (compare_float32_spec rs n1 n2).
-  set (rs' := compare_float32 rs (Vsingle n1) (Vsingle n2)).
-  intros [A [B [C D]]].
-  unfold eval_testcond. rewrite A; rewrite B; rewrite C; rewrite D.
-  destruct c; simpl.
-(* eq *)
-  destruct (Float32.cmp Ceq n1 n2); auto.
-(* ne *)
-  rewrite Float32.cmp_ne_eq. destruct (Float32.cmp Ceq n1 n2); auto.
-(* lt *)
-  destruct (Float32.cmp Clt n1 n2); auto.
-(* le *)
-  rewrite Float32.cmp_le_lt_eq.
-  destruct (Float32.cmp Clt n1 n2); destruct (Float32.cmp Ceq n1 n2); auto.
-(* gt *)
-  destruct (Float32.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float32.cmp Clt n1 n2) eqn:LT;
-  destruct (Float32.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float32.cmp_lt_gt_false; eauto.
-  exfalso; eapply Float32.cmp_gt_eq_false; eauto.
-  exfalso; eapply Float32.cmp_lt_gt_false; eauto.
-(* ge *)
-  rewrite Float32.cmp_ge_gt_eq.
-  destruct (Float32.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float32.cmp Clt n1 n2) eqn:LT;
-  destruct (Float32.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float32.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float32.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float32.cmp_lt_gt_false; eauto.
-Qed.
-
-Lemma cond_for_float32_not_cmp_correct:
-  forall c n1 n2 rs,
-  eval_testcond (cond_for_float_not_cmp c)
-                (compare_float32 rs (Vsingle n1) (Vsingle n2)) =
-  Some(negb(Float32.cmp c n1 n2)).
-Proof.
-  intros.
-  generalize (compare_float32_spec rs n1 n2).
-  set (rs' := compare_float32 rs (Vsingle n1) (Vsingle n2)).
-  intros [A [B [C D]]].
-  unfold eval_testcond. rewrite A; rewrite B; rewrite C; rewrite D.
-  destruct c; simpl.
-(* eq *)
-  destruct (Float32.cmp Ceq n1 n2); auto.
-(* ne *)
-  rewrite Float32.cmp_ne_eq. destruct (Float32.cmp Ceq n1 n2); auto.
-(* lt *)
-  destruct (Float32.cmp Clt n1 n2); auto.
-(* le *)
-  rewrite Float32.cmp_le_lt_eq.
-  destruct (Float32.cmp Clt n1 n2) eqn:LT; destruct (Float32.cmp Ceq n1 n2) eqn:EQ; auto.
-(* gt *)
-  destruct (Float32.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float32.cmp Clt n1 n2) eqn:LT;
-  destruct (Float32.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float32.cmp_lt_gt_false; eauto.
-  exfalso; eapply Float32.cmp_gt_eq_false; eauto.
-  exfalso; eapply Float32.cmp_lt_gt_false; eauto.
-(* ge *)
-  rewrite Float32.cmp_ge_gt_eq.
-  destruct (Float32.cmp Ceq n1 n2) eqn:EQ;
-  destruct (Float32.cmp Clt n1 n2) eqn:LT;
-  destruct (Float32.cmp Cgt n1 n2) eqn:GT; auto.
-  exfalso; eapply Float32.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float32.cmp_lt_eq_false; eauto.
-  exfalso; eapply Float32.cmp_lt_gt_false; eauto.
+  intros. destruct v1; try discriminate; destruct v2; simpl in H; inv H. 
+  generalize (compare_float32_spec rs f f0). 
+  set (rs' := compare_float rs (Vsingle f) (Vsingle f0)).
+  intros (B & C & D & E).
+  unfold eval_testcond; rewrite B, C, D, E.
+Local Transparent Float32.cmp Float32.ordered.
+  unfold Float32.cmp, Float32.ordered;
+  destruct c; destruct (Float32.compare f f0) as [[]|]; reflexivity.
 Qed.
 
 Ltac ArgsInv :=
@@ -1018,156 +911,535 @@ Ltac ArgsInv :=
   end).
 
 Lemma transl_cond_correct:
-  forall cond args k rs m c,
+  forall cond args k c rs m,
   transl_cond cond args k = OK c ->
   exists rs',
      exec_straight ge c rs m k rs' m
-  /\ match eval_condition cond (map rs (map preg_of args)) m with
-     | Some b => eval_testcond (cond_for_cond cond) rs' = Some b
-                 /\ eval_testcond (cond_for_cond (negate_condition cond)) rs' = Some (negb b)
-     | None => True
-     end
-  /\ forall r, data_preg r = true -> rs'#r = rs r.
+  /\ (forall b,
+      eval_condition cond (map rs (map preg_of args)) m = Some b ->
+      eval_testcond (cond_for_cond cond) rs' = Some b)
+  /\ forall r, data_preg r = true -> rs'#r = rs#r.
 Proof.
-  intros until c; intros TR.
-  unfold transl_cond in TR; destruct cond; ArgsInv.
-- (* Ccomp *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. destruct (Val.cmp_bool c0 (rs x) (rs x0)) eqn:CMP; auto.
-  split; apply cond_for_signed_cmp_correct; auto. rewrite Val.negate_cmp_bool, CMP; auto.
-  apply compare_int_inv.
-- (* Ccompu *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs x) (rs x0)) eqn:CMP; auto.
-  split; apply cond_for_unsigned_cmp_correct; auto. rewrite Val.negate_cmpu_bool, CMP; auto.
-  apply compare_int_inv.
-- (* Ccompshift *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. rewrite transl_shift_correct.
-  destruct (Val.cmp_bool c0 (rs x) (eval_shift s (rs x0))) eqn:CMP; auto.
-  split; apply cond_for_signed_cmp_correct; auto. rewrite Val.negate_cmp_bool, CMP; auto.
-  apply compare_int_inv.
-- (* Ccompushift *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. rewrite transl_shift_correct.
-  destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs x) (eval_shift s (rs x0))) eqn:CMP; auto.
-  split; apply cond_for_unsigned_cmp_correct; auto. rewrite Val.negate_cmpu_bool, CMP; auto.
-  apply compare_int_inv.
-- (* Ccompimm *)
-  destruct (is_immed_arith i).
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. destruct (Val.cmp_bool c0 (rs x) (Vint i)) eqn:CMP; auto.
-  split; apply cond_for_signed_cmp_correct; auto. rewrite Val.negate_cmp_bool, CMP; auto.
-  apply compare_int_inv.
-  destruct (is_immed_arith (Int.neg i)).
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. destruct (Val.cmp_bool c0 (rs x) (Vint i)) eqn:CMP; auto.
-  split; apply cond_for_signed_cmp_correct; rewrite Int.neg_involutive; auto.
-  rewrite Val.negate_cmp_bool, CMP; auto.
-  apply compare_int_inv.
-  exploit (loadimm_correct IR14). intros [rs' [P [Q R]]].
-  econstructor.
-  split. eapply exec_straight_trans. eexact P. apply exec_straight_one. simpl.
-  rewrite Q. rewrite R; eauto with asmgen. auto.
-  split. rewrite <- R by (eauto with asmgen).
-  destruct (Val.cmp_bool c0 (rs' x) (Vint i)) eqn:CMP; auto.
-  split; apply cond_for_signed_cmp_correct; auto. rewrite Val.negate_cmp_bool, CMP; auto.
-  intros. rewrite compare_int_inv by auto. auto with asmgen.
-- (* Ccompuimm *)
-  destruct (is_immed_arith i).
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs x) (Vint i)) eqn:CMP; auto.
-  split; apply cond_for_unsigned_cmp_correct; auto. rewrite Val.negate_cmpu_bool, CMP; auto.
-  apply compare_int_inv.
-  destruct (is_immed_arith (Int.neg i)).
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto. auto.
-  split. destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs x) (Vint i)) eqn:CMP; auto.
-  split; apply cond_for_unsigned_cmp_correct; rewrite Int.neg_involutive; auto.
-  rewrite Val.negate_cmpu_bool, CMP; auto.
-  apply compare_int_inv.
-  exploit (loadimm_correct IR14). intros [rs' [P [Q R]]].
-  econstructor.
-  split. eapply exec_straight_trans. eexact P. apply exec_straight_one. simpl.
-  rewrite Q. rewrite R; eauto with asmgen. auto.
-  split. rewrite <- R by (eauto with asmgen).
-  destruct (Val.cmpu_bool (Mem.valid_pointer m) c0 (rs' x) (Vint i)) eqn:CMP; auto.
-  split; apply cond_for_unsigned_cmp_correct; auto. rewrite Val.negate_cmpu_bool, CMP; auto.
-  intros. rewrite compare_int_inv by auto. auto with asmgen.
-- (* Ccompf *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpf_bool c0 (rs x) (rs x0)) eqn:CMP; auto.
-  destruct (rs x); try discriminate. destruct (rs x0); try discriminate.
-  simpl in CMP. inv CMP.
-  split. apply cond_for_float_cmp_correct. apply cond_for_float_not_cmp_correct.
-  apply compare_float_inv.
-- (* Cnotcompf *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpf_bool c0 (rs x) (rs x0)) eqn:CMP; auto.
-  destruct (rs x); try discriminate. destruct (rs x0); try discriminate.
-  simpl in CMP. inv CMP.
-Local Opaque compare_float. simpl.
-  split. apply cond_for_float_not_cmp_correct. rewrite negb_involutive. apply cond_for_float_cmp_correct.
-  exact I.
-  apply compare_float_inv.
-- (* Ccompfzero *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpf_bool c0 (rs x) (Vfloat Float.zero)) eqn:CMP; auto.
-  destruct (rs x); try discriminate.
-  simpl in CMP. inv CMP.
-  split. apply cond_for_float_cmp_correct. apply cond_for_float_not_cmp_correct.
-  apply compare_float_inv.
-- (* Cnotcompfzero *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpf_bool c0 (rs x) (Vfloat Float.zero)) eqn:CMP; auto.
-  destruct (rs x); try discriminate. simpl in CMP. inv CMP.
-Local Opaque compare_float. simpl.
-  split. apply cond_for_float_not_cmp_correct. rewrite negb_involutive. apply cond_for_float_cmp_correct.
-  exact I.
-  apply compare_float_inv.
-- (* Ccompfs *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpfs_bool c0 (rs x) (rs x0)) eqn:CMP; auto.
-  destruct (rs x); try discriminate. destruct (rs x0); try discriminate.
-  simpl in CMP. inv CMP.
-  split. apply cond_for_float32_cmp_correct. apply cond_for_float32_not_cmp_correct.
-  apply compare_float32_inv.
-- (* Cnotcompfs *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpfs_bool c0 (rs x) (rs x0)) eqn:CMP; auto.
-  destruct (rs x); try discriminate. destruct (rs x0); try discriminate.
-  simpl in CMP. inv CMP.
-Local Opaque compare_float32. simpl.
-  split. apply cond_for_float32_not_cmp_correct. rewrite negb_involutive. apply cond_for_float32_cmp_correct.
-  exact I.
-  apply compare_float32_inv.
-- (* Ccompfszero *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpfs_bool c0 (rs x) (Vsingle Float32.zero)) eqn:CMP; auto.
-  destruct (rs x); try discriminate.
-  simpl in CMP. inv CMP.
-  split. apply cond_for_float32_cmp_correct. apply cond_for_float32_not_cmp_correct.
-  apply compare_float32_inv.
-- (* Cnotcompfzero *)
-  econstructor.
-  split. apply exec_straight_one. simpl. eauto.
-  split. destruct (Val.cmpfs_bool c0 (rs x) (Vsingle Float32.zero)) eqn:CMP; auto.
-  destruct (rs x); try discriminate. simpl in CMP. inv CMP.
-  simpl. split. apply cond_for_float32_not_cmp_correct. rewrite negb_involutive. apply cond_for_float32_cmp_correct.
-  exact I.
-  apply compare_float32_inv.
+  intros until m; intros TR. unfold transl_cond in TR; destruct cond; ArgsInv.
+  (* Ccomp *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. apply cond_for_signed_cmp_correct.
+    apply compare_int_inv.
+  (* Ccompu *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros. apply cond_for_unsigned_cmp_correct; auto.
+    apply compare_int_inv.
+  (* Ccompshift *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split; rewrite transl_shift_correct. intros.
+    apply cond_for_signed_cmp_correct; auto.
+    apply compare_int_inv.
+  (* Ccompushift *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split; rewrite transl_shift_correct. intros.
+    apply cond_for_unsigned_cmp_correct; auto.
+    apply compare_int_inv.
+  (* Ccompimm *)
+  - destruct (is_immed_arith i); [| destruct (is_immed_arith (Int.neg i))].
+    + econstructor; split. apply exec_straight_one. simpl. auto.
+      split. intros. apply cond_for_signed_cmp_correct. auto.
+      apply compare_int_inv.
+    + econstructor; split. apply exec_straight_one. simpl. auto.
+      split. intros. apply cond_for_signed_cmp_correct.
+      rewrite Int.neg_involutive. auto.
+      apply compare_int_inv.
+    + exploit (loadimm_correct IR14). intros [rs' [P [Q R]]].
+      econstructor; split.
+      eapply exec_straight_trans. eexact P.
+      apply exec_straight_one. simpl. rewrite Q, R by eauto with asmgen. auto.
+      split. intros. apply cond_for_signed_cmp_correct. auto.
+      intros. rewrite compare_int_inv by auto. auto with asmgen.
+  (* Ccompuimm *)
+  - destruct (is_immed_arith i); [| destruct (is_immed_arith (Int.neg i))].
+    + econstructor; split. apply exec_straight_one. simpl. auto.
+      split. intros. apply cond_for_unsigned_cmp_correct. auto.
+      apply compare_int_inv.
+    + econstructor; split. apply exec_straight_one. simpl. auto.
+      split. intros. apply cond_for_unsigned_cmp_correct.
+      rewrite Int.neg_involutive. auto.
+      apply compare_int_inv.
+    + exploit (loadimm_correct IR14). intros [rs' [P [Q R]]].
+      econstructor; split.
+      eapply exec_straight_trans. eexact P.
+      apply exec_straight_one. simpl. rewrite Q, R by eauto with asmgen. auto.
+      split. intros. apply cond_for_unsigned_cmp_correct. auto.
+      intros. rewrite compare_int_inv by auto. auto with asmgen.
+  (* Ccompf *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float_cmp_correct. auto.
+    apply compare_float_inv.
+  (* Cnotcompf *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float_not_cmp_correct. auto.
+    apply compare_float_inv.
+  (* Ccompfzero *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float_cmp_correct. auto.
+    apply compare_float_inv.
+  (* Cnotcompfzero *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float_not_cmp_correct. auto.
+    apply compare_float_inv.
+  (* Ccompfs *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float32_cmp_correct. auto.
+    apply compare_float32_inv.
+  (* Cnotcompfs *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float32_not_cmp_correct. auto.
+    apply compare_float32_inv.
+  (* Ccompfszero *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float32_cmp_correct. auto.
+    apply compare_float32_inv.
+  (* Cnotcompfzero *)
+  - econstructor; split. apply exec_straight_one. simpl. auto.
+    split. intros.
+    apply cond_for_float32_not_cmp_correct. auto.
+    apply compare_float32_inv.
 Qed.
+
+Lemma transl_cond_correct':
+  forall cond args k c tbb rs m,
+  transl_cond cond args k = OK c ->
+  exists rs',
+     exec_straight ge c rs m k rs' m
+  /\ (forall b,
+      eval_condition cond (map rs (map preg_of args)) m = Some b ->
+      eval_testcond (cond_for_cond cond) (incrPC (Ptrofs.repr (size tbb)) rs') = Some b)
+  /\ forall r, data_preg r = true -> rs'#r = rs#r.
+Proof.
+  intros until m; intros TR.
+  eapply transl_cond_correct; eauto.
+Qed.
+
+Lemma transl_cbranch_correct:
+  forall fm f cond args lbl b m rs tbb bdy,
+  transl_control fm (MBcond cond args lbl) = OK (bdy, PCtlFlow (Pbc (cond_for_cond cond) lbl)) ->
+  eval_condition cond (map rs (map preg_of args)) m = Some b ->
+  exists rs',
+     exec_straight_opt ge bdy rs m nil rs' m
+  /\ exec_cfi ge f (Pbc (cond_for_cond cond) lbl) (incrPC (Ptrofs.repr (size tbb)) rs') m =
+        (if b then goto_label f lbl (incrPC (Ptrofs.repr (size tbb)) rs') m else
+        Next (incrPC (Ptrofs.repr (size tbb)) rs') m)
+  /\ forall r, data_preg r = true -> rs'#r = rs#r.
+Proof.
+  intros until bdy. intros TR EV.
+  unfold transl_control in TR. monadInv TR.
+  exploit transl_cond_correct'; eauto. intros (rs' & A & B & C).
+  eexists; split.
+  apply exec_straight_opt_intro. eexact A.
+  split; auto. simpl. rewrite (B b) by auto. auto.
+Qed.
+
+(** Translation of arithmetic operations. *)
+
+Ltac TranslOpSimpl :=
+  econstructor; split;
+  [ apply exec_straight_one; simpl; eauto
+  | split; [try rewrite transl_shift_correct; repeat Simpl | intros; repeat Simpl] ].
+
+Lemma transl_op_correct_same:
+  forall op args res k c (rs: regset) m v,
+  transl_op op args res k = OK c ->
+  eval_operation ge rs#IR13 op (map rs (map preg_of args)) m = Some v ->
+  match op with
+  | Ocopy _ | Ocopyimm _ _ | Ocmp _ | Osel _ _ | Oaddrstack _ => False
+  | _ => True end ->
+  exists rs',
+     exec_straight ge c rs m k rs' m
+  /\ rs'#(preg_of res) = v
+  /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs'#r = rs#r.
+Proof.
+  intros until v; intros TR EV NOCMP.
+  unfold transl_op in TR; destruct op; ArgsInv; simpl in EV;  inv EV; try (TranslOpSimpl; fail).
+  (* Omove *)
+  - destruct (preg_of res) eqn:RES; try discriminate;
+    destruct (preg_of m0) eqn:ARG; inv TR.
+    econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+    econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+  (* Ocopy *)
+  - contradiction.
+  (* Ocopyimm *)
+  - contradiction.
+  (* Ointconst *)
+  - generalize (loadimm_correct x i k rs m). intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
+  (* Oaddrstack *)
+  - contradiction.
+  (* Ocast8signed *)
+  - destruct Archi.thumb2_support.
+    econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+    destruct (rs x0); auto; simpl. rewrite Int.shru_zero. reflexivity.
+    set (rs1 := ((undef_flags rs)#x <- (Val.shl rs#x0 (Vint (Int.repr 24))))).
+    set (rs2 := ((undef_flags rs1)#x <- (Val.shr rs1#x (Vint (Int.repr 24))))).
+    exists rs2.
+    split. apply exec_straight_two with rs1 m; auto.
+    split. unfold rs2; Simpl. unfold rs1; Simpl.
+    unfold Val.shr, Val.shl; destruct (rs x0); auto.
+    change (Int.ltu (Int.repr 24) Int.iwordsize) with true; simpl.
+    f_equal. symmetry. apply (Int.sign_ext_shr_shl 8). compute; intuition congruence.
+    intros. unfold rs2, rs1; Simpl.
+  (* Ocast16signed *)
+  - destruct Archi.thumb2_support.
+    econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
+    destruct (rs x0); auto; simpl. rewrite Int.shru_zero. reflexivity.
+    set (rs1 := ((undef_flags rs)#x <- (Val.shl rs#x0 (Vint (Int.repr 16))))).
+    set (rs2 := ((undef_flags rs1)#x <- (Val.shr rs1#x (Vint (Int.repr 16))))).
+    exists rs2.
+    split. apply exec_straight_two with rs1 m; auto.
+    split. unfold rs2; Simpl. unfold rs1; Simpl.
+    unfold Val.shr, Val.shl; destruct (rs x0); auto.
+    change (Int.ltu (Int.repr 16) Int.iwordsize) with true; simpl.
+    f_equal. symmetry. apply (Int.sign_ext_shr_shl 16). compute; intuition congruence.
+    intros. unfold rs2, rs1; Simpl.
+  (* Oaddimm *)
+  - generalize (addimm_correct x x0 i k rs m).
+    intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
+  (* Orsbimm *)
+  - generalize (rsubimm_correct x x0 i k rs m).
+    intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
+  (* Odiv *)
+  - Local Transparent destroyed_by_op.
+    unfold destroyed_by_op.
+    destruct (Archi.hardware_idiv tt) eqn:?; monadInv EQ3;
+    econstructor; split; try apply exec_straight_one; simpl; try rewrite H0;
+    try rewrite Heqb; auto;split; Simpl;
+    intros; intuition Simpl.
+  (* Odivu *)
+  - unfold destroyed_by_op.
+    destruct (Archi.hardware_idiv tt) eqn:?; monadInv EQ3;
+    econstructor; split; try apply exec_straight_one; simpl; try rewrite H0;
+    try rewrite Heqb; auto;split; Simpl;
+    intros; intuition Simpl.
+  (* Oandimm *)
+  - generalize (andimm_correct x x0 i k rs m).
+    intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
+  (* Oorimm *)
+  - generalize (orimm_correct x x0 i k rs m).
+    intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
+  (* Oxorimm *)
+  - generalize (xorimm_correct x x0 i k rs m).
+    intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
+  (* Oshrximm *)
+  - destruct (rs x0) eqn: X0; simpl in H0; try discriminate.
+    destruct (Int.ltu i (Int.repr 31)) eqn: LTU; inv H0.
+    revert EQ2. predSpec Int.eq Int.eq_spec i Int.zero; intros EQ2.
+    (* i = 0 *)
+    + inv EQ2. econstructor.
+      split. apply exec_straight_one. simpl. reflexivity. auto.
+      split. Simpl. unfold Int.shrx. rewrite Int.shl_zero. unfold Int.divs.
+      change (Int.signed Int.one) with 1. rewrite Z.quot_1_r. rewrite Int.repr_signed. auto.
+      intros. Simpl.
+    (* i <> 0 *)
+    + revert EQ2. predSpec Int.eq Int.eq_spec i Int.one; intros EQ2.
+      * inv EQ2.
+        econstructor; split.
+        eapply exec_straight_two; simpl; reflexivity.
+        split.
+        -- rewrite X0.
+           rewrite Int.shrx1_shr by reflexivity.
+           Simpl.
+        -- intros.
+           Simpl.
+      * clear H0. inv EQ2.
+        assert (LTU': Int.ltu (Int.sub Int.iwordsize i) Int.iwordsize = true).
+        -- generalize (Int.ltu_inv _ _ LTU). intros.
+           unfold Int.sub, Int.ltu. rewrite Int.unsigned_repr_wordsize.
+           rewrite Int.unsigned_repr. apply zlt_true.
+           assert (Int.unsigned i <> 0).
+           { red; intros; elim H. rewrite <- (Int.repr_unsigned i). rewrite H1; reflexivity. }
+           lia.
+           change (Int.unsigned (Int.repr 31)) with (Int.zwordsize - 1) in H0.
+           generalize Int.wordsize_max_unsigned; lia.
+        -- assert (LTU'': Int.ltu i Int.iwordsize = true).
+           { generalize (Int.ltu_inv _ _ LTU). intros.
+             unfold Int.ltu. rewrite Int.unsigned_repr_wordsize. apply zlt_true.
+             change (Int.unsigned (Int.repr 31)) with (Int.zwordsize - 1) in H0.
+             lia. }
+           set (j := Int.sub Int.iwordsize i) in *.
+           set (rs1 := ((undef_flags rs)#IR14 <- (Val.shr (Vint i0) (Vint (Int.repr 31))))).
+           set (rs2 := ((undef_flags rs1)#IR14 <- (Val.add (Vint i0) (Val.shru rs1#IR14 (Vint j))))).
+           set (rs3 := ((undef_flags rs2)#x <- (Val.shr rs2#IR14 (Vint i)))).
+           exists rs3; split.
+           apply exec_straight_three with rs1 m rs2 m.
+           simpl. rewrite X0; reflexivity.
+           simpl. f_equal. Simpl. replace (rs1 x0) with (rs x0). rewrite X0; reflexivity.
+           unfold rs1; Simpl.
+           reflexivity.
+           auto. auto.
+           split. unfold rs3; Simpl. unfold rs2; Simpl. unfold rs1; Simpl.
+           simpl. change (Int.ltu (Int.repr 31) Int.iwordsize) with true. simpl.
+           rewrite LTU'; simpl. rewrite LTU''; simpl.
+           f_equal. symmetry. apply Int.shrx_shr_2. assumption.
+           intros. unfold rs3; Simpl. unfold rs2; Simpl. unfold rs1; Simpl.
+  (* Ointoffloat *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    Transparent destroyed_by_op.
+    simpl. intuition Simpl.
+  (* Ointuoffloat *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Ofloatofint *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Ofloatofintu *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Ointofsingle *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Ointuofsingle *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Osingleofint *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Osingleofintu *)
+  - econstructor; split. apply exec_straight_one. simpl. rewrite H0; simpl. eauto.
+    simpl. intuition Simpl.
+  (* Ocmp *)
+  - contradiction.
+  (* Osel *)
+  - contradiction.
+Qed.
+
+Lemma transl_op_correct:
+  forall op args res k c (rs: regset) m v,
+  transl_op op args res k = OK c ->
+  eval_operation ge rs#SP op (map rs (map preg_of args)) m = Some v ->
+  exists rs',
+     exec_straight ge c rs m k rs' m
+  /\ Val.lessdef v rs'#(preg_of res)
+  /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs'#r = rs#r.
+Proof.
+  intros.
+  assert (SAME:
+    (exists rs', exec_straight ge c rs m k rs' m
+         /\ rs'#(preg_of res) = v
+         /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs'#r = rs#r) ->
+     exists rs', exec_straight ge c rs m k rs' m
+         /\ Val.lessdef v rs'#(preg_of res)
+         /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs'#r = rs#r).
+  { intros (rs' & A & B & C). subst v; exists rs'; auto. }
+  destruct op; try (apply SAME; eapply transl_op_correct_same; eauto; fail).
+  (* Ocopy *)
+  - clear SAME; simpl in *; ArgsInv.
+    cbn in H0. inv H0.
+    eexists. split.
+    { apply exec_straight_one; reflexivity. }
+    split.
+    { apply Val.lessdef_normalize. }
+    reflexivity.
+  (* Ocopy *)
+  - clear SAME; simpl in *; ArgsInv.
+    cbn in H0. inv H0.
+    eexists. split.
+    { apply exec_straight_one; reflexivity. }
+    split.
+    { apply Val.lessdef_normalize. }
+    reflexivity.
+  (* Oaddrstack *)
+  - clear SAME; simpl in *; ArgsInv.
+    destruct (addimm_correct x IR13 (Ptrofs.to_int i) k rs m) as [rs' [EX [RES OTH]]].
+    exists rs'; split. auto. split.
+    rewrite RES; inv H0. destruct (rs IR13); simpl; auto. rewrite Ptrofs.of_int_to_int; auto.
+    intros; apply OTH; eauto with asmgen.
+  (* Ocmp *)
+  - clear SAME. simpl in H. monadInv H. simpl in H0. inv H0.
+    rewrite (ireg_of_eq _ _ EQ).
+    exploit transl_cond_correct; eauto. instantiate (1 := rs). instantiate (1 := m). intros [rs1 [A [B C]]].
+    econstructor; split.
+    eapply exec_straight_trans. eexact A. apply exec_straight_one. simpl; eauto. auto.
+    split; intros; Simpl.
+    destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
+    rewrite (B b) by auto. auto.
+  (* Osel *)
+  - clear SAME. simpl in H.  ArgsInv. simpl in H0; inv H0.
+    assert (D1: data_preg (preg_of m0) = true) by auto with asmgen.
+    assert (D2: data_preg (preg_of m1) = true) by auto with asmgen.
+    destruct (preg_of res) eqn:RES; monadInv H.
+    + inv EQ2. rewrite (ireg_of_eq _ _ EQ), (ireg_of_eq _ _ EQ1) in *.
+      destruct (ireg_eq x x0); inv H0.
+      * econstructor; split.
+        apply exec_straight_one; simpl; eauto.
+        split; intros; Simpl.
+        destruct (eval_condition c0 (map rs (map preg_of args)) m); simpl; eauto.
+        destruct b; eauto using Val.lessdef_normalize.
+      * exploit transl_cond_correct; eauto. instantiate (1 := rs). instantiate (1 := m). intros [rs1 [A [B C]]].
+        econstructor; split.
+        eapply exec_straight_trans. eexact A. apply exec_straight_one. simpl; eauto. auto.
+        split; intros; Simpl.
+        rewrite ! C by auto.
+        destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
+        rewrite (B b) by auto. destruct b; apply Val.lessdef_normalize.
+    + inv EQ2. rewrite (freg_of_eq _ _ EQ), (freg_of_eq _ _ EQ1) in *.
+      destruct (freg_eq x x0); inv H0.
+      * econstructor; split.
+        apply exec_straight_one; simpl; eauto.
+        split; intros; Simpl.
+        destruct (eval_condition c0 (map rs (map preg_of args)) m); simpl; eauto.
+        destruct b; eauto using Val.lessdef_normalize.
+      * exploit transl_cond_correct; eauto. instantiate (1 := rs). instantiate (1 := m). intros [rs1 [A [B C]]].
+        econstructor; split.
+        eapply exec_straight_trans. eexact A. apply exec_straight_one. simpl; eauto. auto.
+        split; intros; Simpl.
+        rewrite ! C by auto.
+        destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
+        rewrite (B b) by auto. destruct b; apply Val.lessdef_normalize.
+Qed.
+
+Lemma transl_memory_access_correct:
+  forall (P: regset -> Prop) (mk_instr_imm: ireg -> int -> basic)
+         (mk_instr_gen: option (ireg -> shift_op -> basic))
+         (mk_immed: int -> int)
+         addr args k c (rs: regset) a m m',
+  transl_memory_access mk_instr_imm mk_instr_gen mk_immed addr args k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  match a with Vptr _ _ => True | _ => False end ->
+  (forall (r1: ireg) (rs1: regset) n k,
+    Val.add rs1#r1 (Vint n) = a ->
+    (forall (r: preg), if_preg r = true -> r <> IR14 -> rs1 r = rs r) ->
+    exists rs',
+    exec_straight ge (mk_instr_imm r1 n :: k) rs1 m k rs' m' /\ P rs') ->
+  match mk_instr_gen with
+  | None => True
+  | Some mk =>
+      (forall (r1: ireg) (sa: shift_op) k,
+      Val.add rs#r1 (eval_shift_op sa rs) = a ->
+       exists rs',
+      exec_straight ge (mk r1 sa :: k) rs m k rs' m' /\ P rs')
+  end ->
+  exists rs',
+    exec_straight ge c rs m k rs' m' /\ P rs'.
+Proof.
+Admitted.
+
+Lemma transl_load_int_correct:
+  forall mk_instr is_immed dst addr args k c (rs: regset) a chunk m v,
+  transl_memory_access_int mk_instr is_immed dst addr args k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  Mem.loadv chunk m a = Some v ->
+  (forall (r1 r2: ireg) (sa: shift_op) (rs1: regset),
+    exec_basic ge (mk_instr r1 r2 sa) rs1 m =
+    Asm.exec_load chunk (Val.add rs1#r2 (eval_shift_op sa rs1)) r1 rs1 m) ->
+  exists rs',
+      exec_straight ge c rs m k rs' m
+   /\ rs'#(preg_of dst) = v
+   /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
+Proof.
+Admitted.
+
+Lemma transl_load_float_correct:
+  forall mk_instr is_immed dst addr args k c (rs: regset) a chunk m v,
+  transl_memory_access_float mk_instr is_immed dst addr args k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  Mem.loadv chunk m a = Some v ->
+  (forall (r1: freg) (r2: ireg) (n: int) (rs1: regset),
+    exec_basic ge (mk_instr r1 r2 n) rs1 m =
+    Asm.exec_load chunk (Val.add rs1#r2 (Vint n)) r1 rs1 m) ->
+  exists rs',
+      exec_straight ge c rs m k rs' m
+   /\ rs'#(preg_of dst) = v
+   /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
+Proof.
+Admitted.
+
+Lemma transl_store_float_correct:
+  forall mr mk_instr is_immed src addr args k c (rs: regset) a chunk m m',
+  transl_memory_access_float mk_instr is_immed src addr args k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  Mem.storev chunk m a rs#(preg_of src) = Some m' ->
+  (forall (r1: freg) (r2: ireg) (n: int) (rs1: regset),
+    exec_basic ge (mk_instr r1 r2 n) rs1 m =
+    Asm.exec_store chunk (Val.add rs1#r2 (Vint n)) r1 rs1 m) ->
+  exists rs',
+      exec_straight ge c rs m k rs' m'
+   /\ forall r, data_preg r = true -> preg_notin r mr -> rs'#r = rs#r.
+Proof.
+Admitted.
+
+Lemma transl_load_correct:
+  forall trap chunk addr args dst k c (rs: regset) a m v,
+  transl_load trap chunk addr args dst k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  Mem.loadv chunk m a = Some v ->
+  exists rs',
+      exec_straight ge c rs m k rs' m
+   /\ rs'#(preg_of dst) = v
+   /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
+Proof.
+Admitted.
+
+Lemma transl_store_correct:
+  forall chunk addr args src k c (rs: regset) a m m',
+  transl_store chunk addr args src k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  Mem.storev chunk m a rs#(preg_of src) = Some m' ->
+  exists rs',
+      exec_straight ge c rs m k rs' m'
+   /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_store chunk addr) -> rs'#r = rs#r.
+Proof.
+Admitted.
+
+Lemma make_epilogue_correct:
+  forall tge f m stk soff cs m' ms rs tm,
+  Mach.load_stack m (Vptr stk soff) Tptr (fn_link_ofs f) = Some (parent_sp cs) ->
+  Mach.load_stack m (Vptr stk soff) Tptr (fn_retaddr_ofs f) =
+    Some (PAC.pointer_auth_encode (fn_retaddr_pac f) (parent_ra cs) (parent_sp cs)) ->
+  Mem.free m stk 0 (fn_stacksize f) = Some m' ->
+  agree ms (Vptr stk soff) rs ->
+  Mem.extends m tm ->
+  match_stack tge cs ->
+  exists rs' tm',
+       exec_straight ge (make_epilogue f) rs tm nil rs' tm'
+    /\ agree ms (parent_sp cs) rs'
+    /\ Mem.extends m' tm'
+    /\ rs'#SP = parent_sp cs
+    /\ rs'#RA = parent_ra cs
+    /\ (forall r, if_preg r = true -> r <> SP -> r <> RA -> rs'#r = rs#r).
+Proof.
+  intros until tm. intros LP LRA FREE AG MEXT MCS.
+  unfold make_epilogue.
+  exploit Mem.loadv_extends. eauto. eexact LP. auto.
+  unfold chunk_of_type. rewrite (sp_val _ _ _ AG). intros [parent' [LP' LDP']].
+  simpl in LP'.
+  exploit Mem.loadv_extends. eauto. eexact LRA. auto.
+  unfold chunk_of_type. rewrite (sp_val _ _ _ AG). intros [ra' [LRA' LDRA']].
+  simpl in LRA'.
+  exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
+  exploit lessdef_parent_ra; eauto. intros EQ; subst ra'; clear LDRA'.
+  exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
+  exploit loadind_int_correct. exact LRA'. intros [rs1 [A1 [B1 C1]]].
+  econstructor. econstructor. split.
+  eapply exec_straight_trans. eexact A1.
+  apply exec_straight_one. simpl. rewrite (C1 SP) by auto with asmgen. rewrite LP'.
+  rewrite <- (sp_val _ _ _ AG). rewrite FREE'. eauto. split.
+  apply agree_change_sp with (Vptr stk soff).
+  apply agree_exten with rs; auto.
+  intros; apply C1; auto with asmgen.
+  eapply parent_sp_def; eauto.
+  split. auto.
+  split. Simpl.
+  split. Simpl.
+  intros. Simpl.
+Qed.
+
+End CONSTRUCTORS.
