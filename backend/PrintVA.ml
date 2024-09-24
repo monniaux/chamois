@@ -40,6 +40,7 @@ let print_aval oc av =
   match av with
   | Vbot -> output_string oc "$bot"
   | I x -> fprintf oc "I%ld" (camlint_of_coqint x)
+  | IU x -> fprintf oc "IU%ld" (camlint_of_coqint x)
   | L x -> fprintf oc "L%Ld" (camlint64_of_coqint x)
   | F x -> fprintf oc "F%f" (camlfloat_of_coqfloat x)
   | FS x -> fprintf oc "FS%f" (camlfloat_of_coqfloat32 x)
