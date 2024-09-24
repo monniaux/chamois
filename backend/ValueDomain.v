@@ -454,19 +454,19 @@ Definition cmp_different_blocks (c: comparison) : abool :=
   match c with
   | Ceq => Maybe false
   | Cne => Maybe true
-  | _   => Bnone
+  | _   => if va_strict tt then Bnone else Btop
   end.
 
 Lemma cmp_different_blocks_none:
   forall c, cmatch None (cmp_different_blocks c).
 Proof.
-  intros; destruct c; constructor.
+  unfold cmp_different_blocks. destruct c, (va_strict tt); constructor.
 Qed.
 
 Lemma cmp_different_blocks_sound:
   forall c, cmatch (Val.cmp_different_blocks c) (cmp_different_blocks c).
 Proof.
-  intros; destruct c; constructor.
+  unfold cmp_different_blocks. destruct c, (va_strict tt); constructor.
 Qed.
 
 Definition pcmp (c: comparison) (p1 p2: aptr) : abool :=
@@ -768,6 +768,13 @@ Qed.
 Hint Resolve is_uns_mon is_sgn_mon is_uns_sgn is_uns_usize is_sgn_ssize
              is_uns_wordsize is_sgn_wordsize usize_pos ssize_pos : va.
 
+Lemma is_uns_0:
+  forall n, is_uns 0 n -> n = Int.zero.
+Proof.
+  intros. apply Int.same_bits_eq; intros.
+  rewrite Int.bits_zero. apply H; lia.
+Qed.
+
 Lemma is_uns_1:
   forall n, is_uns 1 n -> n = Int.zero \/ n = Int.one.
 Proof.
@@ -780,8 +787,7 @@ Lemma is_uns_range: forall z n,
   0 <= n -> 0 <= z < two_p n -> is_uns n (Int.repr z).
 Proof.
   intros; red; intros. rewrite Int.testbit_repr by auto.
-  replace z with (z mod two_p n) by auto using Zmod_small.
-  rewrite Ztestbit_mod_two_p by lia. rewrite zlt_false by lia. auto.
+  apply (Zbits_unsigned_range n); auto.
 Qed.
 
 Lemma range_is_uns: forall i n,
@@ -799,22 +805,8 @@ Qed.
 Lemma is_sgn_range: forall z n,
   0 < n -> -(two_p (n - 1)) <= z < two_p (n - 1) -> is_sgn n (Int.repr z).
 Proof.
-  intros. destruct (zlt n Int.zwordsize); [destruct (zlt z 0) | ].
-- red; intros.
-  set (z' := Z.pred (Z.opp z)).
-  assert (A: Int.repr z' = Int.not (Int.repr z)).
-  { rewrite Int.not_neg. apply Int.eqm_samerepr.
-    unfold z'. replace (Z.pred (-z)) with ((-z) + (-1)) by lia.
-    apply Int.eqm_add. apply Int.eqm_unsigned_repr_r. apply eqmod_neg. apply Int.eqm_unsigned_repr.
-    apply Int.eqm_unsigned_repr. }
-  assert (U: is_uns (n - 1) (Int.repr z')).
-  { apply is_uns_range; lia. }
-  assert (V: forall m, 0 <= m < Int.zwordsize -> m >= n - 1 ->
-             Int.testbit (Int.repr z) m = true).
-  { intros. apply negb_false_iff. rewrite <- Int.bits_not by auto. rewrite <- A. apply U; auto. }
-  rewrite ! V by lia. auto.
-- apply is_uns_sgn with (n - 1). apply is_uns_range; lia. lia.
-- eauto with va.
+  intros; red; intros. rewrite ! Int.testbit_repr by lia.
+  apply (Zbits_signed_range (n - 1)); lia.
 Qed.
 
 Lemma range_is_sgn: forall i n,
@@ -825,6 +817,33 @@ Proof.
 - assert (Int.half_modulus <= two_p (n - 1)).
   { rewrite Int.half_modulus_power. apply two_p_monotone. generalize Int.wordsize_pos; lia. }
   generalize (Int.signed_range i). unfold Int.min_signed, Int.max_signed. lia.
+Qed.
+
+Definition urange (a: aval) : Z :=
+  match a with
+  | I n | IU n => usize n
+  | Uns p n => n
+  | _ => Int.zwordsize
+  end.
+
+Definition srange (a: aval) : Z :=
+  match a with
+  | I n | IU n => ssize n
+  | Uns p n => n + 1
+  | Sgn p n => n
+  | _ => Int.zwordsize
+  end.
+
+Lemma urange_sound: forall i a,
+  vmatch (Vint i) a -> 0 <= urange a /\ is_uns (urange a) i.
+Proof.
+  intros. pose proof Int.wordsize_pos. inv H; simpl; auto with va.
+Qed.
+
+Lemma srange_sound: forall i a,
+  vmatch (Vint i) a -> 0 < srange a /\ is_sgn (srange a) i.
+Proof.
+  intros. pose proof Int.wordsize_pos. inv H; simpl; eauto with va.
 Qed.
 
 (** Tracking leakage of pointers through arithmetic operations.
@@ -905,7 +924,8 @@ Definition long_provenance (i: int64) : aptr :=
 (** Smart constructors for [Uns] and [Sgn]. *)
 
 Definition uns (p: aptr) (n: Z) : aval :=
-  if zle n 1 then Uns p 1
+  if zle n 0 then IU Int.zero
+  else if zle n 1 then Uns p 1
   else if zle n 7 then Uns p 7
   else if zle n 8 then Uns p 8
   else if zle n 15 then Uns p 15
@@ -921,6 +941,9 @@ Proof.
   intros.
   assert (A: forall n', n' >= 0 -> n' >= n -> is_uns n' i) by (eauto with va).
   unfold uns. repeat destruct zle; auto with va.
+  replace (Z.max 0 n) with 0 in H by lia.
+  apply is_uns_0 in H.
+  subst i; constructor.
 Qed.
 
 Lemma vmatch_uns:
@@ -967,6 +990,13 @@ Lemma vmatch_Uns_1:
 Proof.
   intros. inv H; auto. right. exploit is_uns_1; eauto. intuition congruence.
 Qed.
+
+Lemma vmatch_Uns_0:
+  forall p v, vmatch v (Uns p 0) -> v = Vundef \/ v = Vint Int.zero.
+Proof.
+  intros. inv H; auto. right. exploit is_uns_0; eauto. intuition congruence.
+Qed.
+
 
 (** Ordering *)
 
@@ -1031,13 +1061,24 @@ Proof.
   induction 1; intros V; inv V; eauto using pmatch_ge with va.
 Qed.
 
+(** A variant of the [uns] smart constructor that does not produce
+    [IU Int.zero], for use in [vlub] below. *)
+
+Definition uns1 (p: aptr) (n: Z) : aval :=
+  if zle n 1 then Uns p 1
+  else if zle n 7 then Uns p 7
+  else if zle n 8 then Uns p 8
+  else if zle n 15 then Uns p 15
+  else if zle n 16 then Uns p 16
+  else Num p.
+
 (** Least upper bound *)
 
 Definition vlub_int (cstr: int -> aval) (i1 i2: int) : aval :=
   if Int.eq i1 i2 then cstr i1 else
   if Int.lt i1 Int.zero || Int.lt i2 Int.zero
   then sgn Pbot (Z.max (ssize i1) (ssize i2))
-  else uns Pbot (Z.max (usize i1) (usize i2)).
+  else uns1 Pbot (Z.max (usize i1) (usize i2)).
 
 Definition vlub (v w: aval) : aval :=
   match v, w with
@@ -1048,7 +1089,7 @@ Definition vlub (v w: aval) : aval :=
   | (I i | IU i), Uns p n | Uns p n, (I i | IU i) =>
       if Int.lt i Int.zero
       then sgn p (Z.max (ssize i) (n + 1))
-      else uns p (Z.max (usize i) n)
+      else uns1 p (Z.max (usize i) n)
   | (I i | IU i), Sgn p n | Sgn p n, (I i | IU i) =>
       sgn p (Z.max (ssize i) n)
   | (I i | IU i), Num p | Num p, (I i | IU i) => Num p
@@ -1091,17 +1132,17 @@ Proof.
 - rewrite dec_eq_sym. destruct (Float32.eq_dec f0 f); congruence.
 Qed.
 
-Lemma vge_uns_uns': forall p n, vge (uns p n) (Uns p n).
+Lemma vge_uns_uns': forall p n, vge (uns1 p n) (Uns p n).
 Proof.
-  unfold uns; intros. repeat (destruct zle); eauto with va.
+  unfold uns1; intros. repeat (destruct zle); eauto with va.
 Qed.
 
-Lemma vge_uns_i': forall p n i, 0 <= n -> is_uns n i -> vge (uns p n) (I i).
+Lemma vge_uns_i': forall p n i, 0 <= n -> is_uns n i -> vge (uns1 p n) (I i).
 Proof.
   intros. apply vge_trans with (Uns p n). apply vge_uns_uns'. auto with va.
 Qed.
 
-Lemma vge_uns_iu': forall p n i, 0 <= n -> is_uns n i -> vge (uns p n) (IU i).
+Lemma vge_uns_iu': forall p n i, 0 <= n -> is_uns n i -> vge (uns1 p n) (IU i).
 Proof.
   intros. apply vge_trans with (Uns p n). apply vge_uns_uns'. auto with va.
 Qed.
@@ -2026,31 +2067,166 @@ Proof.
 - inv H; inv H0; try (destruct (eq_block b b0)); eauto using psub_sound, poffset_sound, pmatch_lub_l with va.
 Qed.
 
-Definition mul := binop_int Int.mul.
+Definition mul_base (v w: aval) :=
+  match v, w with
+  | Uns p n1, (I n2 | IU n2) | (I n2 | IU n2), Uns p n1 => uns p (n1 + usize n2)
+  | Uns p1 n1, Uns p2 n2 => uns (plub p1 p2) (n1 + n2)
+  | Sgn p n1, (I n2 | IU n2) | (I n2 | IU n2), Sgn p n1 => sgn p (n1 + ssize n2)
+  | Sgn p1 n1, Sgn p2 n2 => sgn (plub p1 p2) (n1 + n2)
+  | Uns p1 n1, Sgn p2 n2 => sgn (plub p1 p2) ((n1 + 1) + n2)
+  | Sgn p1 n1, Uns p2 n2 => sgn (plub p1 p2) (n1 + (n2 + 1))
+  | _, _ => ntop2 v w
+  end.
+
+Lemma mul_base_sound:
+  forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.mul v w) (mul_base x y).
+Proof.
+  intros.
+  assert (UNS: forall i1 i2 n1 n2 p,
+             0 <= n1 -> is_uns n1 i1 ->
+             0 <= n2 -> is_uns n2 i2 ->
+             vmatch (Val.mul (Vint i1) (Vint i2)) (uns p (n1 + n2))).
+  { intros. apply vmatch_uns. apply is_uns_range. lia.
+    apply Zmult_unsigned_range; auto using range_is_uns. }
+  assert (SGN: forall i1 i2 n1 n2 p,
+             0 < n1 -> is_sgn n1 i1 ->
+             0 < n2 -> is_sgn n2 i2 ->
+             vmatch (Val.mul (Vint i1) (Vint i2)) (sgn p (n1 + n2))).
+  { intros. apply vmatch_sgn. rewrite Int.mul_signed. apply is_sgn_range. lia.
+    replace (n1 + n2 - 1) with ((n1 - 1) + (n2 - 1) + 1) by lia.
+    apply Zmult_signed_range; auto using range_is_sgn; lia. }
+  unfold mul_base.
+  inv H; inv H0; eauto with va; rewrite Z.add_comm; eauto with va.
+Qed.
+
+Definition mul (v w: aval) :=
+  match v, w with
+  | I i1, I i2 => I (Int.mul i1 i2)
+  | IU i1, I i2 | I i1, IU i2 | IU i1, IU i2 => IU (Int.mul i1 i2)
+  | _, _ =>
+      if vincl v (Uns Ptop 0) || vincl w (Uns Ptop 0)
+      then IU Int.zero
+      else mul_base v w
+  end.
 
 Lemma mul_sound:
   forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.mul v w) (mul x y).
-Proof (binop_int_sound Int.mul).
+Proof.
+  intros.
+  assert (vmatch (Val.mul v w)
+            (if vincl x (Uns Ptop 0) || vincl y (Uns Ptop 0)
+             then IU Int.zero
+             else mul_base x y)).
+  { destruct orb eqn:INCL; auto using mul_base_sound.
+    rewrite orb_true_iff in INCL; destruct INCL;
+    exploit vmatch_Uns_0; eauto using vmatch_ge, vincl_ge;
+    intros [E|E]; subst; simpl.
+    - auto with va.
+    - destruct w; auto with va.
+    - destruct v; auto with va.
+    - destruct v; simpl; rewrite ? Int.mul_zero; auto with va.
+  }
+  inv H; inv H0; auto with va.
+Qed.
 
-Definition mulhs := binop_int Int.mulhs.
+Definition mulhs_base (v w: aval) :=
+  sgn (plub (provenance v) (provenance w)) (srange v + srange w - Int.zwordsize).
+
+Lemma mulhs_base_sound:
+  forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.mulhs v w) (mulhs_base x y).
+Proof.
+  intros. unfold Val.mulhs, mulhs_base; destruct v, w; auto with va.
+  rename i0 into j.
+  apply srange_sound in H. destruct H as [A1 B1]. apply range_is_sgn in B1; auto.
+  apply srange_sound in H0. destruct H0 as [A2 B2]. apply range_is_sgn in B2; auto.
+  set (n := srange x) in *. set (m := srange y) in *.
+  unfold Int.mulhs. set (a := Int.signed i) in *. set (b := Int.signed j) in *.
+  exploit (Zmult_signed_range (n-1) a (m-1) b); auto with va.
+  replace (n - 1 + (m - 1) + 1) with (n + m - 1) by lia.
+  intros P.
+  rewrite Int.modulus_power. change Int.zwordsize with 32. rewrite <- Zshiftr_div_two_p by lia.
+  apply vmatch_sgn. red; intros. rewrite ! Int.testbit_repr by lia. rewrite ! Z.shiftr_spec by lia.
+  apply (Zbits_signed_range (n + m - 1)); lia.
+Qed.
+
+Definition mulhs (v w: aval) :=
+  match v, w with
+  | I i1, I i2 => I (Int.mulhs i1 i2)
+  | IU i1, I i2 | I i1, IU i2 | IU i1, IU i2 => IU (Int.mulhs i1 i2)
+  | _, _ =>
+      if vincl v (Uns Ptop 0) || vincl w (Uns Ptop 0) then
+        IU Int.zero
+      else
+        mulhs_base v w
+  end.
 
 Lemma mulhs_sound:
   forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.mulhs v w) (mulhs x y).
-Proof (binop_int_sound Int.mulhs).
+Proof.
+  intros. unfold mulhs.
+  destruct (vincl x (Uns Ptop 0) || vincl y (Uns Ptop 0)) eqn:?; auto with va.
+  - rewrite orb_true_iff in Heqb;  destruct Heqb.
+    exploit vmatch_Uns_0. eapply vmatch_ge. eapply vincl_ge; eauto. eexact H.
+    intros. destruct H2; inv H2; inv H; inv H0; auto with va.
+    exploit vmatch_Uns_0. eapply vmatch_ge. eapply vincl_ge; eauto. eexact H0.
+    intros. destruct H2; inv H2; inv H; inv H0; simpl; try rewrite Int.mulhs_zero; auto with va.
+  - inversion H; inversion H0; subst; eauto using mulhs_base_sound with va.
+Qed.
 
-Definition mulhu := binop_int Int.mulhu.
+Definition mulhu_base (v w: aval) :=
+  uns (plub (provenance v) (provenance w)) (urange v + urange w - Int.zwordsize).
+
+Lemma mulhu_base_sound:
+  forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.mulhu v w) (mulhu_base x y).
+Proof.
+  intros. unfold Val.mulhu, mulhu_base; destruct v, w; auto with va.
+  apply urange_sound in H. destruct H as [A1 B1]. apply range_is_uns in B1; auto.
+  apply urange_sound in H0. destruct H0 as [A2 B2]. apply range_is_uns in B2; auto.
+  set (n1 := urange x) in *. set (n2 := urange y) in *.
+  unfold Int.mulhu. set (x1 := Int.unsigned i) in *. set (x2 := Int.unsigned i0) in *.
+  exploit (Zmult_unsigned_range n1 x1 n2 x2); auto. intros P.
+  rewrite Int.modulus_power. change Int.zwordsize with 32. rewrite <- Zshiftr_div_two_p by lia.
+  apply vmatch_uns. red; intros. rewrite Int.testbit_repr by auto. rewrite Z.shiftr_spec by lia.
+  apply (Zbits_unsigned_range (n1 + n2)); lia.
+Qed.
+
+Definition mulhu (v w: aval):=
+  match v, w with
+  | I i1, I i2 => I (Int.mulhu i1 i2)
+  | I i1, IU i2 | IU i1, I i2 | IU i1, IU i2  => IU (Int.mulhu i1 i2)
+  | _, _ =>
+      if vincl v (Uns Ptop 1) || vincl w (Uns Ptop 1)
+      then IU Int.zero
+      else mulhu_base v w
+  end.
 
 Lemma mulhu_sound:
   forall v x w y, vmatch v x -> vmatch w y -> vmatch (Val.mulhu v w) (mulhu x y).
-Proof (binop_int_sound Int.mulhu).
+Proof.
+  intros. destruct (vincl x (Uns Ptop 1) || vincl y (Uns Ptop 1)) eqn:?; try eapply mulhu_base_sound; eauto; unfold mulhu; rewrite Heqb.
+  - rewrite orb_true_iff in Heqb. destruct Heqb.
+    exploit (vmatch_Uns_1 Ptop v). eapply vmatch_ge; eauto. eapply vincl_ge; eauto.
+    intros. destruct H2; inv H2. simpl. inv H; destruct y; auto with va.
+    simpl. inv H; destruct y; inv H0; auto with va. simpl.
+    inv H; destruct y; inv H0; try rewrite Int.mulhu_commut; try rewrite Int.mulhu_one; auto with va.
+    exploit (vmatch_Uns_1 Ptop w). eapply vmatch_ge; eauto. eapply vincl_ge; eauto.
+    intros. destruct H2; inv H2. inv H; inv H0; simpl; auto with va.
+    inv H0; inv H; simpl; auto with va; rewrite Int.mulhu_zero; auto with va.
+    inv H0; inv H; simpl; auto with va; rewrite Int.mulhu_one; auto with va.
+  - inversion H; inversion H0; subst; eauto using mulhu_base_sound with va.
+Qed.
 
 Definition divs (v w: aval) :=
   match w, v with
-  | I i2, I i1 =>
+  | (I i2 | IU i2), (I i1 | IU i1) =>
       if Int.eq i2 Int.zero
       || Int.eq i1 (Int.repr Int.min_signed) && Int.eq i2 Int.mone
       then if va_strict tt then Vbot else ntop
       else I (Int.divs i1 i2)
+  | (I i2 | IU i2), _ =>
+      if Int.eq i2 Int.zero
+      then if va_strict tt then Vbot else ntop
+      else sgn (provenance v) (srange v + 1 - Z.log2 (Z.abs (Int.signed i2)))
   | _, _ => ntop2 v w
   end.
 
@@ -2058,54 +2234,87 @@ Lemma divs_sound:
   forall v w u x y, vmatch v x -> vmatch w y -> Val.divs v w = Some u -> vmatch u (divs x y).
 Proof.
   intros. destruct v; destruct w; try discriminate; simpl in H1.
-  destruct (Int.eq i0 Int.zero
-         || Int.eq i (Int.repr Int.min_signed) && Int.eq i0 Int.mone) eqn:E; inv H1.
-  inv H; inv H0; auto with va. simpl. rewrite E. constructor.
+  destruct orb eqn:E; inv H1.
+  rename i0 into j.
+  assert (E': Int.eq j Int.zero = false). { apply orb_false_elim in E. tauto. }
+  assert (Int.signed j <> 0).
+  { red; intros. rewrite <- (Int.repr_signed j) in E. rewrite H1 in E. discriminate. }
+  set (q := srange x + 1 - Z.log2 (Z.abs (Int.signed j))).
+  set (q1 := Z.max 0 ((srange x - 1) + 1 - Z.log2 (Z.abs (Int.signed j)))).
+  assert (Z.max 1 q - 1 = q1) by lia.
+  assert (vmatch (Vint (Int.divs i j)) (sgn (provenance x) q)).
+  { apply srange_sound in H. destruct H as [A B]. apply range_is_sgn in B; auto.
+    apply vmatch_sgn'. apply is_sgn_range. lia.
+    rewrite ! H2. apply Zdiv_signed_range; auto. lia. }
+  unfold divs; inv H; inv H0; auto with va; rewrite ? E, ? E'; auto with va.
 Qed.
 
 Definition divu (v w: aval) :=
-  match w, v with
-  | I i2, I i1 =>
-      if Int.eq i2 Int.zero
-       then if va_strict tt then Vbot else ntop
-      else I (Int.divu i1 i2)
-  | _, _ => ntop2 v w
+  match w with
+  | I i2 | IU i2 =>
+      if Int.eq i2 Int.zero then
+        if va_strict tt then Vbot else ntop
+      else
+        match v with
+        | I i1 | IU i1 => I (Int.divu i1 i2)
+        | _ => uns (provenance v) (urange v - Z.log2 (Int.unsigned i2))
+        end
+  | _ => ntop2 v w
   end.
 
 Lemma divu_sound:
   forall v w u x y, vmatch v x -> vmatch w y -> Val.divu v w = Some u -> vmatch u (divu x y).
 Proof.
   intros. destruct v; destruct w; try discriminate; simpl in H1.
-  destruct (Int.eq i0 Int.zero) eqn:E; inv H1.
-  inv H; inv H0; auto with va. simpl. rewrite E. constructor.
+  rename i0 into j. destruct (Int.eq j Int.zero) eqn:E; inv H1.
+  assert (Int.unsigned j <> 0).
+  { red; intros. rewrite <- (Int.repr_unsigned j) in E. rewrite H1 in E. discriminate. }
+  assert (0 < Int.unsigned j).
+  { pose proof (Int.unsigned_range j). lia. } 
+  assert (vmatch (Vint (Int.divu i j)) (uns (provenance x) (urange x - Z.log2 (Int.unsigned j)))).
+  { apply urange_sound in H. destruct H as [A B]. apply range_is_uns in B; auto.
+    apply vmatch_uns'. apply is_uns_range. lia.
+    apply Zdiv_unsigned_range; auto. }
+  unfold divu; inv H; inv H0; auto with va; rewrite E; auto with va.
 Qed.
 
 Definition mods (v w: aval) :=
   match w, v with
-  | I i2, I i1 =>
+  | (I i2 | IU i2), (I i1 | IU i1) =>
       if Int.eq i2 Int.zero
       || Int.eq i1 (Int.repr Int.min_signed) && Int.eq i2 Int.mone
       then if va_strict tt then Vbot else ntop
       else I (Int.mods i1 i2)
+  | (I i2 | IU i2), _ => sgn (provenance v) (ssize i2)
   | _, _ => ntop2 v w
   end.
 
 Lemma mods_sound:
   forall v w u x y, vmatch v x -> vmatch w y -> Val.mods v w = Some u -> vmatch u (mods x y).
 Proof.
+  assert (SGN: forall i j, Int.eq j Int.zero = false -> is_sgn (ssize j) (Int.mods i j)).
+  {
+    intros. unfold Int.mods.
+    pose proof (is_sgn_ssize j). apply range_is_sgn in H0; auto with va.
+    set (x := Int.signed i) in *. set (y := Int.signed j) in *.
+    assert (y <> 0).
+    { unfold y; red; intros. rewrite <- (Int.repr_signed j), H1 in H. discriminate. }
+    assert (Z.abs (Z.rem x y) < Z.abs y) by (apply Z.rem_bound_abs; auto).
+    apply is_sgn_range. auto with va. lia.
+  }
   intros. destruct v; destruct w; try discriminate; simpl in H1.
-  destruct (Int.eq i0 Int.zero
-         || Int.eq i (Int.repr Int.min_signed) && Int.eq i0 Int.mone) eqn:E; inv H1.
-  inv H; inv H0; auto with va. simpl. rewrite E. constructor.
+  destruct orb eqn:E; inv H1.
+  assert (E': Int.eq i0 Int.zero = false).  { apply orb_false_elim in E. tauto. }
+  unfold mods; inv H; inv H0; auto with va; rewrite ? E; auto with va.
 Qed.
 
 Definition modu (v w: aval) :=
   match w, v with
-  | I i2, I i1 =>
+  | (I i2 | IU i2), (I i1| IU i1) =>
       if Int.eq i2 Int.zero
       then if va_strict tt then Vbot else ntop
       else I (Int.modu i1 i2)
-  | I i2, _ => uns (provenance v) (usize i2)
+  | (I i2 | IU i2), _ => uns (provenance v) (usize i2)
   | _, _ => ntop2 v w
   end.
 
@@ -2125,7 +2334,7 @@ Proof.
   intros. destruct v; destruct w; try discriminate; simpl in H1.
   destruct (Int.eq i0 Int.zero) eqn:Z; inv H1.
   assert (i0 <> Int.zero) by (generalize (Int.eq_spec i0 Int.zero); rewrite Z; auto).
-  unfold modu. inv H; inv H0; auto with va. rewrite Z. constructor.
+  unfold modu. inv H; inv H0; auto with va; rewrite Z; constructor.
 Qed.
 
 Definition shrx (v w: aval) :=
