@@ -79,6 +79,9 @@ else
 %.o: %.S
 	$(CASMRUNTIME) -DMODEL_$(MODEL) -DABI_$(ABI) -DENDIANNESS_$(ENDIANNESS) -DSYS_$(SYSTEM) -o $@ $^
 
+%.o: %.s
+	$(CASMRUNTIME) -o $@ $^
+
 endif
 
 # If no asm implementation available, compile the portable C implementation
