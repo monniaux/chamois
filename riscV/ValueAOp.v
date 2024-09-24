@@ -401,6 +401,7 @@ Proof.
     red; intros. apply Int.bits_zero.
   }
   inv H; auto. simpl. destruct b; constructor.
+  all: destruct b; constructor.
 Qed.
 
 Lemma eval_cmpu_sound c: forall a1 b1 a0 b0 optR m,

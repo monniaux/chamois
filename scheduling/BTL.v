@@ -468,7 +468,7 @@ Lemma vmatch_dec bc v a:
   {vmatch bc v a}+{~vmatch bc v a}.
 Proof.
   case v, a; try solve [right; inversion 1 | left; constructor].
-  - case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  1,2: case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
   - case (Z_le_dec 0 n) as [|].
     case (is_uns_dec n i) as [|].
     1:left; constructor; auto. all:right; inversion 1; auto.

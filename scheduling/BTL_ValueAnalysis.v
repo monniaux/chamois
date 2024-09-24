@@ -677,7 +677,7 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
   Definition c_aaddr (a : aval) : option aval :=
     if C.conservative_bot
     then match a with
-         | Vbot | I _ | L _ | F _ | FS _ | Num _ => None
+         | Vbot | I _ | IU _ | L _ | F _ | FS _ | Num _ => None
          | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
              match p with
              | Pbot => None
