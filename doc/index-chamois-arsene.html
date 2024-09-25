@@ -251,6 +251,16 @@ pass.
   typing of polymorphic instructions (move, copy, select)
 </ul>
 
+<p>
+Currenty, only the interprocedural CFI is protected by observations.
+They are placed at two different points: between the two test, we observe the
+condition arguments to prevent constant propagation of the two conditions.
+After the text, we observe the value of GSR to prevent its constant propagation,
+which would weaken (but not invalidate) the countermeasure.
+See <a href="cond1.pdf">cond1.pdf</a>, <a href="cond1.cm.pdf">cond1.cm.pdf</a>
+and <a href="cond1.opaque.pdf">cond1.opaque.pdf</a> for an example.
+</p>
+
 <H3>Compilation passes</H3>
 
 <TABLE cellpadding="5%">
@@ -304,6 +314,12 @@ pass.
 </TR>
 
 </TABLE>
+
+<!-- <H2>Extending</H2> -->
+
+<!-- <p> -->
+
+<!-- </p> -->
 
 <HR>
 <ADDRESS>basile.pesin@univ-grenoble-alpes.fr</ADDRESS>
