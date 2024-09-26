@@ -261,6 +261,39 @@ See <a href="cond1.pdf">cond1.pdf</a>, <a href="cond1.cm.pdf">cond1.cm.pdf</a>
 and <a href="cond1.opaque.pdf">cond1.opaque.pdf</a> for an example.
 </p>
 
+<H3>Assert instruction</H3>
+
+<p>
+The new instruction <code>(Iassert: condition -> list assert_arg -> node ->
+instruction)</code> added in RTL is used to carry global
+information about registers/memory from the correctness proof to a robustness
+proof. It's arguments of
+type <a href="html/compcert.backend.RTL.html#assert_arg">assert_arg</a>
+represent either reading a register value or loading (successfully) from a
+memory address. The execution of an assert
+(see <a href="html/compcert.backend.RTL.html#exec_Iassert">exec_Iassert</a>)
+does not modify the state, but checks that the condition applied to the
+argument values evaluates to true.
+<br/>
+Currently, <code>Iassert</code> are introduced in two places:
+<ul>
+  <li>In the intra-procedural CFC pass, to check the value of the GSR reg
+  against the statically computed signature.</li>
+  <li>In the inter-procedural CFC pass, to check the value of the GSR reg
+  against that in the GSR memory location.</li>
+</ul>
+In both cases, it is easy to derive these equalities from
+the <code>match_states</code> correctness invariant.
+The robustness proof then inverts the semantic derivation to recover these
+equalities.
+<br/>
+Most RTL source-to-source passes remove Iassert by compiling it to an Inop, to
+simplify the correctness proof. It would be possible, in most cases, to preserve
+the Iassert (as it is invariant under register set and memory extension).
+However, it is not clear if there would be a point, as Iassert are currently
+useful only in relation with the program produced by the countermeasure pass.
+</p>
+
 <H3>Compilation passes</H3>
 
 <TABLE cellpadding="5%">
