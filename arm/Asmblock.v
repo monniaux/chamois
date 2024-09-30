@@ -67,7 +67,7 @@ Inductive control: Type :=
   | PCtlFlow  (i: cf_instruction)
   (** Pseudo-instructions *)
   | Pbuiltin (ef: external_function)
-             (args: list (builtin_arg preg)) (res: builtin_res preg)  (**r built-in function (pseudo) *)
+             (args: list (builtin_arg dreg)) (res: builtin_res dreg)  (**r built-in function (pseudo) *)
   .
 
 (** Basic instructions *)
@@ -594,25 +594,15 @@ Definition exec_arith_fr i d s rs :=
 
 Definition exec_arith_ro i d o rs :=
   match i with
-  | Pmov =>
-      let rs' := undef_flags rs in
-      rs'#d <- (eval_shift_op o rs')
-  | Pmvn =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.notint (eval_shift_op o rs'))
+  | Pmov => undef_flags rs#d <- (eval_shift_op o rs)
+  | Pmvn => undef_flags rs#d <- (Val.notint (eval_shift_op o rs))
   end.
 
 Definition exec_arith_rrr i d s1 s2 rs :=
   match i with
-  | Pasr =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.shr rs'#s1 rs'#s2)
-  | Plsl =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.shl rs'#s1 rs'#s2)
-  | Plsr =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.shru rs'#s1 rs'#s2)
+  | Pasr => undef_flags rs#d <- (Val.shr rs#s1 rs#s2)
+  | Plsl => undef_flags rs#d <- (Val.shl rs#s1 rs#s2)
+  | Plsr => undef_flags rs#d <- (Val.shru rs#s1 rs#s2)
   | Pmul => rs#d <- (Val.mul rs#s1 rs#s2)
   end.
 
@@ -630,27 +620,13 @@ Definition exec_arith_fff i d s1 s2 rs :=
 
 Definition exec_arith_rro i d s o rs :=
   match i with
-  | Padd =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.add rs'#s (eval_shift_op o rs'))
-  | Pand =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.and rs'#s (eval_shift_op o rs'))
-  | Pbic =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.and rs'#s (Val.notint (eval_shift_op o rs')))
-  | Peor =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.xor rs'#s (eval_shift_op o rs'))
-  | Porr =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.or rs'#s (eval_shift_op o rs'))
-  | Prsb =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.sub (eval_shift_op o rs') rs'#s)
-  | Psub =>
-      let rs' := undef_flags rs in
-      rs'#d <- (Val.sub rs'#s (eval_shift_op o rs'))
+  | Padd => undef_flags rs#d <- (Val.add rs#s (eval_shift_op o rs))
+  | Pand => undef_flags rs#d <- (Val.and rs#s (eval_shift_op o rs))
+  | Pbic => undef_flags rs#d <- (Val.and rs#s (Val.notint (eval_shift_op o rs)))
+  | Peor => undef_flags rs#d <- (Val.xor rs#s (eval_shift_op o rs))
+  | Porr => undef_flags rs#d <- (Val.or rs#s (eval_shift_op o rs))
+  | Prsb => undef_flags rs#d <- (Val.sub (eval_shift_op o rs) rs#s)
+  | Psub => undef_flags rs#d <- (Val.sub rs#s (eval_shift_op o rs))
   end.
 
 Definition exec_arith_afff i d s1 s2 rs :=
@@ -789,9 +765,9 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
                     Next (rs#rd <- v) m
                   else
                     let rs := undef_regs
-                       (IR IR0 :: IR IR1 :: IR IR2 :: IR IR3 :: IR IR12
-                        :: FR FR0 :: FR FR1 :: FR FR2 :: FR FR3
-                        :: FR FR4 :: FR FR5 :: FR FR6 :: FR FR7 :: nil) rs in
+                       (DR IR0 :: DR IR1 :: DR IR2 :: DR IR3 :: DR IR12
+                        :: DR FR0 :: DR FR1 :: DR FR2 :: DR FR3
+                        :: DR FR4 :: DR FR5 :: DR FR6 :: DR FR7 :: nil) rs in
                     Next (rs#rd <- v) m
       | None => Stuck
       end
@@ -801,9 +777,9 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
                     Next (rs#rd <- v) m
                   else
                     let rs := undef_regs
-                       (IR IR0 :: IR IR1 :: IR IR2 :: IR IR3 :: IR IR12
-                        :: FR FR0 :: FR FR1 :: FR FR2 :: FR FR3
-                        :: FR FR4 :: FR FR5 :: FR FR6 :: FR FR7 :: nil) rs in
+                       (DR IR0 :: DR IR1 :: DR IR2 :: DR IR3 :: DR IR12
+                        :: DR FR0 :: DR FR1 :: DR FR2 :: DR FR3
+                        :: DR FR4 :: DR FR5 :: DR FR6 :: DR FR7 :: nil) rs in
                     Next (rs#rd <- v) m
       | None => Stuck
       end
@@ -841,11 +817,11 @@ Inductive exec_exit (f: function) size_b (rs: regset) (m: mem): (option control)
       exec_cfi f cfi (incrPC size_b rs) m = Next rs' m' ->
       exec_exit f size_b rs m (Some (PCtlFlow cfi)) E0 rs' m'
   | builtin_step ef args res vargs t vres rs' m':
-      eval_builtin_args ge (fun (r: preg) => rs r) rs#SP m args vargs ->
+      eval_builtin_args ge (fun (r: dreg) => rs r) rs#SP m args vargs ->
       external_call ef ge vargs m t vres m' ->
       rs' = incrPC size_b
-              (set_res res vres
-                (undef_regs (IR IR14 :: map preg_of (destroyed_by_builtin ef)) rs)) ->
+              (set_res (map_builtin_res DR res) vres
+                (undef_regs (DR (IR IR14) :: map preg_of (destroyed_by_builtin ef)) rs)) ->
       exec_exit f size_b rs m (Some (Pbuiltin ef args res)) t rs' m'
       .
 

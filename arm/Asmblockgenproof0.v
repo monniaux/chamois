@@ -51,13 +51,25 @@ Module AB := Asmblock.
 Lemma ireg_of_eq:
   forall r r', ireg_of r = OK r' -> preg_of r = IR r'.
 Proof.
-  unfold ireg_of; intros. destruct (preg_of r); inv H; auto.
+  unfold ireg_of. intros. destruct (preg_of r); try destruct d; inv H; auto.
 Qed.
 
 Lemma freg_of_eq:
   forall r r', freg_of r = OK r' -> preg_of r = FR r'.
 Proof.
-  unfold freg_of; intros. destruct (preg_of r); inv H; auto.
+  unfold freg_of. intros. destruct (preg_of r); try destruct d; inv H; auto.
+Qed.
+
+Lemma ireg_of_eq':
+  forall r r', ireg_of r = OK r' -> dreg_of r = IR r'.
+Proof.
+  unfold ireg_of; intros. destruct r; simpl in *; inv H; auto.
+Qed.
+
+Lemma freg_of_eq':
+  forall r r', freg_of r = OK r' -> dreg_of r = FR r'.
+Proof.
+  unfold freg_of; intros. destruct r; simpl in *; inv H; auto.
 Qed.
 
 Lemma preg_of_injective:
@@ -68,7 +80,7 @@ Qed.
 
 Lemma preg_of_not_R12: forall dst,
   negb (mreg_eq dst R12) = true ->
-  IR IR12 <> preg_of dst.
+  DR IR12 <> preg_of dst.
 Proof.
   intros. destruct dst; try discriminate.
 Qed.
@@ -198,7 +210,7 @@ Lemma agree_set_res:
   forall res ms sp rs v v',
   agree ms sp rs ->
   Val.lessdef v v' ->
-  agree (Mach.set_res res v ms) sp (set_res (map_builtin_res preg_of res) v' rs).
+  agree (Mach.set_res res v ms) sp (set_res (map_builtin_res DR (map_builtin_res dreg_of res)) v' rs).
 Proof.
   induction res; simpl; intros.
   - eapply agree_set_mreg; eauto. rewrite Pregmap.gss. auto.
@@ -285,16 +297,16 @@ Qed.
 
 Remark builtin_arg_match:
   forall ge (rs: regset) sp m a v,
-  eval_builtin_arg ge (fun r => rs (preg_of r)) sp m a v ->
-  eval_builtin_arg ge (fun r => rs r) sp m (map_builtin_arg preg_of a) v.
+  eval_builtin_arg ge (fun r => rs (dreg_of r)) sp m a v ->
+  eval_builtin_arg ge (fun r => rs (DR r)) sp m (map_builtin_arg dreg_of a) v.
 Proof.
-  induction 1; simpl; eauto with barg.
+  induction 1; simpl; eauto with barg. econstructor.
 Qed.
 
 Lemma builtin_args_match:
   forall ge ms sp rs m m', agree ms sp rs -> Mem.extends m m' ->
   forall al vl, eval_builtin_args ge ms sp m al vl ->
-  exists vl', eval_builtin_args ge (fun r => rs r) sp m' (map (map_builtin_arg preg_of) al) vl'
+  exists vl', eval_builtin_args ge (fun r => rs (DR r)) sp m' (map (map_builtin_arg dreg_of) al) vl'
            /\ Val.lessdef_list vl vl'.
 Proof.
   induction 3; intros; simpl.
@@ -365,10 +377,10 @@ Qed.
 Lemma set_res_other:
   forall r res v rs,
   data_preg r = false ->
-  set_res (map_builtin_res preg_of res) v rs r = rs r.
+  set_res (map_builtin_res DR (map_builtin_res dreg_of res)) v rs r = rs r.
 Proof.
   induction res; simpl; intros.
-  - apply Pregmap.gso. red; intros; subst r. rewrite preg_of_data in H;
+  - apply Pregmap.gso. red; intros; subst r. rewrite dreg_of_data in H;
     discriminate.
   - auto.
   - rewrite IHres2, IHres1; auto.

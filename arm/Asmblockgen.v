@@ -978,7 +978,7 @@ Definition transl_control (f: Machblock.function) (ctl: control_flow_inst) : res
   | MBtailcall sig (inr symb) =>
       OK (make_epilogue f, PCtlFlow (Pbsymb symb sig))
   | MBbuiltin ef args res =>
-      OK (nil, Pbuiltin ef (List.map (map_builtin_arg preg_of) args) (map_builtin_res preg_of res))
+      OK (nil, Pbuiltin ef (List.map (map_builtin_arg dreg_of) args) (map_builtin_res dreg_of res))
   | MBgoto lbl =>
       OK (nil, PCtlFlow (Pb lbl))
   | MBcond cond args lbl =>

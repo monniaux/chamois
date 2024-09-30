@@ -37,7 +37,12 @@ Proof.
   intros. destruct r; reflexivity.
 Qed.
 
-#[global] Hint Resolve preg_of_data: asmgen.
+Lemma dreg_of_data:
+  forall r, data_preg (dreg_of r) = true.
+Proof.
+  intros. destruct r; reflexivity.
+Qed.
+#[global] Hint Resolve preg_of_data dreg_of_data: asmgen.
 
 Lemma data_diff:
   forall r r',

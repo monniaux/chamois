@@ -328,7 +328,7 @@ Definition cf_instruction_to_instruction (cfi: cf_instruction): Asm.instruction 
 Definition control_to_instruction (c: control) :=
   match c with
   | PCtlFlow i => cf_instruction_to_instruction i
-  | Pbuiltin ef args res => Asm.Pbuiltin ef args res
+  | Pbuiltin ef args res => Asm.Pbuiltin ef (List.map (map_builtin_arg DR) args) (map_builtin_res DR res)
   end.
 
 Fixpoint unfold_label (ll: list label) :=
@@ -360,7 +360,8 @@ Definition unfold_bblock (bb: bblock) :=
      * basic block.
      *)
   if zle (list_length_z (header bb)) 1 then
-    OK (lbl ++ (unfold_body (body bb)) ++ unfold_exit (exit bb))
+    do bo_is <- OK (unfold_body (body bb));
+    OK (lbl ++ bo_is ++ unfold_exit (exit bb))
   else
     Error (msg "Asmgen.unfold_bblock: Multiple labels were generated.").
 

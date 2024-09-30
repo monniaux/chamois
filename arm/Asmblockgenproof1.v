@@ -23,35 +23,50 @@ Require Import Asmblock Asmblockgen Asmblockgenproof0 Asmblockprops.
 Module MB := Machblock.
 Module AB := Asmblock.
 
-(** Useful properties of the R14 registers. *)
+(** Useful properties of special registers. *)
+Lemma preg_of_not_R13:
+  forall r, preg_of r <> IR13.
+Proof.
+  destruct r; simpl; discriminate.
+Qed.
 
 Lemma ireg_of_not_R13:
-  forall m r, ireg_of m = OK r -> IR r <> IR IR13.
+  forall m r, ireg_of m = OK r -> r <> IR13.
 Proof.
-  intros. erewrite <- ireg_of_eq; eauto with asmgen.
+  unfold ireg_of. intros. destruct (preg_of m) eqn:E; inv H.
+  red. intros. elim (preg_of_not_R13 m).
+  destruct d. destruct i; inv H1; auto.
+  all: try discriminate.
 Qed.
-Global Hint Resolve ireg_of_not_R13: asmgen.
 
 Lemma ireg_of_not_R13':
-  forall m r, ireg_of m = OK r -> r <> IR13.
+  forall m r, ireg_of m = OK r -> DR (IR r) <> IR13.
 Proof.
   intros. generalize (ireg_of_not_R13 _ _ H). congruence.
 Qed.
-Global Hint Resolve ireg_of_not_R13': asmgen.
+Global Hint Resolve preg_of_not_R13 ireg_of_not_R13 ireg_of_not_R13': asmgen.
+
+Lemma preg_of_not_R14:
+  forall r, preg_of r <> IR14.
+Proof.
+  destruct r; simpl; discriminate.
+Qed.
 
 Lemma ireg_of_not_R14:
   forall m r, ireg_of m = OK r -> IR r <> IR IR14.
 Proof.
-  intros. erewrite <- ireg_of_eq; eauto with asmgen.
+  unfold ireg_of. intros. destruct (preg_of m) eqn:E; inv H.
+  red. intros. elim (preg_of_not_R14 m).
+  destruct d. destruct i; inv H1; auto.
+  all: try discriminate.
 Qed.
-Global Hint Resolve ireg_of_not_R14: asmgen.
 
 Lemma ireg_of_not_R14':
-  forall m r, ireg_of m = OK r -> r <> IR14.
+  forall m r, ireg_of m = OK r -> DR (IR r) <> IR14.
 Proof.
   intros. generalize (ireg_of_not_R14 _ _ H). congruence.
 Qed.
-Global Hint Resolve ireg_of_not_R14': asmgen.
+Global Hint Resolve preg_of_not_R14 ireg_of_not_R14 ireg_of_not_R14': asmgen.
 
 Definition if_preg (r: preg) : bool :=
   match r with
@@ -63,7 +78,8 @@ Definition if_preg (r: preg) : bool :=
 
 Lemma data_if_preg: forall r, data_preg r = true -> if_preg r = true.
 Proof.
-  intros. destruct r; reflexivity || discriminate.
+  intros. destruct r. destruct d.
+  all: reflexivity || discriminate.
 Qed.
 
 Lemma if_preg_not_PC: forall r, if_preg r = true -> r <> PC.
@@ -73,13 +89,13 @@ Qed.
 Global Hint Resolve data_if_preg if_preg_not_PC: asmgen.
 
 Lemma undef_flags_rs_eq: forall rs r,
-  if_preg r = true -> (undef_flags rs) r = rs  r.
+  if_preg r = true -> undef_flags rs r = rs  r.
 Proof.
   intros. destruct r; reflexivity || discriminate.
 Qed.
 
 Lemma undef_flags_rs_eq': forall rs (r: ireg),
-  (undef_flags rs) r = rs  r.
+  undef_flags rs r = rs  r.
 Proof.
   intros. destruct r; reflexivity || discriminate.
 Qed.
@@ -288,10 +304,10 @@ Lemma iterate_op_correct:
   forall op1 op2 (f: val -> int -> val) (rs: regset) (r: ireg) m v0 n k,
   (forall (rs:regset) n,
     exec_basic ge (op2 (SOimm n)) rs m =
-    Next ((undef_flags rs)#r <- (f (rs#r) n)) m) ->
+    Next (undef_flags rs#r <- (f (rs#r) n)) m) ->
   (forall n,
     exec_basic ge (op1 (SOimm n)) rs m =
-    Next ((undef_flags rs)#r <- (f v0 n)) m) ->
+    Next (undef_flags rs#r <- (f v0 n)) m) ->
   exists rs',
      exec_straight ge (iterate_op op1 op2 (decompose_int n) k) rs m  k rs' m
   /\ rs'#r = List.fold_left f (decompose_int n) v0
@@ -357,7 +373,7 @@ Proof.
   destruct (Nat.leb l1 l2).
 { (* mov - orr* *)
   replace (Vint n) with (List.fold_left (fun v i => Val.or v (Vint i)) (decompose_int n) Vzero).
-  apply iterate_op_correct.
+  apply iterate_op_correct. simpl.
   reflexivity.
   intros; simpl. rewrite Int.or_commut; rewrite Int.or_zero; auto.
   rewrite decompose_int_or. simpl. rewrite Int.or_commut; rewrite Int.or_zero; auto.
@@ -413,7 +429,7 @@ Lemma andimm_correct:
 Proof.
   intros. unfold andimm. destruct (is_immed_arith n).
   (* andi *)
-  exists ((undef_flags rs)#r1 <- (Val.and rs#r2 (Vint n))).
+  exists (undef_flags rs#r1 <- (Val.and rs#r2 (Vint n))).
   split. apply exec_straight_one; auto. split; intros; Simpl.
   (* bic - bic* *)
   replace (Val.and (rs r2) (Vint n))
@@ -543,7 +559,7 @@ Proof.
   unfold loadind; intros.
   assert (Val.offset_ptr (rs base) ofs = Val.add (rs base) (Vint (Ptrofs.to_int ofs))).
   { destruct (rs base); try discriminate. simpl. f_equal; f_equal. symmetry; auto with ptrofs. }
-  destruct ty; destruct (preg_of dst); inv H; simpl in H0.
+  destruct ty; destruct (preg_of dst); try destruct d; inv H; simpl in H0.
 - (* int *)
   apply loadind_int_correct; auto.
 - (* float *)
@@ -586,7 +602,7 @@ Proof.
   assert (DATA: data_preg (preg_of src) = true) by eauto with asmgen.
   assert (Val.offset_ptr (rs base) ofs = Val.add (rs base) (Vint (Ptrofs.to_int ofs))).
   { destruct (rs base); try discriminate. simpl. f_equal; f_equal. symmetry; auto with ptrofs. }
-  destruct ty; destruct (preg_of src); inv H; simpl in H0.
+  destruct ty; destruct (preg_of src); try destruct d; inv H; simpl in H0.
 - (* int *)
   apply indexed_memory_access_correct; intros.
   econstructor; split.
@@ -1066,8 +1082,8 @@ Proof.
   intros until v; intros TR EV NOCMP.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV;  inv EV; try (TranslOpSimpl; fail).
   (* Omove *)
-  - destruct (preg_of res) eqn:RES; try discriminate;
-    destruct (preg_of m0) eqn:ARG; inv TR.
+  - destruct (preg_of res) eqn:RES; try destruct d; try discriminate;
+    destruct (preg_of m0) eqn:ARG; try destruct d; inv TR.
     econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
     econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
   (* Ocopy *)
@@ -1083,8 +1099,8 @@ Proof.
   - destruct Archi.thumb2_support.
     econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
     destruct (rs x0); auto; simpl. rewrite Int.shru_zero. reflexivity.
-    set (rs1 := ((undef_flags rs)#x <- (Val.shl rs#x0 (Vint (Int.repr 24))))).
-    set (rs2 := ((undef_flags rs1)#x <- (Val.shr rs1#x (Vint (Int.repr 24))))).
+    set (rs1 := (undef_flags rs#x <- (Val.shl rs#x0 (Vint (Int.repr 24))))).
+    set (rs2 := (undef_flags rs1#x <- (Val.shr rs1#x (Vint (Int.repr 24))))).
     exists rs2.
     split. apply exec_straight_two with rs1 m; auto.
     split. unfold rs2; Simpl. unfold rs1; Simpl.
@@ -1096,8 +1112,8 @@ Proof.
   - destruct Archi.thumb2_support.
     econstructor; split. apply exec_straight_one; simpl; eauto. intuition Simpl.
     destruct (rs x0); auto; simpl. rewrite Int.shru_zero. reflexivity.
-    set (rs1 := ((undef_flags rs)#x <- (Val.shl rs#x0 (Vint (Int.repr 16))))).
-    set (rs2 := ((undef_flags rs1)#x <- (Val.shr rs1#x (Vint (Int.repr 16))))).
+    set (rs1 := (undef_flags rs#x <- (Val.shl rs#x0 (Vint (Int.repr 16))))).
+    set (rs2 := (undef_flags rs1#x <- (Val.shr rs1#x (Vint (Int.repr 16))))).
     exists rs2.
     split. apply exec_straight_two with rs1 m; auto.
     split. unfold rs2; Simpl. unfold rs1; Simpl.
@@ -1175,9 +1191,9 @@ Proof.
              change (Int.unsigned (Int.repr 31)) with (Int.zwordsize - 1) in H0.
              lia. }
            set (j := Int.sub Int.iwordsize i) in *.
-           set (rs1 := ((undef_flags rs)#IR14 <- (Val.shr (Vint i0) (Vint (Int.repr 31))))).
-           set (rs2 := ((undef_flags rs1)#IR14 <- (Val.add (Vint i0) (Val.shru rs1#IR14 (Vint j))))).
-           set (rs3 := ((undef_flags rs2)#x <- (Val.shr rs2#IR14 (Vint i)))).
+           set (rs1 := (undef_flags rs#IR14 <- (Val.shr (Vint i0) (Vint (Int.repr 31))))).
+           set (rs2 := (undef_flags rs1#IR14 <- (Val.add (Vint i0) (Val.shru rs1#IR14 (Vint j))))).
+           set (rs3 := (undef_flags rs2#x <- (Val.shr rs2#IR14 (Vint i)))).
            exists rs3; split.
            apply exec_straight_three with rs1 m rs2 m.
            simpl. rewrite X0; reflexivity.
@@ -1272,10 +1288,11 @@ Proof.
     destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
     rewrite (B b) by auto. auto.
   (* Osel *)
-  - clear SAME. simpl in H.  ArgsInv. simpl in H0; inv H0.
+  - clear SAME. unfold transl_op in H; ArgsInv. simpl in H0; inv H0.
     assert (D1: data_preg (preg_of m0) = true) by auto with asmgen.
     assert (D2: data_preg (preg_of m1) = true) by auto with asmgen.
-    destruct (preg_of res) eqn:RES; monadInv H.
+    destruct (preg_of res) as [[ir|fr]|cr|] eqn:RES;
+    monadInv H.
     + inv EQ2. rewrite (ireg_of_eq _ _ EQ), (ireg_of_eq _ _ EQ1) in *.
       destruct (ireg_eq x x0); inv H0.
       * econstructor; split.
@@ -1283,13 +1300,13 @@ Proof.
         split; intros; Simpl.
         destruct (eval_condition c0 (map rs (map preg_of args)) m); simpl; eauto.
         destruct b; eauto using Val.lessdef_normalize.
-      * exploit transl_cond_correct; eauto. instantiate (1 := rs). instantiate (1 := m). intros [rs1 [A [B C]]].
+      * exploit transl_cond_correct; eauto. instantiate (1 := rs). instantiate (1 := m). intros (rs1 & A & B & C).
         econstructor; split.
         eapply exec_straight_trans. eexact A. apply exec_straight_one. simpl; eauto. auto.
         split; intros; Simpl.
-        rewrite ! C by auto.
         destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
-        rewrite (B b) by auto. destruct b; apply Val.lessdef_normalize.
+        rewrite (B b) by auto.
+        destruct b; rewrite !C by auto; apply Val.lessdef_normalize.
     + inv EQ2. rewrite (freg_of_eq _ _ EQ), (freg_of_eq _ _ EQ1) in *.
       destruct (freg_eq x x0); inv H0.
       * econstructor; split.
@@ -1330,7 +1347,20 @@ Lemma transl_memory_access_correct:
   exists rs',
     exec_straight ge c rs m k rs' m' /\ P rs'.
 Proof.
-Admitted.
+  intros until m'; intros TR EA ADDR MK1 MK2.
+  unfold transl_memory_access in TR; destruct addr; ArgsInv; simpl in EA; inv EA.
+  (* Aindexed *)
+  apply indexed_memory_access_correct. exact MK1.
+  (* Aindexed2 *)
+  destruct mk_instr_gen as [mk | ]; monadInv TR. apply MK2.
+  simpl. erewrite ! ireg_of_eq; eauto.
+  (* Aindexed2shift *)
+  destruct mk_instr_gen as [mk | ]; monadInv TR. apply MK2.
+  erewrite ! ireg_of_eq; eauto. rewrite transl_shift_correct. auto.
+  (* Ainstack *)
+  inv TR. apply indexed_memory_access_correct. intros. eapply MK1; eauto.
+  rewrite H. destruct (rs IR13); try contradiction. simpl. f_equal; f_equal. auto with ptrofs.
+Qed.
 
 Lemma transl_load_int_correct:
   forall mk_instr is_immed dst addr args k c (rs: regset) a chunk m v,
@@ -1339,13 +1369,22 @@ Lemma transl_load_int_correct:
   Mem.loadv chunk m a = Some v ->
   (forall (r1 r2: ireg) (sa: shift_op) (rs1: regset),
     exec_basic ge (mk_instr r1 r2 sa) rs1 m =
-    Asm.exec_load chunk (Val.add rs1#r2 (eval_shift_op sa rs1)) r1 rs1 m) ->
+    exec_load_aux chunk (Val.add rs1#r2 (eval_shift_op sa rs1)) r1 rs1 m) ->
   exists rs',
       exec_straight ge c rs m k rs' m
    /\ rs'#(preg_of dst) = v
    /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
 Proof.
-Admitted.
+  intros. monadInv H. erewrite ireg_of_eq by eauto.
+  eapply transl_memory_access_correct; eauto.
+  destruct a; discriminate || trivial.
+  intros; simpl. econstructor; split. apply exec_straight_one.
+  rewrite H2. unfold exec_load_aux. simpl eval_shift_op. rewrite H. rewrite H1. eauto. auto.
+  split. Simpl. intros. Simpl.
+  econstructor; split. apply exec_straight_one.
+  rewrite H2. unfold exec_load_aux. rewrite H. rewrite H1. eauto. auto.
+  split. Simpl. intros; Simpl.
+Qed.
 
 Lemma transl_load_float_correct:
   forall mk_instr is_immed dst addr args k c (rs: regset) a chunk m v,
@@ -1354,13 +1393,44 @@ Lemma transl_load_float_correct:
   Mem.loadv chunk m a = Some v ->
   (forall (r1: freg) (r2: ireg) (n: int) (rs1: regset),
     exec_basic ge (mk_instr r1 r2 n) rs1 m =
-    Asm.exec_load chunk (Val.add rs1#r2 (Vint n)) r1 rs1 m) ->
+    exec_load_aux chunk (Val.add rs1#r2 (Vint n)) r1 rs1 m) ->
   exists rs',
       exec_straight ge c rs m k rs' m
    /\ rs'#(preg_of dst) = v
    /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
 Proof.
-Admitted.
+  intros. monadInv H. erewrite freg_of_eq by eauto.
+  eapply transl_memory_access_correct; eauto.
+  destruct a; discriminate || trivial.
+  intros; simpl. econstructor; split. apply exec_straight_one.
+  rewrite H2. unfold exec_load_aux. rewrite H. rewrite H1. eauto. auto.
+  split. Simpl. intros; Simpl.
+  simpl; auto.
+Qed.
+
+Lemma transl_store_int_correct:
+  forall mr mk_instr is_immed src addr args k c (rs: regset) a chunk m m',
+  transl_memory_access_int mk_instr is_immed src addr args k = OK c ->
+  eval_addressing ge (rs#SP) addr (map rs (map preg_of args)) = Some a ->
+  Mem.storev chunk m a rs#(preg_of src) = Some m' ->
+  (forall (r1 r2: ireg) (sa: shift_op) (rs1: regset),
+    exec_basic ge (mk_instr r1 r2 sa) rs1 m =
+    exec_store_aux chunk (Val.add rs1#r2 (eval_shift_op sa rs1)) r1 rs1 m) ->
+  exists rs',
+      exec_straight ge c rs m k rs' m'
+   /\ forall r, data_preg r = true -> preg_notin r mr -> rs'#r = rs#r.
+Proof.
+  intros. assert (DR: data_preg (preg_of src) = true) by eauto with asmgen.
+  monadInv H. erewrite ireg_of_eq in * by eauto.
+  eapply transl_memory_access_correct; eauto.
+  destruct a; discriminate || trivial.
+  intros; simpl. econstructor; split. apply exec_straight_one.
+  rewrite H2. unfold exec_store_aux. simpl eval_shift_op. rewrite H. rewrite H3; eauto with asmgen.
+  rewrite H1. eauto. auto.
+  intros; auto with asmgen.
+  econstructor; split. apply exec_straight_one.
+  rewrite H2. unfold exec_store_aux. rewrite H. rewrite H1. eauto. auto.
+Qed.
 
 Lemma transl_store_float_correct:
   forall mr mk_instr is_immed src addr args k c (rs: regset) a chunk m m',
@@ -1369,12 +1439,20 @@ Lemma transl_store_float_correct:
   Mem.storev chunk m a rs#(preg_of src) = Some m' ->
   (forall (r1: freg) (r2: ireg) (n: int) (rs1: regset),
     exec_basic ge (mk_instr r1 r2 n) rs1 m =
-    Asm.exec_store chunk (Val.add rs1#r2 (Vint n)) r1 rs1 m) ->
+    exec_store_aux chunk (Val.add rs1#r2 (Vint n)) r1 rs1 m) ->
   exists rs',
       exec_straight ge c rs m k rs' m'
    /\ forall r, data_preg r = true -> preg_notin r mr -> rs'#r = rs#r.
 Proof.
-Admitted.
+  intros. assert (DR: data_preg (preg_of src) = true) by eauto with asmgen.
+  monadInv H. erewrite freg_of_eq in * by eauto.
+  eapply transl_memory_access_correct; eauto.
+  destruct a; discriminate || trivial.
+  intros; simpl. econstructor; split. apply exec_straight_one.
+  rewrite H2. unfold exec_store_aux. rewrite H. rewrite H3; auto with asmgen. rewrite H1. eauto. auto.
+  intros; auto with asmgen.
+  simpl; auto.
+Qed.
 
 Lemma transl_load_correct:
   forall trap chunk addr args dst k c (rs: regset) a m v,
@@ -1386,7 +1464,20 @@ Lemma transl_load_correct:
    /\ rs'#(preg_of dst) = v
    /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
 Proof.
-Admitted.
+  intros.
+  destruct trap; try (simpl in *; discriminate).
+  destruct chunk; simpl in H.
+  eapply transl_load_int_correct; eauto.
+  eapply transl_load_int_correct; eauto.
+  eapply transl_load_int_correct; eauto.
+  eapply transl_load_int_correct; eauto.
+  eapply transl_load_int_correct; eauto.
+  discriminate.
+  eapply transl_load_float_correct; eauto.
+  eapply transl_load_float_correct; eauto.
+  discriminate.
+  discriminate.
+Qed.
 
 Lemma transl_store_correct:
   forall chunk addr args src k c (rs: regset) a m m',
@@ -1397,7 +1488,22 @@ Lemma transl_store_correct:
       exec_straight ge c rs m k rs' m'
    /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_store chunk addr) -> rs'#r = rs#r.
 Proof.
-Admitted.
+  intros. destruct chunk; simpl in H.
+- assert (Mem.storev Mint8unsigned m a (rs (preg_of src)) = Some m').
+    rewrite <- H1. destruct a; simpl; auto. symmetry. apply Mem.store_signed_unsigned_8.
+  clear H1. eapply transl_store_int_correct; eauto.
+- eapply transl_store_int_correct; eauto.
+- assert (Mem.storev Mint16unsigned m a (rs (preg_of src)) = Some m').
+    rewrite <- H1. destruct a; simpl; auto. symmetry. apply Mem.store_signed_unsigned_16.
+  clear H1. eapply transl_store_int_correct; eauto.
+- eapply transl_store_int_correct; eauto.
+- eapply transl_store_int_correct; eauto.
+- discriminate.
+- eapply transl_store_float_correct; eauto.
+- eapply transl_store_float_correct; eauto.
+- discriminate.
+- discriminate.
+Qed.
 
 Lemma make_epilogue_correct:
   forall tge f m stk soff cs m' ms rs tm,

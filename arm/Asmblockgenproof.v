@@ -773,8 +773,7 @@ Proof.
       exploit external_call_mem_extends; eauto.
       intros [vres' [m2' [A [B [C D]]]]].
       repeat eexists. econstructor. erewrite <- sp_val by eauto.
-      eapply eval_builtin_args_preserved with (ge1 := ge); eauto.
-      exact symbols_preserved.
+      eapply eval_builtin_args_preserved with (ge1 := ge); eauto. exact symbols_preserved.
       eapply external_call_symbols_preserved; eauto. apply senv_preserved. eauto.
       econstructor; eauto.
       unfold incrPC. rewrite Pregmap.gss.
@@ -1311,9 +1310,9 @@ Definition measure (s: MB.state) : nat :=
   | MB.Returnstate _ _ _ => 1%nat
   end.
 
-Remark preg_of_not_R12: forall r, negb (mreg_eq r R12) = true -> IR IR12 <> preg_of r.
+Remark preg_of_not_R12: forall r, negb (mreg_eq r R12) = true -> DR IR12 <> preg_of r.
 Proof.
-  intros. change (IR IR12) with (preg_of R12). red; intros.
+  intros. change (DR IR12) with (preg_of R12). red; intros.
   exploit preg_of_injective; eauto. intros; subst r.
   unfold proj_sumbool in H; rewrite dec_eq_true in H; discriminate.
 Qed.

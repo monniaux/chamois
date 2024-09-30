@@ -1,4 +1,3 @@
-
 (* *********************************************************************)
 (*                                                                     *)
 (*              The Compcert verified compiler                         *)
@@ -72,19 +71,25 @@ Lemma crbit_eq: forall (x y: crbit), {x=y} + {x<>y}.
 Proof. decide equality. Defined.
 
 (** We model the following registers of the ARM architecture. *)
+Inductive dreg: Type :=
+  | IR: ireg -> dreg                    (**r integer registers *)
+  | FR: freg -> dreg.                   (**r double-precision VFP float registers *)
 
 Inductive preg: Type :=
-  | IR: ireg -> preg                    (**r integer registers *)
-  | FR: freg -> preg                    (**r double-precision VFP float registers *)
+  | DR: dreg -> preg                    (**r data registers *)
   | CR: crbit -> preg                   (**r bits in the condition register *)
   | PC: preg.                           (**r program counter *)
 
-Coercion IR: ireg >-> preg.
-Coercion FR: freg >-> preg.
+Coercion IR: ireg >-> dreg.
+Coercion FR: freg >-> dreg.
+Coercion DR: dreg >-> preg.
 Coercion CR: crbit >-> preg.
 
+Lemma dreg_eq: forall (x y: dreg), {x=y} + {x<>y}.
+Proof. decide equality. apply ireg_eq. apply freg_eq. Defined.
+
 Lemma preg_eq: forall (x y: preg), {x=y} + {x<>y}.
-Proof. decide equality. apply ireg_eq. apply freg_eq. apply crbit_eq. Defined.
+Proof. decide equality. apply dreg_eq. apply crbit_eq. Defined.
 
 Module PregEq.
   Definition t := preg.
@@ -419,7 +424,7 @@ Fixpoint label_pos (lbl: label) (pos: Z) (c: code) {struct c} : option Z :=
   match c with
   | nil => None
   | instr :: c' =>
-      if is_label lbl instr then Some (pos + 1) else label_pos lbl (pos + 1) c'
+      if is_label lbl instr then Some pos else label_pos lbl (pos + 1) c'
   end.
 
 Variable ge: genv.
@@ -630,9 +635,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pbreg r sg =>
       Next (rs#PC <- (rs#r)) m
   | Pblsymb id sg =>
-      Next (rs#IR14 <- (Val.add rs#PC Vone) #PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
+      Next (rs#IR14 <- (Val.offset_ptr rs#PC Ptrofs.one) #PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
   | Pblreg r sg =>
-      Next (rs#IR14 <- (Val.add rs#PC Vone) #PC <- (rs#r)) m
+      Next (rs#IR14 <- (Val.offset_ptr rs#PC Ptrofs.one) #PC <- (rs#r)) m
   | Pbic r1 r2 so =>
       Next (nextinstr_nf (rs#r1 <- (Val.and rs#r2 (Val.notint (eval_shift_op so rs))))) m
   | Pcmp r1 so =>
@@ -690,9 +695,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
                     Next (nextinstr (rs#rd <- v)) m
                  else
                     let rs := undef_regs
-                       (IR IR0 :: IR IR1 :: IR IR2 :: IR IR3 :: IR IR12
-                        :: FR FR0 :: FR FR1 :: FR FR2 :: FR FR3
-                        :: FR FR4 :: FR FR5 :: FR FR6 :: FR FR7 :: nil) rs in
+                       (DR IR0 :: DR IR1 :: DR IR2 :: DR IR3 :: DR IR12
+                        :: DR FR0 :: DR FR1 :: DR FR2 :: DR FR3
+                        :: DR FR4 :: DR FR5 :: DR FR6 :: DR FR7 :: nil) rs in
                     Next (nextinstr (rs#rd <- v)) m
       | None => Stuck
       end
@@ -716,9 +721,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
                     Next (nextinstr (rs#rd <- v)) m
                  else
                     let rs := undef_regs
-                       (IR IR0 :: IR IR1 :: IR IR2 :: IR IR3 :: IR IR12
-                        :: FR FR0 :: FR FR1 :: FR FR2 :: FR FR3
-                        :: FR FR4 :: FR FR5 :: FR FR6 :: FR FR7 :: nil) rs in
+                       (DR IR0 :: DR IR1 :: DR IR2 :: DR IR3 :: DR IR12
+                        :: DR FR0 :: DR FR1 :: DR FR2 :: DR FR3
+                        :: DR FR4 :: DR FR5 :: DR FR6 :: DR FR7 :: nil) rs in
                     Next (nextinstr (rs#rd <- v)) m
       | None => Stuck
       end
@@ -911,7 +916,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   This register is reserved as temporary, to be used
   by the generated ARM code.  *)
 
-Definition preg_of (r: mreg) : preg :=
+Definition dreg_of (r: mreg) : dreg :=
   match r with
   | R0 => IR0 | R1 => IR1 | R2 => IR2 | R3 => IR3
   | R4 => IR4 | R5 => IR5 | R6 => IR6 | R7 => IR7
@@ -922,6 +927,9 @@ Definition preg_of (r: mreg) : preg :=
   | F8 => FR8 | F9 => FR9 | F10 => FR10 | F11 => FR11
   | F12 => FR12 | F13 => FR13 | F14 => FR14 | F15 => FR15
   end.
+
+Definition preg_of (r: mreg): preg :=
+  dreg_of r.
 
 (** Undefine all registers except SP and callee-save registers *)
 
@@ -983,7 +991,7 @@ Inductive step: state -> trace -> state -> Prop :=
       external_call ef ge vargs m t vres m' ->
       rs' = nextinstr
               (set_res res vres
-                (undef_regs (IR IR14 :: map preg_of (destroyed_by_builtin ef)) rs)) ->
+                (undef_regs (DR IR14 :: map preg_of (destroyed_by_builtin ef)) rs)) ->
       step (State rs m) t (State rs' m')
   | exec_step_external:
       forall b ef args res rs m t rs' m',
@@ -1085,4 +1093,3 @@ Definition data_preg (r: preg) : bool :=
   | CR _ => false
   | PC => false
   end.
-
