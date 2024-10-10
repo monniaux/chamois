@@ -233,8 +233,8 @@ Definition iterate_op (op1 op2: shift_op -> basic) (l: list int) (k: bcode) :=
 Definition loadimm_word (r: ireg) (n: int) (k: bcode) :=
   let hi := Int.shru n (Int.repr 16) in
   if Int.eq hi Int.zero
-  then Pmovw r n ::bi k
-  else Pmovw r (Int.zero_ext 16 n) ::bi Pmovt r hi ::bi k.
+  then Pmovw n r r ::bi k
+  else Pmovw (Int.zero_ext 16 n) r r ::bi Pmovt hi r r ::bi k.
 
 Definition loadimm (r: ireg) (n: int) (k: bcode) :=
   let d1 := decompose_int n in
@@ -280,7 +280,7 @@ Definition xorimm  (r1 r2: ireg) (n: int) (k: bcode) :=
 
 Definition transl_shift (s: shift) (r: ireg) : shift_op :=
   match s with
-  | Slsl n => SOlsl r (s_amount n)
+ | Slsl n => SOlsl r (s_amount n)
   | Slsr n => SOlsr r (s_amount n)
   | Sasr n => SOasr r (s_amount n)
   | Sror n => SOror r (s_amount n)
@@ -427,7 +427,7 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
       OK (Pflid r f ::bi k)
   | Osingleconst f, nil =>
       do r <- freg_of res;
-      OK (Pflis r f ::bi k)
+      OK (Pflis f r ::bi k)
   | Oaddrsymbol s ofs, nil =>
       do r <- ireg_of res;
       OK (Ploadsymbol r s ofs ::bi k)
@@ -690,12 +690,12 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
   | (Obfc lsb sz), a1 :: nil =>
       assertion (mreg_eq a1 res);
       do r1 <- ireg_of a1;
-      OK (Pbfc r1 lsb sz ::bi k) 
+      OK (Pbfc lsb sz r1 r1 ::bi k) 
   | (Obfi lsb sz), a1 :: a2 :: nil =>
       assertion (mreg_eq a1 res);
       do r1 <- ireg_of a1;
       do r2 <- ireg_of a2;
-      OK (Pbfi r1 r2 lsb sz ::bi k)
+      OK (Pbfi lsb sz r1 r1 r2 ::bi k)
   | Ogetcanary, nil =>
       do r <- ireg_of res;
       OK (Pgetcanary r ::bi k)

@@ -1064,7 +1064,7 @@ Qed.
 
 Ltac TranslOpSimpl :=
   econstructor; split;
-  [ apply exec_straight_one; simpl; eauto
+  [ apply exec_straight_one; simpl; unfold arith_uf_fn; simpl; eauto
   | split; [try rewrite transl_shift_correct; repeat Simpl | intros; repeat Simpl] ].
 
 Lemma transl_op_correct_same:
@@ -1080,7 +1080,7 @@ Lemma transl_op_correct_same:
   /\ forall r, data_preg r = true -> r <> preg_of res -> preg_notin r (destroyed_by_op op) -> rs'#r = rs#r.
 Proof.
   intros until v; intros TR EV NOCMP.
-  unfold transl_op in TR; destruct op; ArgsInv; simpl in EV;  inv EV; try (TranslOpSimpl; fail).
+  unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; inv EV; try (TranslOpSimpl; fail).
   (* Omove *)
   - destruct (preg_of res) eqn:RES; try destruct d; try discriminate;
     destruct (preg_of m0) eqn:ARG; try destruct d; inv TR.

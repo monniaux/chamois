@@ -112,7 +112,7 @@ Inductive is_nth_inst (bb: bblock) (n:Z) (i:Asm.instruction): Prop :=
      is_nth_inst bb n i
   | is_nth_basic bi:
      list_nth_z (body bb) (n - list_length_z (header bb)) = Some bi ->
-     basic_to_instruction bi = i ->
+     basic_to_instruction bi = OK i ->
      is_nth_inst bb n i
   | is_nth_ctlflow cfi:
      (exit bb) = Some cfi ->
@@ -360,14 +360,17 @@ Qed.
 
 Lemma entire_body_translated:
   forall lbi tc,
-  unfold_body lbi = tc ->
+  unfold_body lbi = OK tc ->
   forall bi, In bi lbi ->
-  exists bi', basic_to_instruction bi = bi'.
+  exists bi', basic_to_instruction bi = OK bi'.
 Proof.
   induction lbi as [| a lbi IHlbi].
   - intros. contradiction.
   - intros tc UNFOLD_BODY bi IN.
-    unfold unfold_body in UNFOLD_BODY. simpl in UNFOLD_BODY.
+    unfold unfold_body in UNFOLD_BODY. apply bind_inversion in UNFOLD_BODY.
+    destruct UNFOLD_BODY as (? & TRANSbi & REST).
+    apply bind_inversion in REST. destruct REST as (? & UNFOLD_BODY' & ?).
+    fold unfold_body in UNFOLD_BODY'.
     inversion IN as [EQ | NEQ].
     + rewrite <- EQ; eauto.
     + eapply IHlbi; eauto.
@@ -440,13 +443,16 @@ Qed.
 
 Lemma equal_body_size:
   forall bb tb,
-  unfold_body (body bb) = tb ->
+  unfold_body (body bb) = OK tb ->
   length (body bb) = length tb.
 Proof.
   intros bb. induction (body bb).
   - simpl. intros ? H. inversion H. auto.
-  - intros tb H. simpl in H.
-    rewrite <- H. simpl. f_equal. apply IHl. reflexivity.
+  - intros tb H. simpl in H. apply bind_inversion in H.
+    destruct H as (? & BI & TAIL).
+    apply bind_inversion in TAIL.
+    destruct TAIL as (tb' & BODY' & CONS). inv CONS.
+    simpl. specialize (IHl tb' BODY'). rewrite IHl. reflexivity.
 Qed.
 
 Lemma equal_exit_size bb:
@@ -460,7 +466,10 @@ Lemma bblock_size_preserved bb tb:
   size bb = list_length_z tb.
 Proof.
   unfold unfold_bblock. intros UNFOLD_BBLOCK.
-  destruct (zle (list_length_z (header bb)) 1); inv UNFOLD_BBLOCK.
+  destruct (zle (list_length_z (header bb)) 1). 2: { inversion UNFOLD_BBLOCK. }
+  apply bind_inversion in UNFOLD_BBLOCK.
+  destruct UNFOLD_BBLOCK as (? & UNFOLD_BODY & CONS).
+  inversion CONS.
   unfold size.
   rewrite equal_header_size, equal_exit_size.
   erewrite equal_body_size; eauto.
@@ -590,28 +599,30 @@ Qed.
 Lemma list_nth_z_find_bi:
   forall lbi bi tlbi n bi' exit,
   list_nth_z lbi n = Some bi ->
-  unfold_body lbi = tlbi ->
-  basic_to_instruction bi = bi' ->
+  unfold_body lbi = OK tlbi ->
+  basic_to_instruction bi = OK bi' ->
   Asm.find_instr n (tlbi ++ exit) = Some bi'.
 Proof.
   induction lbi.
   - intros. inversion H.
   - simpl. intros.
+    apply bind_inversion in H0. destruct H0 as (? & ? & ?).
+    apply bind_inversion in H2. destruct H2 as (? & ? & ?).
     destruct (zeq n 0) as [Z | NZ].
     + destruct n.
       * inversion H as (BI). rewrite BI in *.
-        inversion H0. simpl. congruence.
+        inversion H3. simpl. congruence.
       * (* absurd *) congruence.
       * (* absurd *) congruence.
-    + inv H0. simpl. destruct (zeq n 0). { contradiction. }
+    + inv H3. simpl. destruct (zeq n 0). { contradiction. }
       eapply IHlbi; eauto.
 Qed.
 
 Lemma list_nth_z_find_bi_with_header:
   forall ll lbi bi tlbi n bi' (rest : list Asm.instruction),
   list_nth_z lbi (n - list_length_z ll) = Some bi ->
-  unfold_body lbi = tlbi ->
-  basic_to_instruction bi = bi' ->
+  unfold_body lbi = OK tlbi ->
+  basic_to_instruction bi = OK bi' ->
   Asm.find_instr n ((unfold_label ll) ++ (tlbi) ++ (rest)) = Some bi'.
 Proof.
   induction ll.
@@ -667,23 +678,25 @@ Qed.
 Lemma find_instr_past_body:
   forall lbi n tlbi rest,
   list_nth_z lbi n = None ->
-  unfold_body lbi = tlbi ->
+  unfold_body lbi = OK tlbi ->
   Asm.find_instr n (tlbi ++ rest) =
   Asm.find_instr (n - list_length_z lbi) rest.
 Proof.
   induction lbi.
-  - unfold list_length_z; simpl; intros ? ? ? ? H. inv H; rewrite Z.sub_0_r; reflexivity.
+  - unfold list_length_z; simpl; intros ? ? ? ? H. inv H; rewrite Z.sub_0_r;
+    reflexivity.
   - intros n tlib ? NTH UNFOLD_BODY.
-    unfold unfold_body in UNFOLD_BODY. inv UNFOLD_BODY.
-    simpl. destruct (zeq n 0) as [N|N].
-    + rewrite N in NTH. inversion NTH.
+    unfold unfold_body in UNFOLD_BODY. apply bind_inversion in UNFOLD_BODY.
+    destruct UNFOLD_BODY as (? & BI & H).
+    apply bind_inversion in H. destruct H as (? & UNFOLD_BODY' & CONS).
+    fold unfold_body in UNFOLD_BODY'. inv CONS.
+    simpl; destruct (zeq n 0) as [N|N].
+    + rewrite N in NTH; inversion NTH.
     + rewrite list_length_z_cons.
       replace (n - (list_length_z lbi + 1)) with (n - 1 - list_length_z lbi) by lia.
-      replace (Z.pred n) with (n - 1) in NTH by lia.
-      simpl in NTH. destruct (zeq n 0).
-      * contradiction.
-      * replace (Z.pred n) with (n - 1) in NTH by lia.
-        apply IHlbi; auto.
+      simpl in NTH. destruct (zeq n 0). { contradiction. }
+      replace (Z.pred n) with (n - 1)  in NTH by lia.
+      apply IHlbi; auto.
 Qed.
 
 Lemma n_beyond_body:
@@ -782,10 +795,13 @@ Proof.
       rewrite UNFOLD in UNFOLD_cons. inversion UNFOLD_cons.
       unfold unfold_bblock in UNFOLD_BBLOCK.
       destruct (zle (list_length_z (header bb)) 1). 2: { inversion UNFOLD_BBLOCK. }
-      inv UNFOLD_BBLOCK.
+      apply bind_inversion in UNFOLD_BBLOCK.
+      destruct UNFOLD_BBLOCK as (? & UNFOLD_BODY & H).
+      inversion H as (UNFOLD_BBLOCK).
       remember (list_nth_z (header bb) n) as label_opt eqn:LBL. destruct label_opt.
       * (* nth instruction is a label *)
         eexists; split. { eapply is_nth_label; eauto. }
+        inversion UNFOLD_cons.
         symmetry in LBL.
         rewrite <- app_assoc.
         apply list_nth_z_find_label; auto.
@@ -884,15 +900,6 @@ Proof.
     generalize (list_length_z_aux_increase _ l1 2); lia.
 Qed.
 
-Lemma assign_agree_but_pc rd r rs1 rs2 (v: val):
-  r <> PC -> rs1 r = rs2 r ->
-  rs1 # rd <- v r = rs2 # rd <- v r.
-Proof.
-  intros. destruct (PregEq.eq rd r). subst.
-  repeat rewrite Pregmap.gss. reflexivity.
-  repeat rewrite Pregmap.gso; try congruence.
-Qed.
-
 Lemma nextinstr_agree_but_pc rs1 rs2: forall
   (AG: forall r, r <> PC -> rs1 r = rs2 r),
   forall r, r <> PC -> rs1 r = Asm.nextinstr rs2 r.
@@ -949,12 +956,48 @@ Proof.
   + congruence.
 Qed.
 
+Ltac desmatch :=
+  match goal with
+  | [ |- context [ match ?e with _ => _ end ] ]
+    => destruct e
+  end.
+
+Ltac desif :=
+  match goal with
+  | [ |- context [ if ?e then _ else _ ] ]
+    => destruct e
+  end.
+
+Ltac hdmatchinv :=
+  match goal with
+  | H: match ?e with _ => _ end = _ |- _
+    => destruct e; inv H
+  end.
+
+Ltac find_rwrt_ag :=
+  simpl in *;
+  match goal with
+  | [ AG: forall r, r <> ?PC -> _ r = _ r |- _ ]
+      => repeat rewrite <- AG; try congruence
+  end.
+
+Ltac assign_once :=
+  match goal with
+  | |- context [ _ # ?r1 <- _ ?r2 ]
+    => destruct (PregEq.eq r1 r2); subst;
+       [ rewrite 2!Pregmap.gss; find_rwrt_ag
+       | rewrite Pregmap.gso; try congruence;
+         symmetry;
+         rewrite Pregmap.gso; try congruence;
+         find_rwrt_ag ]
+  end.
+
 Lemma exec_basic_simulation:
   forall tf n rs1 m1 rs1' m1' rs2 m2 bi tbi
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (BASIC: exec_basic ge bi rs1 m1 = Next rs1' m1')
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (TRANSBI: basic_to_instruction bi = tbi),
+  (TRANSBI: basic_to_instruction bi = OK tbi),
   exists rs2' m2', Asm.exec_instr tge tf tbi
                                   rs2 m2 = Next rs2' m2'
                    /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
@@ -962,72 +1005,37 @@ Proof.
   intros.
   destruct bi.
   (* PArith *)
-  - repeat destruct i; inversion BASIC; inversion MATCHI;
-    subst; simpl; repeat eexists;
-    try (simpl; eapply ptrofs_nextinstr_agree; subst; eauto);
-    unfold nextinstr_nf; unfold undef_flags; unfold eval_shift_op;
-    try destruct o;
-    try (apply nextinstr_agree_but_pc; intros;
-    destruct (PregEq.eq r rd); 
-    subst; repeat rewrite Pregmap.gss;
-    repeat rewrite Pregmap.gso; auto;
-    repeat rewrite AG; auto with asmgen; fail).
-    1-2:
+  - repeat (destruct i; simpl in *);
+    try (destruct sumbool_rec; try congruence);
+    monadInv TRANSBI; repeat hdmatchinv;
+    inversion MATCHI; inversion BASIC; subst;
+    repeat eexists;
+    repeat unfold arith_uf_fn, undef_flags, nextinstr_nf,
+                  eval_shift_op, eval_testcond,
+                  compare_float, compare_float32, compare_int;
+    repeat find_rwrt_ag;
+    repeat desmatch;
+    try (eapply ptrofs_nextinstr_agree; subst; eauto);
     apply nextinstr_agree_but_pc; intros;
-    unfold Pregmap.set;
-    destruct (PregEq.eq r rd2), (PregEq.eq r rd1);
-    repeat rewrite AG; congruence.
-    1,3,5,7,9-20:
-    apply nextinstr_agree_but_pc; intros;
-    repeat rewrite AG; try congruence;
-    unfold compare_float; unfold compare_float32; unfold compare_int;
-    destruct (rs2 r1); try destruct (rs2 r2);
-    unfold Pregmap.set;
-    destruct (PregEq.eq r CN), (PregEq.eq r CV),
-             (PregEq.eq r CC), (PregEq.eq r CZ);
-    auto.
-    1-2:
-    unfold compare_float; unfold compare_float32;
-    destruct (rs1 r1), (rs2 r1);
-    repeat rewrite Pregmap.gso; try congruence.
-    1-2:
-    unfold compare_float; unfold compare_float32;
-    destruct (rs1 r1);
-    repeat rewrite Pregmap.gso; try congruence;
-    destruct (rs2 r2);
-    repeat rewrite Pregmap.gso; try congruence;
-    destruct (rs2 r1);
-    repeat rewrite Pregmap.gso; try congruence;
-    destruct (rs1 r2);
-    repeat rewrite Pregmap.gso; try congruence.
-    1-5:
-    apply nextinstr_agree_but_pc; intros;
-    destruct (PregEq.eq r rd); subst;
-    repeat rewrite Pregmap.gss; try rewrite AG; try congruence;
-    rewrite Pregmap.gso; try congruence; symmetry;
-    rewrite Pregmap.gso; try congruence;
-    apply assign_agree_but_pc; auto;
-    rewrite AG; auto.
-    1-2:
-    apply nextinstr_agree_but_pc; intros;
-    try destruct o1, o2;
-    unfold eval_testcond;
-    repeat rewrite AG; try congruence;
-    apply assign_agree_but_pc; auto.
+    repeat assign_once.
   (* PLoad *)
-  - repeat destruct ld; inversion BASIC; inversion MATCHI;
+  - repeat destruct ld;
+    monadInv TRANSBI;
+    inversion BASIC; inversion MATCHI;
     subst; simpl;
     exploit load_aux_preserved; eauto;
     unfold eval_shift_op; try destruct o; simpl;
-    repeat rewrite AG; try congruence.
+    find_rwrt_ag.
   (* PStore *)
-  - repeat destruct st; inversion BASIC; inversion MATCHI;
+  - repeat destruct st;
+    monadInv TRANSBI;
+    inversion BASIC; inversion MATCHI;
     subst; simpl;
     exploit store_aux_preserved; eauto;
     unfold eval_shift_op; try destruct o; simpl;
-    repeat rewrite AG; try congruence.
+    find_rwrt_ag.
   (* Pallocframe *)
-  - inv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
+  - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     destruct sz eqn:EQSZ;
     destruct Mem.alloc eqn:EQALLOC;
     rewrite <- AG; try congruence;
@@ -1037,9 +1045,9 @@ Proof.
     econstructor; auto;
     try (eapply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc; intros;
-    repeat (apply assign_agree_but_pc; auto).
+    repeat assign_once.
   (* Pfreeframe *)
-  - inv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
+  - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     destruct sz eqn:EQSZ;
     rewrite <- AG; try congruence;
     destruct Mem.loadv eqn:EQLOAD;
@@ -1050,46 +1058,49 @@ Proof.
     econstructor; auto;
     try (eapply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc; intros;
-    apply assign_agree_but_pc; auto.
+    assign_once.
   (* Ploadsymbol *)
-  - inversion BASIC. inversion MATCHI.
+  - monadInv TRANSBI;
+    inversion BASIC. inversion MATCHI.
     subst. simpl. repeat eexists.
     apply nextinstr_agree_but_pc. intros.
     rewrite symbol_addresses_preserved.
-    apply assign_agree_but_pc; auto.
+    assign_once.
     eapply ptrofs_nextinstr_agree; eauto.
   (* Pnop *)
-  - inversion BASIC. inversion MATCHI.
+  - monadInv TRANSBI;
+    inversion BASIC. inversion MATCHI.
     subst. simpl. repeat eexists.
     apply nextinstr_agree_but_pc. apply AG.
     eapply ptrofs_nextinstr_agree; eauto.
   (* Pci_rel_offset *)
-  - inversion BASIC. inversion MATCHI.
+  - monadInv TRANSBI;
+    inversion BASIC. inversion MATCHI.
     subst. simpl. repeat eexists.
     apply nextinstr_agree_but_pc. apply AG.
     eapply ptrofs_nextinstr_agree; eauto.
   (* Psdiv *)
-  - inv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
+  - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     subst. simpl.
-    repeat rewrite <- AG; try congruence.
+    find_rwrt_ag.
     destruct (Val.divs (rs1 r1) (rs1 r2));
     destruct (Archi.hardware_idiv tt); auto;
     try congruence;
     inversion BASIC; repeat eexists;
     try (eapply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc; intros;
-    repeat (apply assign_agree_but_pc; auto).
+    repeat assign_once.
   (* Pudiv *)
-  - inv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
+  - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     subst. simpl.
-    repeat rewrite <- AG; try congruence.
+    find_rwrt_ag.
     destruct (Val.divu (rs1 r1) (rs1 r2));
     destruct (Archi.hardware_idiv tt); auto;
     try congruence;
     inversion BASIC; repeat eexists;
     try (eapply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc; intros;
-    repeat (apply assign_agree_but_pc; auto).
+    repeat assign_once.
 Qed.
 
 Lemma find_basic_instructions b ofs f bb tc n: forall
@@ -1099,7 +1110,7 @@ Lemma find_basic_instructions b ofs f bb tc n: forall
   (BOUND: 0 <= n < list_length_z (body bb)),
   exists (i : Asm.instruction) (bi : basic),
      list_nth_z (body bb) n = Some bi
-  /\ basic_to_instruction bi = i
+  /\ basic_to_instruction bi = OK i
   /\ Asm.find_instr (Ptrofs.unsigned ofs
                      + (list_length_z (header bb))
                      + n) tc
@@ -1304,34 +1315,38 @@ Proof.
 Qed.
 
 Lemma no_label_in_basic_inst: forall a lbl x,
-  basic_to_instruction a = x -> Asm.is_label lbl x = false.
+  basic_to_instruction a = OK x -> Asm.is_label lbl x = false.
 Proof.
   intros.
-  destruct a; simpl in *;
+  destruct a;
+  simpl in *;
   repeat destruct i;
+  try (destruct sumbool_rec; try congruence);
   repeat destruct ld; repeat destruct st;
   simpl in *;
-  rewrite <- H; simpl; reflexivity.
+  monadInv H;
+  try hdmatchinv;
+  simpl; reflexivity.
 Qed.
 
 Lemma label_pos_body bdy: forall c1 c2 z ex lbl
-  (HUNF : unfold_body bdy = c2),
+  (HUNF: unfold_body bdy = OK c2),
   Asm.label_pos lbl (z + Z.of_nat ((Datatypes.length bdy) + length_opt ex)) c1 = Asm.label_pos lbl (z) ((c2 ++ unfold_exit ex) ++ c1).
 Proof.
   induction bdy.
-  - intros. inversion HUNF. simpl in *.
+  - intros. monadInv HUNF. simpl in *.
     destruct ex eqn:EQEX.
     + simpl in *. unfold Asm.is_label. destruct c; simpl; try congruence.
       destruct i; simpl; try congruence.
     + simpl in *. ring_simplify (z + 0). auto.
-  - intros. inversion HUNF; clear HUNF. simpl in *.
+  - intros. simpl in *. monadInv HUNF. simpl in *.
     erewrite no_label_in_basic_inst; eauto. rewrite <- IHbdy; eauto.
     erewrite Zpos_P_of_succ_nat.
     apply f_equal2; auto. lia.
 Qed.
 
 Lemma asm_label_pos_header: forall z a x0 x1 lbl
-  (HUNF: unfold_body (body a) = x1),
+  (HUNF: unfold_body (body a) = OK x1),
   Asm.label_pos lbl (z + size a) x0 =
   Asm.label_pos lbl (z + list_length_z (header a)) ((x1 ++ unfold_exit (exit a)) ++ x0).
 Proof.
@@ -1375,8 +1390,7 @@ Proof.
         subst. simpl in *. destruct (in_dec _ _); try congruence.
         simpl in *.
         destruct (peq _ _); try intuition congruence.
-      * inversion EQ0. reflexivity.
-      * auto.
+      * inversion EQ0. auto.
 Qed.
 
 Lemma label_pos_preserved f lbl z tf: forall
@@ -1456,18 +1470,6 @@ Proof.
   intros x; destruct (PregEq.eq x PC) as [X | X]; try discriminate;
   inv MATCHI; rewrite AG; congruence.
 Qed.
-
-Ltac desmatch :=
-  match goal with
-  | [ |- context [ match ?e with _ => _ end ] ]
-    => destruct e eqn:?
-  end.
-
-Ltac desif :=
-  match goal with
-  | [ |- context [ if ?e then _ else _ ] ]
-    => destruct e
-  end.
 
 Lemma eq_size_bb_ofs_one: forall bb rs1 rs2 v
   (SIZE: size bb <= Ptrofs.max_unsigned)

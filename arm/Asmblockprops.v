@@ -77,9 +77,9 @@ Ltac decomp :=
 
 Ltac Simplif :=
   ((desif)
-  || (try unfold compare_int)
-  || (try unfold compare_float)
-  || (try unfold compare_float32)
+  || (unfold compare_int)
+  || (unfold compare_float)
+  || (unfold compare_float32)
   || decomp
   || (rewrite Pregmap.gss)
   || (rewrite Pregmap.gso by eauto with asmgen)
