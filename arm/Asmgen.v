@@ -220,98 +220,275 @@ Definition transl_shift (s: shift) (r: ireg): shift_op :=
   | Sror n => SOror r (s_amount n)
   end.
 
-Definition basic_to_instruction (b: basic): Asm.instruction :=
+Definition ireg_of_preg (p : Asm.preg) : res ireg :=
+  match p with
+  | DR (IR r) => OK r
+  | _ => Error (msg "Asmgen.ireg_of_preg")
+  end.
+
+Definition freg_of_preg (p : Asm.preg) : res freg :=
+  match p with
+  | DR (FR r) => OK r
+  | _ => Error (msg "Asmgen.freg_of_preg")
+  end.
+
+Definition basic_to_instruction (b: basic): res Asm.instruction :=
   match b with
   (* Arithmetic instrucitons *)
-  | PArith (PArithRR (Pubfx i1 i2) rd rs) => Asm.Pubfx rd rs i1 i2
-  | PArith (PArithRR (Psbfx i1 i2) rd rs) => Asm.Psbfx rd rs i1 i2
-  | PArith (PArithFF Pfcpyd rd rs) => Asm.Pfcpyd rd rs
-  | PArith (PArithFF Pfabsd rd rs) => Asm.Pfabsd rd rs
-  | PArith (PArithFF Pfnegd rd rs) => Asm.Pfnegd rd rs
-  | PArith (PArithFF Pfabss rd rs) => Asm.Pfabss rd rs
-  | PArith (PArithFF Pfnegs rd rs) => Asm.Pfnegs rd rs
-  | PArith (PArithFF Pfcvtsd rd rs) => Asm.Pfcvtsd rd rs
-  | PArith (PArithFF Pfcvtds rd rs) => Asm.Pfcvtds rd rs
-  | PArith (PArithFR Pfsitod rd rs) => Asm.Pfsitod rd rs
-  | PArith (PArithFR Pfuitod rd rs) => Asm.Pfuitod rd rs
-  | PArith (PArithFR Pfsitos rd rs) => Asm.Pfsitos rd rs
-  | PArith (PArithFR Pfuitos rd rs) => Asm.Pfuitos rd rs
-  | PArith (PArithFR Psingle_of_bits rd rs) => Asm.Psingle_of_bits rd rs
-  | PArith (PArithRO Pmov rd o) => Asm.Pmov rd o
-  | PArith (PArithRO Pmvn rd o) => Asm.Pmvn rd o
-  | PArith (PArithRRR Pasr rd rs1 rs2) => Asm.Pasr rd rs1 rs2
-  | PArith (PArithRRR Plsl rd rs1 rs2) => Asm.Plsl rd rs1 rs2
-  | PArith (PArithRRR Plsr rd rs1 rs2) => Asm.Plsr rd rs1 rs2
-  | PArith (PArithRRR Pmul rd rs1 rs2) => Asm.Pmul rd rs1 rs2
-  | PArith (PArithFFF Pfaddd rd rs1 rs2) => Asm.Pfaddd rd rs1 rs2
-  | PArith (PArithFFF Pfdivd rd rs1 rs2) => Asm.Pfdivd rd rs1 rs2
-  | PArith (PArithFFF Pfmuld rd rs1 rs2) => Asm.Pfmuld rd rs1 rs2
-  | PArith (PArithFFF Pfsubd rd rs1 rs2) => Asm.Pfsubd rd rs1 rs2
-  | PArith (PArithFFF Pfadds rd rs1 rs2) => Asm.Pfadds rd rs1 rs2
-  | PArith (PArithFFF Pfdivs rd rs1 rs2) => Asm.Pfdivs rd rs1 rs2
-  | PArith (PArithFFF Pfmuls rd rs1 rs2) => Asm.Pfmuls rd rs1 rs2
-  | PArith (PArithFFF Pfsubs rd rs1 rs2) => Asm.Pfsubs rd rs1 rs2
-  | PArith (PArithRRO Padd rd rs o) => Asm.Padd rd rs o
-  | PArith (PArithRRO Pand rd rs o) => Asm.Pand rd rs o
-  | PArith (PArithRRO Pbic rd rs o) => Asm.Pbic rd rs o
-  | PArith (PArithRRO Peor rd rs o) => Asm.Peor rd rs o
-  | PArith (PArithRRO Porr rd rs o) => Asm.Porr rd rs o
-  | PArith (PArithRRO Prsb rd rs o) => Asm.Prsb rd rs o
-  | PArith (PArithRRO Psub rd rs o) => Asm.Psub rd rs o
-  | PArith (PArithAFFF Pfmlad rd rs1 rs2) => Asm.Pfmlad rd rs1 rs2
-  | PArith (PArithAFFF Pfmlsd rd rs1 rs2) => Asm.Pfmlsd rd rs1 rs2
-  | PArith (PArithAFFF Pfmlas rd rs1 rs2) => Asm.Pfmlas rd rs1 rs2
-  | PArith (PArithAFFF Pfmlss rd rs1 rs2) => Asm.Pfmlss rd rs1 rs2
-  | PArith (PArithARRRR Pmla rd rs1 rs2 rs3) => Asm.Pmla rd rs1 rs2 rs3
-  | PArith (PArithARRRR Pmls rd rs1 rs2 rs3) => Asm.Pmls rd rs1 rs2 rs3
-  | PArith (PArithDRRRR Psmull rd rs1 rs2 rs3) => Asm.Psmull rd rs1 rs2 rs3
-  | PArith (PArithDRRRR Pumull rd rs1 rs2 rs3) => Asm.Pumull rd rs1 rs2 rs3
-  | PArith (PArithComparisonF Pfcmpzd r) => Asm.Pfcmpzd r
-  | PArith (PArithComparisonF Pfcmpzs r) => Asm.Pfcmpzs r
-  | PArith (PArithComparisonFF Pfcmpd r1 r2) => Asm.Pfcmpd r1 r2
-  | PArith (PArithComparisonFF Pfcmps r1 r2) => Asm.Pfcmps r1 r2
-  | PArith (PArithComparisonRO Pcmp r o) => Asm.Pcmp r o
-  | PArith (PArithComparisonRO Pcmn r o) => Asm.Pcmn r o
-  | PArith (Pgetcanary rd) => Asm.Pgetcanary rd
-  | PArith (Pflis rd f) => Asm.Pflis rd f
-  | PArith (Pbits_of_single rd rf) => Asm.Pbits_of_single rd rf
-  | PArith (Pmovw rd i) => Asm.Pmovw rd i
-  | PArith (Pmovt rd i) => Asm.Pmovt rd i
-  | PArith (Pbfc rd i1 i2) => Asm.Pbfc rd i1 i2
-  | PArith (Pbfi rd rs i1 i2) => Asm.Pbfi rd rs i1 i2
-  | PArith (Pflid rd f) => Asm.Pflid rd f
-  | PArith (Pftosizd rd rs) => Asm.Pftosizd rd rs
-  | PArith (Pftouizd rd rs) => Asm.Pftouizd rd rs
-  | PArith (Pftosizs rd rs) => Asm.Pftosizs rd rs
-  | PArith (Pftouizs rd rs) => Asm.Pftouizs rd rs
-  | PArith (Pmovite c rd o1 o2) => Asm.Pmovite c rd o1 o2
-  | PArith (Pfmovite c rd rs1 rs2) => Asm.Pfmovite c rd rs1 rs2
+  | PArith (PArithP (Pgetcanary) rd) =>
+      do rd' <- ireg_of_preg rd;
+      OK (Asm.Pgetcanary rd')
+  | PArith (PArithP (Pflis f) rd) =>
+      do rd' <- freg_of_preg rd;
+      OK (Asm.Pflis rd' f)
+  | PArith (PArithPP (Pubfx i1 i2) rd rs) =>
+      do rd' <- ireg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Pubfx rd' rs' i1 i2)
+  | PArith (PArithPP (Psbfx i1 i2) rd rs) =>
+      do rd' <- ireg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Psbfx rd' rs' i1 i2)
+  | PArith (PArithPP Pfcpyd rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfcpyd rd' rs')
+  | PArith (PArithPP Pfabsd rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfabsd rd' rs')
+  | PArith (PArithPP Pfnegd rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfnegd rd' rs')
+  | PArith (PArithPP Pfabss rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfabss rd' rs')
+  | PArith (PArithPP Pfnegs rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfnegs rd' rs')
+  | PArith (PArithPP Pfcvtsd rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfcvtsd rd' rs')
+  | PArith (PArithPP Pfcvtds rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pfcvtds rd' rs')
+  | PArith (PArithPP Pfsitod rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Pfsitod rd' rs')
+  | PArith (PArithPP Pfuitod rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Pfuitod rd' rs')
+  | PArith (PArithPP Pfsitos rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Pfsitos rd' rs')
+  | PArith (PArithPP Pfuitos rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Pfuitos rd' rs')
+  | PArith (PArithPP Psingle_of_bits rd rs) =>
+      do rd' <- freg_of_preg rd;
+      do rs' <- ireg_of_preg rs;
+      OK (Asm.Psingle_of_bits rd' rs')
+  | PArith (PArithPP Pbits_of_single rd rs) =>
+      do rd' <- ireg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Pbits_of_single rd' rs')
+  | PArith (PArithPP (Pmovw i) rd _) =>
+      do rd' <- ireg_of_preg rd;
+      OK (Asm.Pmovw rd' i)
+  | PArith (PArithPP (Pmovt i) rd rs) =>
+      if (Asm.preg_eq rd rs) then
+        do rd' <- ireg_of_preg rd;
+        OK (Asm.Pmovt rd' i)
+      else Error (msg "Asmgen.basic_to_instruction: Pmovt uses registers at both source and target")
+  | PArith (PArithPP (Pbfc i1 i2) rd rs) =>
+      if (Asm.preg_eq rd rs) then
+        do rd' <- ireg_of_preg rd;
+        OK (Asm.Pbfc rd' i1 i2)
+      else Error (msg "Asmgen.basic_to_instruction: Pbfc uses registers at both source and target")
+  | PArith (PArithRO Pmov rd o) =>
+      OK (Asm.Pmov rd o)
+  | PArith (PArithRO Pmvn rd o) =>
+      OK (Asm.Pmvn rd o)
+  | PArith (PArithPPP Pasr rd rs1 rs2) =>
+      do rd' <- ireg_of_preg rd;
+      do rs1' <- ireg_of_preg rs1;
+      do rs2' <- ireg_of_preg rs2;
+      OK (Asm.Pasr rd' rs1' rs2')
+  | PArith (PArithPPP Plsl rd rs1 rs2) =>
+      do rd' <- ireg_of_preg rd;
+      do rs1' <- ireg_of_preg rs1;
+      do rs2' <- ireg_of_preg rs2;
+      OK (Asm.Plsl rd' rs1' rs2')
+  | PArith (PArithPPP Plsr rd rs1 rs2) =>
+      do rd' <- ireg_of_preg rd;
+      do rs1' <- ireg_of_preg rs1;
+      do rs2' <- ireg_of_preg rs2;
+      OK (Asm.Plsr rd' rs1' rs2')
+  | PArith (PArithPPP Pmul rd rs1 rs2) =>
+      do rd' <- ireg_of_preg rd;
+      do rs1' <- ireg_of_preg rs1;
+      do rs2' <- ireg_of_preg rs2;
+      OK (Asm.Pmul rd' rs1' rs2')
+  | PArith (PArithPPP Pfaddd rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfaddd rd' rs1' rs2')
+  | PArith (PArithPPP Pfdivd rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfdivd rd' rs1' rs2')
+  | PArith (PArithPPP Pfmuld rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfmuld rd' rs1' rs2')
+  | PArith (PArithPPP Pfsubd rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfsubd rd' rs1' rs2')
+  | PArith (PArithPPP Pfadds rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfadds rd' rs1' rs2')
+  | PArith (PArithPPP Pfdivs rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfdivs rd' rs1' rs2')
+  | PArith (PArithPPP Pfmuls rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfmuls rd' rs1' rs2')
+  | PArith (PArithPPP Pfsubs rd rs1 rs2) =>
+      do rd' <- freg_of_preg rd;
+      do rs1' <- freg_of_preg rs1;
+      do rs2' <- freg_of_preg rs2;
+      OK (Asm.Pfsubs rd' rs1' rs2')
+  | PArith (PArithPPP (Pbfi i1 i2) rd rs1 rs2) =>
+      if (Asm.preg_eq rd rs1) then
+        do rd' <- ireg_of_preg rd;
+        do rs' <- ireg_of_preg rs2;
+        OK (Asm.Pbfi rd' rs' i1 i2)
+      else Error (msg "Asmgen.basic_to_instruction: Pbfi uses registers at both source and target")
+  | PArith (PArithRRO Padd rd rs o) =>
+      OK (Asm.Padd rd rs o)
+  | PArith (PArithRRO Pand rd rs o) =>
+      OK (Asm.Pand rd rs o)
+  | PArith (PArithRRO Pbic rd rs o) =>
+      OK (Asm.Pbic rd rs o)
+  | PArith (PArithRRO Peor rd rs o) =>
+      OK (Asm.Peor rd rs o)
+  | PArith (PArithRRO Porr rd rs o) =>
+      OK (Asm.Porr rd rs o)
+  | PArith (PArithRRO Prsb rd rs o) =>
+      OK (Asm.Prsb rd rs o)
+  | PArith (PArithRRO Psub rd rs o) =>
+      OK (Asm.Psub rd rs o)
+  | PArith (PArithAFFF Pfmlad rd rs1 rs2) =>
+      OK (Asm.Pfmlad rd rs1 rs2)
+  | PArith (PArithAFFF Pfmlsd rd rs1 rs2) =>
+      OK (Asm.Pfmlsd rd rs1 rs2)
+  | PArith (PArithAFFF Pfmlas rd rs1 rs2) =>
+      OK (Asm.Pfmlas rd rs1 rs2)
+  | PArith (PArithAFFF Pfmlss rd rs1 rs2) =>
+      OK (Asm.Pfmlss rd rs1 rs2)
+  | PArith (PArithARRRR Pmla rd rs1 rs2 rs3) => 
+      OK (Asm.Pmla rd rs1 rs2 rs3)
+  | PArith (PArithARRRR Pmls rd rs1 rs2 rs3) =>
+      OK (Asm.Pmls rd rs1 rs2 rs3)
+  | PArith (PArithDRRRR Psmull rd rs1 rs2 rs3) =>
+      OK (Asm.Psmull rd rs1 rs2 rs3)
+  | PArith (PArithDRRRR Pumull rd rs1 rs2 rs3) =>
+      OK (Asm.Pumull rd rs1 rs2 rs3)
+  | PArith (PArithComparisonF Pfcmpzd r) =>
+      OK (Asm.Pfcmpzd r)
+  | PArith (PArithComparisonF Pfcmpzs r) =>
+      OK (Asm.Pfcmpzs r)
+  | PArith (PArithComparisonFF Pfcmpd r1 r2) =>
+      OK (Asm.Pfcmpd r1 r2)
+  | PArith (PArithComparisonFF Pfcmps r1 r2) =>
+      OK (Asm.Pfcmps r1 r2)
+  | PArith (PArithComparisonRO Pcmp r o) =>
+      OK (Asm.Pcmp r o)
+  | PArith (PArithComparisonRO Pcmn r o) =>
+      OK (Asm.Pcmn r o)
+  | PArith (Pflid rd f) =>
+      OK (Asm.Pflid rd f)
+  | PArith (Pftosizd rd rs) =>
+      OK (Asm.Pftosizd rd rs)
+  | PArith (Pftouizd rd rs) =>
+      OK (Asm.Pftouizd rd rs)
+  | PArith (Pftosizs rd rs) =>
+      OK (Asm.Pftosizs rd rs)
+  | PArith (Pftouizs rd rs) =>
+      OK (Asm.Pftouizs rd rs)
+  | PArith (Pmovite c rd o1 o2) =>
+      OK (Asm.Pmovite c rd o1 o2)
+  | PArith (Pfmovite c rd rs1 rs2) =>
+      OK (Asm.Pfmovite c rd rs1 rs2)
   (* Load instructions *)
-  | PLoad (Pcldi Pldr rd ra o) => Asm.Pldr rd ra o
-  | PLoad (Pcldi Pldr_a rd ra o) => Asm.Pldr_a rd ra o
-  | PLoad (Pcldi Pldrb rd ra o) => Asm.Pldrb rd ra o
-  | PLoad (Pcldi Pldrh rd ra o) => Asm.Pldrh rd ra o
-  | PLoad (Pcldi Pldrsb rd ra o) => Asm.Pldrsb rd ra o
-  | PLoad (Pcldi Pldrsh rd ra o) => Asm.Pldrsh rd ra o
-  | PLoad (Pcldf Pfldd rd ra i) => Asm.Pfldd rd ra i
-  | PLoad (Pcldf Pfldd_a rd ra i) => Asm.Pfldd_a rd ra i
-  | PLoad (Pcldf Pflds rd ra i) => Asm.Pflds rd ra i
+  | PLoad (Pcldi Pldr rd ra o) =>
+      OK (Asm.Pldr rd ra o)
+  | PLoad (Pcldi Pldr_a rd ra o) =>
+      OK (Asm.Pldr_a rd ra o)
+  | PLoad (Pcldi Pldrb rd ra o) =>
+      OK (Asm.Pldrb rd ra o)
+  | PLoad (Pcldi Pldrh rd ra o) =>
+      OK (Asm.Pldrh rd ra o)
+  | PLoad (Pcldi Pldrsb rd ra o) =>
+      OK (Asm.Pldrsb rd ra o)
+  | PLoad (Pcldi Pldrsh rd ra o) =>
+      OK (Asm.Pldrsh rd ra o)
+  | PLoad (Pcldf Pfldd rd ra i) =>
+      OK (Asm.Pfldd rd ra i)
+  | PLoad (Pcldf Pfldd_a rd ra i) =>
+      OK (Asm.Pfldd_a rd ra i)
+  | PLoad (Pcldf Pflds rd ra i) =>
+      OK (Asm.Pflds rd ra i)
   (* Store instructions *)
-  | PStore (Pcsti Pstr rd ra o) => Asm.Pstr rd ra o
-  | PStore (Pcsti Pstr_a rd ra o) => Asm.Pstr_a rd ra o
-  | PStore (Pcsti Pstrb rd ra o) => Asm.Pstrb rd ra o
-  | PStore (Pcsti Pstrh rd ra o) => Asm.Pstrh rd ra o
-  | PStore (Pcstf Pfstd rd ra i) => Asm.Pfstd rd ra i
-  | PStore (Pcstf Pfstd_a rd ra i) => Asm.Pfstd_a rd ra i
-  | PStore (Pcstf Pfsts rd ra i) => Asm.Pfsts rd ra i
+  | PStore (Pcsti Pstr rd ra o) =>
+      OK (Asm.Pstr rd ra o)
+  | PStore (Pcsti Pstr_a rd ra o) =>
+      OK (Asm.Pstr_a rd ra o)
+  | PStore (Pcsti Pstrb rd ra o) =>
+      OK (Asm.Pstrb rd ra o)
+  | PStore (Pcsti Pstrh rd ra o) =>
+      OK (Asm.Pstrh rd ra o)
+  | PStore (Pcstf Pfstd rd ra i) =>
+      OK (Asm.Pfstd rd ra i)
+  | PStore (Pcstf Pfstd_a rd ra i) =>
+      OK (Asm.Pfstd_a rd ra i)
+  | PStore (Pcstf Pfsts rd ra i) =>
+      OK (Asm.Pfsts rd ra i)
   (* Others *)
-  | Pallocframe sz linkofs => Asm.Pallocframe sz linkofs
-  | Pfreeframe sz linkofs => Asm.Pfreeframe sz linkofs
-  | Ploadsymbol rd id p => Asm.Ploadsymbol rd id p
-  | Pnop r => Asm.Pnop r
-  | Pcfi_rel_offset ofs => Asm.Pcfi_rel_offset ofs
-  | Psdiv rd r1 r2 => Asm.Psdiv rd r1 r2
-  | Pudiv rd r1 r2 => Asm.Pudiv rd r1 r2
+  | Pallocframe sz linkofs =>
+      OK (Asm.Pallocframe sz linkofs)
+  | Pfreeframe sz linkofs =>
+      OK (Asm.Pfreeframe sz linkofs)
+  | Ploadsymbol rd id p =>
+      OK (Asm.Ploadsymbol rd id p)
+  | Pnop r =>
+      OK (Asm.Pnop r)
+  | Pcfi_rel_offset ofs =>
+      OK (Asm.Pcfi_rel_offset ofs)
+  | Psdiv rd r1 r2 =>
+      OK (Asm.Psdiv rd r1 r2)
+  | Pudiv rd r1 r2 =>
+      OK (Asm.Pudiv rd r1 r2)
   end.
 
 Definition cf_instruction_to_instruction (cfi: cf_instruction): Asm.instruction :=
@@ -337,8 +514,15 @@ Fixpoint unfold_label (ll: list label) :=
   | l :: ll => Plabel l :: unfold_label ll
   end.
 
-Definition unfold_body (lb: list basic) : Asm.code :=
-  List.map basic_to_instruction lb.
+Fixpoint unfold_body (lb: list basic): res Asm.code :=
+  match lb with
+  | nil => OK nil
+  | b :: lb =>
+    (* x_is: x's instructions *)
+    do b_is  <- basic_to_instruction b;
+    do lb_is <- unfold_body lb;
+    OK (b_is :: lb_is)
+  end.
 
 Definition unfold_exit (oc: option control) :=
   match oc with
@@ -360,7 +544,7 @@ Definition unfold_bblock (bb: bblock) :=
      * basic block.
      *)
   if zle (list_length_z (header bb)) 1 then
-    do bo_is <- OK (unfold_body (body bb));
+    do bo_is <- unfold_body (body bb);
     OK (lbl ++ bo_is ++ unfold_exit (exit bb))
   else
     Error (msg "Asmgen.unfold_bblock: Multiple labels were generated.").
