@@ -46,7 +46,7 @@ module Base : T = struct
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule
-  let current_regpress _ = Tools.Log.once 1 (fun _ -> Printf.fprintf stderr "WARNING : Base scheduler ignore regress\n" ); [||]
+  let current_regpress _ = (* Tools.Log.once 1 (fun _ -> Printf.fprintf stderr "WARNING : Base scheduler ignore regress\n" ); *) [||]
   (**************)
   let init (problem) _ = 
     let nb_instruction = Array.length problem.instruction_usages in
@@ -189,7 +189,7 @@ module TC : T = struct
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule.a
-  let current_regpress _ = Tools.Log.once 2 (fun _ -> Printf.fprintf stderr "WARNING : TC scheduler ignore regress\n"); [||]
+  let current_regpress _ =(*  Tools.Log.once 2 (fun _ -> Printf.fprintf stderr "WARNING : TC scheduler ignore regress\n"); *) [||]
 
   let init (problem) _ =
     Tools.Log.once 3 (fun () -> Printf.fprintf stderr "WARNING : TC step scheduler assume transitive closure\n");

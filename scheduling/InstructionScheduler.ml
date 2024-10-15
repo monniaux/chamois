@@ -1800,10 +1800,48 @@ let scheduler_by_name name =
   | "revlist" -> validated_scheduler reverse_list_scheduler
   | "regpres" -> validated_scheduler reg_pres_scheduler
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
-  | "greedy" -> greedy_scheduler
+  | "greedy" -> Printf.fprintf stderr "WARNING ! greedy does not compute correct makespan !\n"; greedy_scheduler
   (* | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler *)
   (* | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler *)
-  (* | "DEBUG_critical_path" -> debug_comp_scheduler InstructionSchedulerOR.CriticalPathHeuristic.scheduler list_scheduler *)
+  | "DEBUG_critical_path" -> 
+    BNB_configs.(
+      let@*@ (module Config) = "raw" in
+      let module CPH = Greedy.Make(Config) in
+
+      let cph_scheduler = (fun initial_problem -> 
+        let nr_regs = Machregsaux.nr_regs in
+        complet_reference_counting initial_problem;
+        let (problem,preprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
+
+        let cp = CPH.init ~preprocess problem nr_regs in
+        let solution = ExportProblem.to_solution (CPH.compute_schedule cp) in
+        ExportProblem.check_schedule initial_problem solution;
+        Some solution
+      ) in 
+
+      (* 
+      TODO : fail...
+      let greedy_scheduler = (fun initial_problem -> 
+        let res = greedy_scheduler initial_problem in
+        match res with
+        | None -> None
+        | Some res ->
+        match recompute_makespan initial_problem res with
+        | None -> failwith "error in greedy scheduling"
+        | Some makespan -> 
+          res.(Array.length res - 1) <- makespan;
+          Some res
+      ) in *)
+      
+      (fun s -> 
+        (* let _ = _debug_comp_scheduler greedy_scheduler list_scheduler s in *)
+        _debug_comp_scheduler cph_scheduler list_scheduler s
+        (* check_schedule s (Option.get @@ greedy_scheduler s); *)
+        (* _debug_comp_scheduler cph_scheduler greedy_scheduler s *)
+      )
+      
+    )
+    
   | "bnb" -> (fun initial_problem -> 
     BNB_configs.(
       let@*@ (module Config) = "rpref" in
@@ -1925,29 +1963,14 @@ let scheduler_by_name name =
     in
     res 
     ) *)
-  | "PERF_bnb" -> (*-fprepass= PERF_bnb*)
-      (fun problem -> 
-        (*save the problem*)
-        let id = ExportProblem.adv_id () in
-        Printf.printf "%d " id;
-        
-        (* make sure registers that are written but no read appear in the Hashtable *)
-        complet_reference_counting problem;
-        (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
-        ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
-
-
-
-        greedy_scheduler problem
-      )
-  | "EXPORT" -> (fun problem -> 
+  | "EXPORT_TO_JSON" -> (fun problem -> 
     (*save the problem*)
     let id = ExportProblem.adv_id () in
     Printf.printf "%d " id;
     
     (* make sure registers that are written but no read appear in the Hashtable *)
     complet_reference_counting problem;
-    let (problem,_) = PreprocessProblem.add_register_latency problem in
+    (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
     ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
     list_scheduler problem
   )
