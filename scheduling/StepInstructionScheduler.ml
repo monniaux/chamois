@@ -3,6 +3,8 @@ open InstructionSchedulerTypes
 module type T = sig
   type t 
 
+  val do_regpress : bool
+
   (********)
 
   val current_time : t -> int
@@ -40,10 +42,11 @@ end
 module Base : T = struct
   open BNB_base_scheduler
   type t = BNB_base_scheduler.t
+  let do_regpress = false
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule
-  let current_regpress _ = Tools.Log.once (fun _ -> Printf.fprintf stderr "WARNING : scheduler ignore regress\n" ); [||]
+  let current_regpress _ = Tools.Log.once 1 (fun _ -> Printf.fprintf stderr "WARNING : Base scheduler ignore regress\n" ); [||]
   (**************)
   let init (problem) _ = 
     let nb_instruction = Array.length problem.instruction_usages in
@@ -66,13 +69,14 @@ module Base : T = struct
 end
 
 module BaseRC : T= struct
-  (* open Base_scheduler *)
+  (* open BNB_Base_scheduler *)
   type t = {
     regpress : int array;
     live_registers : (Registers.reg,unit) Hashtbl.t;
     reference_counting : ((Registers.reg, int * int) Hashtbl.t * ((Registers.reg * bool) list array));
     self : BNB_base_scheduler.t
   }
+  let do_regpress = true
   let current_time {self;_} = BNB_base_scheduler.(self.state.time)
   let current_resource_usage {self;_} = BNB_base_scheduler.(self.state.resources_usage)
   let current_schedule {self;_} = BNB_base_scheduler.(self.state.schedule)
@@ -180,14 +184,15 @@ end
 module TC : T = struct
   open BNB_tc_scheduler
   type t = BNB_tc_scheduler.t
+  let do_regpress = false
 
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule.a
-  let current_regpress _ = Tools.Log.once (fun _ -> Printf.fprintf stderr "WARNING : scheduler ignore regress\n" ); [||]
+  let current_regpress _ = Tools.Log.once 2 (fun _ -> Printf.fprintf stderr "WARNING : TC scheduler ignore regress\n"); [||]
 
   let init (problem) _ =
-    Tools.Log.once (fun () -> Printf.fprintf stderr "WARNING : step scheduler assume transitive closure\n");
+    Tools.Log.once 3 (fun () -> Printf.fprintf stderr "WARNING : TC step scheduler assume transitive closure\n");
     let nb_instruction = Array.length problem.instruction_usages in
     let latencys = Array.init nb_instruction (fun _ -> Array.make nb_instruction (-1)) in
     

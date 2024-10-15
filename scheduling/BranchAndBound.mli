@@ -14,8 +14,7 @@ module Interupter : sig
     val node : int -> t
     val depth : int -> t
     val add : t -> t -> t
- end
- 
+end
 
 module type T = sig
     (**
@@ -39,7 +38,7 @@ module type T = sig
     - [interupter] : interupter rule (default none). Carefull, a "timeout" start counting from the line its created.
     - [preprocess] : the rule to generate a result from the preprocessed problem. Is some, will skip preprocess step and use this rule to generate the solution. Use PreprocessProblem.dummy to skip preprocess.
     *)
-    val init : ?choose:Strategy.t -> ?interupter:Interupter.t -> ?preprocess:PreprocessProblem.t -> problem -> int array -> t
+    val init : ?choose:Strategy.t -> ?interupter:Interupter.t -> ?preprocess:PreprocessProblem.t -> ?tracker:BranchAndBoundTracker.t -> problem -> int array -> t
 
     (**
     copy the state of the execution. Does not copy memorised information, instead use a reference to the same memory.

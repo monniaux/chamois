@@ -111,11 +111,11 @@ let to_json name problem nr_regs =
         Printf.fprintf file "{\"instr_from\":%d,\"instr_to\":%d,\"latency\":%d}]" e.instr_from e.instr_to e.latency
     | [] -> Printf.fprintf file "]");
     
-    Printf.fprintf file ",\n";
-
     (match problem.reference_counting with
-    | None -> ()
+    | None -> Printf.fprintf file "\n";
     | Some (registers,instructions) -> 
+
+        Printf.fprintf file ",\n";
 
         check_table_validity problem;
         

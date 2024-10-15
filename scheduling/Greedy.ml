@@ -26,7 +26,7 @@ module Make(Config:BNB_Config.T) = struct
 }
 
 let init ?(choose) ?(preprocess) initial_problem nr_regs = 
-    (*MUST DO TC*)
+    (*TODO check if MUST DO TC ? *)
     let (problem,postprocess) = match preprocess with
     | Some postprocess -> (initial_problem,postprocess)
     | _ -> Preprocess.compute Config.preprocess_steps initial_problem in

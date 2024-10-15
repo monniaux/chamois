@@ -23,3 +23,5 @@ val check_dominance : t -> int Seq.t -> bool
 val add_dominance : t -> int Seq.t -> unit
 
 val copy : t -> t
+
+val clean : t -> unit

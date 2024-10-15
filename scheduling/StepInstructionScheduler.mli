@@ -1,6 +1,8 @@
 module type T = sig
   type t 
 
+  val do_regpress : bool
+
   (********)
 
   val current_time : t -> int
@@ -17,11 +19,13 @@ module type T = sig
 
   val compute_cp : t -> int array 
   (** compute and return the critical path of all instructions. Note that the critical path does not change during execution *)
+  (*TODO : j'aime pas que ça soit ici. C'est pas bo*)
 
   (* val compute_min_latency_delay : t -> int array  *)(* compute and return then minimum delay before execution (according to latency) for all instructions *)
 
   val compute_delay : t -> int array 
   (** compute and return the delay before execution for all variables with regard to already schedule instruction*)
+  (*TODO : j'aime pas que ça soit ici. C'est pas bo*)
 
   val compute_advance_delay : t -> int array 
   (** extention of [compute_delay] taking into account direct latency. (compute_advance_delay s).(i) = max (compute_delay s).(i) (max (latency_entering).(i)) *)

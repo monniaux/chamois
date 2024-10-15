@@ -12,7 +12,7 @@ module type T = sig
   (*
   The implementation of the cutting stock lower bound. Current implementations : Exact, FloatApproximation
   *)
-  module UsagePattern : Cutting_Stock.T
+  module UsagePattern : ResourceRelaxation.T
   
   (* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *)
 
@@ -33,6 +33,5 @@ module type T = sig
 
 (* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *)
 
-  val do_regpress : bool
   val regpress_compare : int array -> int array -> int
 end
