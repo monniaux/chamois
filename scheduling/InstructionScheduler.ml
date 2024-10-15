@@ -394,7 +394,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       (match arg with 
        | Arg -> "arg" 
        | Def -> "dst" 
-       | Live -> "live")) l;
+       | ExtArg -> "extarg")) l;
     debug "\n") mentions;
 
   (* filtering useless liveins (it happens) *)
@@ -422,7 +422,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       (match arg with 
        | Arg -> "arg" 
        | Def -> "dst" 
-       | Live -> "live")) l;
+       | ExtArg -> "extarg")) l;
     debug "\n") mentions;
 
   (* map of instructions that define new registers *)
@@ -501,7 +501,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
 
   (* ddg will contain all dependencies and raw+reg def info 
    * liveouts: at index nr_instructions
-   * lineins: at index (nr_instructions+1).. *)
+   * liveins: at index (nr_instructions+1).. *)
   let ddg_liveout = nr_instructions in
   let ddg_is_liveout i = i = ddg_liveout
   and ddg_is_livein i = i > nr_instructions
@@ -525,7 +525,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
            | Some (i', s) ->
                let l = mentions.(i') in
                List.iter (fun e ->
-                 if e = (r, Arg) || e = (r, Live) then
+                 if e = (r, Arg) || e = (r, ExtArg) then
                    ddg.(i) <- (i', 1, Some r) :: ddg.(i)) l;
                if List.exists ((=) (r, Def)) l then raise Exit;
                loop s
@@ -1160,12 +1160,14 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
 let sort_mentions l =
   let args = List.filter (fun (_, arg) -> arg = Arg) l in
   let defs = List.filter (fun (_, arg) -> arg = Def) l in
-  let lives = List.filter (fun (_, arg) -> arg = Live) l in
-  List.concat [args; defs; lives]
+  let eargs = List.filter (fun (_, arg) -> arg = ExtArg) l in
+  List.concat [args; defs; eargs]
 
-(* create a mapping of the form (int -> reg) where a value is
- * attached to a register, in a way that a new value is assigned
- * when a register is (re)defined *)
+(* Creates a mapping of the form (int -> reg) where a value is attached to a
+ * register, in a way that a new value is assigned when a register is
+ * (re)defined.
+ * This function returns the (int -> reg) mapping [vr_arr] and updated
+ * reference_counting structures ([counts'] and [mentions']) *)
 let value_numbering counts mentions live_regs_entry =
   let cval = ref 0 in
   let rv_map = Hashtbl.create 42 in
@@ -1175,8 +1177,8 @@ let value_numbering counts mentions live_regs_entry =
     debug " %d" (p2i r);
     Hashtbl.add rv_map r !cval; cval := !cval + 1)
     (Regset.elements live_regs_entry);
-  (* for mention evaluation, first comes Arg, then Def, then Live *)
   let apply_mapping l =
+    (* for mention evaluation, first comes Arg, then Def, then ExtArg *)
     let l = sort_mentions l in
     List.map (fun (r, b) ->
       if b <> Def then
@@ -1244,7 +1246,7 @@ let regpres_scheduler (problem : problem) : solution option =
   debug "\n\nmentions:";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %s)" (RTLcommonaux.p2i r)
-    (match b with | Arg -> "arg" | Def -> "def" | Live -> "live")) l) mentions;
+    (match b with | Arg -> "arg" | Def -> "def" | ExtArg -> "extarg")) l) mentions;
   let vr_arr, counts', mentions' = value_numbering counts mentions live_regs_entry in
   debug "\n\ncounts':";
   Hashtbl.iter (fun v n ->
@@ -1252,7 +1254,7 @@ let regpres_scheduler (problem : problem) : solution option =
   debug "\n\nmentions':";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (v, b) -> debug " (%d, %s)" v
-    (match b with | Arg -> "arg" | Def -> "def" | Live -> "live")) l) mentions';
+    (match b with | Arg -> "arg" | Def -> "def" | ExtArg -> "extarg")) l) mentions';
   debug "\nvr_arr:";
   Array.iteri (fun i r ->
     debug "\n.(%d): %d" i (p2i r)) vr_arr;
@@ -1358,7 +1360,7 @@ let regpres_scheduler (problem : problem) : solution option =
         match Hashtbl.find_opt n_kill r with
         | None -> 0
         | Some n -> n in 
-      (* the difference: register is live *)
+      (* the difference: register is alive *)
       let diff = nr_def - nr_kill in
       debug "\ndiff for inst %d reg %d: %d" i (p2i r) diff;
       assert(diff >= 0 && diff <= 1);
@@ -1425,28 +1427,6 @@ let regpres_scheduler (problem : problem) : solution option =
            IS.iter (debug " %d") vals_free;
            raise Exit)) ready;
       None
-(*
-      match (InstrSet.fold (fun i a ->
-        (let use_i = use_of_inst i in
-         let vals_free = IS.inter use_i !vals_to_free in
-         match a with
-         | Some (ia, na) -> 
-             let n_free = IS.cardinal vals_free in
-             if priorities.(ia) - priorities.(i) == 0 && n_free > na then Some (i, n_free)
-             else a
-         | None ->
-             if vector_less_equal usages.(i) current_resources then
-               Some (i, IS.cardinal vals_free)
-             else None)) ready None) with
-      | Some (i, _) ->
-          let use_i = use_of_inst i in
-          update_resources i use_i usages;
-          debug "\nstrategy: issue longest critical path instruction";
-          result := Some i;
-          raise Exit
-      | None -> ();
-      None
-*)
     with Exit -> !result in
 
   while !current_time < max_time do
@@ -1553,7 +1533,7 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
   debug "\n\nmentions:";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %s)" (RTLcommonaux.p2i r)
-    (match b with | Arg -> "arg" | Def -> "def" | Live -> "live")) l) mentions;
+    (match b with | Arg -> "arg" | Def -> "def" | ExtArg -> "extarg")) l) mentions;
   (*debug_flag := false;*)
   
   let fold_delta i  = (fun a (r, b) ->
@@ -1939,7 +1919,7 @@ let reg_pres_scheduler_bis (problem : problem) : solution option =
                          (* available_regs.(t)
                           * <- available_regs.(t) - 1 *))
                 | Some i -> ())
-           | Live -> ()) mentions.(i));
+           | _ -> ()) mentions.(i));
         List.iter (fun (instr_to, latency) ->
             if instr_to < nr_instructions then
               match earliest_time instr_to with

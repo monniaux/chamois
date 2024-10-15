@@ -69,7 +69,7 @@ let apply_schedule bseq olast positions =
        let n' = fseq.(n) in
        match ib with
        | Bload (t, a, b, c, d, e) ->
-           (* If the load was trapping and has not be moved above a condition,
+           (* If the load was trapping and has not been moved above a condition,
               we change it back into a trapping load. *)
            let set_old = Hashtbl.find cbs_above_old n' in
            let set_new = Hashtbl.find cbs_above_new n' in
@@ -82,27 +82,21 @@ let apply_schedule bseq olast positions =
   let ibl = Array.to_list bseq_new in
   let rec build_iblock = function
     | [] -> failwith "build_iblock: empty list"
-    | [ ib ] -> ( match olast with Some last -> Bseq (ib, last) | None -> ib)
+    | [ ib ] -> (match olast with Some last -> Bseq (ib, last) | None -> ib)
     | ib1 :: ib2 :: k -> Bseq (ib1, build_iblock (ib2 :: k))
   in
   build_iblock ibl
 
-type mentions_element = Def | Arg | Live
+type mentions_element = Def | Arg | ExtArg
 
-(** the useful one. Returns a hashtable with bindings of shape
- ** [(r,(t, n)], where [r] is a pseudo-register (Registers.reg),
- ** [t] is its class (according to [typing]), and [n] the number of
- ** times it's referenced as an argument in instructions of [seqa] ;
- ** and an array containing the list of regs referenced by each
- ** instruction, with a boolean to know whether it's as arg or dest *)
 let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regset.t)
     (typing : RTLtyping.regenv) :
     (reg, int * int) Hashtbl.t * (reg * mentions_element) list array =
   let retl = Hashtbl.create 42 in
   let retr = Array.make (Array.length seqa + 1) [] in
   (* retr.(i) : (r, b) -> (r', b') -> ...
-   * where b = true if seen as arg, false if seen as dest
-   *)
+   * where b = Arg if seen as arg, Dest if seen as dest, and ExtArg if seen
+   * as an external arg *)
   List.iter
     (fun reg ->
       let ty = typing reg in
@@ -116,36 +110,36 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
     | Some (t, n) -> Hashtbl.add retl reg (t, n + nr_regs)
     | None -> Hashtbl.add retl reg (Machregsaux.class_of_type ty, nr_regs)
   in
-  let map_true = List.map (fun r -> (r, Arg)) in
+  let map_arg = List.map (fun r -> (r, Arg)) in
   Array.iteri
     (fun i (ins, liveins) ->
       (match ins with
        | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
            List.iter add_reg args;
-           retr.(i) <- (dest, Def) :: map_true args
+           retr.(i) <- (dest, Def) :: map_arg args
        | Bcond (_, args, _, _, _) ->
            List.iter add_reg args;
-           retr.(i) <- map_true args
+           retr.(i) <- map_arg args
        | Bstore (_, _, args, src, _) ->
            List.iter add_reg args;
            add_reg src;
-           retr.(i) <- (src, Arg) :: map_true args
+           retr.(i) <- (src, Arg) :: map_arg args
        | BF (Bcall (_, fn, args, dest, _), _) ->
            List.iter add_reg args;
            retr.(i) <-
              (match fn with
              | Datatypes.Coq_inl reg ->
                  add_reg reg;
-                 (dest, Def) :: (reg, Arg) :: map_true args
-             | _ -> (dest, Def) :: map_true args)
+                 (dest, Def) :: (reg, Arg) :: map_arg args
+             | _ -> (dest, Def) :: map_arg args)
        | BF (Btailcall (_, fn, args), _) ->
            List.iter add_reg args;
            retr.(i) <-
              (match fn with
              | Datatypes.Coq_inl reg ->
                  add_reg reg;
-                 (reg, Arg) :: map_true args
-             | _ -> map_true args)
+                 (reg, Arg) :: map_arg args
+             | _ -> map_arg args)
        | BF (Bbuiltin (_, args, dest, _), _) ->
            let rec bar = function
              | AST.BA r ->
@@ -169,7 +163,7 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
            add_reg reg;
            retr.(i) <- [ (reg, Arg) ]
        | _ -> ());
-      retr.(i) <- retr.(i) @ (List.map (fun r -> (r, Live)) (Regset.elements liveins)))
+      retr.(i) <- retr.(i) @ (List.map (fun r -> (r, ExtArg)) (Regset.elements liveins)))
     seqa;
   (* add mention information about olast *)
   let olast_mention =
@@ -179,12 +173,12 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
     map_def ld @ map_arg la in
   List.iter (fun (reg, _) -> add_reg reg) olast_mention;
   retr.(Array.length retr - 1) <-
-    olast_mention @ (List.map (fun r -> (r, Live)) (Regset.elements out_regs));
+    olast_mention @ (List.map (fun r -> (r, ExtArg)) (Regset.elements out_regs));
   let sort_mentions l =
     let args = List.filter (fun (_, arg) -> arg = Arg) l in
     let defs = List.filter (fun (_, arg) -> arg = Def) l in
-    let lives = List.filter (fun (_, arg) -> arg = Live) l in
-    List.concat [args; defs; lives] in
+    let eargs = List.filter (fun (_, arg) -> arg = ExtArg) l in
+    List.concat [args; defs; eargs] in
   let retr = Array.map sort_mentions retr in
   (* print_string "mentions\n";
    * Array.iteri (fun i l ->
