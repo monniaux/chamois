@@ -35,7 +35,7 @@ let with_in_channel chan f = with_destructor close_in chan f;;
 (** Schedule instructions on a synchronized pipeline
 @author David Monniaux, CNRS, VERIMAG *)
 
-type latency_constraint = {
+(* type latency_constraint = {
     instr_from : int;
     instr_to : int;
     latency : int };;
@@ -49,7 +49,8 @@ type problem = {
                        * ((Registers.reg * mentions_element) list array)) option;
   instruction_usages : int array array;
   latency_constraints : latency_constraint list;
-  };;
+  };; *)
+include InstructionSchedulerTypes
 
 let print_problem channel problem =
   (if problem.max_latency >= 0
@@ -69,9 +70,8 @@ let print_problem channel problem =
 let get_nr_instructions problem = Array.length problem.instruction_usages;;
 let get_nr_resources problem = Array.length problem.resource_bounds;;
 
-type ren_map = (reg * reg) IM.t
-type solution = (int array * ren_map option)
-type scheduler = problem -> solution option
+(* type solution = int array
+type scheduler = problem -> solution option *)
 
 (* DISABLED				    
 (** Schedule the problem optimally by constraint solving using the Gecode solver. *)
@@ -2904,14 +2904,217 @@ let cascaded_scheduler (problem : problem) =
      end;
      Some solution;;
 
+(**
+fail if the given schedulers give different awnsers
+*)
+let _debug_comp_scheduler sh1 sh2 problem : solution option =
+  let res1 = Option.get (sh1 problem) in
+  let res2 = Option.get (sh2 problem) in
+  if Array.for_all2 (fun a b -> a=b) res1 res2 then
+    Some res1
+  else
+    (print_problem Out_channel.stdout problem;
+    let res1_str = Array.fold_left (fun acc v -> acc^" "^(string_of_int v)) "" (res1) in
+    let res2_str = Array.fold_left (fun acc v -> acc^" "^(string_of_int v)) "" (res2) in
+    failwith (res1_str^" | "^res2_str))
+
+
+(** make sure registers that are written but no read appear in the Hashtable *)
+let complet_reference_counting (problem:problem) = 
+  match problem.reference_counting with
+  | None -> ()
+  | Some (by_r,by_i) ->
+    Array.iteri (fun i rl -> 
+      List.iter (fun (r,is_read) -> 
+        match Hashtbl.find_opt by_r r with
+        | Some _ -> ()
+        | None -> 
+          Hashtbl.add by_r r (Machregsaux.class_of_type (problem.typing r),0);
+          ()
+      ) rl
+    ) by_i
+
 let scheduler_by_name name =
   match name with
   | "ilp" -> validated_scheduler cascaded_scheduler
-  | "list" -> validated_scheduler list_scheduler
+  | "list" -> flush stdout;validated_scheduler list_scheduler
   | "revlist" -> validated_scheduler reverse_list_scheduler
   | "regpres" -> validated_scheduler regpres_scheduler
   | "regpres_old" -> validated_scheduler reg_pres_scheduler_old
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
-  | "mris" -> failwith "mris has been selected in scheduler_by_name"
-  | "greedy" -> greedy_scheduler
+  | "greedy" -> Printf.fprintf stderr "WARNING ! greedy does not compute correct makespan !\n"; greedy_scheduler
+  (* | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler *)
+  (* | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler *)
+  | "DEBUG_critical_path" -> 
+    BNB_configs.(
+      let@*@ (module Config) = "raw" in
+      let module CPH = Greedy.Make(Config) in
+
+      let cph_scheduler = (fun initial_problem -> 
+        let nr_regs = Machregsaux.nr_regs in
+        complet_reference_counting initial_problem;
+        let (problem,preprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
+
+        let cp = CPH.init ~preprocess problem nr_regs in
+        let solution = ExportProblem.to_solution (CPH.compute_schedule cp) in
+        ExportProblem.check_schedule initial_problem solution;
+        Some solution
+      ) in 
+
+      (* 
+      TODO : fail...
+      let greedy_scheduler = (fun initial_problem -> 
+        let res = greedy_scheduler initial_problem in
+        match res with
+        | None -> None
+        | Some res ->
+        match recompute_makespan initial_problem res with
+        | None -> failwith "error in greedy scheduling"
+        | Some makespan -> 
+          res.(Array.length res - 1) <- makespan;
+          Some res
+      ) in *)
+      
+      (fun s -> 
+        (* let _ = _debug_comp_scheduler greedy_scheduler list_scheduler s in *)
+        _debug_comp_scheduler cph_scheduler list_scheduler s
+        (* check_schedule s (Option.get @@ greedy_scheduler s); *)
+        (* _debug_comp_scheduler cph_scheduler greedy_scheduler s *)
+      )
+      
+    )
+    
+  | "bnb" -> (fun initial_problem -> 
+    BNB_configs.(
+      let@*@ (module Config) = "rpref" in
+      let module BnB = BranchAndBound.Make(Config) in
+      let module CPH = Greedy.Make(Config) in 
+      let module Preprocess = PreprocessProblem in
+      let module Tracker = BranchAndBoundTracker in
+
+      (* initialise problem *)
+      let nr_regs = Machregsaux.nr_regs in
+      complet_reference_counting initial_problem;
+      let (problem,preprocess) = Preprocess.compute Config.preprocess_steps initial_problem in
+
+      (* compute list scheduling makespan *)
+      let cp = CPH.init ~preprocess problem nr_regs in
+      let (_,cp_makespan) = CPH.compute_bounds cp in
+      let cp_schedule = CPH.compute_schedule cp in
+
+      (* initialise bnb *)
+      let tracker = Tracker.start () in
+      let interupter = BranchAndBound.Interupter.time 1.0 in (*TODO make deterministic*)
+      let problem = {problem with max_latency = (cp_makespan - 1) } in (*look for a better or equivalent schedule than the greedy one*)
+      let bnb = BnB.init ~preprocess ~tracker ~interupter problem nr_regs in (*respect nr_regs as register constraint*)
+
+      (* launch bnb solver *)
+      let s = match BnB.compute bnb with
+      | BnB.Proven_Optimal (schedule,_makespan,_regpress_max) -> schedule
+      | BnB.Proven_Impossible -> cp_schedule
+      | BnB.Unkown_Possible (schedule,_makespan,_regpress_max) -> schedule
+      | BnB.Unkown -> cp_schedule in
+
+      (* postprocess solution *)
+      let solution = ExportProblem.to_solution s in
+      ExportProblem.check_schedule initial_problem solution;
+      Some solution
+    ))
+  
+  (* | "bnb" -> (fun (initial_problem:problem) -> 
+
+    let compute_no_rp (module C:BNB_Config.T) = 
+
+      let module BnB = BranchAndBound.Make(C) in
+      let module CPH = Greedy.Make(C) in
+
+      let (problem,preprocess) = PreprocessProblem.compute C.preprocess_steps initial_problem in
+      let greedy_heuristic_sol = CPH.compute @@ CPH.init ~preprocess problem [||] in
+      match greedy_heuristic_sol with
+      | None -> failwith "greedy should not return None"
+      | Some greedy_s -> 
+        let greedy_makespan = greedy_s.(Array.length greedy_s - 1) in
+        let interupter = BranchAndBound.Interupter.node (3000 - 10*(Array.length problem.instruction_usages)) in (*TODO adapt to size ?*)
+        let problem = {problem with max_latency = greedy_makespan} in
+        match BnB.compute @@ BnB.init ~preprocess ~interupter problem [||] with
+        | BnB.Proven_Optimal (s,_,_) | BnB.Unkown_Possible (s,_,_) -> 
+          let solution = ExportProblem.to_solution s in
+          ExportProblem.check_schedule initial_problem solution;
+          Some solution
+        | BnB.Proven_Impossible | BnB.Unkown -> Some greedy_s
+    in
+
+    let compute_rp (module C:BNB_Config.T) = (*TODO : loop*)
+
+      let module BnB = BranchAndBound.Make(C) in
+      let module CPH = Greedy.Make(C) in
+
+      let (problem,preprocess) = PreprocessProblem.compute C.preprocess_steps initial_problem in
+      complet_reference_counting problem;
+
+      (*compute greedy*)
+      let greedy_scheduler = CPH.init ~preprocess problem Machregsaux.nr_regs in
+      let greedy_heuristic_sol = CPH.compute greedy_scheduler  in
+      match greedy_heuristic_sol with
+      | None -> failwith "greedy should not return None"
+      | Some greedy_s -> 
+      let greedy_register_pressure = CPH.compute_regpress greedy_scheduler in
+      let greedy_makespan = greedy_s.(Array.length greedy_s - 1) in
+
+      let initial_makespan_upper_bound = greedy_makespan * 2 in
+      
+      (* initialize branch and bound*)
+      let problem = if problem.max_latency = -1 then {problem with max_latency = initial_makespan_upper_bound} else problem in 
+      let start_regpress_coeff = Array.fold_left (max) 0 @@ StepInstructionScheduler.BaseRC.current_regpress @@ StepInstructionScheduler.BaseRC.init problem Machregsaux.nr_regs in
+      let end_regpress_coeff = Array.fold_left (max) 0 greedy_register_pressure in
+      let interupter = BranchAndBound.Interupter.node (300000 / (Array.length problem.instruction_usages)) in (*TODO adapt to size ?*)
+      let bnb = BnB.init ~preprocess problem Machregsaux.nr_regs in
+
+      let schedules = ref [] in
+      let makespan_upper_bound = ref initial_makespan_upper_bound in (* never try more than twice the greedy makespan *)
+
+      (* Printf.printf "(%d) " (Array.length problem.instruction_usages);flush stdout; *)
+      (* launch branch and bound*)
+      for coeff = start_regpress_coeff to end_regpress_coeff do
+        (* Printf.printf "%d " coeff;flush stdout; *)
+        let bnb_sub = 
+          BnB.set_upper_bound !makespan_upper_bound @@
+          BnB.set_max_regpress (Array.map (fun _ -> coeff) Machregsaux.nr_regs) @@
+          BnB.set_interupter interupter @@
+          BnB.copy bnb in
+        match BnB.compute bnb_sub with
+        | BnB.Unkown | BnB.Proven_Impossible -> ()
+        | BnB.Proven_Optimal (s,m,(* rp *)_) | BnB.Unkown_Possible (s,m,(* rp *)_) -> 
+          makespan_upper_bound := m;
+          schedules := s::(!schedules)
+      done;
+      (* Printf.printf "\n";flush stdout; *)
+      match !schedules with
+      | [] -> Some greedy_s
+      | s::_ -> 
+        let solution = ExportProblem.to_solution s in
+        ExportProblem.check_schedule initial_problem solution;
+        Some solution
+    in *)
+
+    (* let res = match initial_problem.reference_counting, Array.length initial_problem.instruction_usages with
+    | Some _, s when s<101 -> compute_rp (module ISOR_config.Config_BNB_RP_small)
+    | Some _, s (* s>100*) -> compute_rp (module ISOR_config.Config_BNB_RP_big)
+    | None  , s when s<101 -> compute_no_rp (module ISOR_config.Config_BNB_small)
+    | None  , s (* s>100*) -> compute_no_rp (module ISOR_config.Config_BNB_big)
+    in
+    res 
+    ) *)
+  | "EXPORT_TO_JSON" -> (fun problem -> 
+    (*save the problem*)
+    let id = ExportProblem.adv_id () in
+    Printf.printf "%d " id;
+    
+    (* make sure registers that are written but no read appear in the Hashtable *)
+    complet_reference_counting problem;
+    (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
+    ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
+    list_scheduler problem
+  )
+      
   | s -> failwith ("unknown scheduler: " ^ s);;
