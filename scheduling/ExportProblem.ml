@@ -1,3 +1,4 @@
+open BTL_BlockOptimizeraux
 open InstructionSchedulerTypes
 open Tools.Adv_string_conversion
 
@@ -72,8 +73,8 @@ let check_table_validity problem =
     Array.iteri (fun _ lr -> 
       List.iter (fun (r,do_read) -> 
         match do_read with
-        | false -> ()
-        | true -> 
+        | Def -> ()
+        | Arg | ExtArg -> 
           let (t,nb_r) = Hashtbl.find by_r r in
           Hashtbl.replace by_r r (t,nb_r-1)
       ) lr
@@ -143,10 +144,12 @@ let to_json name problem nr_regs =
         ) @@ Hashtbl.to_seq_keys reg_set;
         Printf.fprintf file "{\"empty\":\"\"}";(*AAAAAAAAAAAAAAAAAAAAAAAAAAAAA*)
         Printf.fprintf file "],\n";
+        
+        let string_of_mention = function Def -> "Def" | Arg -> "Arg" | ExtArg -> "ExtArg" in
 
         Printf.fprintf file "\"instructions\" : [%s]"
           (string_of_array_adv ~sep:", \n" instructions (fun l ->
-              "[" ^ (string_of_list_adv ~sep:", " l (fun (r,b) -> "[" ^ (string_of_int (Hashtbl.find reg_set r)) ^ "," ^ (string_of_bool b) ^ "]")) ^ "]"
+              "[" ^ (string_of_list_adv ~sep:", " l (fun (r,b) -> "[" ^ (string_of_int (Hashtbl.find reg_set r)) ^ "," ^ (string_of_mention b) ^ "]")) ^ "]"
           ))
         ;
         Printf.fprintf file "},\n";
@@ -159,9 +162,9 @@ let to_json name problem nr_regs =
   Printf.fprintf file "}";
   Out_channel.close file
 
-let to_solution (schedule:int array) = 
+let to_solution (schedule:int array) : solution = 
   let makespan = 1 + Array.fold_left (max) 0 schedule in
-  Array.append schedule [|makespan|]
+  (Array.append schedule [|makespan|],None)
 
   let maximum_slot_used times =
     let maxi = ref (-1) in
@@ -171,7 +174,7 @@ let to_solution (schedule:int array) =
     done;
     !maxi;;
 
-let check_schedule (problem : problem) (times : solution) =
+let check_schedule (problem : problem) ((times,_) : solution) =
   let nr_instructions = Array.length problem.instruction_usages in
   (if Array.length times <> nr_instructions+1
     then failwith

@@ -1,4 +1,5 @@
 open InstructionSchedulerTypes
+open BTL_BlockOptimizeraux
 
 module type T = sig
   type t 
@@ -46,7 +47,7 @@ module Base : T = struct
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule
-  let current_regpress _ = (* Tools.Log.once 1 (fun _ -> Printf.fprintf stderr "WARNING : Base scheduler ignore regress\n" ); *) [||]
+  let current_regpress _ = Tools.Log.once 1 (fun _ -> Printf.fprintf stderr "WARNING : Base scheduler ignore regress\n" ); [||]
   (**************)
   let init (problem) _ = 
     let nb_instruction = Array.length problem.instruction_usages in
@@ -69,11 +70,11 @@ module Base : T = struct
 end
 
 module BaseRC : T= struct
-  (* open BNB_Base_scheduler *)
+  (* open Base_scheduler *)
   type t = {
     regpress : int array;
     live_registers : (Registers.reg,unit) Hashtbl.t;
-    reference_counting : ((Registers.reg, int * int) Hashtbl.t * ((Registers.reg * bool) list array));
+    reference_counting : ((Registers.reg, int * int) Hashtbl.t * ((Registers.reg * mentions_element) list array));
     self : BNB_base_scheduler.t
   }
   let do_regpress = true
@@ -130,23 +131,24 @@ init_regpress : value ignore -> change to size ?
       let (reg_t, reg_nb_read) = match Hashtbl.find_opt by_reg reg with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
       match is_arg, reg_nb_read with
       (* register created & conssume by i (possible ?)*)
-      | (false,0) -> ()
+      | (Def,0) -> ()
       (* register conssume by i*)
-      | (true,1) -> 
+      | (Arg,1) | (ExtArg,1) -> 
         Hashtbl.replace by_reg reg (reg_t,0); 
         Hashtbl.remove live_registers reg;
         regpress.(reg_t) <- regpress.(reg_t) - 1
       (* register used by i*)
-      | (true,_) when reg_nb_read > 0 -> Hashtbl.replace by_reg reg (reg_t,reg_nb_read - 1);
+      | (Arg,_) | (ExtArg,_) when reg_nb_read > 0 -> Hashtbl.replace by_reg reg (reg_t,reg_nb_read - 1);
       
       (* register written by i*)
-      | (false,_) when reg_nb_read > 0 && Hashtbl.mem live_registers reg -> ()
+      | (Def,_) when reg_nb_read > 0 && Hashtbl.mem live_registers reg -> ()
       (* register created by i*)
-      | (false,_) when reg_nb_read > 0 -> 
+      | (Def,_) when reg_nb_read > 0 -> 
         Hashtbl.add live_registers reg ();
         regpress.(reg_t) <- regpress.(reg_t) + 1
       (* incoherence *)
-      | (true,0) -> failwith "incoherent read number 0 when reading"
+      | (Arg,0) -> failwith "incoherent read number 0 when reading (Arg)"
+      | (ExtArg,0) -> failwith "incoherent read number 0 when reading (ExtArg)"
       | (_,_) -> failwith "incoherent read number : negative"
     ) by_i.(i);
     BNB_base_scheduler.schedule_instruction self i
@@ -159,14 +161,14 @@ init_regpress : value ignore -> change to size ?
     Hashtbl.add reg_table (Registers.adp_create 2) (2,2);
     Hashtbl.add reg_table (Registers.adp_create 3) (0,1);
     let i_table = [|
-      [ (Registers.adp_create 0 , false) ;
-        (Registers.adp_create 1 , false) ];
-      [ (Registers.adp_create 1 , true) ;
-        (Registers.adp_create 2 , false);
-        (Registers.adp_create 3 , false) ];
-      [ (Registers.adp_create 2 , true);
-        (Registers.adp_create 3 , true) ];
-      [ (Registers.adp_create 2 , true) ]
+      [ (Registers.adp_create 0 , Def) ;
+        (Registers.adp_create 1 , Def) ];
+      [ (Registers.adp_create 1 , Arg) ;
+        (Registers.adp_create 2 , Def);
+        (Registers.adp_create 3 , Def) ];
+      [ (Registers.adp_create 2 , Arg);
+        (Registers.adp_create 3 , Arg) ];
+      [ (Registers.adp_create 2 , Arg) ]
     |] in
     let s = {self=dummy_scheduler;reference_counting=(reg_table,i_table);regpress=[|0;0;0|];live_registers=Hashtbl.create 10} in 
     schedule_instruction s 0;
@@ -189,7 +191,7 @@ module TC : T = struct
   let current_time self = self.state.time
   let current_resource_usage self = self.state.resources_usage
   let current_schedule self = self.state.schedule.a
-  let current_regpress _ =(*  Tools.Log.once 2 (fun _ -> Printf.fprintf stderr "WARNING : TC scheduler ignore regress\n"); *) [||]
+  let current_regpress _ = Tools.Log.once 2 (fun _ -> Printf.fprintf stderr "WARNING : TC scheduler ignore regress\n"); [||]
 
   let init (problem) _ =
     Tools.Log.once 3 (fun () -> Printf.fprintf stderr "WARNING : TC step scheduler assume transitive closure\n");

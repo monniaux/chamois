@@ -11,8 +11,18 @@
 (*                                                             *)
 (* *************************************************************)
 
+
+include InstructionSchedulerTypes
 open DebugPrint
+open RTLcommonaux
+open BTL_BlockOptimizeraux
 open Registers
+open RTLtyping
+
+(* 
+TODO 
+open DebugPrint
+
 open RTLcommonaux
 open RTLtyping
 open BTL_BlockOptimizeraux
@@ -20,7 +30,7 @@ open Camlcoq
 
 module IS = Set.Make (Int)
 module IM = Map.Make (Int)
-module PM = Map.Make (P)
+module PM = Map.Make (P) *)
 
 let with_destructor dtor stuff f =
   try let ret = f stuff in
@@ -50,7 +60,6 @@ type problem = {
   instruction_usages : int array array;
   latency_constraints : latency_constraint list;
   };; *)
-include InstructionSchedulerTypes
 
 let print_problem channel problem =
   (if problem.max_latency >= 0
@@ -2908,10 +2917,10 @@ let cascaded_scheduler (problem : problem) =
 fail if the given schedulers give different awnsers
 *)
 let _debug_comp_scheduler sh1 sh2 problem : solution option =
-  let res1 = Option.get (sh1 problem) in
-  let res2 = Option.get (sh2 problem) in
+  let res1,_ = Option.get (sh1 problem) in
+  let res2,_ = Option.get (sh2 problem) in
   if Array.for_all2 (fun a b -> a=b) res1 res2 then
-    Some res1
+    Some (res1,None)
   else
     (print_problem Out_channel.stdout problem;
     let res1_str = Array.fold_left (fun acc v -> acc^" "^(string_of_int v)) "" (res1) in
@@ -2925,11 +2934,11 @@ let complet_reference_counting (problem:problem) =
   | None -> ()
   | Some (by_r,by_i) ->
     Array.iteri (fun i rl -> 
-      List.iter (fun (r,is_read) -> 
+      List.iter (fun (r,_) -> 
         match Hashtbl.find_opt by_r r with
         | Some _ -> ()
         | None -> 
-          Hashtbl.add by_r r (Machregsaux.class_of_type (problem.typing r),0);
+          Hashtbl.add by_r r (Machregsaux.class_of_type (problem.typing r),0);(*TODO 0 ????*)
           ()
       ) rl
     ) by_i
@@ -2943,6 +2952,7 @@ let scheduler_by_name name =
   | "regpres_old" -> validated_scheduler reg_pres_scheduler_old
   | "regpres_bis" -> validated_scheduler reg_pres_scheduler_bis
   | "greedy" -> Printf.fprintf stderr "WARNING ! greedy does not compute correct makespan !\n"; greedy_scheduler
+  | "mris" -> failwith "mris has been selected in scheduler_by_name"
   (* | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler *)
   (* | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler *)
   | "DEBUG_critical_path" -> 
