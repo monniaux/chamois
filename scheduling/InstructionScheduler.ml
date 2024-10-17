@@ -1781,8 +1781,8 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
 
 (********************************************************************)
 
-let reg_pres_scheduler_bis (problem : problem) : solution option = None
-  (* (* debug_flag := true; *)
+let reg_pres_scheduler_bis (problem : problem) : solution option = 
+  (* debug_flag := true; *)
   DebugPrint.debug "\nNEW\n\n";
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
@@ -1791,10 +1791,6 @@ let reg_pres_scheduler_bis (problem : problem) : solution option = None
   let live_regs_entry = problem.live_regs_entry in
 
   (* let available_regs = Array.copy Machregsaux.nr_regs in *)
-
-  let class_r r =
-    failwith "TODO in reg_pres_scheduler_bis in InstructionScheduler"
-    (* Machregsaux.class_of_type (problem.typing r) *) in
   
   let live_regs = Hashtbl.create 42 in
 
@@ -1816,7 +1812,7 @@ let reg_pres_scheduler_bis (problem : problem) : solution option = None
     a + (match b with
          | Arg ->
            (match Hashtbl.find_opt counts r with
-            | Some (_, 1) -> 1
+            | Some {nb_read=1;_} -> 1
             | _ -> 0)
          | Def ->
            (match Hashtbl.find_opt live_regs r with
@@ -1930,16 +1926,16 @@ let reg_pres_scheduler_bis (problem : problem) : solution option = None
            | Arg ->
                (match Hashtbl.find_opt counts r with
                 | None -> assert false
-                | Some (t, n) ->
+                | Some {nb_read=n;rg_class=t} ->
                    Hashtbl.remove counts r;
                    if n = 1 then
                      (Hashtbl.remove live_regs r;
                (* available_regs.(t)
                 * <- available_regs.(t) + 1 *)))
            | Def ->
-               let t = class_r r in
+              let r_info = Hashtbl.find counts r in
                (match Hashtbl.find_opt live_regs r with
-                | None -> (Hashtbl.add live_regs r t;
+                | None -> (Hashtbl.add live_regs r r_info.rg_class;
                          (* available_regs.(t)
                           * <- available_regs.(t) - 1 *))
                 | Some i -> ())
@@ -1978,7 +1974,7 @@ let reg_pres_scheduler_bis (problem : problem) : solution option = None
     (* debug_flag := false; *)
     None
               
-;; *)
+;; 
 
 (********************************************************************)
 
