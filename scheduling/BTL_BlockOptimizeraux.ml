@@ -163,7 +163,9 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
            add_reg reg;
            retr.(i) <- [ (reg, Arg) ]
        | _ -> ());
-      retr.(i) <- retr.(i) @ (List.map (fun r -> (r, ExtArg)) (Regset.elements liveins)))
+      retr.(i) <- retr.(i) @ (List.map (fun r ->
+        add_reg r;
+        (r, ExtArg)) (Regset.elements liveins)))
     seqa;
   (* add mention information about olast *)
   let olast_mention =
@@ -174,6 +176,7 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
   List.iter (fun (reg, _) -> add_reg reg) olast_mention;
   retr.(Array.length retr - 1) <-
     olast_mention @ (List.map (fun r -> (r, ExtArg)) (Regset.elements out_regs));
+  (* sorting for variable evaluation order *)
   let sort_mentions l =
     let args = List.filter (fun (_, arg) -> arg = Arg) l in
     let defs = List.filter (fun (_, arg) -> arg = Def) l in

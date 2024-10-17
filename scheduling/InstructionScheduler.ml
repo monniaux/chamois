@@ -1177,7 +1177,7 @@ let sort_mentions l =
  * (re)defined.
  * This function returns the (int -> reg) mapping [vr_arr] and updated
  * reference_counting structures ([counts'] and [mentions']) *)
-let value_numbering counts mentions live_regs_entry =
+let value_numbering mentions live_regs_entry =
   let cval = ref 0 in
   let rv_map = Hashtbl.create 42 in
   let counts' = Hashtbl.create 42 in
@@ -1206,7 +1206,7 @@ let value_numbering counts mentions live_regs_entry =
 (* list scheduling that is register pressure aware *)
 (* register liveness computed through value numbering *)
 let regpres_scheduler (problem : problem) : solution option =
-  (* debug_flag := true; *)
+  (*debug_flag := true;*)
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
   and predecessors = get_predecessors problem
@@ -1256,7 +1256,8 @@ let regpres_scheduler (problem : problem) : solution option =
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %s)" (RTLcommonaux.p2i r)
     (match b with | Arg -> "arg" | Def -> "def" | ExtArg -> "extarg")) l) mentions;
-  let vr_arr, counts', mentions' = value_numbering counts mentions live_regs_entry in
+  let vr_arr, counts', mentions' = value_numbering mentions live_regs_entry in
+  let live_vregs_entry = Seq.(ints 0 |> take (List.length (Regset.elements live_regs_entry))) |> List.of_seq in
   debug "\n\ncounts':";
   Hashtbl.iter (fun v n ->
     debug "\n %d -> %d" v n) counts';
@@ -1293,49 +1294,44 @@ let regpres_scheduler (problem : problem) : solution option =
 
   and n_def = Hashtbl.create 42
   and n_kill = Hashtbl.create 42 in
+  let account_def i vr =
+    let r = vr_arr.(vr) in
+    let n =
+      match Hashtbl.find_opt n_def r with
+      | None -> 0
+      | Some n -> n in
+    Hashtbl.replace n_def r (n + 1);
+    (* vregister also killed when it has no usage in the block *)
+    if not (Hashtbl.mem counts' vr) then
+      (let n =
+         match Hashtbl.find_opt n_kill r with
+         | None -> 0
+         | Some n -> n in
+       Hashtbl.replace n_kill r (n + 1)) in
   (* populating n_def by adding live variables at entry *)
-  List.iter (fun r -> Hashtbl.replace n_def r 1) (Regset.elements live_regs_entry);
-  (* populating n_kill by adding non-used live variables at entry *)
-  List.iter (fun r ->
-    if not @@ snd (Array.fold_left (fun (def, ndef) l ->
-      let l_def l  = List.exists ((=) (r, Def)) l in
-      let l_ndef l = List.exists (fun (r', b) -> r = r' && b <> Def) l in
-      match def, ndef, l_def l, l_ndef l with
-      | true, _, _, _ ->   (true, ndef)
-      | _, true, _, _ ->   (def, true)
-      | _, _, def, ndef -> (def, ndef)) (false, false) mentions) then
-        Hashtbl.replace n_kill r 1) (Regset.elements live_regs_entry);
-(*
+  List.iter (fun vr -> account_def 0 vr) live_vregs_entry;
+
   debug "\nn_def:";
   Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_def;
   debug "\nn_kill:";
   Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_kill;
-*)
   (* report changes to n_def and n_kill counters *)
   let report_usage i =
     let n_loc_args = Hashtbl.create 42 in
     let li = sort_mentions mentions'.(i) in
-(*
     debug "\nn_def (before report):";
     Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_def;
     debug "\nn_kill (before report):";
     Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_kill;
-*)
     List.iter (fun (vr, arg) ->
-      let r = vr_arr.(vr) in
       match arg with
-      | Def ->
-          let n =
-            match Hashtbl.find_opt n_def r with
-            | None -> 0
-            | Some n -> n in
-          Hashtbl.replace n_def r (n + 1)
+      | Def -> account_def i vr
       | _ ->
           let n =
             match Hashtbl.find_opt n_loc_args vr with
             | None -> 0
             | Some n -> n in
-         Hashtbl.replace n_loc_args vr (n + 1)) li;
+          Hashtbl.replace n_loc_args vr (n + 1)) li;
     (* register is kill after instruction when it is used *)
     (* the same amount of times that is is available *)
     Hashtbl.iter (fun vr n_arg ->
@@ -1345,18 +1341,14 @@ let regpres_scheduler (problem : problem) : solution option =
         match Hashtbl.find_opt n_kill r with
         | None -> 0
         | Some n -> n in
-      Hashtbl.replace n_kill r (n + 1)) n_loc_args in
-(*
+      Hashtbl.replace n_kill r (n + 1)) n_loc_args;
     debug "\nn_def (after report):";
     Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_def;
     debug "\nn_kill (after report):";
-    Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_kill;
-    debug "\nn_loc_args (after report):";
-    Hashtbl.iter (fun v n -> debug "\n .(%d): %d" v n) n_loc_args;
-    debug "\ncounts' (after report):";
-    Hashtbl.iter (fun v n -> debug "\n .(%d): %d" v n) counts' in
-*)
+    Hashtbl.iter (fun r n -> debug "\n .(%d): %d" (p2i r) n) n_kill in
+
   let update_resources i use_i usages =
+    (* update n_def and n_kill *)
     report_usage i;
     (* recompute available_regs *)
     Array.iteri (fun i n -> available_regs.(i) <- n) Machregsaux.nr_regs;
@@ -1460,14 +1452,30 @@ let regpres_scheduler (problem : problem) : solution option =
           successors.(i);
           successors.(i) <- [])
   done;
-
-  debug "\nn_def:\n";
+  
+  debug "\nn_def (before olast):\n";
   Hashtbl.iter (fun r n ->
     debug " .(%d): %d\n" (p2i r) n) n_def;
-  debug "n_kill:\n";
+  debug "n_kill (before olast):\n";
   Hashtbl.iter (fun r n ->
     debug " .(%d): %d\n" (p2i r) n) n_kill;
-  (* debug_flag := false; *)
+
+  report_usage (nr_instructions);
+
+  debug "\nn_def (after olast):\n";
+  Hashtbl.iter (fun r n ->
+    debug " .(%d): %d\n" (p2i r) n) n_def;
+  debug "n_kill (after olast):\n";
+  Hashtbl.iter (fun r n ->
+    debug " .(%d): %d\n" (p2i r) n) n_kill;
+
+  (* assert n_kill = n_def *)
+  assert (Hashtbl.fold (fun r n b ->
+    match Hashtbl.find_opt n_kill r with
+    | None -> false
+    | Some n' -> (n = n') && b) n_def true);
+
+  (*debug_flag := false;*)
 
   try
     let final_time = ref (-1) in
@@ -3123,7 +3131,7 @@ let scheduler_by_name name =
     (* make sure registers that are written but no read appear in the Hashtable *)
     complet_reference_counting problem;
     (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
-    ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
+    ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs problem.typing;
     list_scheduler problem
   )
       

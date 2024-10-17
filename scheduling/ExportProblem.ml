@@ -1,6 +1,7 @@
 open BTL_BlockOptimizeraux
 open InstructionSchedulerTypes
 open Tools.Adv_string_conversion
+open RTLcommonaux
 
 (*global id, not reset from one execution to the other*)
 let id = ref 0
@@ -65,7 +66,7 @@ let to_DOT name problem =
   Printf.fprintf file "}";
   Out_channel.close file
 
-let check_table_validity problem =
+let check_table_validity problem typing =
   match problem.reference_counting with
   | None -> ()
   | Some (by_r,by_i) -> 
@@ -73,10 +74,11 @@ let check_table_validity problem =
     Array.iteri (fun _ lr -> 
       List.iter (fun (r,do_read) -> 
         match do_read with
-        | Def -> ()
-        | Arg | ExtArg -> 
+        | Def | ExtArg -> ()
+        | Arg -> 
           let (t,nb_r) = Hashtbl.find by_r r in
-          Hashtbl.replace by_r r (t,nb_r-1)
+          let ty = typing r in
+          Hashtbl.replace by_r r (t,nb_r-(multiplicity_of_type ty))
       ) lr
     ) by_i;
     Hashtbl.iter (fun _ (_,nb_r) -> 
@@ -84,7 +86,7 @@ let check_table_validity problem =
       (* Printf.fprintf stderr "%d " nb_r *)  
     ) by_r
 
-let to_json name problem nr_regs =
+let to_json name problem nr_regs typing =
   let file = Out_channel.open_gen [Open_wronly;Open_creat;Open_text;Open_trunc] 0o666 (name^".json") in
 
   let sorted_latency_constraints = List.sort (fun c1 c2 -> 
@@ -118,7 +120,7 @@ let to_json name problem nr_regs =
 
         Printf.fprintf file ",\n";
 
-        check_table_validity problem;
+        check_table_validity problem typing;
         
         let reg_counter = ref 0 in
         let reg_set = Hashtbl.create 101 in
