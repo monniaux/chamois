@@ -518,7 +518,7 @@ let length_of_chunk = function
 
 let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
       (typing : RTLtyping.regenv) (va : bool)
-      reference_counting seqa ifliftopt =
+      reference_counting seqa ifliftopt = (*TODO : unused typing ? remove ?*)
   let simple_deps = build_constraints opweights seqa ifliftopt va in
   (*debug_flag := true;*)
   print_deps simple_deps seqa;
@@ -527,7 +527,6 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = live_entry_regs;
-    typing;
     reference_counting = reference_counting;
     instruction_usages =
       Array.map (resources_of_instruction opweights) (Array.map fst seqa);
