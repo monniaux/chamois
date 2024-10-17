@@ -1,5 +1,4 @@
 open Registers
-open RTLtyping
 open Camlcoq
 open BTL_BlockOptimizeraux
 
@@ -16,6 +15,14 @@ type latency_constraint = {
   latency : int;
 }
 
+type register_info = {
+  multiplicity : int;
+  nb_read : int;
+  rg_class : int;
+}
+
+(* {multiplicity;nb_read;rg_class} *)
+
 type problem = {
   max_latency : int;
     (** An optional maximal total latency of the problem, after which the problem is deemed not schedulable. -1 means there should be no maximum. *)
@@ -26,10 +33,7 @@ type problem = {
     live_regs_entry : Regset.t;
     (** The set of live pseudo-registers at entry. *)
     
-    typing : regenv;
-    (** Register type map. *)
-    
-    reference_counting : ((reg, int * int) Hashtbl.t
+    reference_counting : ((reg, register_info) Hashtbl.t
                        * ((reg * mentions_element) list array)) option;
     (** See BTLScheduleraux.reference_counting. *)
     

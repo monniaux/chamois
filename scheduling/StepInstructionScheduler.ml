@@ -1,5 +1,5 @@
-open InstructionSchedulerTypes
 open BTL_BlockOptimizeraux
+open InstructionSchedulerTypes
 
 module type T = sig
   type t 
@@ -74,7 +74,7 @@ module BaseRC : T= struct
   type t = {
     regpress : int array;
     live_registers : (Registers.reg,unit) Hashtbl.t;
-    reference_counting : ((Registers.reg, int * int) Hashtbl.t * ((Registers.reg * mentions_element) list array));
+    reference_counting : ((Registers.reg, register_info) Hashtbl.t * ((Registers.reg * mentions_element) list array));
     self : BNB_base_scheduler.t
   }
   let do_regpress = true
@@ -102,9 +102,9 @@ init_regpress : value ignore -> change to size ?
     let regpress = Array.map (fun _ -> 0) init_regpress in
     let live_registers = Hashtbl.create 101 in
     List.iter (fun r -> 
-      let (reg_t, _) = match Hashtbl.find_opt rc_by_reg r with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
+      let {rg_class;_} = match Hashtbl.find_opt rc_by_reg r with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
       Hashtbl.add live_registers r ();
-      regpress.(reg_t) <- regpress.(reg_t) + 1
+      regpress.(rg_class) <- regpress.(rg_class) + 1
     ) @@ Registers.Regset.elements problem.live_regs_entry;
     (* Printf.printf "[%s]\n" (Tools.Adv_string_conversion.string_of_list_adv (Registers.Regset.elements problem.live_regs_entry) (Registers.adp_string_of_reg)); *)
     {
@@ -128,38 +128,37 @@ init_regpress : value ignore -> change to size ?
   let schedule_instruction {self;reference_counting;regpress;live_registers} i = 
     let (by_reg,by_i) = reference_counting in
     List.iter (fun (reg,is_arg) -> 
-      let (reg_t, reg_nb_read) = match Hashtbl.find_opt by_reg reg with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
-      match is_arg, reg_nb_read with
+      let {multiplicity;nb_read;rg_class} = match Hashtbl.find_opt by_reg reg with Some v -> v | None -> failwith "reference counting incoherence : registrer not in hashtable" in
+      match is_arg, nb_read with
       (* register created & conssume by i (possible ?)*)
       | (Def,0) -> ()
       (* register conssume by i*)
-      | (Arg,1) | (ExtArg,1) -> 
-        Hashtbl.replace by_reg reg (reg_t,0); 
+      | (Arg,m) | (ExtArg,m) when multiplicity = m-> 
+        Hashtbl.replace by_reg reg {multiplicity;nb_read=0;rg_class}; 
         Hashtbl.remove live_registers reg;
-        regpress.(reg_t) <- regpress.(reg_t) - 1
+        regpress.(rg_class) <- regpress.(rg_class) - multiplicity
       (* register used by i*)
-      | (Arg,_) | (ExtArg,_) when reg_nb_read > 0 -> Hashtbl.replace by_reg reg (reg_t,reg_nb_read - 1);
+      | (Arg,_) | (ExtArg,_) when nb_read > 0 -> Hashtbl.replace by_reg reg {multiplicity;nb_read = nb_read - multiplicity;rg_class}
       
       (* register written by i*)
-      | (Def,_) when reg_nb_read > 0 && Hashtbl.mem live_registers reg -> ()
+      | (Def,_) when nb_read > 0 && Hashtbl.mem live_registers reg -> ()
       (* register created by i*)
-      | (Def,_) when reg_nb_read > 0 -> 
+      | (Def,_) when nb_read > 0 -> 
         Hashtbl.add live_registers reg ();
-        regpress.(reg_t) <- regpress.(reg_t) + 1
+        regpress.(rg_class) <- regpress.(rg_class) + 1
       (* incoherence *)
-      | (Arg,0) -> failwith "incoherent read number 0 when reading (Arg)"
-      | (ExtArg,0) -> failwith "incoherent read number 0 when reading (ExtArg)"
+      | (Arg,0) | (ExtArg,0) -> failwith "incoherent read number 0 when reading"
       | (_,_) -> failwith "incoherent read number : negative"
     ) by_i.(i);
     BNB_base_scheduler.schedule_instruction self i
 
-  (* let _ = (
+  (* let _test () = (
     let dummy_scheduler = BNB_base_scheduler.init_raw [||] [||] [||] [|[||];[||];[||];[||]|] in
     let reg_table = Hashtbl.create 10 in
-    Hashtbl.add reg_table (Registers.adp_create 0) (0,0);
-    Hashtbl.add reg_table (Registers.adp_create 1) (1,1);
-    Hashtbl.add reg_table (Registers.adp_create 2) (2,2);
-    Hashtbl.add reg_table (Registers.adp_create 3) (0,1);
+    Hashtbl.add reg_table (Registers.adp_create 0) {multiplicity=1;nb_read=0;rg_class=0};
+    Hashtbl.add reg_table (Registers.adp_create 1) {multiplicity=1;nb_read=1;rg_class=1};
+    Hashtbl.add reg_table (Registers.adp_create 2) {multiplicity=1;nb_read=2;rg_class=2};
+    Hashtbl.add reg_table (Registers.adp_create 3) {multiplicity=1;nb_read=1;rg_class=0};
     let i_table = [|
       [ (Registers.adp_create 0 , Def) ;
         (Registers.adp_create 1 , Def) ];

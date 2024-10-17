@@ -1,7 +1,6 @@
-open BTL_BlockOptimizeraux
 open InstructionSchedulerTypes
+open BTL_BlockOptimizeraux
 open Tools.Adv_string_conversion
-open RTLcommonaux
 
 (*global id, not reset from one execution to the other*)
 let id = ref 0
@@ -66,7 +65,7 @@ let to_DOT name problem =
   Printf.fprintf file "}";
   Out_channel.close file
 
-let check_table_validity problem typing =
+let check_table_validity problem =
   match problem.reference_counting with
   | None -> ()
   | Some (by_r,by_i) -> 
@@ -74,19 +73,18 @@ let check_table_validity problem typing =
     Array.iteri (fun _ lr -> 
       List.iter (fun (r,do_read) -> 
         match do_read with
-        | Def | ExtArg -> ()
-        | Arg -> 
-          let (t,nb_r) = Hashtbl.find by_r r in
-          let ty = typing r in
-          Hashtbl.replace by_r r (t,nb_r-(multiplicity_of_type ty))
+        | Def -> () (*TODO ExtArg ???*)
+        | Arg | ExtArg -> 
+          let {multiplicity;nb_read;rg_class} = Hashtbl.find by_r r in
+          Hashtbl.replace by_r r {multiplicity;rg_class;nb_read = nb_read - multiplicity}
       ) lr
     ) by_i;
-    Hashtbl.iter (fun _ (_,nb_r) -> 
-      assert (nb_r >= 0);
+    Hashtbl.iter (fun _ {nb_read;_} -> 
+      assert (nb_read >= 0);
       (* Printf.fprintf stderr "%d " nb_r *)  
     ) by_r
 
-let to_json name problem nr_regs typing =
+let to_json name problem nr_regs =
   let file = Out_channel.open_gen [Open_wronly;Open_creat;Open_text;Open_trunc] 0o666 (name^".json") in
 
   let sorted_latency_constraints = List.sort (fun c1 c2 -> 
@@ -120,7 +118,7 @@ let to_json name problem nr_regs typing =
 
         Printf.fprintf file ",\n";
 
-        check_table_validity problem typing;
+        check_table_validity problem;
         
         let reg_counter = ref 0 in
         let reg_set = Hashtbl.create 101 in
@@ -129,7 +127,7 @@ let to_json name problem nr_regs typing =
           match Hashtbl.find_opt reg_set r with (* in case multiple binding use this key*)
           | Some _ -> ()
           | None -> 
-            let (_,_) = Hashtbl.find registers r in
+            let _ = Hashtbl.find registers r in (*verify r is in hashtable ? TODO check ?*)
             Hashtbl.add reg_set r !reg_counter;
             reg_counter := !reg_counter + 1;
             ()
@@ -141,8 +139,8 @@ let to_json name problem nr_regs typing =
           Printf.fprintf file "{\"key\":%d,\"class\":%d,\"nb_read\":%d},\n" (Hashtbl.find reg_set r) clas nb_read;
         ) registers; *)
         Seq.iter (fun r -> 
-          let (clas, nb_read) = Hashtbl.find registers r in
-          Printf.fprintf file "{\"key\":%d,\"class\":%d,\"nb_read\":%d},\n" (Hashtbl.find reg_set r) clas nb_read;
+          let {nb_read;rg_class;_} = Hashtbl.find registers r in
+          Printf.fprintf file "{\"key\":%d,\"class\":%d,\"nb_read\":%d},\n" (Hashtbl.find reg_set r) rg_class nb_read;
         ) @@ Hashtbl.to_seq_keys reg_set;
         Printf.fprintf file "{\"empty\":\"\"}";(*AAAAAAAAAAAAAAAAAAAAAAAAAAAAA*)
         Printf.fprintf file "],\n";

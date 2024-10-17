@@ -387,7 +387,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let live_regs_entry = problem.live_regs_entry in
   let successors = get_successors problem in
   let times = Array.make (nr_instructions + 1) None
-  and class_r r = problem.typing r in
+  and class_r r = fun _ -> failwith "TODO in mris_scheduler in InstructionScheduler " (* problem.typing r *) in
 
   (*debug_flag := true;*)
   let _, mentions =
@@ -1236,9 +1236,11 @@ let regpres_scheduler (problem : problem) : solution option =
     Machregsaux.nr_regs in
   let regs_thresholds = Array.make nr_types_regs thres
   and class_r r =
-    Machregsaux.class_of_type (problem.typing r)
+    failwith "TODO in regpres_scheduler in InstructionScheduler"
+    (* Machregsaux.class_of_type (problem.typing r) *)
   and reg_mult r =
-    RTLcommonaux.multiplicity_of_type (problem.typing r) in
+    failwith "TODO in regpres_scheduler in InstructionScheduler"
+    (* RTLcommonaux.multiplicity_of_type (problem.typing r) *) in
   List.iter (fun r ->
     let c = class_r r in
     let n = reg_mult r in
@@ -1524,12 +1526,13 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
   (* placeholder value *)
   
   let class_r r =
-    Machregsaux.class_of_type (problem.typing r) in
+    failwith "TODO in reg_pres_scheduler_old in InstructionScheduler"
+    (* Machregsaux.class_of_type (problem.typing r) *) in
   
   let live_regs = Hashtbl.create 42 in
   
   List.iter (fun r ->
-      let ty = problem.typing r in
+      let ty = failwith "TODO in reg_pres_scheduler_old in InstructionScheduler" (* problem.typing r *) in
       let classe = Machregsaux.class_of_type ty in
       
       available_regs.(classe) <- available_regs.(classe) - (RTLcommonaux.multiplicity_of_type ty);
@@ -1787,12 +1790,13 @@ let reg_pres_scheduler_bis (problem : problem) : solution option =
   (* let available_regs = Array.copy Machregsaux.nr_regs in *)
 
   let class_r r =
-    Machregsaux.class_of_type (problem.typing r) in
+    failwith "TODO in reg_pres_scheduler_bis in InstructionScheduler"
+    (* Machregsaux.class_of_type (problem.typing r) *) in
   
   let live_regs = Hashtbl.create 42 in
 
-  List.iter (fun r -> let classe = Machregsaux.class_of_type
-                                  (problem.typing r) in
+  List.iter (fun r -> let classe = failwith "TODO in reg_pres_scheduler_bis in InstructionScheduler" 
+  (* Machregsaux.class_of_type (problem.typing r) *) in
                    (* available_regs.(classe)
                     * <- available_regs.(classe) - 1; *)
                    Hashtbl.add live_regs r classe)
@@ -2082,8 +2086,6 @@ let reverse_problem problem =
     live_regs_entry = Registers.Regset.empty; (* PLACEHOLDER *)
     (* Not needed for the revlist sched, and for now we wont bother
        with creating a reverse scheduler aware of reg press *)
-    
-    typing = problem.typing;
     reference_counting = problem.reference_counting;
     instruction_usages = Array.init (nr_instructions + 1)
       (fun i ->
@@ -2937,7 +2939,7 @@ let _debug_comp_scheduler sh1 sh2 problem : solution option =
 
 
 (** make sure registers that are written but no read appear in the Hashtable *)
-let complet_reference_counting (problem:problem) = 
+let complet_reference_counting (problem:problem) (typing : regenv) = 
   match problem.reference_counting with
   | None -> ()
   | Some (by_r,by_i) ->
@@ -2946,7 +2948,7 @@ let complet_reference_counting (problem:problem) =
         match Hashtbl.find_opt by_r r with
         | Some _ -> ()
         | None -> 
-          Hashtbl.add by_r r (Machregsaux.class_of_type (problem.typing r),0);(*TODO 0 ????*)
+          Hashtbl.add by_r r (Machregsaux.class_of_type (typing r),0);(*TODO 0 ????*)
           ()
       ) rl
     ) by_i
@@ -3012,7 +3014,7 @@ let scheduler_by_name name =
 
       (* initialise problem *)
       let nr_regs = Machregsaux.nr_regs in
-      complet_reference_counting initial_problem;
+      complet_reference_counting initial_problem (fun _ -> failwith "TODO");
       let (problem,preprocess) = Preprocess.compute Config.preprocess_steps initial_problem in
 
       (* compute list scheduling makespan *)
@@ -3129,9 +3131,9 @@ let scheduler_by_name name =
     Printf.printf "%d " id;
     
     (* make sure registers that are written but no read appear in the Hashtable *)
-    complet_reference_counting problem;
+    complet_reference_counting problem (fun _ -> failwith "TODO !");
     (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
-    ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs problem.typing;
+    ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
     list_scheduler problem
   )
       
