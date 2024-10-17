@@ -14,10 +14,10 @@
 
 include InstructionSchedulerTypes
 open DebugPrint
-open RTLcommonaux
+(* open RTLcommonaux *)
 open BTL_BlockOptimizeraux
-open Registers
-open RTLtyping
+(* open Registers *)
+(* open RTLtyping *)
 
 (* 
 TODO 
@@ -369,7 +369,7 @@ let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
 
 (* an algorithm that gives a sequence with near optimally minimal
  * register usage *)
-module Lineage =
+(* module Lineage =
   struct
     type lineage = { list: int list; back: int; reg_class: AST.typ }
     let make list reg_class =
@@ -380,9 +380,9 @@ module Lineage =
     let front x = List.hd x.list
     let back x = x.back
     let get_reg_class x = x.reg_class
-  end
+  end *)
 
-let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
+let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option = None(* 
   let nr_instructions = get_nr_instructions problem in
   let live_regs_entry = problem.live_regs_entry in
   let successors = get_successors problem in
@@ -1164,9 +1164,9 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
     let nr = Hashtbl.find def_nreg_map i in
     IM.add i (r, nr) rm) IM.empty (Hashtbl.to_seq_keys def_reg_map) in
 
-  Some (times, Some ren_map)
+  Some (times, Some ren_map) *)
 
-let sort_mentions l =
+(* let sort_mentions l =
   let args = List.filter (fun (_, arg) -> arg = Arg) l in
   let defs = List.filter (fun (_, arg) -> arg = Def) l in
   let eargs = List.filter (fun (_, arg) -> arg = ExtArg) l in
@@ -1201,13 +1201,13 @@ let value_numbering mentions live_regs_entry =
   let vr_arr = Array.make !cval None in
   Hashtbl.iter (fun r i ->
     vr_arr.(i) <- Some r) rv_map;
-  (Array.map get_some vr_arr, counts', mentions')
+  (Array.map get_some vr_arr, counts', mentions') *)
 
 (* list scheduling that is register pressure aware *)
 (* register liveness computed through value numbering *)
-let regpres_scheduler (problem : problem) : solution option =
+let regpres_scheduler (problem : problem) : solution option = None
   (*debug_flag := true;*)
-  let nr_instructions = get_nr_instructions problem in
+ (*  let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
   and predecessors = get_predecessors problem
   and times = Array.make (nr_instructions + 1) None in
@@ -1495,11 +1495,11 @@ let regpres_scheduler (problem : problem) : solution option =
       then final_time := target_time) predecessors.(nr_instructions);
     times.(nr_instructions) <- Some !final_time;
     Some (Array.map get_some times, None)
-  with Exit -> None;;
+  with Exit -> None;; *)
 (*   with Exit -> assert false;; *)
 
 (* A scheduler sensitive to register pressure *)
-let reg_pres_scheduler_old (problem : problem) : solution option =
+let reg_pres_scheduler_old (problem : problem) : solution option = 
   (*debug_flag := true;*)
   let nr_instructions = get_nr_instructions problem in
 
@@ -1525,31 +1525,32 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
   let regs_thresholds = Array.make nr_types_regs thres in
   (* placeholder value *)
   
-  let class_r r =
+  (* let class_r r = 
     failwith "TODO in reg_pres_scheduler_old in InstructionScheduler"
-    (* Machregsaux.class_of_type (problem.typing r) *) in
+    (* Machregsaux.class_of_type (problem.typing r) *) in *)
   
   let live_regs = Hashtbl.create 42 in
   
+  let counts, mentions =
+    match problem.reference_counting with
+    | Some (l, r) -> l, r
+    | None -> failwith "called reg_pres_scheduler_old with reference_counting = None"
+  in
   List.iter (fun r ->
-      let ty = failwith "TODO in reg_pres_scheduler_old in InstructionScheduler" (* problem.typing r *) in
-      let classe = Machregsaux.class_of_type ty in
+      (* let ty = failwith "TODO in reg_pres_scheduler_old in InstructionScheduler" (* problem.typing r *) in
+      let classe = Machregsaux.class_of_type ty in *)
+      let r_info = Hashtbl.find counts r in
       
-      available_regs.(classe) <- available_regs.(classe) - (RTLcommonaux.multiplicity_of_type ty);
-      Hashtbl.add live_regs r classe)
+      available_regs.(r_info.rg_class) <- available_regs.(r_info.rg_class) - (r_info.multiplicity);
+      Hashtbl.add live_regs r (r_info.rg_class))
     (Registers.Regset.elements live_regs_entry);
 
   let csr_b = ref false in
 
-  let counts, mentions =
-    match problem.reference_counting with
-    | Some (l, r) -> l, r
-    | None -> assert false
-  in
   (*debug_flag := true;*)
   debug "\n\ncounts:";
-  Hashtbl.iter (fun r (t, n) ->
-    debug "\n %d -> %d, %d" (RTLcommonaux.p2i r) t n) counts;
+  Hashtbl.iter (fun r r_info ->
+    debug "\n %d -> %d, %d, %d" (RTLcommonaux.p2i r) (r_info.rg_class) (r_info.nb_read) (r_info.multiplicity)) counts;
   debug "\n\nmentions:";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %s)" (RTLcommonaux.p2i r)
@@ -1558,9 +1559,10 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
   
   let fold_delta i  = (fun a (r, b) ->
     a +
-      if class_r r <> i then 0 else
+      let r_info = Hashtbl.find counts r in 
+      if r_info.rg_class <> i then 0 else
         (if b = Arg then
-           if (Hashtbl.find counts r = (i, 1))
+           if (r_info.nb_read = 1)
            then 1 else 0
          else
            match Hashtbl.find_opt live_regs r with
@@ -1726,13 +1728,14 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
                 | Arg ->
                     (match Hashtbl.find_opt counts r with
                      | None -> assert false
-                     | Some (t, n) ->
+                     | Some {multiplicity;nb_read=n;rg_class=t} ->
                         Hashtbl.remove counts r;
                         if n = 1 then
                           (Hashtbl.remove live_regs r;
                            available_regs.(t) <- available_regs.(t) + 1))
                 | Def ->
-                    let t = class_r r in
+                    let r_info = Hashtbl.find counts r in
+                    let t = r_info.rg_class in
                     (match Hashtbl.find_opt live_regs r with
                      | None ->
                          (Hashtbl.add live_regs r t;
@@ -1778,8 +1781,8 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
 
 (********************************************************************)
 
-let reg_pres_scheduler_bis (problem : problem) : solution option =
-  (* debug_flag := true; *)
+let reg_pres_scheduler_bis (problem : problem) : solution option = None
+  (* (* debug_flag := true; *)
   DebugPrint.debug "\nNEW\n\n";
   let nr_instructions = get_nr_instructions problem in
   let successors = get_successors problem
@@ -1975,7 +1978,7 @@ let reg_pres_scheduler_bis (problem : problem) : solution option =
     (* debug_flag := false; *)
     None
               
-;;
+;; *)
 
 (********************************************************************)
 
@@ -2939,7 +2942,7 @@ let _debug_comp_scheduler sh1 sh2 problem : solution option =
 
 
 (** make sure registers that are written but no read appear in the Hashtable *)
-let complet_reference_counting (problem:problem) (typing : regenv) = 
+(* let complet_reference_counting (problem:problem) (typing : regenv) = 
   match problem.reference_counting with
   | None -> ()
   | Some (by_r,by_i) ->
@@ -2951,7 +2954,7 @@ let complet_reference_counting (problem:problem) (typing : regenv) =
           Hashtbl.add by_r r (Machregsaux.class_of_type (typing r),0);(*TODO 0 ????*)
           ()
       ) rl
-    ) by_i
+    ) by_i *)
 
 let scheduler_by_name name =
   match name with
@@ -2972,7 +2975,7 @@ let scheduler_by_name name =
 
       let cph_scheduler = (fun initial_problem -> 
         let nr_regs = Machregsaux.nr_regs in
-        complet_reference_counting initial_problem;
+        (* complet_reference_counting initial_problem; *)
         let (problem,preprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
 
         let cp = CPH.init ~preprocess problem nr_regs in
@@ -3014,7 +3017,7 @@ let scheduler_by_name name =
 
       (* initialise problem *)
       let nr_regs = Machregsaux.nr_regs in
-      complet_reference_counting initial_problem (fun _ -> failwith "TODO");
+      (* complet_reference_counting initial_problem (fun _ -> failwith "TODO"); *)
       let (problem,preprocess) = Preprocess.compute Config.preprocess_steps initial_problem in
 
       (* compute list scheduling makespan *)
@@ -3131,7 +3134,7 @@ let scheduler_by_name name =
     Printf.printf "%d " id;
     
     (* make sure registers that are written but no read appear in the Hashtable *)
-    complet_reference_counting problem (fun _ -> failwith "TODO !");
+    (* complet_reference_counting problem (fun _ -> failwith "TODO !"); *)
     (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
     ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs;
     list_scheduler problem
