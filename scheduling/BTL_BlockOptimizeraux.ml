@@ -88,10 +88,15 @@ let apply_schedule bseq olast positions =
   build_iblock ibl
 
 type mentions_element = Def | Arg | ExtArg
+type register_info = {
+  multiplicity : int;
+  nb_read : int;
+  rg_class : int;
+}
 
 let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regset.t)
     (typing : RTLtyping.regenv) :
-    (reg, int * int) Hashtbl.t * (reg * mentions_element) list array =
+    (reg, register_info) Hashtbl.t * (reg * mentions_element) list array =
   let retl = Hashtbl.create 42 in
   let retr = Array.make (Array.length seqa + 1) [] in
   (* retr.(i) : (r, b) -> (r', b') -> ...
@@ -100,15 +105,27 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
   List.iter
     (fun reg ->
       let ty = typing reg in
-      Hashtbl.add retl reg (Machregsaux.class_of_type ty,
-                            multiplicity_of_type ty))
+      Hashtbl.add retl reg {
+        multiplicity = multiplicity_of_type ty;
+        nb_read = multiplicity_of_type ty;      (*add usage for all out registers TODO : check if true*)
+        rg_class = Machregsaux.class_of_type ty;
+      })
     (Regset.elements out_regs);
   let add_reg reg =
+    match Hashtbl.find_opt retl reg with
+    | Some {multiplicity;nb_read;rg_class} -> Hashtbl.add retl reg {
+        multiplicity;
+        nb_read = nb_read + multiplicity;      
+        rg_class;
+      }
+    | None -> 
     let ty = typing reg in
     let nr_regs = multiplicity_of_type ty in
-    match Hashtbl.find_opt retl reg with
-    | Some (t, n) -> Hashtbl.add retl reg (t, n + nr_regs)
-    | None -> Hashtbl.add retl reg (Machregsaux.class_of_type ty, nr_regs)
+    Hashtbl.add retl reg {
+      multiplicity = nr_regs;
+      nb_read = nr_regs;
+      rg_class = Machregsaux.class_of_type ty;
+    }
   in
   let map_arg = List.map (fun r -> (r, Arg)) in
   Array.iteri
