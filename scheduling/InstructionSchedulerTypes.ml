@@ -15,12 +15,6 @@ type latency_constraint = {
   latency : int;
 }
 
-type register_info = {
-  multiplicity : int;
-  nb_read : int;
-  rg_class : int;
-}
-
 (* {multiplicity;nb_read;rg_class} *)
 
 type problem = {

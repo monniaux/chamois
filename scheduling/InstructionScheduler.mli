@@ -28,10 +28,10 @@ type problem = {
     live_regs_entry : Registers.Regset.t;
     (** The set of live pseudo-registers at entry. *)
     
-    typing : RTLtyping.regenv;
-    (** Register type map. *)
+    (* typing : RTLtyping.regenv; *)
+    (* Register type map. *)
     
-    reference_counting : ((Registers.reg, int * int) Hashtbl.t
+    reference_counting : ((Registers.reg, register_info) Hashtbl.t
                        * ((Registers.reg * mentions_element) list array)) option;
     (** See BTLScheduleraux.reference_counting. *)
     
