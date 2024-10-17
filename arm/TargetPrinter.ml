@@ -59,8 +59,8 @@ let single_param_reg_name = function
     | SR28 -> "s28" | SR29 -> "s29" | SR30 -> "s30" | SR31 -> "s31"
 
 let preg_annot = function
-  | IR r -> int_reg_name r
-  | FR r -> float_reg_name r
+  | DR (IR r) -> int_reg_name r
+  | DR (FR r) -> float_reg_name r
   | _ -> assert false
 
 let condition_name = function
@@ -115,8 +115,8 @@ struct
   let freg_param_single oc r = output_string oc (single_param_reg_name r)
 
   let preg_asm oc ty = function
-    | IR r -> ireg oc r
-    | FR r -> if ty = Tsingle then freg_single oc r else freg oc r
+    | DR (IR r) -> ireg oc r
+    | DR (FR r) -> if ty = Tsingle then freg_single oc r else freg oc r
     | _    -> assert false
 
   (* In Thumb2 mode, some arithmetic instructions have shorter encodings

@@ -302,6 +302,20 @@ Proof.
   intros. apply Pregmap.gso; auto.
 Qed.
 
+(** Existence of return addresses *)
+
+Lemma return_address_exists:
+  forall b f c, is_tail (b :: c) f.(MB.fn_code) ->
+  exists ra, return_address_offset f c ra.
+Proof.
+  intros. eapply Asmblockgenproof0.return_address_exists; eauto.
+  - intros. monadInv H0.
+    destruct (zlt Ptrofs.max_unsigned (size_blocks x.(fn_blocks))); inv EQ0. monadInv EQ. simpl.
+    exists x. exists (save_lr_preserves_R12 (fn_retaddr_ofs f0)). split. auto.
+    repeat constructor.
+  - exact transf_function_no_overflow.
+Qed.
+
 (* Useful for dealing with the many cases in some proofs *)
 Ltac exploreInst :=
   repeat match goal with
