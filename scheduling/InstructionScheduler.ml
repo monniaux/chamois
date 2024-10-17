@@ -371,29 +371,33 @@ let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
  * register usage *)
 module Lineage =
   struct
-    type lineage = { list: int list; back: int; reg_class: AST.typ }
-    let make list reg_class =
+    (* reg_typ (a, b): a is register class, b is multiplicity *)
+    type lineage = { list: int list; back: int; reg_typ: (int * int) }
+    let make list reg_typ =
       match List.rev list with
       | [] -> assert false
-      | x :: _ -> { list; back = x; reg_class }
+      | x :: _ -> { list; back = x; reg_typ }
     let to_list x = x.list
     let front x = List.hd x.list
     let back x = x.back
-    let get_reg_class x = x.reg_class
+    let get_reg_typ x = x.reg_typ
   end
 
 let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let nr_instructions = get_nr_instructions problem in
   let live_regs_entry = problem.live_regs_entry in
   let successors = get_successors problem in
-  let times = Array.make (nr_instructions + 1) None
-  and class_r r = fun _ -> failwith "TODO in mris_scheduler in InstructionScheduler " (* problem.typing r *) in
+  let times = Array.make (nr_instructions + 1) None in
 
   (*debug_flag := true;*)
-  let _, mentions =
+  let count, mentions =
     match problem.reference_counting with
     | Some (l, r) -> l, r
     | None -> assert false in
+
+  let typ_r r =
+    let e = Hashtbl.find count r in
+    (e.rg_class, e.multiplicity) in
 
   debug "mentions:\n";
   Array.iteri (fun i l ->
@@ -607,7 +611,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
                   let regi = Hashtbl.find_opt def_reg_map vi'
                   and regj = Hashtbl.find_opt def_reg_map vj in
                   (match regi, regj with
-                   | Some regi, Some regj when (class_r regi) <> (class_r regj) ->
+                   | Some regi, Some regj when (typ_r regi) <> (typ_r regj) ->
                        cur_lin, recomp, in_lin
                    | _ -> continue_lineage vj cur_lin recomp (IS.add vj in_lin))
             | _ -> cur_lin, recomp, in_lin in
@@ -621,12 +625,12 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
     (* reversing order due to list append *)
     let ret = List.map (fun l ->
       let l = List.rev l in
-      let reg_class =
+      let reg_typ =
         match List.find_map (fun n ->
           Hashtbl.find_opt def_reg_map n) l with
-        | Some rc -> (class_r rc)
-        | None -> RTLtypes.default in
-      Lineage.make l reg_class) lineages in
+        | Some rc -> (typ_r rc)
+        | None -> (Machregsaux.class_of_type RTLtypes.default, multiplicity_of_type RTLtypes.default) in
+      Lineage.make l reg_typ) lineages in
     ret in
 
   let ht = compute_height ddg in
@@ -647,14 +651,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   List.iteri (fun i l ->
     debug "\n .(%d):" i;
     List.iter (debug " %d") (Lineage.to_list l);
-    debug " %s"
-      (match Lineage.get_reg_class l with
-       | AST.Tint -> "Tint"
-       | AST.Tfloat -> "Tfloat"
-       | AST.Tlong -> "Tlong"
-       | AST.Tsingle -> "Tsingle"
-       | AST.Tany32 -> "Tany32"
-       | AST.Tany64 -> "Tany64")) lineages;
+    debug " typ[%d, %d]" (fst (Lineage.get_reg_typ l)) (snd (Lineage.get_reg_typ l))) lineages;
   debug "\n";
 
   (* removing lineages that start with no def *)
@@ -705,12 +702,12 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let is_candidate_param strong (d, g) (c, f) ddg =
     not (ddg_is_livein c) &&
     not (reaches c g ddg) && (if strong then Fun.id else not) (reaches d f ddg) in
-  let ll_get_class ll =
-    Lineage.get_reg_class @@ List.hd ll in
-  let ll_same_class dg cf =
-    (ll_get_class dg = ll_get_class cf) in
+  let ll_get_typ ll =
+    Lineage.get_reg_typ @@ List.hd ll in
+  let ll_same_typ dg cf =
+    (ll_get_typ dg = ll_get_typ cf) in
   let enough_class ll cnt_arr =
-    cnt_arr.(Machregsaux.class_of_type (ll_get_class ll)) >= 0 in
+    cnt_arr.(fst (ll_get_typ ll)) >= 0 in
   let enough_lineages cnt_arr =
     Array.for_all (fun a -> a >= 0) cnt_arr in
   let lineage_fusion lineages ddg ht =
@@ -718,9 +715,8 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       let cnt_arr = Array.copy Machregsaux.nr_regs in
       if lazy_opt &&
         (List.iter (fun l ->
-           let typ = Lineage.get_reg_class (List.hd (fst l)) in
-           let rc = Machregsaux.class_of_type typ in
-           cnt_arr.(rc) <- cnt_arr.(rc) - multiplicity_of_type typ) lineages;
+           let (rc, ml) = Lineage.get_reg_typ (List.hd (fst l)) in
+           cnt_arr.(rc) <- cnt_arr.(rc) - ml) lineages;
            enough_lineages cnt_arr) then
              (debug "\nstopping fusion due to aggressive opt.";
               lineages) else
@@ -743,9 +739,9 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       match Seq.find (fun (ix, iy) ->
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
         debug "\nis_candidate (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (is_candidate dgc cfc ddg);
-        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_class dg cf);
+        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_typ dg cf);
         debug "\nenough_class (%d, %d): %b" (fst dgc) (snd dgc) (enough_class dg cnt_arr);
-        ll_same_class dg cf && not (enough_class dg cnt_arr) && is_candidate dgc cfc ddg) top_down with
+        ll_same_typ dg cf && not (enough_class dg cnt_arr) && is_candidate dgc cfc ddg) top_down with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
@@ -805,7 +801,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       (lf <> l'f) &&
       (((reaches_memo lf l'b) &&
         (reaches_memo l'f lb)) ||
-       (not (ll_same_class l l')) ||
+       (not (ll_same_typ l l')) ||
        (ddg_is_livein lf && ddg_is_livein l'f)))
     (Array.mapi (fun i x -> (i, x)) lineages |> Array.to_list) |> List.map fst in
 
@@ -873,22 +869,20 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let lineages_colors =
     if lazy_opt then
       let color_map = Hashtbl.create 42 in
-      let class_of_assq ll =
-        let typ = Lineage.get_reg_class (List.hd (List.hd ll)) in
-        let rc = Machregsaux.class_of_type typ in
-        (typ, rc) in
+      let typ_of_assq ll =
+        Lineage.get_reg_typ (List.hd (List.hd ll)) in
       let get_crit_class color_assq =
         let cnt_arr = Array.copy Machregsaux.nr_regs in
         List.iter (fun (_, l) ->
-          let (typ, rc) = class_of_assq l in
-          cnt_arr.(rc) <- cnt_arr.(rc) - (multiplicity_of_type typ)) color_assq;
+          let (rc, ml) = typ_of_assq l in
+          cnt_arr.(rc) <- cnt_arr.(rc) - ml) color_assq;
         Array.map ((>=) 0) cnt_arr in
       let lin_len ll =
         List.(fold_left (fun acc l -> length (Lineage.to_list l) + acc) 0 ll) in
       let reorder_assq color_assq =
         let crit_class = get_crit_class color_assq in
         let put_last l =
-          let (_, rc) = class_of_assq l in
+          let (rc, _) = typ_of_assq l in
           List.length l = 1 || crit_class.(rc) in
         let last =  List.filter (fun (_, l) -> put_last l) color_assq in
         let first = List.filter (fun (_, l) -> not (put_last l)) color_assq in
@@ -904,7 +898,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
         let cant_reduce =
           let crit_class = get_crit_class color_assq in
           List.for_all (fun (_, l) ->
-            let (_, rc) = class_of_assq l in
+            let (rc, _) = typ_of_assq l in
             List.length l == 1 || crit_class.(rc)) in
         if cant_reduce color_assq then
           flat color_assq
@@ -1234,26 +1228,25 @@ let regpres_scheduler (problem : problem) : solution option =
   and thres = Array.fold_left min
     (max !(Clflags.option_regpres_threshold) 0)
     Machregsaux.nr_regs in
-  let regs_thresholds = Array.make nr_types_regs thres
-  and class_r r =
-    failwith "TODO in regpres_scheduler in InstructionScheduler"
-    (* Machregsaux.class_of_type (problem.typing r) *)
+  let regs_thresholds = Array.make nr_types_regs thres in
+
+  let counts, mentions =
+    match problem.reference_counting with
+    | Some (l, r) -> l, r
+    | None -> assert false in
+  let class_r r =
+    (Hashtbl.find counts r).rg_class
   and reg_mult r =
-    failwith "TODO in regpres_scheduler in InstructionScheduler"
-    (* RTLcommonaux.multiplicity_of_type (problem.typing r) *) in
+    (Hashtbl.find counts r).multiplicity in
   List.iter (fun r ->
     let c = class_r r in
     let n = reg_mult r in
     available_regs.(c) <- available_regs.(c) - n)
     (Registers.Regset.elements live_regs_entry);
 
-  let counts, mentions =
-    match problem.reference_counting with
-    | Some (l, r) -> l, r
-    | None -> assert false in
   debug "\n\ncounts:";
-  Hashtbl.iter (fun r (t, n) ->
-    debug "\n %d -> %d, %d" (RTLcommonaux.p2i r) t n) counts;
+  Hashtbl.iter (fun r ri ->
+    debug "\n %d -> typ[%d, %d], %d" (RTLcommonaux.p2i r) ri.rg_class ri.multiplicity ri.nb_read) counts;
   debug "\n\nmentions:";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %s)" (RTLcommonaux.p2i r)
@@ -1462,7 +1455,7 @@ let regpres_scheduler (problem : problem) : solution option =
   Hashtbl.iter (fun r n ->
     debug " .(%d): %d\n" (p2i r) n) n_kill;
 
-  report_usage (nr_instructions);
+  report_usage nr_instructions;
 
   debug "\nn_def (after olast):\n";
   Hashtbl.iter (fun r n ->
@@ -1521,13 +1514,8 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
                 Machregsaux.nr_regs
   in
   
-
   let regs_thresholds = Array.make nr_types_regs thres in
   (* placeholder value *)
-  
-  let class_r r =
-    failwith "TODO in reg_pres_scheduler_old in InstructionScheduler"
-    (* Machregsaux.class_of_type (problem.typing r) *) in
   
   let live_regs = Hashtbl.create 42 in
   
@@ -1546,10 +1534,14 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
     | Some (l, r) -> l, r
     | None -> assert false
   in
+
+  let class_r r =
+    (Hashtbl.find counts r).rg_class in
+
   (*debug_flag := true;*)
   debug "\n\ncounts:";
-  Hashtbl.iter (fun r (t, n) ->
-    debug "\n %d -> %d, %d" (RTLcommonaux.p2i r) t n) counts;
+  Hashtbl.iter (fun r ri ->
+    debug "\n %d -> typ[%d, %d], %d" (RTLcommonaux.p2i r) ri.rg_class ri.multiplicity ri.nb_read) counts;
   debug "\n\nmentions:";
   Array.iteri (fun i l -> debug "\n %d -" i;
     List.iter (fun (r, b) -> debug " (%d, %s)" (RTLcommonaux.p2i r)
@@ -1560,7 +1552,8 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
     a +
       if class_r r <> i then 0 else
         (if b = Arg then
-           if (Hashtbl.find counts r = (i, 1))
+           let ri = Hashtbl.find counts r in
+           if (ri.rg_class = i && ri.nb_read = 1)
            then 1 else 0
          else
            match Hashtbl.find_opt live_regs r with
@@ -1726,11 +1719,11 @@ let reg_pres_scheduler_old (problem : problem) : solution option =
                 | Arg ->
                     (match Hashtbl.find_opt counts r with
                      | None -> assert false
-                     | Some (t, n) ->
+                     | Some ri ->
                         Hashtbl.remove counts r;
-                        if n = 1 then
+                        if ri.nb_read = 1 then
                           (Hashtbl.remove live_regs r;
-                           available_regs.(t) <- available_regs.(t) + 1))
+                           available_regs.(ri.rg_class) <- available_regs.(ri.rg_class) + 1))
                 | Def ->
                     let t = class_r r in
                     (match Hashtbl.find_opt live_regs r with
@@ -1813,7 +1806,7 @@ let reg_pres_scheduler_bis (problem : problem) : solution option =
     a + (match b with
          | Arg ->
            (match Hashtbl.find_opt counts r with
-            | Some (_, 1) -> 1
+            | Some ri when ri.nb_read = 1 -> 1
             | _ -> 0)
          | Def ->
            (match Hashtbl.find_opt live_regs r with
@@ -1927,18 +1920,13 @@ let reg_pres_scheduler_bis (problem : problem) : solution option =
            | Arg ->
                (match Hashtbl.find_opt counts r with
                 | None -> assert false
-                | Some (t, n) ->
+                | Some ri ->
                    Hashtbl.remove counts r;
-                   if n = 1 then
-                     (Hashtbl.remove live_regs r;
-               (* available_regs.(t)
-                * <- available_regs.(t) + 1 *)))
+                   if ri.nb_read = 1 then Hashtbl.remove live_regs r)
            | Def ->
                let t = class_r r in
                (match Hashtbl.find_opt live_regs r with
-                | None -> (Hashtbl.add live_regs r t;
-                         (* available_regs.(t)
-                          * <- available_regs.(t) - 1 *))
+                | None -> Hashtbl.add live_regs r t
                 | Some i -> ())
            | _ -> ()) mentions.(i));
         List.iter (fun (instr_to, latency) ->
@@ -2939,7 +2927,7 @@ let _debug_comp_scheduler sh1 sh2 problem : solution option =
 
 
 (** make sure registers that are written but no read appear in the Hashtable *)
-let complet_reference_counting (problem:problem) (typing : regenv) = 
+let complet_reference_counting (problem: problem) (typing: regenv) = 
   match problem.reference_counting with
   | None -> ()
   | Some (by_r,by_i) ->
@@ -2948,8 +2936,9 @@ let complet_reference_counting (problem:problem) (typing : regenv) =
         match Hashtbl.find_opt by_r r with
         | Some _ -> ()
         | None -> 
-          Hashtbl.add by_r r (Machregsaux.class_of_type (typing r),0);(*TODO 0 ????*)
-          ()
+            Hashtbl.add by_r r { rg_class = Machregsaux.class_of_type (typing r);
+                                 multiplicity = multiplicity_of_type (typing r);
+                                 nb_read =  0 }
       ) rl
     ) by_i
 
