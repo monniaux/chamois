@@ -2952,6 +2952,48 @@ let _debug_comp_scheduler sh1 sh2 problem : solution option =
       ) rl
     ) by_i *)
 
+let bnb_scheduler (module Config:BNB_Config.T) (initial_problem:problem) = 
+  let module BnB = BranchAndBound.Make(Config) in
+  let module CPH = Greedy.Make(Config) in 
+  let module Preprocess = PreprocessProblem in
+  let module Tracker = BranchAndBoundTracker in
+
+  (* initialise problem *)
+  let nr_regs = Machregsaux.nr_regs in
+  (* complet_reference_counting initial_problem (fun _ -> failwith "TODO"); *)
+  let (problem,postprocess) = Preprocess.compute Config.preprocess_steps initial_problem in
+
+  (*get instressting values*)
+  let nb_instructions = Array.length problem.instruction_usages in
+
+  (* compute list scheduling makespan *)
+  let cp = CPH.init problem nr_regs in
+  let (_,cp_makespan) = CPH.compute_bounds cp in
+  let cp_raw_schedule = CPH.compute_schedule cp in
+
+  (* initialise bnb *)
+  let tracker = Tracker.start () in
+  let interupter = BranchAndBound.Interupter.node (100000/nb_instructions) in 
+  let latency_constraint = if Config.Scheduler.do_regpress then (cp_makespan - 1) else cp_makespan in
+  let problem = {problem with max_latency = latency_constraint } in (*look for a better or equivalent schedule than the greedy one*)
+  let bnb = BnB.init ~tracker ~interupter problem nr_regs in (*respect nr_regs as register constraint*)
+
+  (* launch bnb solver *)
+  let raw_schedule = match BnB.compute bnb with
+  | BnB.Proven_Optimal (schedule,_makespan,_regpress_max) -> schedule
+  | BnB.Proven_Impossible -> cp_raw_schedule
+  | BnB.Unkown_Possible (schedule,_makespan,_regpress_max) -> schedule
+  | BnB.Unkown -> cp_raw_schedule in
+
+  (* postprocess solution *)
+  let schedule = PreprocessProblem.postprocess raw_schedule postprocess in
+  let solution = ExportProblem.to_solution (schedule) in
+  (* Printf.printf "schedule : [%s]\n" (Tools.Adv_string_conversion.string_of_int_array (fst solution));
+  print_problem stdout initial_problem;
+  flush stdout; *)
+  ExportProblem.check_schedule initial_problem solution;
+  Some solution
+
 let scheduler_by_name name =
   match name with
   | "ilp" -> validated_scheduler cascaded_scheduler
@@ -2972,10 +3014,10 @@ let scheduler_by_name name =
       let cph_scheduler = (fun initial_problem -> 
         let nr_regs = Machregsaux.nr_regs in
         (* complet_reference_counting initial_problem; *)
-        let (problem,preprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
+        let (problem,postprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
 
-        let cp = CPH.init ~preprocess problem nr_regs in
-        let solution = ExportProblem.to_solution (CPH.compute_schedule cp) in
+        let cp = CPH.init problem nr_regs in
+        let solution = ExportProblem.to_solution (PreprocessProblem.postprocess (CPH.compute_schedule cp) postprocess) in
         ExportProblem.check_schedule initial_problem solution;
         Some solution
       ) in 
@@ -3003,42 +3045,25 @@ let scheduler_by_name name =
       
     )
     
-  | "bnb" -> (fun initial_problem -> 
-    BNB_configs.(
-      let@*@ (module Config) = "rpref" in
-      let module BnB = BranchAndBound.Make(Config) in
-      let module CPH = Greedy.Make(Config) in 
-      let module Preprocess = PreprocessProblem in
-      let module Tracker = BranchAndBoundTracker in
-
-      (* initialise problem *)
-      let nr_regs = Machregsaux.nr_regs in
-      (* complet_reference_counting initial_problem (fun _ -> failwith "TODO"); *)
-      let (problem,preprocess) = Preprocess.compute Config.preprocess_steps initial_problem in
-
-      (* compute list scheduling makespan *)
-      let cp = CPH.init ~preprocess problem nr_regs in
-      let (_,cp_makespan) = CPH.compute_bounds cp in
-      let cp_schedule = CPH.compute_schedule cp in
-
-      (* initialise bnb *)
-      let tracker = Tracker.start () in
-      let interupter = BranchAndBound.Interupter.time 1.0 in (*TODO make deterministic*)
-      let problem = {problem with max_latency = (cp_makespan - 1) } in (*look for a better or equivalent schedule than the greedy one*)
-      let bnb = BnB.init ~preprocess ~tracker ~interupter problem nr_regs in (*respect nr_regs as register constraint*)
-
-      (* launch bnb solver *)
-      let s = match BnB.compute bnb with
-      | BnB.Proven_Optimal (schedule,_makespan,_regpress_max) -> schedule
-      | BnB.Proven_Impossible -> cp_schedule
-      | BnB.Unkown_Possible (schedule,_makespan,_regpress_max) -> schedule
-      | BnB.Unkown -> cp_schedule in
-
-      (* postprocess solution *)
-      let solution = ExportProblem.to_solution s in
-      ExportProblem.check_schedule initial_problem solution;
-      Some solution
+  | "bnb" -> 
+    (fun problem -> 
+      (*save the problem*)
+      (* let id = ExportProblem.adv_id () in
+      Printf.printf "%d " id;
+      
+      (* make sure registers that are written but no read appear in the Hashtable *)
+      (* complet_reference_counting problem (fun _ -> failwith "TODO !"); *)
+      (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
+      ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs; *)
+      BNB_configs.(
+      let@*@ config = "ref" in
+      bnb_scheduler config problem
     ))
+    
+  | _ when String.starts_with ~prefix:"bnb_" name -> BNB_configs.(
+      let@*@ config = String.sub name 4 (String.length name - 4) in
+      bnb_scheduler config
+  )
   
   (* | "bnb" -> (fun (initial_problem:problem) -> 
 

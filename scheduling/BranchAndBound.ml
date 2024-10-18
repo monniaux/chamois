@@ -2,7 +2,6 @@ open InstructionSchedulerTypes
 
 module Log = Tools.Log
 open Tools.Adv_string_conversion
-module Preprocess = PreprocessProblem
 module Tracker = BranchAndBoundTracker
 open BNB_heuristic
 
@@ -12,7 +11,7 @@ open BNB_heuristic
 module Interupter = struct
    type interupter_infos = {
       depth : int;
-      i_tracker : Tracker.t;
+      bnb_tracker : Tracker.t;
    }
 
    type t = interupter_infos -> unit
@@ -29,7 +28,31 @@ module Interupter = struct
             ()
       )
 
-   let node (max_nodes:int) : t = (fun {i_tracker;_} -> let node_nb = Tracker.((stat i_tracker).total_nodes) in if node_nb > max_nodes then raise @@ BnB_Interupt NodeOut)
+   (* let adv_node 
+      ?(base_cost=1)
+      ?(leaf_cost=0)
+      ?(enumerate_cost=(-1))
+      ?(critical_path_cut_cost=0)
+      ?(dominance_cut_cost=0)
+      ?(direct_memorisation_cut_cost=0)
+      ?(resource_cut_cost=0)
+      ?(register_cut_cost=0)
+   (limit:int) : t = (fun {tracker;_} -> 
+      let stats = Tracker.stat tracker in 
+      let cost = 
+         stats.total_nodes * base_cost +
+         stats.leaf * leaf_cost + 
+         stats.enumerate * enumerate_cost + 
+         stats.critical_path_cut * critical_path_cut_cost +
+         stats.dominance_cut * dominance_cut_cost +
+         stats.direct_memorisation_cut * direct_memorisation_cut_cost +
+         stats.resource_cut * resource_cut_cost +
+         stats.register_cut * register_cut_cost
+      in
+      if limit > cost then raise @@ BnB_Interupt NodeOut
+   ) *)
+
+   let node (max_nodes:int) : t = (fun {bnb_tracker;_} -> let node_nb = Tracker.((stat bnb_tracker).total_nodes) in if node_nb > max_nodes then raise @@ BnB_Interupt NodeOut)
 
    let depth (max_deapth:int) : t = (fun {depth;_} -> if depth > max_deapth then raise @@ BnB_Interupt TooDeep)
 
@@ -39,17 +62,17 @@ end
 module type T = sig
    type t
    type result = 
-   | Proven_Optimal of int array * int * int array
+   | Proven_Optimal of PreprocessProblem.unprocessed_solution * int * int array
    | Proven_Impossible
-   | Unkown_Possible of int array * int * int array
+   | Unkown_Possible of PreprocessProblem.unprocessed_solution * int * int array
    | Unkown
-   val init : ?choose:Strategy.t -> ?interupter:Interupter.t -> ?preprocess:PreprocessProblem.t -> ?tracker:Tracker.t -> problem -> int array -> t
+   val init : ?choose:Strategy.t -> ?interupter:Interupter.t -> (* ?preprocess:PreprocessProblem.t -> *) ?tracker:Tracker.t -> problem -> int array -> t
    val copy : t -> t
    val set_interupter : Interupter.t ->  t -> t
    val set_upper_bound : int -> t-> t
    val set_max_regpress : int array -> t -> t
    val compute : t -> result
-   val compute_regpress : t -> float -> result Seq.t
+  (*  val compute_regpress : t -> float -> result Seq.t *)
 end
 
 
@@ -208,15 +231,14 @@ module Make(Config:BNB_Config.T) = struct
    
    type result = 
    (* (schedule, makespan, max regpress) *)
-   | Proven_Optimal of int array * int * int array
+   | Proven_Optimal of PreprocessProblem.unprocessed_solution * int * int array
    | Proven_Impossible
-   | Unkown_Possible of int array * int * int array
+   | Unkown_Possible of PreprocessProblem.unprocessed_solution* int * int array
    | Unkown
    
    type t = {
      initial_problem : problem;
      max_regpress : int array;
-     postprocess : Preprocess.t;
      usage_patterns : UsagePattern.t;
      problem : problem;
      cp : int array;
@@ -247,7 +269,6 @@ module Make(Config:BNB_Config.T) = struct
       (* not change during runtime *)
       initial_problem = info.initial_problem;
       max_regpress = info.max_regpress;
-      postprocess = info.postprocess;
       usage_patterns = info.usage_patterns;
       problem = info.problem;
       cp = info.cp;
@@ -275,14 +296,11 @@ module Make(Config:BNB_Config.T) = struct
    let init 
      ?(choose)
      ?(interupter)
-     ?(preprocess)
      ?(tracker)
    (initial_problem:problem) (nr_regs:int array) 
     (* CARFULL dom memory is proportional to max latency ! *)
    : t = 
-      let (problem,postprocess) = match preprocess with
-      | Some postprocess -> (initial_problem,postprocess)
-      | _ -> Preprocess.compute Config.preprocess_steps initial_problem in
+      let problem = initial_problem in
       (* let heuristic = Heuristic.init initial_problem in *)
    
       let initial_upper_bound = if problem.max_latency = -1 then failwith "Instruction scheduling : max latency must be given" else problem.max_latency in (*        !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!*)
@@ -324,7 +342,6 @@ module Make(Config:BNB_Config.T) = struct
       {
          initial_problem;
          max_regpress;
-         postprocess;
          usage_patterns;
          problem;
          cp = initial_cp;
@@ -700,8 +717,7 @@ module Make(Config:BNB_Config.T) = struct
       ) (match Scheduler.possible info.start with | None -> [||] | Some s -> s); *)
       
       let start_regpress = Scheduler.current_regpress info.start in
-      let (interupter_info:Interupter.interupter_infos) = Interupter.{i_tracker=info.tracker;depth=0} in
-      let _ = bnb interupter_info (start_regpress) info.start in
+      let _ = bnb Interupter.{bnb_tracker=info.tracker;depth=0} (start_regpress) info.start in
       (* let _ = match res with
       | Some (res_s,_) -> assert (Array.for_all2 (=) res_s !best_schedule)
       | None -> () in *)
@@ -734,7 +750,7 @@ module Make(Config:BNB_Config.T) = struct
          let result_sequence = Seq.map compute @@ Seq.take (max_regpress_coeff) @@ Seq.ints 1 in
          result_sequence *)
    
-      let compute_regpress (info:t) (local_timeout:float) =
+      (* let compute_regpress (info:t) (local_timeout:float) =
          let max_regpress_coeff = Array.fold_left (max) 0 info.max_regpress in
          let best_makespan = ref info.initial_upper_bound in
          let compute = (fun i ->
@@ -762,7 +778,7 @@ module Make(Config:BNB_Config.T) = struct
                Unkown_Possible (postprocess_schedule,makespan,info.best_schedule_regpress)
          ) in
          let result_sequence = Seq.map compute @@ Seq.take (max_regpress_coeff) @@ Seq.ints 1 in
-         result_sequence
+         result_sequence *)
    
       let _compute_simple (info:t) = 
       try match (compute_core info) with
@@ -772,9 +788,9 @@ module Make(Config:BNB_Config.T) = struct
       | Some (s,_) -> 
    
          Log.p (1) (fun _ -> Printf.printf " solution : %s\n" (string_of_int_array s));
-         let postprocess_schedule = Preprocess.postprocess s info.postprocess in
-         let makespan = 1 + Array.fold_left (max) 0 postprocess_schedule in
-         Proven_Optimal (postprocess_schedule,makespan,info.best_schedule_regpress)
+         (* let postprocess_schedule = Preprocess.postprocess s info.postprocess in *)
+         let makespan = 1 + Array.fold_left (max) 0 s in
+         Proven_Optimal (PreprocessProblem.{raw_solution=s},makespan,info.best_schedule_regpress)
          with
          |Interupter.BnB_Interupt _ -> 
             Log.p (1) (fun _ -> Printf.printf " optimal not found (interupt)\n");
@@ -782,9 +798,9 @@ module Make(Config:BNB_Config.T) = struct
             | true -> Unkown
             | false -> 
                let s = (info.best_schedule) in
-               let postprocess_schedule = Preprocess.postprocess s info.postprocess in
-               let makespan = 1 + Array.fold_left (max) 0 postprocess_schedule in
-               Unkown_Possible (postprocess_schedule,makespan,info.best_schedule_regpress)
+               (* let postprocess_schedule = Preprocess.postprocess s info.postprocess in *)
+               let makespan = 1 + Array.fold_left (max) 0 s in
+               Unkown_Possible (PreprocessProblem.{raw_solution=s},makespan,info.best_schedule_regpress)
    
       let compute = _compute_simple
 end

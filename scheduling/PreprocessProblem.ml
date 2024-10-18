@@ -4,6 +4,9 @@ open InstructionSchedulerTypes
 (********************************************************************************)
 
 type t = int array -> int array
+type unprocessed_solution = {
+    raw_solution:int array
+}
 
 let (dummy:t) = (fun a -> a)
 
@@ -293,4 +296,4 @@ let _to_solution s (restore:t) =
     (* Log.p 3 (fun _ -> Printf.printf "true solution : [%s]\n" (string_of_int_array sol)); *)
     sol
 
-let postprocess s (restore:t) = restore s
+let postprocess (s:unprocessed_solution) (restore:t) = restore s.raw_solution
