@@ -571,6 +571,12 @@ Proof.
   destruct f; reflexivity.
 Qed.
 
+Lemma sig_function_preserved:
+  forall f, fn_sig (transf_function f) = fn_sig f.
+Proof.
+  intros. reflexivity.
+Qed.
+
 Lemma find_function_translated:
   forall ros rs fd,
   find_function ge ros rs = Some fd ->
@@ -1432,10 +1438,10 @@ Proof.
       apply exec_Icall with (sig:=(funsig fd)) (ros:=ros).
       3: apply sig_preserved.
       TRANSF.
-      destruct ros; cbn in *.
+      destruct ros; simpl in *.
       * apply functions_translated.
         assert (REG_OK : (r <= max_reg_function f)%positive).
-        { eapply max_reg_function_use. eassumption. cbn.
+        { eapply max_reg_function_use. eassumption. simpl.
           left. reflexivity. }
         destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
         destruct REGS as (REGS1 & REGS2).
@@ -1443,7 +1449,7 @@ Proof.
         rewrite PTR in LESSDEF. rewrite PTR in H0.
         inv LESSDEF. assumption.
       * rewrite symbols_preserved.
-        destruct (Genv.find_symbol ge i). 2: discriminate.
+        destruct (Genv.find_symbol ge q). 2: discriminate.
         apply function_ptr_translated. exact H0.
     + apply match_callstates; trivial.
       constructor; trivial.
@@ -1467,10 +1473,10 @@ Proof.
       apply exec_Itailcall with (sig:=(funsig fd)) (ros:=ros) (args:=args).
       3: apply sig_preserved.
       * congruence.
-      * destruct ros; cbn in *.
+      * destruct ros; simpl in *.
         -- apply functions_translated.
            assert (REG_OK : (r <= max_reg_function f)%positive).
-           { eapply max_reg_function_use. eassumption. cbn.
+           { eapply max_reg_function_use. eassumption. simpl.
              left. reflexivity. }
            destruct (Genv.find_funct_inv _ _ H0) as (b & PTR).
            destruct REGS' as (REGS1 & REGS2).
@@ -1478,7 +1484,7 @@ Proof.
            rewrite PTR in LESSDEF. rewrite PTR in H0.
            inv LESSDEF. assumption.
         -- rewrite symbols_preserved.
-           destruct (Genv.find_symbol ge i). 2: discriminate.
+           destruct (Genv.find_symbol ge q). 2: discriminate.
            apply function_ptr_translated. exact H0.
       * eassumption.
     + constructor; trivial.
@@ -1598,10 +1604,19 @@ Proof.
         destruct REGS' as (REGS1 & REGS2).
         apply (REGS1 r).
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
-        
+
+  (* Iassert *)
+  - do 2 esplit.
+    + eapply eval_assert_args_preserved with (ge2:=tge),
+       eval_assert_args_lessdef with (rs2:=rs') in H0 as (?&?&?); eauto using symbols_preserved.
+      2:{ intros. eapply REGS. eapply max_reg_function_use; eauto. }
+      eapply plus_one, exec_Iassert; eauto. try TRANSF.
+      eapply eval_condition_lessdef; eauto.
+    + econstructor; eauto.
+
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
-    rename H into ALLOC.
+    rename H0 into ALLOC.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
@@ -1632,7 +1647,9 @@ Proof.
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
       eexists. split.
       * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
-        { constructor. eassumption. }
+        { constructor. 2: eassumption.
+          rewrite sig_function_preserved.
+          eapply Val.has_argtype_list_lessdef; eassumption. }
         eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
         { eapply exec_Iop.
           exact OP0.
@@ -1694,7 +1711,9 @@ Proof.
            exact EXTENDS'.
            exact STORE'.
     + eexists. split.
-      * apply plus_one. apply exec_function_internal. eassumption.
+      * apply plus_one. apply exec_function_internal. 2: eassumption.
+        rewrite sig_function_preserved.
+        eapply Val.has_argtype_list_lessdef; eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
         { unfold transf_function. rewrite NEEDED. reflexivity. }
         rewrite ENTRYPOINT.

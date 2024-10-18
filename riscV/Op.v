@@ -30,9 +30,12 @@
 *)
 
 Require Import BoolEqual Coqlib.
+Require Import Errors.
+Open Scope error_monad_scope.
 Require Import AST Integers Floats.
 Require Import Values Memory Globalenvs Events.
 Require ExtValues.
+Require Import Unityping.
 
 Set Implicit Arguments.
 
@@ -88,13 +91,13 @@ Inductive mayundef: Type :=
 
 Inductive operation : Type :=
   | Omove                    (**r [rd = r1] *)
-  | Ocopy (ty : typ)
-  | Ocopyimm (ty : typ) (uid : int)      
+  | Ocopy
+  | Ocopyimm (uid : int)
   | Ointconst (n: int)       (**r [rd] is set to the given integer constant *)
   | Olongconst (n: int64)    (**r [rd] is set to the given integer constant *)
   | Ofloatconst (n: float)   (**r [rd] is set to the given float constant *)
   | Osingleconst (n: float32)(**r [rd] is set to the given float constant *)
-  | Oaddrsymbol (id: ident) (ofs: ptrofs)  (**r [rd] is set to the address of the symbol plus the given offset *)
+  | Oaddrsymbol (id: qualident) (ofs: ptrofs)  (**r [rd] is set to the address of the symbol plus the given offset *)
   | Oaddrstack (ofs: ptrofs) (**r [rd] is set to the stack pointer plus the given offset *)
 (*c 32-bit integer arithmetic: *)
   | Ocast8signed             (**r [rd] is 8-bit sign extension of [r1] *)
@@ -236,8 +239,9 @@ Inductive operation : Type :=
 
 Inductive addressing: Type :=
   | Aindexed: ptrofs -> addressing    (**r Address is [r1 + offset] *)
-  | Aglobal: ident -> ptrofs -> addressing  (**r Address is global plus offset *)
+  | Aglobal: qualident -> ptrofs -> addressing  (**r Address is global plus offset *)
   | Ainstack: ptrofs -> addressing.   (**r Address is [stack_pointer + offset] *)
+Definition Aindexed' i := Aindexed (Ptrofs.of_int i).
 
 (** Comparison functions (used in modules [CSE] and [Allocation]). *)
 
@@ -254,15 +258,14 @@ Defined.
 
 Definition eq_addressing (x y: addressing) : {x=y} + {x<>y}.
 Proof.
-  generalize ident_eq Ptrofs.eq_dec; intros.
-  decide equality.
+  generalize ident_eq Ptrofs.eq_dec QualIdent.eq; intros.
+  repeat decide equality.
 Defined.
 
 Definition eq_operation: forall (x y: operation), {x=y} + {x<>y}.
 Proof.
-  generalize Int.eq_dec Int64.eq_dec Ptrofs.eq_dec Float.eq_dec Float32.eq_dec ident_eq eq_condition bool_dec Val.eq oreg_eq; intros.
-  decide equality.
-  all: try destruct optR, optR0; try decide equality.
+  generalize Int.eq_dec Int64.eq_dec Ptrofs.eq_dec Float.eq_dec Float32.eq_dec ident_eq eq_condition bool_dec Val.eq oreg_eq QualIdent.eq; intros.
+  repeat decide equality.
 Defined.
 
 (* Alternate definition: 
@@ -371,8 +374,8 @@ Definition eval_operation
     (op: operation) (vl: list val) (m: mem): option val :=
   match op, vl with
   | Omove, v1::nil => Some v1
-  | (Ocopy ty), v1::v2::nil => Some (Val.normalize v1 ty)
-  | (Ocopyimm ty _), v1::nil => Some (Val.normalize v1 ty)
+  | Ocopy, v1::v2::nil => Some v1
+  | Ocopyimm _, v1::nil => Some v1
   | Ointconst n, nil => Some (Vint n)
   | Olongconst n, nil => Some (Vlong n)
   | Ofloatconst n, nil => Some (Vfloat n)
@@ -598,9 +601,11 @@ Definition type_of_mayundef mu :=
 
 Definition type_of_operation (op: operation) : list typ * typ :=
   match op with
-  | Omove => (nil, Tint)   (* treated specially *)
-  | Ocopy ty => (ty :: Tint :: nil, ty)
-  | Ocopyimm ty uid => (ty :: nil, ty)
+  (* special instructions *)
+  | Omove => (Tint :: nil, Tint)
+  | Ocopy => (Tint :: Tint :: nil, Tint)
+  | Ocopyimm uid => (Tint :: nil, Tint)
+  (* regular instructions *)
   | Ointconst _ => (nil, Tint)
   | Olongconst _ => (nil, Tlong)
   | Ofloatconst f => (nil, Tfloat)
@@ -746,6 +751,91 @@ Definition type_of_addressing (addr: addressing) : list typ :=
   | Ainstack _ => nil
   end.
 
+Inductive wt_special_op : operation -> list typ -> typ -> Prop :=
+| wt_Omove : forall ty,
+    wt_special_op Omove (ty :: nil) ty
+| wt_Ocopy : forall ty,
+    wt_special_op Ocopy (ty :: Tint :: nil) ty
+| wt_Ocopyimm : forall uid ty,
+    wt_special_op (Ocopyimm uid) (ty :: nil) ty.
+
+Module RTLtypes <: TYPE_ALGEBRA.
+
+Definition t := typ.
+Definition eq := typ_eq.
+Definition default := Tint.
+
+End RTLtypes.
+
+Module S := UniSolver(RTLtypes).
+
+Definition type_special_op (e: S.typenv) (op: operation) args res : Errors.res S.typenv :=
+  match op with
+  | Omove | Ocopyimm _ =>
+      match args with
+      | arg :: nil => do (changed, e') <- S.move e res arg; OK e'
+      | _ => Error (msg "ill-formed move")
+      end
+  | Ocopy =>
+      match args with
+      | arg :: uid :: nil =>
+          do e' <- S.set e uid Tint;
+          do (changed, e') <- S.move e' res arg;
+          OK e'
+      | _ => Error (msg "ill-formed copy")
+      end
+  | _ => Error (msg "non-special instruction")
+  end.
+
+Lemma type_special_op_incr:
+  forall e op args res e' te,
+    type_special_op e op args res = OK e' -> S.satisf te e' -> S.satisf te e.
+Proof.
+  intros ? [] * TYP SAT; simpl in TYP; try congruence.
+  all:repeat (destruct args as [|? args]; try congruence; []).
+  all:monadInv TYP.
+  all:eauto using S.move_incr, S.set_incr, S.set_list_incr.
+Qed.
+
+Lemma type_special_op_sound:
+  forall e op args res e' te,
+  type_special_op e op args res = OK e' ->
+  S.satisf te e' ->
+  wt_special_op op (map te args) (te res).
+Proof.
+  intros ? [] * TYP SATISF; simpl in TYP; try congruence.
+  all:repeat (destruct args as [|? args]; try congruence; []).
+  all:monadInv TYP; simpl.
+  - (* move *)
+    eapply S.move_sound in EQ as <-; eauto. constructor.
+  - (* copy *)
+    eapply S.set_sound with (te:=te) in EQ as ->; eauto using S.move_incr.
+    eapply S.move_sound in EQ1 as <-; eauto. constructor.
+  - (* copyimm *)
+    eapply S.move_sound in EQ as <-; eauto. constructor.
+Qed.
+
+Lemma type_special_op_complete:
+  forall te e op args res,
+    S.satisf te e ->
+    wt_special_op op (map te args) (te res) ->
+    exists e', type_special_op e op args res = OK e' /\ S.satisf te e'.
+Proof.
+  intros * SAT WT; inv WT; simpl.
+  all:repeat (destruct args as [|? args]; simpl in *; try congruence; []).
+  all:repeat (match goal with H:_::_ = _::_ |- _ => inv H end).
+  - (* move *)
+    edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl.
+    do 2 esplit; eauto.
+  - (* copy *)
+    edestruct S.set_complete as (?&->&?SAT); eauto; simpl.
+    edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl.
+    do 2 esplit; eauto.
+  - (* copyimm *)
+    edestruct S.move_complete as (?&?&->&?SAT); eauto; simpl.
+    do 2 esplit; eauto.
+Qed.
+
 (** Weak type soundness results for [eval_operation]:
   the result values, when defined, are always of the type predicted
   by [type_of_operation]. *)
@@ -775,19 +865,20 @@ Proof.
   all: destruct Int.ltu; simpl; auto.
 Qed.
 
+Definition is_special_op op :=
+  match op with
+  | Omove | Ocopy | Ocopyimm _ => true
+  | _ => false
+  end.
+
 Lemma type_of_operation_sound:
   forall op vl sp v m,
-  op <> Omove ->
+  is_special_op op = false ->
   eval_operation genv sp op vl m = Some v ->
   Val.has_type v (snd (type_of_operation op)).
 Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   intros.
-  destruct op; simpl; simpl in H0; FuncInv; subst; simpl.
-  (* move *)
-  - simpl in H; congruence.
-  (* copy *)
-  - apply Val.normalize_type.
-  - apply Val.normalize_type.
+  destruct op; simpl; simpl in H0; FuncInv; subst; simpl in *; try congruence.
   (* intconst, longconst, floatconst, singleconst *)
   - exact I.
   - exact I.
@@ -1094,6 +1185,25 @@ Proof.
   all: try destruct Archi.ptr64; simpl in *; try discriminate.
   all: try destruct mu; simpl in *; try discriminate.
 Qed.
+
+Lemma wt_exec_special_op:
+  forall sp op targs tres args m v,
+  wt_special_op op targs tres ->
+  eval_operation genv sp op args m = Some v ->
+  list_forall2 Val.has_type args targs ->
+  Val.has_type v tres.
+Proof.
+  inversion 1; subst; intros * EVAL WTREGS; simpl in *.
+  all:repeat (destruct args as [|? args]; simpl in *; try congruence; []).
+  all:repeat (match goal with
+              | H:list_forall2 _ (_::_) _ |- _ => inv H
+              | H: Some _ = Some _ |- _ => inv H
+              end); auto.
+  (* - (* select *) *)
+  (*   unfold Val.select. destruct eval_condition as [[]|]; auto. *)
+  (*   constructor. *)
+Qed.
+
 End SOUNDNESS.
 
 (** * Manipulating and transforming operations *)
@@ -1277,7 +1387,7 @@ Proof.
     rewrite Ptrofs.add_assoc. f_equal; f_equal; f_equal. symmetry; auto with ptrofs. }
   destruct addr; simpl in H; inv H; simpl in *; FuncInv; subst.
 - rewrite A; auto.
-- unfold Genv.symbol_address. destruct (Genv.find_symbol ge i); auto. 
+- unfold Genv.symbol_address. destruct (Genv.find_symbol ge q); auto.
   simpl. rewrite H1. f_equal; f_equal; f_equal. symmetry; auto with ptrofs.
 - rewrite A; auto.
 Qed.
@@ -1387,13 +1497,13 @@ Qed.
 
 (** Global variables mentioned in an operation or addressing mode *)
 
-Definition globals_addressing (addr: addressing) : list ident :=
+Definition globals_addressing (addr: addressing) : list qualident :=
   match addr with
   | Aglobal s ofs => s :: nil
   | _ => nil
   end.
 
-Definition globals_operation (op: operation) : list ident :=
+Definition globals_operation (op: operation) : list qualident :=
   match op with
   | Oaddrsymbol s ofs => s :: nil
   | _ => nil
@@ -1412,7 +1522,7 @@ Variable F1 F2 V1 V2: Type.
 Variable ge1: Genv.t F1 V1.
 Variable ge2: Genv.t F2 V2.
 Hypothesis agree_on_symbols:
-  forall (s: ident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
+  forall (s: qualident), Genv.find_symbol ge2 s = Genv.find_symbol ge1 s.
 
 Lemma eval_addressing_preserved:
   forall sp addr vl,
@@ -1647,9 +1757,6 @@ Lemma eval_operation_inj:
   exists v2, eval_operation ge2 sp2 op vl2 m2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros until v1; intros GL; intros. destruct op; simpl in H1; simpl; FuncInv; InvInject; TrivialExists.
-  (* copy *)
-  - apply Val.normalize_inject; assumption.
-  - apply Val.normalize_inject; assumption.
   (* addrsymbol *)
   - apply GL; simpl; auto.
   (* addrstack *)

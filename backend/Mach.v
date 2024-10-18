@@ -60,8 +60,8 @@ Inductive instruction: Type :=
   | Mop: operation -> list mreg -> mreg -> instruction
   | Mload: trapping_mode -> memory_chunk -> addressing -> list mreg -> mreg -> instruction
   | Mstore: memory_chunk -> addressing -> list mreg -> mreg -> instruction
-  | Mcall: signature -> mreg + ident -> instruction
-  | Mtailcall: signature -> mreg + ident -> instruction
+  | Mcall: signature -> mreg + qualident -> instruction
+  | Mtailcall: signature -> mreg + qualident -> instruction
   | Mbuiltin: external_function -> list (builtin_arg mreg) -> builtin_res mreg -> instruction
   | Mlabel: label -> instruction
   | Mgoto: label -> instruction
@@ -215,7 +215,7 @@ Variable return_address_offset: function -> code -> ptrofs -> Prop.
 Variable ge: genv.
 
 Definition find_function_ptr
-        (ge: genv) (ros: mreg + ident) (rs: regset) : option block :=
+        (ge: genv) (ros: mreg + qualident) (rs: regset) : option block :=
   match ros with
   | inl r =>
       match rs r with

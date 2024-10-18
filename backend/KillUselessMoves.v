@@ -23,6 +23,7 @@ Definition transf_instr (pc: node) (instr: instruction) :=
     if (eq_operation op Omove) && (List.list_eq_dec peq args (res :: nil))
     then Inop s
     else instr
+  | Iassert _ _ s => Inop s
   | _ => instr
   end.
 

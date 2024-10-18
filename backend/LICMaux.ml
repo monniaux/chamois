@@ -24,7 +24,8 @@ type vstate = Unvisited | Processed | Visited
 let rtl_successors = function
 | Itailcall _ | Ireturn _ -> []
 | Icall(_,_,_,_,n) | Ibuiltin(_,_,_,n) | Inop n | Iop (_,_,_,n)
-| Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) -> [n]
+| Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n)
+| Iassert (_,_,n) -> [n]
 | Icond (_,_,n1,n2,_) -> [n1; n2]
 | Ijumptable (_,ln) -> ln
 

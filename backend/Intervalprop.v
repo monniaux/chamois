@@ -39,7 +39,7 @@ Definition transf_instr (f: function) (an: PMap.t (option aenv))
   | None => instr
   | Some ae =>
       match instr with
-      | Inop s => Inop s 
+      | Inop s | Iassert _ _ s => Inop s
       | Iop op args res s =>
           let aargs := aregs ae args in
           match const_for_result (eval_static_operation op aargs) with

@@ -80,10 +80,10 @@ Inductive block_shape: Type :=
          (mv1: moves) (args1': list mreg) (src1': mreg)
          (mv2: moves) (args2': list mreg) (src2': mreg)
          (s: node)
-  | BScall (sg: signature) (ros: reg + ident) (args: list reg) (res: reg)
-         (mv1: moves) (ros': mreg + ident) (mv2: moves) (s: node)
-  | BStailcall (sg: signature) (ros: reg + ident) (args: list reg)
-         (mv1: moves) (ros': mreg + ident)
+  | BScall (sg: signature) (ros: reg + qualident) (args: list reg) (res: reg)
+         (mv1: moves) (ros': mreg + qualident) (mv2: moves) (s: node)
+  | BStailcall (sg: signature) (ros: reg + qualident) (args: list reg)
+         (mv1: moves) (ros': mreg + qualident)
   | BSbuiltin (ef: external_function)
          (args: list (builtin_arg reg)) (res: builtin_res reg)
          (mv1: moves) (args': list (builtin_arg loc)) (res': builtin_res mreg)
@@ -199,7 +199,7 @@ Definition pair_Iop_block (op: operation) (args: list reg) (res: reg) (s: node) 
 Definition pair_instr_block
                (i: RTL.instruction) (b: LTL.bblock) : option block_shape :=
   match i with
-  | Inop s =>
+  | Inop s | Iassert _ _ s =>
       let (mv, b1) := extract_moves nil b in
       assertion (check_succ s b1); Some(BSnop mv s)
   | Iop op args res s =>
@@ -768,10 +768,10 @@ Function remove_equations_res (r: reg) (p: rpair mreg) (e: eqs) : option eqs :=
   pseudoregister and an optional machine register.  It is used for the
   function argument of the [Icall] and [Itailcall] instructions. *)
 
-Definition add_equation_ros (ros: reg + ident) (ros': mreg + ident) (e: eqs) : option eqs :=
+Definition add_equation_ros (ros: reg + qualident) (ros': mreg + qualident) (e: eqs) : option eqs :=
   match ros, ros' with
   | inl r, inl mr => Some(add_equation (Eq Full r (R mr)) e)
-  | inr id, inr id' => assertion (ident_eq id id'); Some e
+  | inr id, inr id' => assertion (QualIdent.eq id id'); Some e
   | _, _ => None
   end.
 
@@ -804,11 +804,11 @@ Fixpoint add_equations_builtin_arg
       Some e
   | BA_loadglobal chunk id ofs, BA_loadglobal chunk' id' ofs' =>
       assertion (chunk_eq chunk chunk');
-      assertion (ident_eq id id');
+      assertion (QualIdent.eq id id');
       assertion (Ptrofs.eq_dec ofs ofs');
       Some e
   | BA_addrglobal id ofs, BA_addrglobal id' ofs' =>
-      assertion (ident_eq id id');
+      assertion (QualIdent.eq id id');
       assertion (Ptrofs.eq_dec ofs ofs');
       Some e
   | BA_splitlong hi lo, BA_splitlong hi' lo' =>
@@ -923,7 +923,7 @@ Definition compat_left2 (r: reg) (l1 l2: loc) (e: eqs) : bool :=
   name or a caller-save register.  This is used to check [Itailcall]
   instructions. *)
 
-Definition ros_compatible_tailcall (ros: mreg + ident) : bool :=
+Definition ros_compatible_tailcall (ros: mreg + qualident) : bool :=
   match ros with
   | inl r => negb (is_callee_save r)
   | inr id => true
@@ -1085,15 +1085,15 @@ Definition transfer_aux (f: RTL.function) (env: regenv)
                          (map R (regs_of_rpair res')));
       assertion (no_caller_saves e2);
       do e3 <- add_equation_ros ros ros' e2;
-      do e4 <- add_equations_args args (sig_args sg) args' e3;
+      do e4 <- add_equations_args args (proj_sig_args sg) args' e3;
       track_moves env mv1 e4
   | BStailcall sg ros args mv1 ros' =>
       let args' := loc_arguments sg in
       assertion (tailcall_is_possible sg);
-      assertion (rettype_eq sg.(sig_res) f.(RTL.fn_sig).(sig_res));
+      assertion (xtype_eq sg.(sig_res) f.(RTL.fn_sig).(sig_res));
       assertion (ros_compatible_tailcall ros');
       do e1 <- add_equation_ros ros ros' empty_eqs;
-      do e2 <- add_equations_args args (sig_args sg) args' e1;
+      do e2 <- add_equations_args args (proj_sig_args sg) args' e1;
       track_moves env mv1 e2
   | BSbuiltin ef args res mv1 args' res' mv2 s =>
       do e1 <- track_moves env mv2 e;

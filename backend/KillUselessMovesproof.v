@@ -313,6 +313,10 @@ Proof.
   + rewrite <- (same_rs_read rs rs' r SAME) by auto.
     constructor; auto.
   + constructor; auto.
+(* assert *)
+- do 2 esplit.
+  eapply exec_Inop; eauto.
+  constructor; auto.
 (* internal function *)
 -  simpl. econstructor; split.
   eapply exec_function_internal; eauto.

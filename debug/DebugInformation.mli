@@ -25,9 +25,9 @@ val fold_types: (int -> debug_types -> 'a -> 'a) -> 'a -> 'a
 
 val is_symbol_printed: string -> bool
 
-val variable_location: atom -> atom -> var_location
+val variable_location: AST.qualident -> atom -> var_location
 
-val translate_label: atom -> positive -> int
+val translate_label: AST.qualident -> positive -> int
 
 val get_scope_ranges: int -> scope_range list
 
@@ -47,9 +47,9 @@ val file_name: string ref
 
 val fold_definitions: (int -> definition_type -> 'a -> 'a) -> 'a -> 'a
 
-val diab_add_fun_addr: atom -> section_name -> (int * int) -> unit
+val diab_add_fun_addr: AST.qualident -> section_name -> (int * int) -> unit
 
-val gnu_add_fun_addr: atom -> section_name -> (int * int) -> unit
+val gnu_add_fun_addr: AST.qualident -> section_name -> (int * int) -> unit
 
 val add_diab_info: section_name ->  int -> int  -> int -> unit
 

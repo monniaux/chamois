@@ -22,6 +22,7 @@ Module RTL_IRspec <: IRspec.
   Definition node := RTL.node.
   Definition fn_stacksize := RTL.fn_stacksize.
   Definition fn_params := RTL.fn_params.
+  Definition fn_sig := RTL.fn_sig.
   Definition funsig := RTL.funsig.
 End RTL_IRspec.
 
@@ -46,6 +47,8 @@ Definition transfer_instr (pi : prog_info) (i : instruction) (aa : astate) : lis
       mapi (fun i exit => (exit, transfer_jumpi pi arg (Int.repr i) aa)) tbl
   | Ireturn arg =>
       nil
+  | Iassert cond args s =>
+      (s, Astate aa)::nil
   end.
 
 Definition forget rl (xx : VA.t) : VA.t :=
@@ -304,11 +307,15 @@ Proof.
   - (* exec_Ireturn *)
     ecase sound_return as (gh' & ? & ?); eauto.
     exists gh'; econstructor; eauto using sound_stack_succ.
+  - (* exec_Iassert *)
+    exists gh.
+    eapply sound_succ_state; eauto.
+    simpl; auto.
   - (* exec_function_internal *)
     ecase function_init as (? & gh' & ? & ? & ?); eauto.
     ecase analyze_entrypoint as (aa' & ? & ?); eauto.
     exists gh'; econstructor; eauto.
-    apply Mem.alloc_result in H; subst stk.
+    apply Mem.alloc_result in H0; subst stk.
     eapply sound_stack_succ; eauto.
   - (* exec_function_external *)
     ecase sound_external_call as (gh' & VRS & SUCC); eauto.

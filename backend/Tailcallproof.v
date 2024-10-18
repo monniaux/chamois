@@ -158,7 +158,7 @@ Lemma transf_instr_charact:
 Proof.
   intros. unfold transf_instr. destruct instr; try constructor.
   destruct (is_return niter f n r && tailcall_is_possible s &&
-            rettype_eq (sig_res s) (sig_res (fn_sig f))) eqn:B.
+            xtype_eq (sig_res s) (sig_res (fn_sig f))) eqn:B.
 - InvBooleans. eapply transf_instr_tailcall; eauto. eapply is_return_charact; eauto.
 - constructor.
 Qed.
@@ -218,7 +218,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_transf TRANSL).
 
 Lemma functions_translated:
@@ -263,7 +263,7 @@ Proof.
     exploit Genv.find_funct_inv; eauto. intros [b EQ].
     generalize (H0 r). rewrite EQ. intro LD. inv LD. auto.
   rewrite H1. apply functions_translated; auto.
-  rewrite symbols_preserved. destruct (Genv.find_symbol ge i); intros.
+  rewrite symbols_preserved. destruct (Genv.find_symbol ge q); intros.
   apply funct_ptr_translated; auto.
   discriminate.
 Qed.
@@ -547,19 +547,33 @@ Proof.
   simpl. auto.
   eapply Mem.free_left_extends; eauto.
 
+- (* assert *)
+  TransfInstr.
+  left. exists (State s' (transf_function f) (Vptr sp0 Ptrofs.zero) pc' rs' m'); split.
+  eapply eval_assert_args_preserved with (ge2:=tge),
+      eval_assert_args_lessdef in H0 as (?&EVAL'&INJ); eauto using symbols_preserved.
+  eapply exec_Iassert; eauto.
+  eapply eval_condition_lessdef; eauto.
+  constructor; auto.
+
 - (* internal call *)
   exploit Mem.alloc_extends; eauto.
     instantiate (1 := 0). lia.
     instantiate (1 := fn_stacksize f). lia.
   intros [m'1 [ALLOC EXT]].
-  assert (fn_stacksize (transf_function f) = fn_stacksize f /\
-          fn_entrypoint (transf_function f) = fn_entrypoint f /\
-          fn_params (transf_function f) = fn_params f).
+  assert (EQ: fn_stacksize (transf_function f) = fn_stacksize f /\
+              fn_entrypoint (transf_function f) = fn_entrypoint f /\
+              fn_params (transf_function f) = fn_params f /\
+              fn_sig (transf_function f) = fn_sig f).
+  {
     unfold transf_function. destruct (zeq (fn_stacksize f) 0 && option_eq zeq (cc_vararg (sig_cc (fn_sig f))) None); auto.
-  destruct H0 as [EQ1 [EQ2 EQ3]].
+  }
+  destruct EQ as (EQ1 & EQ2 & EQ3 & EQ4).
   left. econstructor; split.
-  simpl. eapply exec_function_internal; eauto. rewrite EQ1; eauto.
-  rewrite EQ2. rewrite EQ3. constructor; auto.
+  simpl. eapply exec_function_internal; eauto.
+  rewrite EQ4; eauto using Val.has_argtype_list_lessdef.
+  rewrite EQ1; eauto.
+  rewrite EQ2, EQ3. constructor; auto.
   apply regs_lessdef_init_regs. auto.
 
 - (* external call *)

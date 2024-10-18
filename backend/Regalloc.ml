@@ -304,6 +304,8 @@ let block_of_RTL_instr funsig tyenv = function
   | RTL.Ireturn (Some arg) ->
       let args' = [map_rpair (fun r -> R r) (loc_result funsig)] in
       parmove_regs2locs tyenv [arg] args' [Xreturn (vlocpairs args')]
+  | RTL.Iassert (_, _, s) ->
+      [Xbranch s]
 
 (* One above the [pc] nodes of the given RTL function *)
 
@@ -1186,7 +1188,7 @@ and success f alloc =
   let f' = transl_function f alloc in
   if !option_dalloctrace then begin
     fprintf !pp "-------------- Candidate allocation\n\n";
-    PrintLTL.print_function !pp (intern_string "f") f'
+    PrintLTL.print_function !pp [intern_string "f"] f'
   end;
   f'
 

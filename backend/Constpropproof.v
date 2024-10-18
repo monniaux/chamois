@@ -70,7 +70,7 @@ Let tge := Genv.globalenv tprog.
   has the same semantics as the original code. *)
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSL).
 
 Lemma senv_preserved:
@@ -144,7 +144,7 @@ Proof.
   rewrite <- H0 in FF; discriminate.
 - (* function symbol *)
   rewrite symbols_preserved.
-  destruct (Genv.find_symbol ge i) as [b|]; try discriminate.
+  destruct (Genv.find_symbol ge q) as [b|]; try discriminate.
   apply function_ptr_translated; auto.
 Qed.
 
@@ -174,7 +174,11 @@ Inductive match_pc (f: function) (rs: regset) (m: mem): nat -> node -> node -> P
       (forall b,
         eval_condition cond rs##args m = Some b ->
         match_pc f rs m n (if b then s1 else s2) pcx) ->
-      match_pc f rs m (S n) pc pcx.
+      match_pc f rs m (S n) pc pcx
+| match_pc_assert: forall n pc cond args s pcx,
+    f.(fn_code)!pc = Some (Iassert cond args s) ->
+    match_pc f rs m n s pcx ->
+    match_pc f rs m (S n) pc pcx.
 
 Lemma match_successor_rec:
   forall f rs m bc ae,
@@ -194,6 +198,7 @@ Proof.
     rewrite <- DYNAMIC. apply eval_static_condition_sound with bc.
     apply aregs_sound; auto. }
   subst b'. apply IHn.
++ eapply match_pc_assert; eauto.
 Qed.
 
 Lemma match_successor:
@@ -700,12 +705,23 @@ Opaque builtin_strength_reduction.
   constructor; auto.
   destruct or; simpl; auto.
 
+- (* Iassert, to Inop *)
+  rename pc'0 into pc. TransfInstr; intros.
+  left; econstructor; econstructor; split.
+  eapply exec_Inop; eauto.
+  eapply match_states_succ; eauto.
+
+- (* Iassert, skipped over *)
+  assert (s0 = pc') by congruence. subst s0.
+  right; exists n; split. lia. split. auto.
+  apply match_states_intro; auto.
+
 - (* internal function *)
   exploit Mem.alloc_extends. eauto. eauto. apply Z.le_refl. apply Z.le_refl.
   intros [m2' [A B]].
   simpl. unfold transf_function.
   left; exists O; econstructor; split.
-  eapply exec_function_internal; simpl; eauto.
+  eapply exec_function_internal; simpl; eauto using Val.has_argtype_list_lessdef.
   simpl. econstructor; eauto.
   constructor.
   apply init_regs_lessdef; auto.

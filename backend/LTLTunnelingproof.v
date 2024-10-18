@@ -405,7 +405,7 @@ Proof.
   { exploit Genv.find_funct_inv; eauto. intros (b & EQ). 
     generalize (H (R m)). rewrite EQ. intros LD; inv LD. auto. }
   rewrite E. exploit functions_translated; eauto.
-- rewrite symbols_preserved. destruct (Genv.find_symbol ge i); inv H0. 
+- rewrite symbols_preserved. destruct (Genv.find_symbol ge q); inv H0.
   exploit function_ptr_translated; eauto.
   intros (tf & X1 & X2). exists tf; intuition.
 Qed.

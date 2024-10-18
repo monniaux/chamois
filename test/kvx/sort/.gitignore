@@ -1,9 +1,0 @@
-main-test-ccomp-kvx
-main-test-gcc-kvx
-main-test-gcc-x86
-merge-test-gcc-kvx
-merge-test-gcc-x86
-selection-test-gcc-kvx
-selection-test-gcc-x86
-insertion-test-gcc-kvx
-insertion-test-gcc-x86

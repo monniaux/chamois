@@ -198,7 +198,7 @@ Next Obligation.
   simpl; auto.
 Qed.
 
-Parameter symbol_is_aligned : ident -> Z -> bool.
+Parameter symbol_is_aligned : qualident -> Z -> bool.
 (** [symbol_is_aligned id sz] checks whether the symbol [id] is [sz] aligned *)
 
 (***************************************************************************************)
@@ -409,7 +409,7 @@ Definition shrx64 (rd r1: ireg) (n: int) (k: bcode) : bcode :=
 
 (** Load the address [id + ofs] in [rd] *)
 
-Definition loadsymbol (rd: ireg) (id: ident) (ofs: ptrofs) (k: bcode) : bcode :=
+Definition loadsymbol (rd: ireg) (id: qualident) (ofs: ptrofs) (k: bcode) : bcode :=
   if SelectOp.symbol_is_relocatable id then
     if Ptrofs.eq ofs Ptrofs.zero then
       Ploadsymbol rd id ::bi k
@@ -637,10 +637,10 @@ Definition transl_op
       | FR r, FR a => OK (Pfmov r a ::bi k)
       |  _  ,  _   => Error(msg "Asmgenblock.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false ::bi k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false ::bi k)
   | Ointconst n, nil =>
@@ -1025,7 +1025,7 @@ Definition transl_op
       do rd <- ireg_of res;
       transl_cond c args (Pcset rd (cond_for_cond c) ::bi k)
   (** Conditional move *)
-  | Osel cmp ty, a1 :: a2 :: args =>
+  | Osel cmp, a1 :: a2 :: args =>
       match preg_of res with
       | IR r => 
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;
@@ -1124,6 +1124,8 @@ Definition transl_load (chunk: memory_chunk) (addr: Op.addressing)
       do rd <- ireg_of dst; transl_addressing 4 addr args (PLd_rd_a Pldrw_a rd) k
   | Many64 =>
       do rd <- ireg_of dst; transl_addressing 8 addr args (PLd_rd_a Pldrx_a rd) k
+  | _ =>
+      Error (msg "Asmgen.transl_load")
   end.
 
 Definition transl_store (chunk: memory_chunk) (addr: Op.addressing)
@@ -1145,6 +1147,8 @@ Definition transl_store (chunk: memory_chunk) (addr: Op.addressing)
       do r1 <- ireg_of src; transl_addressing 4 addr args (PSt_rs_a Pstrw_a r1) k
   | Many64 =>
       do r1 <- ireg_of src; transl_addressing 8 addr args (PSt_rs_a Pstrx_a r1) k
+  | _ =>
+      Error (msg "Asmgen.transl_load")
   end.
 
 (** Translation of a Machblock instruction. *)

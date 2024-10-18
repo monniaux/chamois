@@ -103,21 +103,21 @@ Definition notl (e: expr) :=
   splitlong e (fun h l => makelong (notint h) (notint l)).
 
 Definition longoffloat (arg: expr) :=
-  Eexternal i64_dtos sig_f_l (arg ::: Enil).
+  Eexternal (QualIdent.root i64_dtos) sig_f_l (arg ::: Enil).
 Definition longuoffloat (arg: expr) :=
-  Eexternal i64_dtou sig_f_l (arg ::: Enil).
+  Eexternal (QualIdent.root i64_dtou) sig_f_l (arg ::: Enil).
 Definition floatoflong (arg: expr) :=
-  Eexternal i64_stod sig_l_f (arg ::: Enil).
+  Eexternal (QualIdent.root i64_stod) sig_l_f (arg ::: Enil).
 Definition floatoflongu (arg: expr) :=
-  Eexternal i64_utod sig_l_f (arg ::: Enil).
+  Eexternal (QualIdent.root i64_utod) sig_l_f (arg ::: Enil).
 Definition longofsingle (arg: expr) :=
   longoffloat (floatofsingle arg).
 Definition longuofsingle (arg: expr) :=
   longuoffloat (floatofsingle arg).
 Definition singleoflong (arg: expr) :=
-  Eexternal i64_stof sig_l_s (arg ::: Enil).
+  Eexternal (QualIdent.root i64_stof) sig_l_s (arg ::: Enil).
 Definition singleoflongu (arg: expr) :=
-  Eexternal i64_utof sig_l_s (arg ::: Enil).
+  Eexternal (QualIdent.root i64_utof) sig_l_s (arg ::: Enil).
 
 Definition andl (e1 e2: expr) :=
   splitlong2 e1 e2 (fun h1 l1 h2 l2 => makelong (and h1 h2) (and l1 l2)).
@@ -138,7 +138,7 @@ Definition shllimm (e1: expr) (n: int) :=
     makelong (shlimm (lowlong e1) (Int.sub n Int.iwordsize))
              (Eop (Ointconst Int.zero) Enil)
   else
-    Eexternal i64_shl sig_li_l (e1 ::: Eop (Ointconst n) Enil ::: Enil).
+    Eexternal (QualIdent.root i64_shl) sig_li_l (e1 ::: Eop (Ointconst n) Enil ::: Enil).
 
 Definition shrluimm (e1: expr) (n: int) :=
   if Int.eq n Int.zero then e1 else
@@ -150,7 +150,7 @@ Definition shrluimm (e1: expr) (n: int) :=
     makelong (Eop (Ointconst Int.zero) Enil)
              (shruimm (highlong e1) (Int.sub n Int.iwordsize))
   else
-    Eexternal i64_shr sig_li_l (e1 ::: Eop (Ointconst n) Enil ::: Enil).
+    Eexternal (QualIdent.root i64_shr) sig_li_l (e1 ::: Eop (Ointconst n) Enil ::: Enil).
 
 Definition shrlimm (e1: expr) (n: int) :=
   if Int.eq n Int.zero then e1 else
@@ -163,7 +163,7 @@ Definition shrlimm (e1: expr) (n: int) :=
       (makelong (shrimm (Eletvar 0) (Int.repr 31))
                 (shrimm (Eletvar 0) (Int.sub n Int.iwordsize)))
   else
-    Eexternal i64_sar sig_li_l (e1 ::: Eop (Ointconst n) Enil ::: Enil).
+    Eexternal (QualIdent.root i64_sar) sig_li_l (e1 ::: Eop (Ointconst n) Enil ::: Enil).
 
 Definition is_intconst (e: expr) :=
   match e with
@@ -174,19 +174,19 @@ Definition is_intconst (e: expr) :=
 Definition shll (e1 e2: expr) :=
   match is_intconst e2 with
   | Some n => shllimm e1 n
-  | None => Eexternal i64_shl sig_li_l (e1 ::: e2 ::: Enil)
+  | None => Eexternal (QualIdent.root i64_shl) sig_li_l (e1 ::: e2 ::: Enil)
   end.
 
 Definition shrlu (e1 e2: expr) :=
   match is_intconst e2 with
   | Some n => shrluimm e1 n
-  | None => Eexternal i64_shr sig_li_l (e1 ::: e2 ::: Enil)
+  | None => Eexternal (QualIdent.root i64_shr) sig_li_l (e1 ::: e2 ::: Enil)
   end.
 
 Definition shrl (e1 e2: expr) :=
   match is_intconst e2 with
   | Some n => shrlimm e1 n
-  | None => Eexternal i64_sar sig_li_l (e1 ::: e2 ::: Enil)
+  | None => Eexternal (QualIdent.root i64_sar) sig_li_l (e1 ::: e2 ::: Enil)
   end.
 
 Definition addl (e1 e2: expr) :=
@@ -233,9 +233,9 @@ Definition mull (e1 e2: expr) :=
   end.
 
 Definition mullhu (e1: expr) (n2: int64) :=
-  Eexternal i64_umulh sig_ll_l (e1 ::: longconst n2 ::: Enil).
+  Eexternal (QualIdent.root i64_umulh) sig_ll_l (e1 ::: longconst n2 ::: Enil).
 Definition mullhs (e1: expr) (n2: int64) :=
-  Eexternal i64_smulh sig_ll_l (e1 ::: longconst n2 ::: Enil).
+  Eexternal (QualIdent.root i64_smulh) sig_ll_l (e1 ::: longconst n2 ::: Enil).
 
 Definition shrxlimm (e: expr) (n: int) :=
   if Int.eq n Int.zero then e else
@@ -244,10 +244,10 @@ Definition shrxlimm (e: expr) (n: int) :=
                                     (Int.sub (Int.repr 64) n)))
                     n).
 
-Definition divlu_base (e1 e2: expr) := Eexternal i64_udiv sig_ll_l (e1 ::: e2 ::: Enil).
-Definition modlu_base (e1 e2: expr) := Eexternal i64_umod sig_ll_l (e1 ::: e2 ::: Enil).
-Definition divls_base (e1 e2: expr) := Eexternal i64_sdiv sig_ll_l (e1 ::: e2 ::: Enil).
-Definition modls_base (e1 e2: expr) := Eexternal i64_smod sig_ll_l (e1 ::: e2 ::: Enil).
+Definition divlu_base (e1 e2: expr) := Eexternal (QualIdent.root i64_udiv) sig_ll_l (e1 ::: e2 ::: Enil).
+Definition modlu_base (e1 e2: expr) := Eexternal (QualIdent.root i64_umod) sig_ll_l (e1 ::: e2 ::: Enil).
+Definition divls_base (e1 e2: expr) := Eexternal (QualIdent.root i64_sdiv) sig_ll_l (e1 ::: e2 ::: Enil).
+Definition modls_base (e1 e2: expr) := Eexternal (QualIdent.root i64_smod) sig_ll_l (e1 ::: e2 ::: Enil).
 
 Definition cmpl_eq_zero (e: expr) :=
   splitlong e (fun h l => comp Ceq (or h l) (Eop (Ointconst Int.zero) Enil)).

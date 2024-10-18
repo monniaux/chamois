@@ -1440,14 +1440,14 @@ Proof.
 Qed.
 
 Lemma select_same_lessdef:
-  forall ty c v,
-    Val.lessdef (Val.select c v v ty) v.
+  forall c v,
+    Val.lessdef (Val.select c v v) v.
 Proof.
   intros.
   unfold Val.select.
   destruct c; try econstructor.
   replace (if b then v else v) with v by (destruct b ; trivial).
-  destruct v; destruct ty; simpl; econstructor.
+  destruct v; simpl; econstructor.
 Qed.
 
 Lemma if_neg : forall X,
@@ -1501,11 +1501,11 @@ Opaque Int.eq.
   destruct (preg_of res), (preg_of m0); inv TR; TranslOpSimpl.
 - (* Ocopy *)
   eexists. split. constructor. reflexivity. split.
-  { apply Val.lessdef_normalize. }
+  { apply Val.lessdef_refl. }
   auto.
 - (* Ocopyimm *)
   eexists. split. constructor. reflexivity. split.
-  { apply Val.lessdef_normalize. }
+  { apply Val.lessdef_refl. }
   auto.
 - (* Oaddrsymbol *)
   destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
@@ -1831,18 +1831,18 @@ Proof.
   simpl in EV. inv EV. inv TR.  econstructor; econstructor; econstructor; econstructor; split.
   constructor. apply exec_straight_one. simpl; eauto. auto. 
   split; split; intros; Simpl.
-  assert (Val.lessdef (Val.offset_ptr (Genv.symbol_address ge i i0) Ptrofs.zero) (Genv.symbol_address ge i i0)).
+  assert (Val.lessdef (Val.offset_ptr (Genv.symbol_address ge q i) Ptrofs.zero) (Genv.symbol_address ge q i)).
   { apply Val.offset_ptr_zero. }
-  remember (Genv.symbol_address ge i i0) as symbol.
+  remember (Genv.symbol_address ge q i) as symbol.
   destruct symbol; auto.
   + contradict Heqsymbol; unfold Genv.symbol_address.
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge i); discriminate.
+    destruct (Genv.find_symbol ge q); discriminate.
   + simpl. rewrite Ptrofs.add_zero; auto.
 - (* stack *)
   inv TR. inv EV. 
@@ -2042,13 +2042,16 @@ Lemma transl_load_memory_access_ok:
 Proof.
   intros until m. intros ADDR TR ? ?.
   unfold transl_load in TR. destruct addr; try contradiction.
-  - monadInv TR. destruct chunk; ArgsInv; econstructor; (esplit; eauto).
-  - monadInv TR. destruct chunk. all: ArgsInv; destruct args; try discriminate; monadInv EQ0; eexists; eexists; split; try split;
-    [ instantiate (1 := (PLoadRRO _ _ x)); simpl; reflexivity
-    | eauto ].
-  - monadInv TR. destruct chunk. all: ArgsInv; destruct args; try discriminate; monadInv EQ0; eexists; eexists; split; try split;
-    [ instantiate (1 := (PLoadRRO _ _ x)); simpl; reflexivity
-    | eauto ].
+  - monadInv TR.
+    destruct chunk; inv EQ; ArgsInv; econstructor; (esplit; eauto).
+  - monadInv TR.
+    destruct chunk; inv EQ; ArgsInv; destruct args; try discriminate; monadInv EQ2; eexists; eexists.
+    all: split ; [reflexivity | instantiate (1 := (PLoadRRO _ _ x0))].
+    all: split ; [reflexivity | eauto].
+  - monadInv TR.
+    destruct chunk; inv EQ; ArgsInv; destruct args; try discriminate; monadInv EQ2; eexists; eexists.
+    all: split ; [reflexivity | instantiate (1 := (PLoadRRO _ _ x0))].
+    all: split ; [reflexivity | eauto].
 Qed.
 
 Lemma transl_load_memory_access_ok_notrap2:
@@ -2065,13 +2068,15 @@ Lemma transl_load_memory_access_ok_notrap2:
 Proof.
   intros until m. intros ADDR TR ? ?.
   unfold transl_load in TR. destruct addr; try contradiction.
-  - monadInv TR. destruct chunk; ArgsInv; econstructor; (esplit; eauto).
-  - monadInv TR. destruct chunk. all: ArgsInv; destruct args; try discriminate; monadInv EQ0; eexists; eexists; split; try split;
-    [ instantiate (1 := (PLoadRRO _ _ x)); simpl; reflexivity
-    | eauto ].
-  - monadInv TR. destruct chunk. all: ArgsInv; destruct args; try discriminate; monadInv EQ0; eexists; eexists; split; try split;
-    [ instantiate (1 := (PLoadRRO _ _ x)); simpl; reflexivity
-    | eauto ].
+  - monadInv TR. destruct chunk; inv EQ; ArgsInv; econstructor; (esplit; eauto).
+  - monadInv TR.
+    destruct chunk; inv EQ; ArgsInv; destruct args; try discriminate; monadInv EQ2; eexists; eexists.
+    all: split ; [reflexivity | instantiate (1 := (PLoadRRO _ _ x0))].
+    all: split ; [reflexivity | eauto].
+  - monadInv TR.
+    destruct chunk; inv EQ; ArgsInv; destruct args; try discriminate; monadInv EQ2; eexists; eexists.
+    all: split ; [reflexivity | instantiate (1 := (PLoadRRO _ _ x0))].
+    all: split ; [reflexivity | eauto].
 Qed.
 
 Lemma transl_load_memory_access2_ok:
@@ -2088,11 +2093,10 @@ Lemma transl_load_memory_access2_ok:
       exec_basic_instr ge (mk_instr base ro) rs m = exec_load_reg trap chunk rs m rd base ro.
 Proof.
   intros until m. intros TR ? ?.
-  unfold transl_load in TR. subst. monadInv TR. destruct chunk. all:
-  unfold transl_memory_access2 in EQ0; repeat (destruct args; try discriminate); monadInv EQ0; ArgsInv; repeat eexists;
-  [ unfold ireg_of in EQ0; destruct (preg_of m1); eauto; try discriminate; monadInv EQ0; reflexivity
-  | rewrite EQ1; rewrite EQ0; simpl; instantiate (1 := (PLoadRRR _ _ x)); simpl; reflexivity
-  | eauto].
+  unfold transl_load in TR. subst. monadInv TR. destruct chunk.
+  all: inv EQ.
+  all: unfold transl_memory_access2 in EQ2; repeat (destruct args; try discriminate); monadInv EQ2; ArgsInv.
+  all: repeat eexists; [unfold ireg_of in EQ2; destruct (preg_of m1); eauto; try discriminate; inv EQ2; reflexivity | rewrite EQ; rewrite EQ2; cbn; f_equal; f_equal; match goal with | |- (?z ?c ?d) = PLoad (?f ?trap ?a ?b ?c ?d) => instantiate (1 := f trap a b) end; reflexivity | eauto ].
 Qed.
 
 
@@ -2110,11 +2114,10 @@ Lemma transl_load_memory_access2_ok_notrap2:
       exec_basic_instr ge (mk_instr base ro) rs m = exec_load_reg NOTRAP chunk rs m rd base ro.
 Proof.
   intros until m. intros TR ? ?.
-  unfold transl_load in TR. subst. monadInv TR. destruct chunk. all:
-  unfold transl_memory_access2 in EQ0; repeat (destruct args; try discriminate); monadInv EQ0; ArgsInv; repeat eexists;
-  [ unfold ireg_of in EQ0; destruct (preg_of m1); eauto; try discriminate; monadInv EQ0; reflexivity
-  | rewrite EQ1; rewrite EQ0; simpl; instantiate (1 := (PLoadRRR _ _ x)); simpl; reflexivity
-  | eauto].
+  unfold transl_load in TR. subst. monadInv TR. destruct chunk.
+  all: inv EQ.
+  all: unfold transl_memory_access2 in EQ2; repeat (destruct args; try discriminate); monadInv EQ2; ArgsInv.
+  all: repeat eexists; [unfold ireg_of in EQ2; destruct (preg_of m1); eauto; try discriminate; inv EQ2; reflexivity | rewrite EQ; rewrite EQ2; cbn; f_equal; f_equal; match goal with | |- (?z ?c ?d) = PLoad (?f ?trap ?a ?b ?c ?d) => instantiate (1 := f trap a b) end; reflexivity | eauto ].
 Qed.
 
 Lemma transl_load_memory_access2XS_ok:
@@ -2131,11 +2134,11 @@ Lemma transl_load_memory_access2XS_ok:
       exec_basic_instr ge (mk_instr base ro) rs m = exec_load_regxs trap chunk rs m rd base ro.
 Proof.
   intros until m. intros TR ? ?.
-  unfold transl_load in TR. subst. monadInv TR. destruct chunk. all:
-  unfold transl_memory_access2XS in EQ0; repeat (destruct args; try discriminate); monadInv EQ0; ArgsInv; repeat eexists;
-  [ unfold ireg_of in EQ0; destruct (preg_of m1); eauto; try discriminate; monadInv EQ0; reflexivity
-  | rewrite EQ1; rewrite EQ0; simpl; instantiate (1 := (PLoadRRRXS _ _ x)); simpl; rewrite Heqb; eauto
-  | eauto].
+  unfold transl_load in TR. subst. monadInv TR. destruct chunk.
+  all: inv EQ.
+  all: unfold transl_memory_access2 in EQ2; repeat (destruct args; try discriminate); monadInv EQ2; ArgsInv.
+  all: destruct scale; try discriminate; try rewrite Heqb.
+  all: repeat eexists; [unfold ireg_of in EQ2; destruct (preg_of m1); eauto; try discriminate; inv EQ2; reflexivity | rewrite EQ; rewrite EQ2; cbn; f_equal; f_equal; match goal with | |- (?z ?c ?d) = PLoad (?f ?trap ?a ?b ?c ?d) => instantiate (1 := f trap a b) end; reflexivity | eauto ].
 Qed.
 
 
@@ -2153,11 +2156,11 @@ Lemma transl_load_memory_access2XS_ok_notrap2:
       exec_basic_instr ge (mk_instr base ro) rs m = exec_load_regxs NOTRAP chunk rs m rd base ro.
 Proof.
   intros until m. intros TR ? ?.
-  unfold transl_load in TR. subst. monadInv TR. destruct chunk. all:
-  unfold transl_memory_access2XS in EQ0; repeat (destruct args; try discriminate); monadInv EQ0; ArgsInv; repeat eexists;
-  [ unfold ireg_of in EQ0; destruct (preg_of m1); eauto; try discriminate; monadInv EQ0; reflexivity
-  | rewrite EQ1; rewrite EQ0; simpl; instantiate (1 := (PLoadRRRXS _ _ x)); simpl; rewrite Heqb; eauto
-  | eauto].
+  unfold transl_load in TR. subst. monadInv TR. destruct chunk.
+  all: inv EQ.
+  all: unfold transl_memory_access2 in EQ2; repeat (destruct args; try discriminate); monadInv EQ2; ArgsInv.
+  all: destruct scale; try discriminate; try rewrite Heqb.
+  all: repeat eexists; [unfold ireg_of in EQ2; destruct (preg_of m1); eauto; try discriminate; inv EQ2; reflexivity | rewrite EQ; rewrite EQ2; cbn; f_equal; f_equal; match goal with | |- (?z ?c ?d) = PLoad (?f ?trap ?a ?b ?c ?d) => instantiate (1 := f trap a b) end; reflexivity | eauto ].
 Qed.
 
 Lemma transl_load_correct:
@@ -2315,24 +2318,29 @@ Lemma transl_store_memory_access_ok:
 Proof.
   intros until m'. intros ? TR ? ?.
   unfold transl_store in TR. destruct addr; try contradiction.
-  - monadInv TR. destruct chunk. all:
-    ArgsInv; eexists; eexists; eexists; split; try split; [
+  - monadInv TR. destruct chunk; inv EQ.
+    all: ArgsInv; eexists; eexists; eexists; split; try split; [
       repeat (destruct args; try discriminate); eassumption
     | split; eauto; intros; simpl; try reflexivity].
     eapply exec_store_offset_8_sign.
     eapply exec_store_offset_16_sign.
-  - monadInv TR. destruct chunk. all:
-    ArgsInv; eexists; eexists; eexists; split; try split;
-    [ repeat (destruct args; try discriminate); instantiate (1 := PStoreRRO _ x); simpl; eassumption
-    | split; eauto; intros; simpl; try reflexivity].
-    eapply exec_store_offset_8_sign.
-    eapply exec_store_offset_16_sign.
-  - monadInv TR. destruct chunk. all:
-    ArgsInv; eexists; eexists; eexists; split; try split;
-    [ repeat (destruct args; try discriminate); instantiate (1 := PStoreRRO _ x); simpl; eassumption
-    | split; eauto; intros; simpl; try reflexivity].
-    eapply exec_store_offset_8_sign.
-    eapply exec_store_offset_16_sign.
+
+  - monadInv TR. destruct chunk; inv EQ; unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
+    all: repeat (destruct args; try discriminate); cbn in EQ2; inv EQ2.
+    all: eexists; eexists; eexists; split; [reflexivity | cbn].
+    all: split; [repeat f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
+    all: split; [idtac | reflexivity].
+    all: intros ; try reflexivity.
+    eapply exec_store_offset_8_sign; fail.
+    eapply exec_store_offset_16_sign; fail.
+  - monadInv TR. destruct chunk; inv EQ; unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
+    all: repeat (destruct args; try discriminate); cbn in EQ2; inv EQ2.
+    all: eexists; eexists; eexists; split; [reflexivity | cbn].
+    all: split; [repeat f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
+    all: split; [idtac | reflexivity].
+    all: intros ; try reflexivity.
+    eapply exec_store_offset_8_sign; fail.
+    eapply exec_store_offset_16_sign; fail.
 Qed.
 
 Remark exec_store_reg_8_sign rs m x base ofs:
@@ -2379,13 +2387,21 @@ Lemma transl_store_memory_access2_ok:
   /\ Mem.storev chunk m a rs#(preg_of src) = Mem.storev chunk' m a rs#(preg_of src).
 Proof.
   intros until m'. intros ? TR ? ?.
-  unfold transl_store in TR. subst addr. monadInv TR. destruct chunk. all:
-  unfold transl_memory_access2 in EQ0; repeat (destruct args; try discriminate); monadInv EQ0; ArgsInv; repeat eexists;
-  [ ArgsInv; reflexivity
-  | rewrite EQ1; rewrite EQ0; instantiate (1 := (PStoreRRR _ x)); simpl; reflexivity
-  | eauto ].
-  - simpl. intros. eapply exec_store_reg_8_sign.
-  - simpl. intros. eapply exec_store_reg_16_sign.
+  unfold transl_store in TR. subst addr. monadInv TR.
+  repeat (destruct args; try discriminate); cbn in EQ2; monadInv EQ2.
+  unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
+  unfold ireg_of in EQ0; destruct (preg_of m0) eqn:M0; monadInv EQ0.
+  unfold ireg_of in EQ2; destruct (preg_of m1) eqn:M1; monadInv EQ2.
+  destruct chunk; inv EQ.
+  all: eexists; eexists; eexists; eexists; eexists; eexists.
+  all: split; [reflexivity | idtac].
+  all: split; [eassumption | idtac].
+  all: split; [reflexivity | idtac].
+  all: cbn; unfold ireg_of; rewrite M0; rewrite M1; split; [cbn; f_equal; f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
+  all: split; [idtac | reflexivity].
+  all: intros; try reflexivity.
+  eapply exec_store_reg_8_sign; fail.
+  eapply exec_store_reg_16_sign; fail.
 Qed.
 
 Lemma transl_store_memory_access2XS_ok:
@@ -2403,13 +2419,21 @@ Lemma transl_store_memory_access2XS_ok:
   /\ Mem.storev chunk m a rs#(preg_of src) = Mem.storev chunk' m a rs#(preg_of src).
 Proof.
   intros until m'. intros TR ? ?.
-  unfold transl_store in TR. monadInv TR. destruct chunk. all:
-  unfold transl_memory_access2XS in EQ0; repeat (destruct args; try discriminate); monadInv EQ0; ArgsInv; repeat eexists;
-  [ ArgsInv; reflexivity
-  | rewrite EQ1; rewrite EQ0; instantiate (1 := (PStoreRRRXS _ x)); simpl; rewrite Heqb; eauto
-  | eauto ].
-  - simpl. intros. eapply exec_store_regxs_8_sign.
-  - simpl. intros. eapply exec_store_regxs_16_sign.
+  unfold transl_store in TR. monadInv TR.
+  repeat (destruct args; try discriminate); cbn in EQ2; monadInv EQ2.
+  unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
+  unfold ireg_of in EQ0; destruct (preg_of m0) eqn:M0; monadInv EQ0.
+  unfold ireg_of in EQ2; destruct (preg_of m1) eqn:M1; monadInv EQ2.
+  destruct chunk; inv EQ.
+  all: eexists; eexists; eexists; eexists; eexists; eexists.
+  all: split; [reflexivity | idtac].
+  all: split; [eassumption | idtac].
+  all: split; [reflexivity | idtac].
+  all: cbn; unfold ireg_of; rewrite M0; rewrite M1; split; [cbn; f_equal; f_equal ; f_equal; match goal with Heqb : (zscale_of_chunk ?chunk =? _) = true |- _ => instantiate (2 := chunk) end; rewrite Heqb; f_equal; f_equal; match goal with |- ?l ?x1 ?x2 = PStore (?r ?a ?b ?x1 ?x2) => instantiate (1 := r a b) end; reflexivity | idtac ].
+  all: intros; split ; [idtac | reflexivity].
+  all: intros; simpl; try reflexivity.
+  - eapply exec_store_regxs_8_sign; fail.
+  - eapply exec_store_regxs_16_sign; fail.
 Qed.
 
 Lemma transl_store_correct:

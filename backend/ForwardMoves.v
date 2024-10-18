@@ -261,7 +261,8 @@ Definition apply_instr instr x :=
   | Inop _
   | Icond _ _ _ _ _
   | Ijumptable _ _
-  | Istore _ _ _ _ _ => Some x
+  | Istore _ _ _ _ _
+  | Iassert _ _ _ => Some x
   | Iop Omove (src :: nil) dst _ => Some (move src dst x)
   | Iop _ _ dst _
   | Iload _ _ _ _ dst _
@@ -308,6 +309,7 @@ Definition subst_args fmap pc := List.map (subst_arg fmap pc).
 Definition transf_instr (fmap : option (PMap.t RB.t))
            (pc: node) (instr: instruction) :=
   match instr with
+  | Inop s | Iassert _ _ s => Inop s
   | Iop op args dst s =>
     Iop op (subst_args fmap pc args) dst s
   | Iload trap chunk addr args dst s =>

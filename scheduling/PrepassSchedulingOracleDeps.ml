@@ -1,6 +1,6 @@
 (** Common type definitions for prepass scheduling *)
 
-type called_function = (Registers.reg, AST.ident) Datatypes.sum
+type called_function = (Registers.reg, AST.qualident) Datatypes.sum
   
 type opweights =
   {

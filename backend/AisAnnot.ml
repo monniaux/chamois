@@ -19,7 +19,7 @@ open Printf
 type t =
   | Label of int
   | String of string
-  | Symbol of ident
+  | Symbol of qualident
 
 let offset ofs =
   let ofs = camlint_of_coqint ofs in

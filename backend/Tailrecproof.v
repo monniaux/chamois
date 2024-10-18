@@ -344,7 +344,7 @@ Lemma process_instr_at:
   (snd (process_instr id start params tmpreg new_pc new_code pc instr)) ! pc =
     match instr with
     | Itailcall sig (inr id') srcregs =>
-        if (Pos.eq_dec id id') &&
+        if (QualIdent.eq id id') &&
            (Nat.eq_dec (List.length srcregs) (List.length params))
         then Some (Inop new_pc)
         else new_code ! pc
@@ -396,7 +396,7 @@ Lemma fold_process_instr_preserves :
              In (pc', instr) l ->
              match instr with
              | Itailcall sig (inr id') srcregs =>
-                 if (Pos.eq_dec id id') &&
+                 if (QualIdent.eq id id') &&
                       (Nat.eq_dec (List.length srcregs)
                               (List.length params))
                  then False
@@ -436,7 +436,7 @@ Proof.
   assert (match instr with
                 | Itailcall _ (inr id') srcregs =>
                     if
-                     Pos.eq_dec id id' &&
+                     QualIdent.eq id id' &&
                      Nat.eq_dec (Datatypes.length srcregs)
                        (Datatypes.length params)
                     then False
@@ -453,7 +453,7 @@ Lemma transf_function_preserves: forall ge id f tf pc
     (UNCHANGED :
       match (fn_code f) ! pc with
       | Some (Itailcall sig (inr id') srcregs) =>
-          if (Pos.eq_dec id id') &&
+          if (QualIdent.eq id id') &&
                (Nat.eq_dec (List.length srcregs) (List.length (fn_params f)))
           then False
           else True
@@ -508,7 +508,7 @@ Lemma fold_tail_rec:
       is_rec_call start reg0 args params next_pc code'.
 Proof.
   induction elts; intros; inv IN; cbn.
-  - destruct (Pos.eq_dec id id); [(cbn ; clear e) | contradiction].
+  - destruct (QualIdent.eq id id); [(cbn ; clear e) | contradiction].
     destruct (Nat.eq_dec (Datatypes.length args) (Datatypes.length params)); [(cbn ; clear e) | contradiction].
     destruct fold_left as (next_pc', code') eqn:FOLD. clear IHelts.
     exists pc0.
@@ -988,7 +988,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof.
   apply (Genv.find_symbol_match TRANSF).
 Qed.
@@ -1025,6 +1025,15 @@ Proof.
 Qed.
 
 Lemma sig_function_translated:
+  forall ge id f f', transf_function ge id f = OK f' -> fn_sig f' = fn_sig f.
+Proof.
+  unfold transf_function. intros.
+  destruct option_eq_dec. 2: discriminate.
+  destruct (successors_inside f). 2: discriminate.
+  inv H. reflexivity.
+Qed.
+
+Lemma sig_fundef_translated:
   forall ge id f f', transf_fundef ge id f = OK f' -> funsig f' = funsig f.
 Proof.
   unfold transf_fundef, transf_partial_fundef. intros.
@@ -1505,7 +1514,7 @@ Proof.
     exact FIND.
     { rewrite <- H3.
       destruct TR as (cu' & id' & LINK' & TRANS').
-      eapply sig_function_translated. eassumption.
+      eapply sig_fundef_translated. eassumption.
     }
   }
   destruct TR as (cu' & id' & LINK' & TRANS').
@@ -1722,6 +1731,56 @@ Proof.
   apply Forall_app in MATCH_REGS.
   destruct MATCH_REGS as (MATCH_REGS_H & MATCH_REGS_T).
   destruct (eval_builtin_arg_inject _ _ _ _ _ _ _ _ _ _ GLOBALS MATCH_REGS_H MATCH_MEM MATCH_SP H1) as (th & XH & YH).
+  destruct (IHargs _ _ _ _ _ _ _ GLOBALS MATCH_REGS_T MATCH_MEM MATCH_SP H3) as (tt & XT & YT).
+  eexists. split.
+  + constructor. exact XH. exact XT.
+  + constructor; assumption.
+Qed.
+
+Lemma eval_assert_arg_inject:
+  forall bound IF arg varg rs trs m tm sp tsp
+         (GLOBALS: good_meminj bound IF)
+         (MATCH_REGS :
+           List.Forall (fun r => Val.inject IF (rs#r) (trs#r))
+                       (params_of_assert_arg arg))
+         (MATCH_MEM : Mem.inject IF m tm)
+         (MATCH_SP : match_sp IF sp tsp)
+    (EVAL : eval_assert_arg ge (block2sp sp) rs m arg varg),
+  exists tvarg,
+  eval_assert_arg tge (block2sp tsp) trs tm arg tvarg /\
+    Val.inject IF varg tvarg.
+Proof.
+  induction arg; cbn; intros; inv EVAL.
+  - do 2 esplit; [econstructor|].
+    inv MATCH_REGS. eauto.
+  - destruct (good_meminj_preserves_globals _ _ GLOBALS) as (PRES1 & PRES2 & PRES3).
+    eapply eval_addressing_inject with (vl2:=trs##args) in EVAL0 as (?&?&?); eauto using good_meminj_preserves_globals.
+    2:{ clear - MATCH_REGS. induction MATCH_REGS; constructor; auto. }
+    eapply Mem.loadv_inject in LOAD as (?&?&?); eauto.
+    do 2 esplit; eauto. econstructor; eauto.
+    erewrite <-eval_addressing_preserved with (ge2:=tge) in H; eauto using symbols_preserved.
+    rewrite eval_shift_stack_addressing in H. auto.
+Qed.
+
+Lemma eval_assert_args_inject:
+  forall bound IF args vargs rs trs m tm sp tsp
+         (GLOBALS: good_meminj bound IF)
+         (MATCH_REGS :
+           List.Forall (fun r => Val.inject IF (rs#r) (trs#r))
+                       (params_of_assert_args args))
+         (MATCH_MEM : Mem.inject IF m tm)
+         (MATCH_SP : match_sp IF sp tsp)
+    (EVAL : eval_assert_args ge (block2sp sp) rs m args vargs),
+  exists tvargs,
+  eval_assert_args tge (block2sp tsp) trs tm args tvargs /\
+    Val.inject_list IF vargs tvargs.
+Proof.
+  unfold eval_assert_args.
+  induction args; cbn; intros; inv EVAL.
+  { exists nil. split. constructor. constructor. }
+  apply Forall_app in MATCH_REGS.
+  destruct MATCH_REGS as (MATCH_REGS_H & MATCH_REGS_T).
+  destruct (eval_assert_arg_inject _ _ _ _ _ _ _ _ _ _ GLOBALS MATCH_REGS_H MATCH_MEM MATCH_SP H1) as (th & XH & YH).
   destruct (IHargs _ _ _ _ _ _ _ GLOBALS MATCH_REGS_T MATCH_MEM MATCH_SP H3) as (tt & XT & YT).
   eexists. split.
   + constructor. exact XH. exact XT.
@@ -2286,7 +2345,7 @@ Proof.
             cbn. left. reflexivity. }
           eassumption. eassumption.
         }
-        eapply sig_function_translated. eassumption.
+        eapply sig_fundef_translated. eassumption.
       * eapply match_states_call with (cu:=cu') (bound:=bound) (IF:=IF) (id:=id'); trivial.
         -- eapply linkorder_trans; eassumption.
         -- constructor; trivial.
@@ -2297,7 +2356,7 @@ Proof.
         -- eapply match_regs_args. eassumption.
            intros. eapply max_reg_function_use. eassumption.
            right. assumption.
-    + left. cbn in H1.
+    + left. simpl in H1.
       destruct (Genv.find_symbol ge symbol) eqn:FIND. 2: discriminate.
       destruct (function_ptr_translated b _ H1) as (tcu' & tcu'_LINK & f' & FIND' & MATCH').
       eexists. split.
@@ -2306,12 +2365,12 @@ Proof.
            1,3: eassumption.
            { rewrite H0; trivial. }
         }
-        { cbn. cbn in H1.
+        { simpl.
           rewrite symbols_preserved. rewrite FIND.
           exact FIND'.
         }
         destruct MATCH' as (cu' & id' & LINK' & TRANS').
-        exact (sig_function_translated _ _ _ _ TRANS').
+        exact (sig_fundef_translated _ _ _ _ TRANS').
       * destruct MATCH' as (cu' & id' & LINK' & TRANS').
         apply match_states_call with (cu:=cu') (id:=id') (bound:=bound) (IF:=IF); trivial.
         -- eapply linkorder_trans; eassumption.
@@ -2341,7 +2400,7 @@ Proof.
             eapply max_reg_function_use. eassumption.
             cbn. left. reflexivity. }
            eassumption. eassumption.
-        -- eapply sig_function_translated. eassumption.
+        -- eapply sig_fundef_translated. eassumption.
         -- erewrite stacksize_function_translated with (id:=id) (f:=f) by eassumption.
            exact FREE.
       * apply match_states_call with (cu:=cu') (bound:=bound) (IF:=IF) (id:=id'); trivial.
@@ -2361,13 +2420,13 @@ Proof.
            intros. eapply max_reg_function_use. eassumption. right.
            eassumption.
         
-    + destruct ((Pos.eq_dec id symbol) &&
+    + destruct ((QualIdent.eq id symbol) &&
                   (Nat.eq_dec (List.length args) (List.length (fn_params f)))) eqn:ACTIVATE.
       * (* That's where we jump to the head *)
         right. split.
         { cbn. lia. }
         split. reflexivity.
-        destruct (Pos.eq_dec id symbol). 2: discriminate.
+        destruct (QualIdent.eq id symbol). 2: discriminate.
         subst symbol.
         destruct (Nat.eq_dec (Datatypes.length args)
                              (Datatypes.length (fn_params f))) as [LENGTHS | ].
@@ -2379,7 +2438,7 @@ Proof.
           destruct Genv.find_symbol eqn:SYMBOL. 2: discriminate.
           unfold Genv.find_funct_ptr in *.
           destruct (Genv.find_def ge b) eqn:FIND_DEF. 2: discriminate.
-          assert ((prog_defmap prog) ! id = Some g) as DEFMAP.
+          assert ((prog_defmap prog)!.id = Some g) as DEFMAP.
           { apply Genv.find_def_symbol.
             exists b; auto. }
           destruct g. 2: discriminate. inv H1.
@@ -2390,7 +2449,7 @@ Proof.
           destruct (Genv.find_symbol (Genv.globalenv cu) id) as [b2 | ] eqn:SYMBOL2. 2: discriminate.
           unfold Genv.find_funct_ptr in *.
           destruct (Genv.find_def (Genv.globalenv cu) b2) eqn:FIND_DEF2. 2: discriminate.
-          assert ((prog_defmap cu) ! id = Some g) as DEFMAP2.
+          assert ((prog_defmap cu)!.id = Some g) as DEFMAP2.
           { apply Genv.find_def_symbol.
             exists b2; auto. }
           destruct g. 2: discriminate. inv EQ2.
@@ -2405,7 +2464,7 @@ Proof.
         { eapply max_reg_function_use.
           eassumption. cbn. assumption. }
         lia.
-      * left. cbn in H1.
+      * left. simpl in H1.
         destruct (Genv.find_symbol ge symbol) eqn:FIND. 2: discriminate.
         destruct (function_ptr_translated b _ H1) as (tcu' & tcu'_LINK & f' & FIND' & MATCH').
         destruct (Mem.free_parallel_inject IF m tm _ _ _ _ _ _ MATCH_MEM H3 MATCH_SP) as (tm' & FREE & MATCH_MEM').
@@ -2418,11 +2477,11 @@ Proof.
                rewrite H0.
                rewrite ACTIVATE.
               trivial.
-           ++ cbn. cbn in H1.
+           ++ simpl.
               rewrite symbols_preserved. rewrite FIND.
               exact FIND'.
            ++ destruct MATCH' as (cu' & id' & LINK' & TRANS').
-              exact (sig_function_translated _ _ _ _ TRANS').
+              exact (sig_fundef_translated _ _ _ _ TRANS').
            ++ erewrite stacksize_function_translated with (id:=id) (f:=f) by eassumption.
               exact FREE.
         -- destruct MATCH' as (cu' & id' & LINK' & TRANS').
@@ -2549,35 +2608,48 @@ Proof.
       * destruct or; cbn. 2: constructor.
         inv MATCH_REGS. apply REG_INJECT.
         eapply max_reg_function_use. eassumption. constructor. reflexivity.
+  (* Iassert *)
+  - left.
+    eapply eval_assert_args_inject in H1 as (?&EVAL&?); eauto.
+    2:{ eapply Forall_forall; intros.
+        eapply MATCH_REGS, max_reg_function_use; eauto. }
+    do 2 esplit.
+    + apply plus_one. eapply exec_Iassert; eauto.
+      erewrite transf_function_preserves with (id := id) (f := f); eauto.
+      rewrite H0; trivial.
+      eapply eval_condition_inject; eauto.
+    + econstructor; eauto.
   (* internal call *)
   - monadInv MATCH_FUNCTIONS.
     rename x into tf.
     assert (0 <= 0) as LE0 by lia.
     assert (fn_stacksize f <= fn_stacksize f) as HI by lia.
-    destruct (Mem.alloc_parallel_inject IF m tm _ _ _ _ 0 (fn_stacksize f) MATCH_MEM H0 LE0 HI) as (IF' & m2' & stk' & ALLOC' & MATCH_MEM' & INJECT_INCR & STK' & BLOCKS).
+    destruct (Mem.alloc_parallel_inject IF m tm _ _ _ _ 0 (fn_stacksize f) MATCH_MEM H1 LE0 HI) as (IF' & m2' & stk' & ALLOC' & MATCH_MEM' & INJECT_INCR & STK' & BLOCKS).
     left. eexists. split.
     + apply plus_one.
       apply exec_function_internal.
-      erewrite stacksize_function_translated with (id := id) (f := f) by eassumption.
-      exact ALLOC'.
+      * rewrite (sig_function_translated _ _ _ _ EQ).
+        eapply Val.has_argtype_list_inject; eassumption.
+      * erewrite stacksize_function_translated with (id := id) (f := f) by eassumption.
+        exact ALLOC'.
     + erewrite entrypoint_function_translated with (f' := tf) (id := id) (f := f) by eassumption.
       erewrite params_function_translated with (f' := tf) (id := id) (f := f) by eassumption.
       apply match_states_intro with (cu:=cu) (bound:=bound) (IF:=IF') (id:=id); trivial.
-      * eapply alloc_new_weakly_allocated_block. exact H0.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H0) as NSTK.
-        pose proof (Mem.nextblock_alloc _ _ _ _ _ H0).
+      * eapply alloc_new_weakly_allocated_block. exact H1.
+      * pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
+        pose proof (Mem.nextblock_alloc _ _ _ _ _ H1).
         unfold Ple, Plt in *. lia.
       * eapply ubound_stack_advance. 2: eassumption.
-        pose proof (Mem.alloc_result _ _ _ _ _ H0) as NSTK.
+        pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
         unfold Ple, Plt in *. lia.
       * eapply alloc_keep_weakly_allocated_stack; eassumption.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H0) as NSTK.
+      * pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
         unfold Ple in *. lia.
-      * pose proof (Mem.nextblock_alloc _ _ _ _ _ H0).
+      * pose proof (Mem.nextblock_alloc _ _ _ _ _ H1).
         unfold Ple in *. lia.
       * pose proof (Mem.nextblock_alloc _ _ _ _ _ ALLOC').
         unfold Ple in *. lia.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H0) as NSTK.
+      * pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
         pose proof (Mem.alloc_result _ _ _ _ _ ALLOC') as NSTK'.
         apply (good_meminj_alloc bound m tm stk stk' IF IF'); auto.
       * apply match_stacks_incr with (IF:=IF); trivial.
@@ -2628,17 +2700,17 @@ Proof.
         apply mi_freeblocks.
         intro BAD_VALID.
         pose proof (Mem.valid_block_free_1 _ _ _ _ _ FREE _ BAD_VALID) as MEUH.
-        pose proof (Mem.fresh_block_alloc _ _ _ _ _ H0).
+        pose proof (Mem.fresh_block_alloc _ _ _ _ _ H1).
         contradiction.
       }
       apply match_states_intro with (cu:=cu) (bound:=bound) (id:=id) (IF:=meminj_subst IF sp stk).
       * assumption.
       * eapply alloc_new_weakly_allocated_block; eassumption.
-      * rewrite (Mem.alloc_result _ _ _ _ _ H0).
-        rewrite (Mem.nextblock_alloc _ _ _ _ _ H0).
+      * rewrite (Mem.alloc_result _ _ _ _ _ H1).
+        rewrite (Mem.nextblock_alloc _ _ _ _ _ H1).
         unfold Plt. lia.
       * eapply ubound_stack_advance. 2: eassumption.
-        rewrite (Mem.alloc_result _ _ _ _ _ H0).
+        rewrite (Mem.alloc_result _ _ _ _ _ H1).
         rewrite (Mem.nextblock_free _ _ _ _ _ FREE).
         unfold Plt, Ple in *. lia.
       * eapply alloc_keep_weakly_allocated_stack. 2: eassumption.
@@ -2647,14 +2719,14 @@ Proof.
            unfold Plt, Ple in *. lia.
         -- eapply free_weakly_allocated_stack. 2,3: eassumption.
            apply ubound_not_in_stack; eassumption.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H0).
+      * pose proof (Mem.alloc_result _ _ _ _ _ H1).
         pose proof (Mem.nextblock_free _ _ _ _ _ FREE).
         unfold Ple in *. lia.
-      * pose proof (Mem.nextblock_alloc _ _ _ _ _ H0).
+      * pose proof (Mem.nextblock_alloc _ _ _ _ _ H1).
         pose proof (Mem.nextblock_free _ _ _ _ _  FREE).
         unfold Ple in *. lia.
       * assumption.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H0).
+      * pose proof (Mem.alloc_result _ _ _ _ _ H1).
         pose proof (Mem.nextblock_free _ _ _ _ _ FREE).
         apply good_meminj_subst; trivial.
         unfold Ple in *. lia.
@@ -2735,7 +2807,7 @@ Proof.
                   (Some (Internal f1))) as [EQ1 | NEQ1 ] eqn:FIND1; [idtac | discriminate].
     destruct successors_inside eqn:SUCCESSORS; [idtac | discriminate].
     cbn in TRANSF1. monadInv TRANSF1. rename x into f1'.
-    cbn. exists (Internal f1'). split. reflexivity.
+    simpl. exists (Internal f1'). split. reflexivity.
     left. exists cu1. exists id1. split. assumption.
     rewrite SUCCESSORS. unfold find_function in FIND1. rewrite FIND1.
     rewrite EQ. cbn. reflexivity.

@@ -17,7 +17,7 @@ Definition e_constl n := Eop (Olongconst (Int64.repr n)) Enil.
 Definition e_float_of_longu a  := Eop Ofloatoflongu (a ::: Enil).
 Definition e_float_of_long a  := Eop Ofloatoflong (a ::: Enil).
 Definition e_single_of_float a := Eop Osingleoffloat (a ::: Enil).
-Definition e_ite ty c vc v1 v2 := Eop (Osel c ty) (v1 ::: v2 ::: vc ::: Enil).
+Definition e_ite c vc v1 v2 := Eop (Osel c) (v1 ::: v2 ::: vc ::: Enil).
 Definition e_cmpluimm c v n := Eop (Ocmp (Ccompluimm c n)) (v ::: Enil).
 Definition e_absl a := Eop (Oabsdifflimm Int64.zero) (a ::: Enil).
 
@@ -25,7 +25,7 @@ Definition a_var := Eletvar 0%nat.
 
 Definition e_single_of_longu a :=
   Elet a (e_single_of_float (e_float_of_longu
-    (e_ite Tlong (Ccompu0 Cne) (e_cmpluimm Cle a_var (Int64.repr (2^53))) a_var
+    (e_ite (Ccompu0 Cne) (e_cmpluimm Cle a_var (Int64.repr (2^53))) a_var
            (e_andl (e_orl a_var (e_addl (e_andl a_var (e_constl 2047))
                                         (e_constl 2047)))
                    (e_constl (-2048))))))%Z.
@@ -62,7 +62,7 @@ Qed.
 
 Definition e_single_of_long a :=
   Elet a (e_single_of_float (e_float_of_long
-    (e_ite Tlong (Ccompu0 Cne) (e_cmpluimm Cle (e_absl a_var) (Int64.repr (2^53))) a_var
+    (e_ite (Ccompu0 Cne) (e_cmpluimm Cle (e_absl a_var) (Int64.repr (2^53))) a_var
            (e_andl (e_orl a_var (e_addl (e_andl a_var (e_constl 2047))
                                         (e_constl 2047)))
                    (e_constl (-2048))))))%Z.

@@ -35,7 +35,7 @@ let mode = ref First
 (* Printing events *)
 
 let print_id_ofs p (id, ofs) =
-  let id = extern_atom id and ofs = camlint_of_coqint ofs in
+  let id = PrintAST.name_of_qualident id and ofs = camlint_of_coqint ofs in
   if ofs = 0l
   then fprintf p " %s" id
   else fprintf p " %s%+ld" id ofs
@@ -62,12 +62,12 @@ let print_event p = function
   | Event_vload(chunk, id, ofs, res) ->
       fprintf p "volatile load %s[&%s%+ld] -> %a"
                 (PrintAST.name_of_chunk chunk)
-                (extern_atom id) (camlint_of_coqint ofs)
+                (PrintAST.name_of_qualident id) (camlint_of_coqint ofs)
                 print_eventval res
   | Event_vstore(chunk, id, ofs, arg) ->
       fprintf p "volatile store %s[&%s%+ld] <- %a"
                 (PrintAST.name_of_chunk chunk)
-                (extern_atom id) (camlint_of_coqint ofs)
+                (PrintAST.name_of_qualident id) (camlint_of_coqint ofs)
                 print_eventval arg
   | Event_annot(text, args) ->
       fprintf p "annotation \"%s\" %a"
@@ -80,7 +80,7 @@ let name_of_fundef prog fd =
   let rec find_name = function
   | [] -> "<unknown function>"
   | (id, Gfun fd') :: rem ->
-      if fd == fd' then extern_atom id else find_name rem
+      if fd == fd' then PrintAST.name_of_qualident id else find_name rem
   | (id, Gvar v) :: rem ->
       find_name rem
   in find_name prog.Ctypes.prog_defs
@@ -89,7 +89,7 @@ let name_of_function prog fn =
   let rec find_name = function
   | [] -> "<unknown function>"
   | (id, Gfun(Ctypes.Internal fn')) :: rem ->
-      if fn == fn' then extern_atom id else find_name rem
+      if fn == fn' then PrintAST.name_of_qualident id else find_name rem
   | (id, _) :: rem ->
       find_name rem
   in find_name prog.Ctypes.prog_defs
@@ -101,7 +101,7 @@ let invert_local_variable e b =
 
 let print_pointer ge e p (b, ofs) =
   match invert_local_variable e b with
-  | Some id -> print_id_ofs p (id, ofs)
+  | Some id -> print_id_ofs p ([id], ofs)
   | None ->
       match Genv.invert_symbol ge b with
       | Some id -> print_id_ofs p (id, ofs)
@@ -588,7 +588,7 @@ let world_program prog =
 (* Massaging the program to get a suitable "main" function *)
 
 let change_main_function p new_main_fn =
-  let new_main_id = intern_string "%main%" in
+  let new_main_id = [intern_string "%main%"] in
   { p with
     Ctypes.prog_main = new_main_id;
     Ctypes.prog_defs =
@@ -623,24 +623,23 @@ let fixup_main p =
   match find_main_function p.Ctypes.prog_main p.Ctypes.prog_defs with
   | None ->
       fprintf err_formatter "ERROR: no entry function %s()@."
-                            (extern_atom p.Ctypes.prog_main);
+                            (PrintAST.name_of_qualident p.Ctypes.prog_main);
       None
   | Some main_fd ->
       match type_of_fundef main_fd with
-      | Tfunction(Tnil, Ctypes.Tint(I32, Signed, _), _) ->
+      | Tfunction([], Ctypes.Tint(I32, Signed, _), _) ->
           Some p
-      | Tfunction(Tcons(Ctypes.Tint _,
-                  Tcons(Tpointer(Tpointer(Ctypes.Tint(I8,_,_),_),_), Tnil)),
+      | Tfunction([Ctypes.Tint _; Tpointer(Tpointer(Ctypes.Tint(I8,_,_),_),_)],
                   Ctypes.Tint _, _) as ty ->
           Some (change_main_function p
-                   (call_main3_function p.Ctypes.prog_main ty))
-      | Tfunction(Tnil, ty_res, _) as ty ->
+                   (call_main3_function (List.hd p.Ctypes.prog_main) ty))
+      | Tfunction([], ty_res, _) as ty ->
           Some (change_main_function p
-                   (call_other_main_function p.Ctypes.prog_main ty ty_res))
+                   (call_other_main_function (List.hd p.Ctypes.prog_main) ty ty_res))
       | _ ->
           fprintf err_formatter
              "ERROR: wrong type for entry function %s()@."
-             (extern_atom p.Ctypes.prog_main);
+             (PrintAST.name_of_qualident p.Ctypes.prog_main);
           None
 
 (* Execution of a whole program *)

@@ -46,7 +46,7 @@ Local Open Scope cminorsel_scope.
 
 (** ** Constants **)
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   Eop (Oaddrsymbol id ofs) Enil.
 
 Definition addrstack (ofs: ptrofs) :=
@@ -516,7 +516,7 @@ Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
      | Tsingle => true
      | _ => false
      end
-  then Some (Eop (Osel cond ty) (e1 ::: e2 ::: args))
+  then Some (Eop (Osel cond) (e1 ::: e2 ::: args))
   else None.
 
 (** ** Integer conversions *)
@@ -582,6 +582,7 @@ Nondetfunction singleofintu (e: expr) :=
 
 Definition can_use_Aindexed2 (chunk: memory_chunk): bool :=
   match chunk with
+  | Mbool => true
   | Mint8signed => true
   | Mint8unsigned => true
   | Mint16signed => true
@@ -596,6 +597,7 @@ Definition can_use_Aindexed2 (chunk: memory_chunk): bool :=
 
 Definition can_use_Aindexed2shift (chunk: memory_chunk) (s: shift): bool :=
   match chunk with
+  | Mbool => false
   | Mint8signed => false
   | Mint8unsigned => true
   | Mint16signed => false

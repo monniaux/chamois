@@ -62,7 +62,7 @@ let rec vars pp = function
 
 let ros pp = function
   | Coq_inl r -> var pp r
-  | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
+  | Coq_inr s -> fprintf pp "\"%s\"" (PrintAST.name_of_qualident s)
 
 let liveset pp lv =
   fprintf pp "{";

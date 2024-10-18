@@ -483,10 +483,10 @@ Definition transl_op
       | FR r, FR a => OK (Pfmv r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>      
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
   | Ointconst n, nil =>
@@ -1111,10 +1111,10 @@ Definition transl_load (trap : trapping_mode)
 Definition transl_store (chunk: memory_chunk) (addr: addressing)
            (args: list mreg) (src: mreg) (k: code) :=
   match chunk with
-  | Mint8signed | Mint8unsigned =>
+  | Mint8unsigned =>
       do r <- ireg_of src;
       transl_memory_access (Psb r)  addr args k
-  | Mint16signed | Mint16unsigned =>
+  | Mint16unsigned =>
       do r <- ireg_of src;
       transl_memory_access (Psh r)  addr args k
   | Mint32 =>

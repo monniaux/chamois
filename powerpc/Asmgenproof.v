@@ -38,19 +38,19 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
+  forall s, Genv.find_symbol tge s = Genv.find_symbol ge s.
+Proof. apply (Genv.find_symbol_match TRANSF). Qed.
 
 Lemma senv_preserved:
   Senv.equiv ge tge.
-Proof (Genv.senv_match TRANSF).
+Proof. apply (Genv.senv_match TRANSF). Qed.
 
 Lemma functions_translated:
   forall b f,
   Genv.find_funct_ptr ge b = Some f ->
   exists tf,
   Genv.find_funct_ptr tge b = Some tf /\ transf_fundef f = OK tf.
-Proof (Genv.find_funct_ptr_transf_partial TRANSF).
+Proof. apply (Genv.find_funct_ptr_transf_partial TRANSF). Qed.
 
 Lemma functions_transl:
   forall fb f tf,
@@ -279,8 +279,8 @@ Proof.
 Opaque Int.eq.
   unfold transl_op; intros; destruct op; TailNoLabel.
 - destruct (preg_of r); try discriminate; destruct (preg_of m); inv H; TailNoLabel.
-- destruct (symbol_is_small_data i i0). TailNoLabel. destruct (symbol_is_rel_data i i0); TailNoLabel.
-- destruct (symbol_is_small_data i i0). TailNoLabel. destruct (symbol_is_rel_data i i0); TailNoLabel.
+- destruct (symbol_is_small_data q i). TailNoLabel. destruct (symbol_is_rel_data q i); TailNoLabel.
+- destruct (symbol_is_small_data q i). TailNoLabel. destruct (symbol_is_rel_data q i); TailNoLabel.
 - destruct (Int.eq (high_s i) Int.zero); TailNoLabel; eapply tail_nolabel_trans; TailNoLabel.
 - destruct (Int.eq (high_s i) Int.zero); TailNoLabel; eapply tail_nolabel_trans; TailNoLabel.
 - unfold addimm64, opimm64. destruct Int64.eq. TailNoLabel.
@@ -313,10 +313,10 @@ Proof.
   unfold transl_memory_access, aindexed, aindexed2, aglobal, abased, ainstack; intros; destruct addr; TailNoLabel.
   destruct (unaligned || Int.eq (Int.mods i (Int.repr 4)) Int.zero). destruct (Int.eq (high_s i) Int.zero); TailNoLabel.
   eapply tail_nolabel_trans. apply loadimm_label. TailNoLabel.
-  destruct (symbol_is_small_data i i0). destruct (unaligned || symbol_ofs_word_aligned i i0); TailNoLabel. destruct (symbol_is_rel_data i i0); TailNoLabel.
-  destruct (unaligned || symbol_ofs_word_aligned i i0); TailNoLabel.
-  destruct (symbol_is_small_data i i0). TailNoLabel. destruct (symbol_is_rel_data i i0); TailNoLabel.
-  destruct (unaligned || symbol_ofs_word_aligned i i0); TailNoLabel.
+  destruct (symbol_is_small_data q i). destruct (unaligned || symbol_ofs_word_aligned q i); TailNoLabel. destruct (symbol_is_rel_data q i); TailNoLabel.
+  destruct (unaligned || symbol_ofs_word_aligned q i); TailNoLabel.
+  destruct (symbol_is_small_data q i). TailNoLabel. destruct (symbol_is_rel_data q i); TailNoLabel.
+  destruct (unaligned || symbol_ofs_word_aligned q i); TailNoLabel.
   destruct (unaligned || Int.eq (Int.mods (Ptrofs.to_int i) (Int.repr 4)) Int.zero).
   destruct (Int.eq (high_s (Ptrofs.to_int i)) Int.zero); TailNoLabel.
   eapply tail_nolabel_trans. eapply addimm_label. TailNoLabel.

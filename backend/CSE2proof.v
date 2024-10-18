@@ -1693,8 +1693,28 @@ Proof.
     econstructor; split.
     eapply exec_Ireturn; eauto.
     constructor; auto.
-  
-  
+
+(* assert *)
+- econstructor; split. eapply exec_Iassert; eauto.
+  eapply eval_assert_args_preserved in H0; eauto using symbols_preserved.
+  constructor; auto.
+
+  simpl in *.
+  unfold fmap_sem', fmap_sem in *.
+  destruct (forward_map _) as [map |] eqn:MAP in *; trivial.
+  apply sem_rel_b_ge with (rb2 := map # pc); trivial.
+  replace (map # pc) with (apply_instr' (fn_code f) pc (map # pc)).
+  {
+    eapply DS.fixpoint_solution with (code := fn_code f) (successors := successors_instr); try eassumption.
+    2: apply apply_instr'_bot.
+    simpl. tauto.
+  }
+  unfold apply_instr'.
+  unfold sem_rel_b in *.
+  destruct (map # pc) in *; try contradiction.
+  rewrite H.
+  reflexivity.
+
 (* internal function *)
 -  simpl. econstructor; split.
   eapply exec_function_internal; eauto.

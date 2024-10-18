@@ -185,7 +185,7 @@ Global Opaque hrs_check_match_si.
 
 (* Checking [rfv_simu] *)
 
-Definition svos_simu_check (svos1 svos2: sval + ident) :=
+Definition svos_simu_check (svos1 svos2: sval + qualident) :=
   match svos1, svos2 with
   | inl sv1, inl sv2 => phys_check sv1 sv2 "svos_simu_check: sval mismatch"
   | inr id1, inr id2 => phys_check id1 id2 "svos_simu_check: symbol mismatch"

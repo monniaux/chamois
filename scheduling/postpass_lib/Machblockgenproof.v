@@ -90,22 +90,22 @@ Qed.
 Local Hint Resolve match_states_trans_state: core.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
+  forall s, Genv.find_symbol tge s = Genv.find_symbol ge s.
+Proof. apply (Genv.find_symbol_match TRANSF). Qed.
 
 Lemma senv_preserved:
   Senv.equiv ge tge.
-Proof (Genv.senv_match TRANSF).
+Proof. apply (Genv.senv_match TRANSF). Qed.
 
 Lemma init_mem_preserved:
   forall m,
   Genv.init_mem prog = Some m ->
   Genv.init_mem tprog = Some m.
-Proof (Genv.init_mem_transf TRANSF).
+Proof. apply (Genv.init_mem_transf TRANSF). Qed.
 
 Lemma prog_main_preserved:
   prog_main tprog = prog_main prog.
-Proof (match_program_main TRANSF).
+Proof. apply (match_program_main TRANSF). Qed.
 
 Lemma functions_translated:
   forall b f,

@@ -17,7 +17,6 @@ open C2C
 open Json
 open Sections
 
-
 let pp_storage pp static =
   pp_jstring pp (if static then "Static" else "Extern")
 
@@ -75,7 +74,7 @@ let pp_fundef pp_inst pp (name,fn) =
   and static = atom_is_static name
   and c_section,l_section,j_section = match (atom_sections name) with [a;b;c] -> a,b,c | _ -> assert false in
   pp_jobject_start pp;
-  pp_jmember ~first:true pp "Fun Name" pp_atom name;
+  pp_jmember ~first:true pp "Fun Name" pp_qualident name;
   pp_jmember pp "Fun Storage Class" pp_storage static;
   pp_jmember pp "Fun Alignment" pp_int_opt alignment;
   pp_jmember pp "Fun Section Code" pp_section c_section;
@@ -96,7 +95,7 @@ let pp_init_data pp = function
   | Init_addrof (p,i) ->
     let pp_addr_of pp (p,i) =
       pp_jobject_start pp;
-      pp_jmember ~first:true pp "Addr" pp_atom p;
+      pp_jmember ~first:true pp "Addr" pp_qualident p;
       pp_jmember  pp "Offset" pp_int i;
       pp_jobject_end pp  in
     pp_jsingle_object pp "Init_addrof" pp_addr_of (p,i)
@@ -106,7 +105,7 @@ let pp_vardef pp (name,v) =
   and static = atom_is_static name
   and section = match  (atom_sections name) with [s] -> s | _ -> assert false in(* Should only have one section *)
   pp_jobject_start pp;
-  pp_jmember ~first:true pp "Var Name" pp_atom name;
+  pp_jmember ~first:true pp "Var Name" pp_qualident name;
   pp_jmember pp "Var Readonly" pp_jbool v.gvar_readonly;
   pp_jmember pp "Var Volatile" pp_jbool v.gvar_volatile;
   pp_jmember pp "Var Storage Class" pp_storage static;

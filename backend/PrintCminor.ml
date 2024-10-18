@@ -41,9 +41,41 @@ let precedence = function
   | Ebinop((Oor|Oorl), _, _) -> (6, LtoR)
   | Eload _ -> (15, RtoL)
 
+(* Reserved keywords *)
+
+module StringSet = Set.Make(String)
+
+let keywords = StringSet.of_list [
+  "absf"; "abss"; "any32"; "any64";
+  "builtin";
+  "case";
+  "default";
+  "else"; "exit"; "extern";
+  "float"; "float32"; "float64"; "floatofint"; "floatofintu";
+    "floatoflong"; "floatoflongu";
+  "goto";
+  "if"; "int"; "int16"; "int16s"; "int16u"; "int32"; "int64";
+    "int8"; "int8s"; "int8u"; "intoffloat"; "intoflong";
+    "intofsingle"; "intuoffloat"; "intuofsingle";
+  "long"; "longoffloat"; "longofint"; "longofintu"; "longuoffloat"; "loop";
+  "match";
+  "readonly"; "return";
+  "single"; "singleofint"; "singleofintu"; "singleoflong"; "singleoflongu";
+  "stack"; "switch"; "switchl";
+  "tailcall";
+  "var"; "void"; "volatile";
+  "while"
+]
+
 (* Naming idents. *)
 
-let ident_name id = "'" ^ Camlcoq.extern_atom id ^ "'"
+let re_ident = Str.regexp {|[A-Za-z_][A-Za-z_$0-9]*$\|\$[1-9][0-9]*$|}
+
+let ident_name id =
+  let s = Camlcoq.extern_atom id in
+  if Str.string_match re_ident s 0 && not (StringSet.mem s keywords)
+  then s
+  else "'" ^ s ^ "'"
 
 (* Naming operators *)
 
@@ -160,8 +192,8 @@ let rec expr p (prec, e) =
   | Econst(Oaddrsymbol(id, ofs)) ->
       let ofs = camlint_of_coqint ofs in
       if ofs = 0l
-      then fprintf p "\"%s\"" (extern_atom id)
-      else fprintf p "(\"%s\" + %ld)" (extern_atom id) ofs
+      then fprintf p "\"%s\"" (PrintAST.name_of_qualident id)
+      else fprintf p "(\"%s\" + %ld)" (PrintAST.name_of_qualident id) ofs
   | Econst(Oaddrstack n) ->
       fprintf p "&%ld" (camlint_of_coqint n)
   | Eunop(op, a1) ->
@@ -196,9 +228,9 @@ let name_of_type = function
 
 let print_sig p sg =
   List.iter
-    (fun t -> fprintf p "%s ->@ " (name_of_type t))
+    (fun t -> fprintf p "%s ->@ " (name_of_xtype t))
     sg.sig_args;
-  fprintf p "%s" (name_of_rettype sg.sig_res)
+  fprintf p "%s" (name_of_xtype sg.sig_res)
 
 let rec just_skips s =
   match s with
@@ -307,7 +339,7 @@ let rec print_varlist p (vars, first) =
 
 let print_function p id f =
   fprintf p "@[<hov 4>\"%s\"(@[<hov 0>%a@])@ : @[<hov 0>%a@]@]@ "
-            (extern_atom id)
+            (PrintAST.name_of_qualident id)
             print_varlist (f.fn_params, true)
             print_sig f.fn_sig;
   fprintf p "@[<v 2>{@ ";
@@ -321,7 +353,7 @@ let print_function p id f =
 
 let print_extfun p id ef =
   fprintf p "@[<v 0>extern @[<hov 2>\"%s\" =@ %s :@ %a@]@]@ "
-    (extern_atom id) (name_of_external ef) print_sig (ef_sig ef)
+    (PrintAST.name_of_qualident id) (name_of_external ef) print_sig (ef_sig ef)
 
 let print_init_data p = function
   | Init_int8 i -> fprintf p "int8 %ld" (camlint_of_coqint i)
@@ -331,7 +363,7 @@ let print_init_data p = function
   | Init_float32 f -> fprintf p "float32 %.15F" (camlfloat_of_coqfloat f)
   | Init_float64 f -> fprintf p "%.15F" (camlfloat_of_coqfloat f)
   | Init_space i -> fprintf p "[%s]" (Z.to_string i)
-  | Init_addrof(id,off) -> fprintf p "%ld(\"%s\")" (camlint_of_coqint off) (extern_atom id)
+  | Init_addrof(id,off) -> fprintf p "%ld(\"%s\")" (camlint_of_coqint off) (PrintAST.name_of_qualident id)
 
 let rec print_init_data_list p = function
   | [] -> ()
@@ -357,12 +389,12 @@ let print_globdef p (id, gd) =
   | Gfun(Internal f) ->
       print_function p id f
   | Gvar gv ->
-     fprintf p "var \"%s\" %a\n" (extern_atom id) print_globvar gv
+     fprintf p "var \"%s\" %a\n" (PrintAST.name_of_qualident id) print_globvar gv
 
 let print_program p prog =
   fprintf p "@[<v 0>";
-  if extern_atom prog.prog_main <> "main" then
-    fprintf p "= \"%s\"\n" (extern_atom prog.prog_main);
+  (* if extern_atom prog.prog_main <> "main" then *)
+  (*   fprintf p "= \"%s\"\n" (extern_atom prog.prog_main); *)
   List.iter (print_globdef p) prog.prog_defs;
   fprintf p "@]@."
 

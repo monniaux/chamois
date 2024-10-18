@@ -127,8 +127,8 @@ Record CRflags := { _CN: val; _CZ:val; _CC: val; _CV: val }.
 Inductive control_op :=
   | Ob (l: label)
   | Obc (c: testcond) (l: label)
-  | Obsymb (id: ident)
-  | Oblsymb (id: ident)
+  | Obsymb (id: qualident)
+  | Oblsymb (id: qualident)
   | Obtbl (tbl: list label)
   | OIncremPC (sz: Z)
   | OError.
@@ -203,7 +203,7 @@ Inductive op_wrap :=
   | Store (st: store_op)
   | Allocframe (al: allocf_op)
   | Freeframe (fr: freef_op)
-  | Loadsymbol (lbl: ident) (ofs: ptrofs)
+  | Loadsymbol (lbl: qualident) (ofs: ptrofs)
   | Control (co: control_op)
   | Constant (v: val)
   | Osdiv

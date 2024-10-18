@@ -67,6 +67,12 @@ Proof.
   destruct f; trivial.
 Qed.
 
+Lemma sig_function_preserved:
+  forall f, fn_sig (transf_function f) = fn_sig f.
+Proof.
+  intros; reflexivity.
+Qed.
+
 Lemma find_function_translated:
   forall ros rs fd,
   find_function ge ros rs = Some fd ->
@@ -499,13 +505,21 @@ Proof.
     + apply exec_Ireturn. TransfInstr. eassumption.
     + constructor; try eassumption.
       destruct or; cbn; auto.
+  - (* Iassert *)
+    exists (State s' (transf_function f) (Vptr sp0 Ptrofs.zero) pc' rs' m').
+    split.
+    + apply exec_Inop. TransfInstr.
+    + TransfAnalyze; eauto.
+      * constructor; eauto.
   - (* internal call *)
     assert (0 <= 0) as LO by lia.
     assert (fn_stacksize f <= fn_stacksize f) as HI by lia.
     exploit Mem.alloc_extends; try eassumption.
     intros (m2' & ALLOC' & EXTENDS').
     eexists. split.
-    + apply exec_function_internal. eassumption.
+    + apply exec_function_internal. 2: eassumption.
+      rewrite sig_function_preserved.
+      eapply Val.has_argtype_list_lessdef; eassumption.
     + constructor; eauto using init_regs_lessdef.
   - (* external call *)
     exploit external_call_mem_extends; try eassumption.

@@ -32,8 +32,8 @@ Definition needs_of_condition0 (cond0: condition0): list nval := nil.
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => op1 nv
-  | Ocopy _ => op2 (default nv)
-  | Ocopyimm _ _ => op1 (default nv)
+  | Ocopy => op2 (default nv)
+  | Ocopyimm _ => op1 (default nv)
   | Ointconst n => nil
   | Olongconst n => nil
   | Ofloatconst n => nil
@@ -138,7 +138,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Ocmp c => needs_of_condition c
   | Oextfz _ _ | Oextfs _ _  | Oextfzl _ _ | Oextfsl _ _ => op1 (default nv)
   | Oinsf _ _ | Oinsfl _ _ => op2 (default nv)
-  | Osel c ty => nv :: nv :: needs_of_condition0 c
+  | Osel c => nv :: nv :: needs_of_condition0 c
   | Oselimm c imm
   | Osellimm c imm => nv :: needs_of_condition0 c
   | Oabsdiff => op2 (default nv)
@@ -397,12 +397,12 @@ Proof.
   (* select imm *)
 - destruct (eval_condition0 _ _ _) as [b|] eqn:EC.
   { erewrite needs_of_condition0_sound by eauto.
-  apply select_sound; auto with na. }
+    apply normalize_sound, select_sound; auto with na. }
   cbn; auto with na.
   (* select long imm *)
 - destruct (eval_condition0 _ _ _) as [b|] eqn:EC.
   { erewrite needs_of_condition0_sound by eauto.
-  apply select_sound; auto with na. }
+  apply normalize_sound, select_sound; auto with na. }
   cbn; auto with na.
 Qed.
 

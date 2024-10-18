@@ -22,9 +22,9 @@ let print_aptr oc ap =
   match ap with
   | Pbot -> output_string oc "$bot"
   | Gl(id, ofs) ->
-     fprintf oc "%a[%Ld]" print_ident id (camlint64_of_ptrofs ofs)
+     fprintf oc "%s[%Ld]" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Glo(id) ->
-     fprintf oc "%a[?]" print_ident id
+     fprintf oc "%s[?]" (PrintAST.name_of_qualident id)
   | Glob ->
      output_string oc "$glob"
   | Stk(ofs) ->
@@ -40,6 +40,7 @@ let print_aval oc av =
   match av with
   | Vbot -> output_string oc "$bot"
   | I x -> fprintf oc "I%ld" (camlint_of_coqint x)
+  | IU x -> fprintf oc "IU%ld" (camlint_of_coqint x)
   | L x -> fprintf oc "L%Ld" (camlint64_of_coqint x)
   | F x -> fprintf oc "F%f" (camlfloat_of_coqfloat x)
   | FS x -> fprintf oc "FS%f" (camlfloat_of_coqfloat32 x)

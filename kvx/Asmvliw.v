@@ -298,12 +298,12 @@ Inductive ex_instruction : Type :=
 (** *** Control Flow instructions *)
 Inductive cf_instruction : Type :=
   | Pret                                            (**r return *)
-  | Pcall   (l: label)                              (**r function call *)
+  | Pcall   (l: qualident)                          (**r function call *)
   | Picall  (r: ireg)                               (**r function call on register value *)
   | Pjumptable (r: ireg) (labels: list label) (**r N-way branch through a jump table (pseudo) *)
 
   (* Pgoto is for tailcalls, Pj_l is for jumping to a particular label *)
-  | Pgoto   (l: label)                              (**r goto *)
+  | Pgoto   (l: qualident)                          (**r goto *)
   | Pigoto  (r: ireg)                               (**r goto from register *)
   | Pj_l    (l: label)                              (**r jump to label *)
 
@@ -370,7 +370,7 @@ Inductive st_instruction : Type :=
 
 (** *** Arithmetic instructions *)
 Inductive arith_name_r : Type :=
-  | Ploadsymbol (id: ident) (ofs: ptrofs)           (**r load the address of a symbol *)
+  | Ploadsymbol (id: qualident) (ofs: ptrofs)       (**r load the address of a symbol *)
 .
 
 Inductive arith_name_rr : Type :=

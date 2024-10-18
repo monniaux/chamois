@@ -27,6 +27,7 @@ Module Type IRspec.
   Parameter node : Type.
   Parameter fn_stacksize : function -> Z.
   Parameter fn_params : function -> list reg.
+  Parameter fn_sig : function -> signature.
   Parameter funsig : fundef function -> signature.
 End IRspec.
 
@@ -133,6 +134,7 @@ Module Type AADomain (IR : IRspec).
 
   Axiom function_init: forall pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
+    (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
     (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)),
     exists aa gh',
       entry_state f = Astate aa /\

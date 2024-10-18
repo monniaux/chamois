@@ -69,7 +69,7 @@ Definition store (chunk: memory_chunk) (e1 e2: expr) :=
 Section SELECTION.
 
 Definition globdef := AST.globdef Cminor.fundef unit.
-Variable defmap: PTree.t globdef.
+Variable defmap: QITree.t globdef.
 Context {hf: helper_functions}.
 
 Definition sel_constant (cst: Cminor.constant) : expr :=
@@ -199,10 +199,10 @@ Definition sel_select_opt (ty: typ) (arg1 arg2 arg3: Cminor.expr) : option expr 
 
 Inductive call_kind : Type :=
   | Call_default
-  | Call_imm (id: ident)
+  | Call_imm (id: qualident)
   | Call_builtin (ef: external_function).
 
-Definition expr_is_addrof_ident (e: Cminor.expr) : option ident :=
+Definition expr_is_addrof_ident (e: Cminor.expr) : option qualident :=
   match e with
   | Cminor.Econst (Cminor.Oaddrsymbol id ofs) =>
       if Ptrofs.eq ofs Ptrofs.zero then Some id else None
@@ -213,7 +213,7 @@ Definition classify_call (e: Cminor.expr) : call_kind :=
   match expr_is_addrof_ident e with
   | None => Call_default
   | Some id =>
-      match defmap!id with
+      match defmap!.id with
       | Some(Gfun(External ef)) => if ef_inline ef then Call_builtin ef else Call_imm id
       | _ => Call_imm id
       end
@@ -272,9 +272,9 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
   | BI_standard (BI_copy ty), e1 ::: e2 ::: Enil =>
       match build_case_intconst e2 with
       | case_intconst_other _ =>
-          Some (Eop (Ocopy ty) (e1 ::: e2 ::: Enil))
+          Some (Eop (Ocopy) (e1 ::: e2 ::: Enil))
       | case_intconst_int n =>
-          Some (Eop (Ocopyimm ty n) (e1 ::: Enil))
+          Some (Eop (Ocopyimm n) (e1 ::: Enil))
       end
   | BI_standard BI_fabs, a1 ::: Enil =>
       Some (SelectOp.absf a1)
@@ -420,15 +420,16 @@ Fixpoint classify_stmt (s: Cminor.stmt) : stmt_class :=
     and the type at which selection is done. *)
 
 Parameter if_conversion_heuristic:
-  Cminor.expr -> Cminor.expr -> Cminor.expr -> AST.typ -> bool.
+  ident -> Cminor.expr -> Cminor.expr -> Cminor.expr -> AST.typ -> CminorSel.stmt -> bool.
 
 Definition if_conversion_base
       (ki: known_idents) (env: typenv)
-      (cond: Cminor.expr) (id: ident) (ifso ifnot:  Cminor.expr) : option stmt :=
+      (cond: Cminor.expr) (id: ident) (ifso ifnot:  Cminor.expr)
+      (kont: stmt) : option stmt :=
   let ty := env id in
   if is_known ki id
   && safe_expr ki ifso && safe_expr ki ifnot
-  && if_conversion_heuristic cond ifso ifnot ty
+  && if_conversion_heuristic id cond ifso ifnot ty kont
   then option_map
          (fun sel => Sassign id sel)
          (sel_select_opt ty cond ifso ifnot)
@@ -436,14 +437,17 @@ Definition if_conversion_base
 
 Definition if_conversion
       (ki: known_idents) (env: typenv)
-      (cond: Cminor.expr) (ifso ifnot: Cminor.stmt) : option stmt :=
+      (cond: Cminor.expr) (ifso ifnot: Cminor.stmt)
+      (kont: stmt) : option stmt :=
   match classify_stmt ifso, classify_stmt ifnot with
   | SCskip, SCassign id a =>
-      if_conversion_base ki env cond id (Cminor.Evar id) a
+      if_conversion_base ki env cond id (Cminor.Evar id) a kont
   | SCassign id a, SCskip =>
-      if_conversion_base ki env cond id a (Cminor.Evar id)
+      if_conversion_base ki env cond id a (Cminor.Evar id) kont
   | SCassign id1 a1, SCassign id2 a2 =>
-      if ident_eq id1 id2 then if_conversion_base ki env cond id1 a1 a2 else None
+      if ident_eq id1 id2
+      then if_conversion_base ki env cond id1 a1 a2 kont
+      else None
   | _, _ => None
   end.
 
@@ -465,7 +469,15 @@ Definition extract_expect (e : Cminor.expr) : option bool :=
 
 (** Conversion from Cminor statements to Cminorsel statements. *)
 
-Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) : res stmt :=
+(** [sel_stmt ki env s k] returns the Cminorsel statement corresponding
+    to the Cminor statement [s].
+    [ki] and [env] are typing information used for if-conversion.
+    [k] is the "continuation" of [s]: a Cminorsel statement that comes
+    next after executing the translation of [s].  It's only approximate,
+    and used only by the if-conversion heuristics. [Sskip] is used as
+    the "don't know" value for [k]. *)
+
+Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) (k: stmt): res stmt :=
   match s with
   | Cminor.Sskip => OK Sskip
   | Cminor.Sassign id e => OK (Sassign id (sel_expr e))
@@ -484,21 +496,22 @@ Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) : res stmt :
       | _            => Stailcall sg (inl _ (sel_expr fn)) (sel_exprlist args)
       end)
   | Cminor.Sseq s1 s2 =>
-      do s1' <- sel_stmt ki env s1; do s2' <- sel_stmt ki env s2;
+      do s2' <- sel_stmt ki env s2 k;
+      do s1' <- sel_stmt ki env s1 s2';
       OK (Sseq s1' s2')
   | Cminor.Sifthenelse e ifso ifnot =>
-      match if_conversion ki env e ifso ifnot with
+      match if_conversion ki env e ifso ifnot k with
       | Some s => OK s
       | None =>
-        do ifso' <- sel_stmt ki env ifso;
-        do ifnot' <- sel_stmt ki env ifnot;
+        do ifso' <- sel_stmt ki env ifso k;
+        do ifnot' <- sel_stmt ki env ifnot k;
         OK (Sifthenelse (condexpr_of_expr (sel_expr e)
                           (extract_expect e)) ifso' ifnot')
       end
   | Cminor.Sloop body =>
-      do body' <- sel_stmt ki env body; OK (Sloop body')
+      do body' <- sel_stmt ki env body Sskip; OK (Sloop body')
   | Cminor.Sblock body =>
-      do body' <- sel_stmt ki env body; OK (Sblock body')
+      do body' <- sel_stmt ki env body k; OK (Sblock body')
   | Cminor.Sexit n => OK (Sexit n)
   | Cminor.Sswitch false e cases dfl =>
       let t := compile_switch Int.modulus dfl cases in
@@ -513,7 +526,7 @@ Fixpoint sel_stmt (ki: known_idents) (env: typenv) (s: Cminor.stmt) : res stmt :
   | Cminor.Sreturn None => OK (Sreturn None)
   | Cminor.Sreturn (Some e) => OK (Sreturn (Some (sel_expr e)))
   | Cminor.Slabel lbl body =>
-      do body' <- sel_stmt ki env body; OK (Slabel lbl body')
+      do body' <- sel_stmt ki env body k; OK (Slabel lbl body')
   | Cminor.Sgoto lbl => OK (Sgoto lbl)
   end.
 
@@ -526,10 +539,10 @@ Definition known_id (f: Cminor.function) : known_idents :=
   List.fold_left add f.(Cminor.fn_vars)
       (List.fold_left add f.(Cminor.fn_params) (PTree.empty unit)).
 
-Definition sel_function (dm: PTree.t globdef) (hf: helper_functions) (f: Cminor.function) : res function :=
+Definition sel_function (dm: QITree.t globdef) (hf: helper_functions) (f: Cminor.function) : res function :=
   let ki := known_id f in
   do env <- Cminortyping.type_function f;
-  do body' <- sel_stmt dm ki env f.(Cminor.fn_body);
+  do body' <- sel_stmt dm ki env f.(Cminor.fn_body) Sskip;
   OK (mkfunction
         f.(Cminor.fn_sig)
         f.(Cminor.fn_params)
@@ -537,7 +550,7 @@ Definition sel_function (dm: PTree.t globdef) (hf: helper_functions) (f: Cminor.
         f.(Cminor.fn_stackspace)
         body').
 
-Definition sel_fundef (dm: PTree.t globdef) (hf: helper_functions) (f: Cminor.fundef) : res fundef :=
+Definition sel_fundef (dm: QITree.t globdef) (hf: helper_functions) (f: Cminor.fundef) : res fundef :=
   transf_partial_fundef (sel_function dm hf) f.
 
 (** Setting up the helper functions. *)
@@ -555,32 +568,32 @@ Definition globdef_of_interest (gd: globdef) : bool :=
   | _ => false
   end.
 
-Definition record_globdefs (defmap: PTree.t globdef) : PTree.t globdef :=
-  PTree.fold
-    (fun m id gd => if globdef_of_interest gd then PTree.set id gd m else m)
-    defmap (PTree.empty globdef).
+Definition record_globdefs (defmap: QITree.t globdef) : QITree.t globdef :=
+  QITree.fold
+    (fun m id gd => if globdef_of_interest gd then QITree.set id gd m else m)
+    defmap QITree.empty.
 
 Definition lookup_helper_aux
      (name: String.string) (sg: signature) (res: option ident)
-     (id: ident) (gd: globdef) :=
-  match gd with
-  | Gfun (External (EF_runtime name' sg')) =>
+     (id: qualident) (gd: globdef) :=
+  match id, gd with
+  | exist _ (cons id nil) _, Gfun (External (EF_runtime name' sg')) =>
       if String.string_dec name name' && signature_eq sg sg'
       then Some id
       else res
-  | _ => res
+  | _, _ => res
   end.
 
-Definition lookup_helper (globs: PTree.t globdef)
+Definition lookup_helper (globs: QITree.t globdef)
                          (name: String.string) (sg: signature) : res ident :=
-  match PTree.fold (lookup_helper_aux name sg) globs None with
+  match QITree.fold (lookup_helper_aux name sg) globs None with
   | Some id => OK id
   | None    => Error (MSG name :: MSG ": missing or incorrect declaration" :: nil)
   end.
 
 Local Open Scope string_scope.
 
-Definition get_helpers (defmap: PTree.t globdef) : res helper_functions :=
+Definition get_helpers (defmap: QITree.t globdef) : res helper_functions :=
   let globs := record_globdefs defmap in
   do i64_dtos <- lookup_helper globs "__compcert_i64_dtos" sig_f_l ;
   do i64_dtou <- lookup_helper globs "__compcert_i64_dtou" sig_f_l ;

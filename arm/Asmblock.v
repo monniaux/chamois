@@ -46,8 +46,8 @@ Notation regset := Asm.regset.
 Inductive cf_instruction: Type :=
   | Pb (lbl: label)                             (**r branch to label *)
   | Pbc (c: testcond) (lbl: label)              (**r conditional branch to label *)
-  | Pbsymb (id: ident) (sg: signature)          (**r branch to symbol *)
-  | Pblsymb (id: ident) (sg: signature)         (**r branch and link to symbol *)
+  | Pbsymb (id: qualident) (sg: signature)          (**r branch to symbol *)
+  | Pblsymb (id: qualident) (sg: signature)         (**r branch and link to symbol *)
   | Pbreg (r: ireg) (sg: signature)             (**r computed branch *)
   | Pblreg (r: ireg) (sg: signature)            (**r computed branch and link *)
   (** Pseudo-instructions *)
@@ -294,7 +294,7 @@ Inductive basic: Type :=
   | PStore (st: st_instruction)
   | Pallocframe (sz: Z) (linkofs: ptrofs)                 (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                  (**r deallocate stack frame and restore previous frame *)
-  | Ploadsymbol (rd: ireg) (id: ident) (p: ptrofs)        (**r load the address of a symbol *)
+  | Ploadsymbol (rd: ireg) (id: qualident) (p: ptrofs)        (**r load the address of a symbol *)
   | Pnop (real: bool)                                     (**r nop instruction *)
 (* not in semantics
   | Pcfi_adjust (ofs: int)                                (**r .cfi_adjust debug directive *)

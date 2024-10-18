@@ -81,8 +81,8 @@ Qed.
 Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   match op with
   | Omove => nv::nil
-  | Ocopy _ => op2 (default nv)
-  | Ocopyimm _ _ => op1 (default nv)
+  | Ocopy => op2 (default nv)
+  | Ocopyimm _ => op1 (default nv)
   | Ointconst n => nil
   | Ofloatconst n => nil
   | Osingleconst n => nil
@@ -129,7 +129,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Omakelong => op2 (default nv)
   | Olowlong | Ohighlong => op1 (default nv)
   | Ocmp c => needs_of_condition c
-  | Osel c ty => nv :: nv :: needs_of_condition c
+  | Osel c => nv :: nv :: needs_of_condition c
   | Obits_of_single => op1 (default nv)
   | Osingle_of_bits => op1 (default nv)
   | Osbfx _ _ | Oubfx _ _ => op1 (default nv)

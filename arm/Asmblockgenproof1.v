@@ -1072,7 +1072,7 @@ Lemma transl_op_correct_same:
   transl_op op args res k = OK c ->
   eval_operation ge rs#IR13 op (map rs (map preg_of args)) m = Some v ->
   match op with
-  | Ocopy _ | Ocopyimm _ _ | Ocmp _ | Osel _ _ | Oaddrstack _ => False
+  | Ocopy | Ocopyimm _ | Ocmp _ | Osel _ | Oaddrstack _ => False
   | _ => True end ->
   exists rs',
      exec_straight ge c rs m k rs' m
@@ -1262,7 +1262,7 @@ Proof.
     eexists. split.
     { apply exec_straight_one; reflexivity. }
     split.
-    { apply Val.lessdef_normalize. }
+    { apply Val.lessdef_refl. }
     reflexivity.
   (* Ocopy *)
   - clear SAME; simpl in *; ArgsInv.
@@ -1270,7 +1270,7 @@ Proof.
     eexists. split.
     { apply exec_straight_one; reflexivity. }
     split.
-    { apply Val.lessdef_normalize. }
+    { apply Val.lessdef_refl. }
     reflexivity.
   (* Oaddrstack *)
   - clear SAME; simpl in *; ArgsInv.
@@ -1306,7 +1306,7 @@ Proof.
         split; intros; Simpl.
         destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
         rewrite (B b) by auto.
-        destruct b; rewrite !C by auto; apply Val.lessdef_normalize.
+        destruct b; rewrite !C by auto; apply Val.lessdef_refl.
     + inv EQ2. rewrite (freg_of_eq _ _ EQ), (freg_of_eq _ _ EQ1) in *.
       destruct (freg_eq x x0); inv H0.
       * econstructor; split.
@@ -1320,7 +1320,7 @@ Proof.
         split; intros; Simpl.
         rewrite ! C by auto.
         destruct (eval_condition c0 (map rs (map preg_of args)) m) as [b|]; simpl; auto.
-        rewrite (B b) by auto. destruct b; apply Val.lessdef_normalize.
+        rewrite (B b) by auto. destruct b; apply Val.lessdef_refl.
 Qed.
 
 Lemma transl_memory_access_correct:
@@ -1465,18 +1465,9 @@ Lemma transl_load_correct:
    /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
 Proof.
   intros.
-  destruct trap; try (simpl in *; discriminate).
-  destruct chunk; simpl in H.
-  eapply transl_load_int_correct; eauto.
-  eapply transl_load_int_correct; eauto.
-  eapply transl_load_int_correct; eauto.
-  eapply transl_load_int_correct; eauto.
-  eapply transl_load_int_correct; eauto.
-  discriminate.
-  eapply transl_load_float_correct; eauto.
-  eapply transl_load_float_correct; eauto.
-  discriminate.
-  discriminate.
+  destruct trap; simpl in H. 2: discriminate.
+  destruct chunk; simpl in H; try discriminate;
+  eauto using transl_load_int_correct, transl_load_float_correct.
 Qed.
 
 Lemma transl_store_correct:
@@ -1488,21 +1479,8 @@ Lemma transl_store_correct:
       exec_straight ge c rs m k rs' m'
    /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_store chunk addr) -> rs'#r = rs#r.
 Proof.
-  intros. destruct chunk; simpl in H.
-- assert (Mem.storev Mint8unsigned m a (rs (preg_of src)) = Some m').
-    rewrite <- H1. destruct a; simpl; auto. symmetry. apply Mem.store_signed_unsigned_8.
-  clear H1. eapply transl_store_int_correct; eauto.
-- eapply transl_store_int_correct; eauto.
-- assert (Mem.storev Mint16unsigned m a (rs (preg_of src)) = Some m').
-    rewrite <- H1. destruct a; simpl; auto. symmetry. apply Mem.store_signed_unsigned_16.
-  clear H1. eapply transl_store_int_correct; eauto.
-- eapply transl_store_int_correct; eauto.
-- eapply transl_store_int_correct; eauto.
-- discriminate.
-- eapply transl_store_float_correct; eauto.
-- eapply transl_store_float_correct; eauto.
-- discriminate.
-- discriminate.
+  intros. destruct chunk; simpl in H; try discriminate;
+  eauto using transl_store_int_correct, transl_store_float_correct.
 Qed.
 
 Lemma make_epilogue_correct:

@@ -165,6 +165,69 @@ Defined.
 
 End OrderedIndexed.
 
+(** The option type is ordered. *)
+
+Module OrderedOption (A: OrderedType) <: OrderedType.
+
+Definition t := option A.t.
+
+Definition eq (x y: t) :=
+  option_rel A.eq x y.
+
+Lemma eq_refl : forall x, eq x x.
+Proof. destruct x; constructor. apply A.eq_refl. Qed.
+
+Lemma eq_sym : forall x y, eq x y -> eq y x.
+Proof.
+  intros * EQ; inv EQ; constructor.
+  now apply A.eq_sym.
+Qed.
+
+Lemma eq_trans : forall x y z, eq x y -> eq y z -> eq x z.
+Proof.
+  intros * EQ1 EQ2; inv EQ1; inv EQ2; constructor.
+  eapply A.eq_trans; eauto.
+Qed.
+
+Definition lt (x y: t) :=
+  match x, y with
+  | Some x, Some y => A.lt x y
+  | None, Some _ => True
+  | _, None => False
+  end.
+
+Lemma lt_trans : forall x y z : t, lt x y -> lt y z -> lt x z.
+Proof.
+  intros [] [] [] LT1 LT2; simpl in *; eauto using A.lt_trans.
+  now inv LT1.
+Qed.
+
+Lemma lt_not_eq : forall x y : t, lt x y -> ~ eq x y.
+Proof.
+  intros * LT EQ; inv EQ; simpl in *; auto.
+  eapply A.lt_not_eq; eauto.
+Qed.
+
+Lemma compare : forall x y : t, Compare lt eq x y.
+Proof.
+  intros [] [].
+  - destruct (A.compare t0 t1); [apply LT|apply EQ|apply GT]; auto.
+    now constructor.
+  - now apply GT.
+  - now apply LT.
+  - apply EQ. constructor.
+Defined.
+
+Lemma eq_dec : forall x y, { eq x y } + { ~ eq x y }.
+Proof.
+  intros [] []; simpl.
+  destruct (A.eq_dec t0 t1).
+  1,5:left; constructor; auto.
+  all:right; intros * CONTRA; inv CONTRA; eauto.
+Defined.
+
+End OrderedOption.
+
 (** The product of two ordered types is ordered. *)
 
 Module OrderedPair (A B: OrderedType) <: OrderedType.
@@ -257,4 +320,3 @@ Proof.
 Defined.
 
 End OrderedPair.
-

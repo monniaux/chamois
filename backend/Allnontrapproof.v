@@ -183,6 +183,11 @@ Proof.
 - econstructor; split.
   eapply exec_Ireturn; eauto.
   constructor; auto.
+(* assert *)
+- do 2 esplit.
+  eapply exec_Iassert; eauto.
+  eapply eval_assert_args_preserved in H0; eauto using symbols_preserved.
+  constructor; auto.
 (* internal function *)
 -  simpl. econstructor; split.
   eapply exec_function_internal; eauto.

@@ -599,8 +599,8 @@ Qed.
 Inductive rfval :=
   | Sgoto      (pc: exit)
   | Sreturn    (or : option sval)
-  | Scall      (sig:signature) (svos: sval + ident) (lsv:list_sval) (res:reg) (pc:exit)
-  | Stailcall  (sig : signature) (svos : sval + ident) (lsv : list_sval)
+  | Scall      (sig:signature) (svos: sval + qualident) (lsv:list_sval) (res:reg) (pc:exit)
+  | Stailcall  (sig : signature) (svos : sval + qualident) (lsv : list_sval)
   | Sbuiltin   (ef:external_function) (sargs: list (builtin_arg sval)) (res: builtin_res reg) (pc:exit)
   | Sjumptable (sv: sval) (tbl: list exit).
 

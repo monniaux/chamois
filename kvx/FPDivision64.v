@@ -1095,7 +1095,7 @@ Definition step2_div_long' a b :=
 Definition step2_div_long a b :=
   let q := step2_div_long' a b in
   Val.select (Val.cmpl_bool Clt (Val.subl a (Val.mull q b)) (Vlong Int64.zero))
-             (Val.addl q (Vlong Int64.mone)) q Tlong.
+             (Val.addl q (Vlong Int64.mone)) q.
 
 Lemma function_ite :
   forall {A B : Type} (fn : A->B) (b : bool) (x y: A),
@@ -1212,8 +1212,6 @@ Proof.
   rewrite C1F.
   rewrite q_LOW.
   rewrite q_HIGH.
-  cbn.
-  rewrite normalize_ite.
   cbn.
   rewrite <- (function_ite Vlong).
   f_equal.
@@ -1491,8 +1489,6 @@ Proof.
   rewrite q_LOW.
   rewrite q_HIGH.
   cbn.
-  rewrite normalize_ite.
-  cbn.
   rewrite <- (function_ite Vlong).
   f_equal.
   unfold Int64.lt.
@@ -1570,7 +1566,7 @@ Definition step2_div_longu' a b :=
 Definition step2_div_longu a b :=
   let q := step2_div_longu' a b in
   Val.select (Val.cmpl_bool Cgt (Val.subl (Val.mull q b) a) (Vlong Int64.zero))
-             (Val.addl q (Vlong Int64.mone)) q Tlong.
+             (Val.addl q (Vlong Int64.mone)) q.
 
 Lemma step2_real_div_longu_bigb_correct :
     forall (a b : int64)
@@ -1737,8 +1733,6 @@ Proof.
   rewrite q_LOW.
   rewrite q_HIGH.
   cbn.
-  rewrite normalize_ite.
-  cbn.
   rewrite <- (function_ite Vlong).
   f_equal.
   unfold Int64.lt.
@@ -1897,10 +1891,10 @@ Definition full2_div_longu a b m :=
   let is_one := Val.cmplu_bool (Mem.valid_pointer m) Cle b (Vlong Int64.one) in
   let is_special := Val.or (Val.of_optbool is_big) (Val.of_optbool is_one) in
   let if_big := Val.longofintu (Val.of_optbool (Val.cmplu_bool (Mem.valid_pointer m) Cge a b)) in
-  let if_special := Val.select is_big if_big a Tlong in
+  let if_special := Val.select is_big if_big a in
   Val.select (Val.cmp_bool Cne is_special (Vint Int.zero))
              if_special
-             (twostep_div_longu a b) Tlong.
+             (twostep_div_longu a b).
 
 Lemma full2_div_longu_correct :
   forall a b m
@@ -1988,7 +1982,7 @@ Definition step2_mod_long a b :=
   let q := step2_div_long' a b in
   let r := Val.subl a (Val.mull q b) in
   Val.select (Val.cmpl_bool Clt r (Vlong Int64.zero))
-             (Val.addl r b) r Tlong.
+             (Val.addl r b) r.
 
 Definition twostep_mod_longu a b :=
   let q1 := step1_div_longu a b in
@@ -2082,11 +2076,11 @@ Definition full2_mod_longu a b m :=
   let is_big := Val.cmpl_bool Clt b (Vlong Int64.zero) in
   let is_one := Val.cmplu_bool (Mem.valid_pointer m) Cle b (Vlong Int64.one) in
   let is_special := Val.or (Val.of_optbool is_big) (Val.of_optbool is_one) in
-  let if_big := Val.select (Val.cmplu_bool (Mem.valid_pointer m) Cge a b) (Val.subl a b) a Tlong in
-  let if_special := Val.select is_big if_big (Vlong Int64.zero) Tlong in
+  let if_big := Val.select (Val.cmplu_bool (Mem.valid_pointer m) Cge a b) (Val.subl a b) a in
+  let if_special := Val.select is_big if_big (Vlong Int64.zero) in
   Val.select (Val.cmp_bool Cne is_special (Vint Int.zero))
              if_special
-             (twostep_mod_longu a b) Tlong.
+             (twostep_mod_longu a b).
 
 Lemma full2_mod_longu_correct :
   forall a b m
@@ -2190,7 +2184,7 @@ Definition e_fmaddf a b c := Eop Ofmaddf (a ::: b ::: c ::: Enil).
 Definition e_fmsubf a b c := Eop Ofmsubf (a ::: b ::: c ::: Enil).
 Definition e_addlimm a b := Eop (Oaddlimm b) (a ::: Enil).
 Definition e_msubl a b c := Eop Omsubl (a ::: b ::: c ::: Enil).
-Definition e_ite ty c vc v1 v2 := Eop (Osel c ty) (v1 ::: v2 ::: vc ::: Enil).
+Definition e_ite c vc v1 v2 := Eop (Osel c) (v1 ::: v2 ::: vc ::: Enil).
 Definition e_cmplimm c v n := Eop (Ocmp (Ccomplimm c n)) (v ::: Enil).
 Definition e_cmpluimm c v n := Eop (Ocmp (Ccompluimm c n)) (v ::: Enil).
 Definition e_addl a b := Eop Oaddl (a ::: b ::: Enil).
@@ -2280,7 +2274,7 @@ Definition step2_var4 := Eletvar (1%nat).
 Definition step3_var4 := Eletvar (0%nat).
 
 Definition e_step4 :=
-  e_ite Tlong (Ccompl0 Clt) (e_msubl step2_var4 step3_var4 b_var4)
+  e_ite (Ccompl0 Clt) (e_msubl step2_var4 step3_var4 b_var4)
              (e_addlimm step3_var4 Int64.mone) step3_var4.
 
 Lemma e_step4_correct :
@@ -2354,8 +2348,8 @@ Definition is_big_var7 := Eletvar (0%nat).
 Definition e_is_one :=  e_cmpluimm Cle b_var7 Int64.one.
 Definition e_is_special := e_or is_big_var7 e_is_one.
 Definition e_if_big := e_cast32unsigned (e_cmplu Cge a_var7 b_var7).
-Definition e_if_special := e_ite Tlong (Ccompu0 Cne) is_big_var7 e_if_big a_var7.
-Definition e_step7 := e_ite Tlong (Ccompu0 Cne) e_is_special e_if_special twostep_var7.
+Definition e_if_special := e_ite (Ccompu0 Cne) is_big_var7 e_if_big a_var7.
+Definition e_step7 := e_ite (Ccompu0 Cne) e_is_special e_if_special twostep_var7.
 
 Lemma e_step7_correct :
   forall (ge : genv)  (sp: val) cmenv memenv (le : letenv)
@@ -2428,7 +2422,7 @@ Definition e_absl a := Eop (Oabsdifflimm Int64.zero) (a ::: Enil).
 Definition fp_divs64 a b :=
   Elet a (Elet (lift b)
     (Elet (fp_divu64 (e_absl (Eletvar (1%nat))) (e_absl (Eletvar (0%nat))))
-          (e_ite Tlong (Ccompu0 Cne) (e_xorw (e_is_negl (Eletvar 2%nat))
+          (e_ite (Ccompu0 Cne) (e_xorw (e_is_negl (Eletvar 2%nat))
                                             (e_is_negl (Eletvar 1%nat)))
                  (e_negl (Eletvar 0%nat)) (Eletvar 0%nat)))).
 
@@ -2617,7 +2611,7 @@ Qed.
 Definition fp_mods64z a b :=
   Elet a (Elet (lift b)
     (Elet (fp_modu64 (e_absl (Eletvar (1%nat))) (e_absl (Eletvar (0%nat))))
-          (e_ite Tlong (Ccompl0 Clt) (Eletvar 2%nat)
+          (e_ite (Ccompl0 Clt) (Eletvar 2%nat)
                  (e_negl (Eletvar 0%nat)) (Eletvar 0%nat)))).
 
 Theorem fp_mods64z_correct :

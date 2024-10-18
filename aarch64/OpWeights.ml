@@ -22,7 +22,7 @@ module Cortex_A53=
 
     let latency_of_op (op : operation) (nargs : int) =
       match op with
-      | Ocopy _ | Ocopyimm _
+      | Ocopy | Ocopyimm _
       | Omove
         | Obits_of_float  | Ofloat_of_bits
         | Obits_of_single | Osingle_of_bits
@@ -158,7 +158,7 @@ module Cortex_A53=
       | Odivf -> 50                                         (* r [rd = r1 / r2] *)
       | Odivfs -> 20
   (*  Boolean tests *)
-      | Ocmp cmp | Osel (cmp, _) ->
+      | Ocmp cmp | Osel cmp ->
          (match cmp with
           | Ccompf _                              (* r FP comparison *)
             | Cnotcompf _                           (* r negation of an FP comparison *)
@@ -173,7 +173,7 @@ module Cortex_A53=
     
     let resources_of_op (op : operation) (nargs : int) =
       match op with
-      | Ocopy _ | Ocopyimm _ 
+      | Ocopy | Ocopyimm _
       | Omove 
         | Obits_of_float  | Ofloat_of_bits
         | Obits_of_single | Osingle_of_bits
@@ -310,7 +310,7 @@ module Cortex_A53=
         -> [| 1 ; 1; 1; 0 |]
          
 (* Boolean tests *)
-      | Ocmp cmp | Osel (cmp, _) ->
+      | Ocmp cmp | Osel cmp ->
          (match cmp with
           | Ccompf _                              (* r FP comparison *)
             | Cnotcompf _                           (* r negation of an FP comparison *)

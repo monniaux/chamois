@@ -33,8 +33,8 @@ Inductive instruction: Type :=
   | Lgetstack (sl: slot) (ofs: Z) (ty: typ) (dst: mreg)
   | Lsetstack (src: mreg) (sl: slot) (ofs: Z) (ty: typ)
   | Lstore (chunk: memory_chunk) (addr: addressing) (args: list mreg) (src: mreg)
-  | Lcall (sg: signature) (ros: mreg + ident)
-  | Ltailcall (sg: signature) (ros: mreg + ident)
+  | Lcall (sg: signature) (ros: mreg + qualident)
+  | Ltailcall (sg: signature) (ros: mreg + qualident)
   | Lbuiltin (ef: external_function) (args: list (builtin_arg loc)) (res: builtin_res mreg)
   | Lbranch (s: node)
   | Lcond (cond: condition) (args: list mreg) (s1 s2: node) (info: option bool)
@@ -180,7 +180,7 @@ Definition destroyed_by_getstack (s: slot): list mreg :=
   | _        => nil
   end.
 
-Definition find_function (ros: mreg + ident) (rs: locset) : option fundef :=
+Definition find_function (ros: mreg + qualident) (rs: locset) : option fundef :=
   match ros with
   | inl r => Genv.find_funct ge (rs (R r))
   | inr symb =>

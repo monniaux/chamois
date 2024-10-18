@@ -57,7 +57,7 @@ Inductive instruction : Type :=
   | Pallocframe (sz: Z) (pos: ptrofs)               (**r allocate new stack frame *)
   | Pfreeframe  (sz: Z) (pos: ptrofs)               (**r deallocate stack frame and restore previous frame *)
   | Plabel  (lbl: label)                            (**r define a code label *)
-  | Ploadsymbol (rd: ireg) (id: ident) (ofs: ptrofs) (**r load the address of a symbol *)
+  | Ploadsymbol (rd: ireg) (id: qualident) (ofs: ptrofs) (**r load the address of a symbol *)
   | Pbuiltin: external_function -> list (builtin_arg preg)
               -> builtin_res preg -> instruction   (**r built-in function (pseudo) *)
   | Psemi                                           (**r semi colon separating bundles *)
@@ -67,10 +67,10 @@ Inductive instruction : Type :=
   | Pget    (rd: ireg) (rs: preg)                   (**r get system register *)
   | Pset    (rd: preg) (rs: ireg)                   (**r set system register *)
   | Pret                                            (**r return *)
-  | Pcall   (l: label)                              (**r function call *)
+  | Pcall   (l: qualident)                          (**r function call *)
   | Picall  (rs: ireg)                              (**r function call on register *)
   (* Pgoto is for tailcalls, Pj_l is for jumping to a particular label *)
-  | Pgoto   (l: label)                              (**r goto *)
+  | Pgoto   (l: qualident)                          (**r goto *)
   | Pigoto  (rs: ireg)                              (**r goto from register *)
   | Pj_l    (l: label)                              (**r jump to label *)
   | Pcb     (bt: btest) (r: ireg) (l: label)        (**r branch based on btest *)
@@ -652,8 +652,8 @@ Qed. Next Obligation.
   eauto.
 Qed.
 
-Fixpoint prog_defs_proj (l: list (ident * globdef fundef unit))
-                          : list (ident * globdef Asmvliw.fundef unit) :=
+Fixpoint prog_defs_proj (l: list (qualident * globdef fundef unit))
+                          : list (qualident * globdef Asmvliw.fundef unit) :=
   match l with
   | nil => nil
   | (i, gd) :: l => (i, globdef_proj gd) :: prog_defs_proj l
@@ -759,12 +759,12 @@ Let tge := Genv.globalenv tprog.
 Definition match_states (s1 s2: state) := s1 = s2.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
+  forall s, Genv.find_symbol tge s = Genv.find_symbol ge s.
+Proof. apply (Genv.find_symbol_match TRANSF). Qed.
 
 Lemma senv_preserved:
   Senv.equiv ge tge.
-Proof (Genv.senv_match TRANSF).
+Proof. apply (Genv.senv_match TRANSF). Qed.
 
 
 Theorem transf_program_correct:

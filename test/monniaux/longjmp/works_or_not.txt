@@ -1,5 +1,0 @@
-aarch64 OK
-arm OK
-RiscV OK
-PowerPC OK
-KVX OK

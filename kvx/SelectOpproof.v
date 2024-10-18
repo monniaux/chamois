@@ -108,7 +108,7 @@ Lemma eval_helper:
   eval_exprlist ge sp e m le args vargs ->
   helper_declared prog id name sg  ->
   external_implements name sg vargs vres ->
-  eval_expr ge sp e m le (Eexternal id sg args) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg args) vres.
 Proof.
   intros.
   red in H0. apply Genv.find_def_symbol in H0. destruct H0 as (b & P & Q).
@@ -121,7 +121,7 @@ Corollary eval_helper_1:
   eval_expr ge sp e m le arg1 varg1 ->
   helper_declared prog id name sg  ->
   external_implements name sg (varg1::nil) vres ->
-  eval_expr ge sp e m le (Eexternal id sg (arg1 ::: Enil)) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg (arg1 ::: Enil)) vres.
 Proof.
   intros. eapply eval_helper; eauto. constructor; auto. constructor.
 Qed.
@@ -132,7 +132,7 @@ Corollary eval_helper_2:
   eval_expr ge sp e m le arg2 varg2 ->
   helper_declared prog id name sg  ->
   external_implements name sg (varg1::varg2::nil) vres ->
-  eval_expr ge sp e m le (Eexternal id sg (arg1 ::: arg2 ::: Enil)) vres.
+  eval_expr ge sp e m le (Eexternal (QualIdent.root id) sg (arg1 ::: arg2 ::: Enil)) vres.
 Proof.
   intros. eapply eval_helper; eauto. constructor; auto. constructor; auto. constructor.
 Qed.
@@ -1556,14 +1556,14 @@ Lemma eval_select0:
   eval_expr ge sp e m le a2 v2 ->
   exists v, 
      eval_expr ge sp e m le (select0 ty cond0 a1 a2 ac) v
-  /\ Val.lessdef (Val.select (eval_condition0 cond0 vc m) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition0 cond0 vc m) v1 v2) ty) v.
 Proof.
   intros.
   unfold select0.
   destruct (select0_match ty cond0 a1 a2 ac).
   all: InvEval; econstructor; split;
-    try  repeat (try econstructor; try eassumption).
-  all: rewrite eval_neg_condition0; rewrite select_neg; constructor.
+    try  repeat (try econstructor; try eassumption); eauto using Val.lessdef_normalize.
+  all: rewrite eval_neg_condition0, select_neg; constructor.
 Qed.
 
 Lemma bool_cond0_ne:
@@ -1685,7 +1685,7 @@ Theorem eval_select:
   eval_condition cond vl m = Some b ->
   exists v, 
      eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
 Proof.
   unfold select.
   intros until b.

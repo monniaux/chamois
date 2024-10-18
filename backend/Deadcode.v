@@ -38,7 +38,7 @@ Fixpoint add_needs (rl: list reg) (nvl: list nval) (ne: nenv) : nenv :=
   | r1 :: rs, nv1 :: nvs => add_need r1 nv1 (add_needs rs nvs ne)
   end.
 
-Definition add_ros_need_all (ros: reg + ident) (ne: nenv) : nenv :=
+Definition add_ros_need_all (ros: reg + qualident) (ne: nenv) : nenv :=
   match ros with
   | inl r => add_need_all r ne
   | inr s => ne
@@ -149,6 +149,8 @@ Definition transfer (f: function) (approx: PMap.t VA.t)
       (add_need_all arg ne, nm)
   | Some(Ireturn optarg) =>
       (add_opt_need_all optarg ne, nmem_dead_stack f.(fn_stacksize))
+  | Some (Iassert _ _ _) =>
+      after
   end.
 
 Module DS := Backward_Dataflow_Solver(NA)(NodeSetBackward).
@@ -194,6 +196,7 @@ Definition transf_instr (approx: PMap.t VA.t) (an: PMap.t NA.t)
       else Inop s
   | Icond cond args s1 s2 _ =>
       if peq s1 s2 then Inop s1 else instr
+  | Iassert _ _ s => Inop s
   | _ =>
       instr
   end.

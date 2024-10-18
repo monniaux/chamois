@@ -41,7 +41,7 @@ Definition renum_pc (pc: node) : node :=
 
 Definition renum_instr (i: instruction) : instruction :=
   match i with
-  | Inop s => Inop (renum_pc s)
+  | Inop s | Iassert _ _ s => Inop (renum_pc s)
   | Iop op args res s => Iop op args res (renum_pc s)
   | Iload trap chunk addr args res s => Iload trap chunk addr args res (renum_pc s)
   | Istore chunk addr args src s => Istore chunk addr args src (renum_pc s)

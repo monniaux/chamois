@@ -109,6 +109,15 @@ let ident p id =
   with Not_found ->
     positive p id
 
+let rec qualident p id =
+  match id with
+  | [] -> invalid_arg "name_of_qualident"
+  | [id] -> ident p id
+  | [pre; id] ->
+    fprintf p "%a..%a" ident pre ident id
+  | pre::tl ->
+    fprintf p "%a..%a" ident pre qualident tl
+
 let iter_hashtbl_sorted (h: ('a, string) Hashtbl.t) (f: 'a * string -> unit) =
   List.iter f
     (List.fast_sort (fun (k1, d1) (k2, d2) -> String.compare d1 d2)
@@ -158,15 +167,25 @@ let asttype p t =
       | AST.Tany32 -> "AST.Tany32"
       | AST.Tany64 -> "AST.Tany64")
 
-let astrettype p = function
-  | AST.Tret t -> asttype p t
-  | AST.Tvoid -> fprintf p "AST.Tvoid"
-  | AST.Tint8signed -> fprintf p "AST.Tint8signed"
-  | AST.Tint8unsigned -> fprintf p "AST.Tint8unsigned"
-  | AST.Tint16signed -> fprintf p "AST.Tint16signed"
-  | AST.Tint16unsigned -> fprintf p "AST.Tint16unsigned"
+let astxtype p t =
+  fprintf p "%s"
+     (match t with
+      | AST.Xbool -> "AST.Xbool"
+      | AST.Xint8signed -> "AST.Xint8signed"
+      | AST.Xint8unsigned -> "AST.Xint8unsigned"
+      | AST.Xint16signed -> "AST.Xint16signed"
+      | AST.Xint16unsigned -> "AST.Xint16unsigned"
+      | AST.Xint -> "AST.Xint"
+      | AST.Xfloat -> "AST.Xfloat"
+      | AST.Xlong -> "AST.Xlong"
+      | AST.Xsingle -> "AST.Xsingle"
+      | AST.Xptr -> "AST.Xptr"
+      | AST.Xany32 -> "AST.Xany32"
+      | AST.Xany64 -> "AST.Xany64"
+      | AST.Xvoid -> "AST.Xvoid")
 
 let name_of_chunk = function
+  | Mbool -> "Mbool"
   | Mint8signed -> "Mint8signed"
   | Mint8unsigned -> "Mint8unsigned"
   | Mint16signed -> "Mint16signed"
@@ -186,8 +205,8 @@ let callconv p cc =
 
 let signatur p sg =
   fprintf p "@[<hov 2>(mksignature@ %a@ %a@ %a)@]"
-     (print_list asttype) sg.sig_args
-     astrettype sg.sig_res
+     (print_list astxtype) sg.sig_args
+     astxtype sg.sig_res
      callconv sg.sig_cc
 
 let external_function p = function
@@ -231,10 +250,10 @@ let init_data p = function
   | Init_float32 n -> fprintf p "Init_float32 %a" coqsingle n
   | Init_float64 n -> fprintf p "Init_float64 %a" coqfloat n
   | Init_space n -> fprintf p "Init_space %a" coqZ n
-  | Init_addrof(id,ofs) -> fprintf p "Init_addrof %a %a" ident id coqptrofs ofs
+  | Init_addrof(id,ofs) -> fprintf p "Init_addrof %a %a" qualident id coqptrofs ofs
 
 let print_variable print_info p (id, v) =
-  fprintf p "Definition v%s := {|@ " (sanitize (extern_atom id));
+  fprintf p "Definition v%s := {|@ " (sanitize (PrintAST.name_of_qualident id));
   fprintf p "  gvar_info := %a;@ " print_info v.gvar_info;
   fprintf p "  gvar_init := %a;@ " (print_list init_data) v.gvar_init;
   fprintf p "  gvar_readonly := %B;@ " v.gvar_readonly;

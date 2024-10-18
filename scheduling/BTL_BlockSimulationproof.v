@@ -391,7 +391,9 @@ Proof.
   - (* function internal *)
     inversion TRANSF as [xf tf MF |]; subst.
     eexists; split.
-    + econstructor. erewrite <- preserv_fnstacksize; eauto.
+    + econstructor.
+      -- erewrite <- preserv_fnsig by eassumption. assumption. 
+      -- erewrite <- preserv_fnstacksize; eauto.
     + generalize (trivial_glueinv_entrypoint _ _ MF)
                  (trivial_histinv_entrypoint _ _ MF)
                  (trivial_meminv_entrypoint  _ _ MF).

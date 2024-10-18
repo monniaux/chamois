@@ -1,2 +1,0 @@
-sources: main.c solver.c
-target: minisat
