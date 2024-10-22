@@ -2835,14 +2835,13 @@ let scheduler_by_name name =
       _debug_comp_scheduler cph_scheduler list_scheduler
     )
     
-  (*
-  bnb_prepass
-  bnb_postpass
-  *)
-  | "bnb" -> 
+  | "bnb" -> fun problem -> 
       BNB_configs.(
-      let@*@ config = "ref" in
-      bnb_scheduler config
+      let@*@ config = match problem.reference_counting with 
+      | None ->  "postpass" 
+      | Some _ -> "prepass"
+      in
+      bnb_scheduler config problem
     )
     
   | _ when String.starts_with ~prefix:"bnb_" name -> BNB_configs.(
@@ -2854,11 +2853,14 @@ let scheduler_by_name name =
   bnbheuristic_prepass
   bnbheuristic_postpass
   *)
-  | "bnbheuristic" -> 
-      BNB_configs.(
-      let@*@ config = "ref" in
-      bnb_heuristic_scheduler config
-    )
+  | "bnbheuristic" -> fun problem -> 
+    BNB_configs.(
+    let@*@ config = match problem.reference_counting with 
+    | None ->  "ref" 
+    | Some _ -> "ref"
+    in
+    bnb_heuristic_scheduler config problem
+  )
     
   | _ when String.starts_with ~prefix:"bnbheuristic_" name -> BNB_configs.(
       let@*@ config = String.sub name 13 (String.length name - 13) in
