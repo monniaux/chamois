@@ -2746,16 +2746,34 @@ let complet_reference_counting (problem: problem) (typing: regenv) =
     ) by_i
 *)
 
+let bnb_heuristic_scheduler (module Config:BNB_Config.T) (initial_problem:problem) = 
+  let module H = Greedy.Make(Config) in 
+  (* initialise problem *)
+  let nr_regs = Machregsaux.nr_regs in
+  (* complet_reference_counting initial_problem (fun _ -> failwith "TODO"); *)
+  let (problem,postprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
+
+
+  (* compute list scheduling makespan *)
+  let cp = H.init problem nr_regs in
+  let cp_raw_schedule = H.compute_schedule cp in
+
+  (* postprocess solution *)
+  let schedule = PreprocessProblem.postprocess cp_raw_schedule postprocess in
+  let solution = ExportProblem.to_solution (schedule) in
+  ExportProblem.check_schedule initial_problem solution;
+  Some solution
+
+
 let bnb_scheduler (module Config:BNB_Config.T) (initial_problem:problem) = 
   let module BnB = BranchAndBound.Make(Config) in
   let module CPH = Greedy.Make(Config) in 
-  let module Preprocess = PreprocessProblem in
   let module Tracker = BranchAndBoundTracker in
 
   (* initialise problem *)
   let nr_regs = Machregsaux.nr_regs in
   (* complet_reference_counting initial_problem (fun _ -> failwith "TODO"); *)
-  let (problem,postprocess) = Preprocess.compute Config.preprocess_steps initial_problem in
+  let (problem,postprocess) = PreprocessProblem.compute Config.preprocess_steps initial_problem in
 
   (*get instressting values*)
   let nb_instructions = Array.length problem.instruction_usages in
@@ -2813,135 +2831,40 @@ let scheduler_by_name name =
         let solution = ExportProblem.to_solution (PreprocessProblem.postprocess (CPH.compute_schedule cp) postprocess) in
         ExportProblem.check_schedule initial_problem solution;
         Some solution
-      ) in 
-
-      (* 
-      TODO : fail...
-      let greedy_scheduler = (fun initial_problem -> 
-        let res = greedy_scheduler initial_problem in
-        match res with
-        | None -> None
-        | Some res ->
-        match recompute_makespan initial_problem res with
-        | None -> failwith "error in greedy scheduling"
-        | Some makespan -> 
-          res.(Array.length res - 1) <- makespan;
-          Some res
-      ) in *)
-      
-      (fun s -> 
-        (* let _ = _debug_comp_scheduler greedy_scheduler list_scheduler s in *)
-        _debug_comp_scheduler cph_scheduler list_scheduler s
-        (* check_schedule s (Option.get @@ greedy_scheduler s); *)
-        (* _debug_comp_scheduler cph_scheduler greedy_scheduler s *)
-      )
-      
+      ) in       
+      _debug_comp_scheduler cph_scheduler list_scheduler
     )
     
+  (*
+  bnb_prepass
+  bnb_postpass
+  *)
   | "bnb" -> 
-    (fun problem -> 
-      (*save the problem*)
-      (* let id = ExportProblem.adv_id () in
-      Printf.printf "%d " id;
-      
-      (* make sure registers that are written but no read appear in the Hashtable *)
-      (* complet_reference_counting problem (fun _ -> failwith "TODO !"); *)
-      (* let (problem,_) = PreprocessProblem.add_register_latency problem in *)
-      ExportProblem.to_json ("bench/benchmark_" ^ (string_of_int id)) problem Machregsaux.nr_regs; *)
       BNB_configs.(
       let@*@ config = "ref" in
-      bnb_scheduler config problem
-    ))
+      bnb_scheduler config
+    )
     
   | _ when String.starts_with ~prefix:"bnb_" name -> BNB_configs.(
       let@*@ config = String.sub name 4 (String.length name - 4) in
       bnb_scheduler config
   )
-  
-  (* | "bnb" -> (fun (initial_problem:problem) -> 
 
-    let compute_no_rp (module C:BNB_Config.T) = 
+  (*
+  bnbheuristic_prepass
+  bnbheuristic_postpass
+  *)
+  | "bnbheuristic" -> 
+      BNB_configs.(
+      let@*@ config = "ref" in
+      bnb_heuristic_scheduler config
+    )
+    
+  | _ when String.starts_with ~prefix:"bnbheuristic_" name -> BNB_configs.(
+      let@*@ config = String.sub name 13 (String.length name - 13) in
+      bnb_heuristic_scheduler config
+  )
 
-      let module BnB = BranchAndBound.Make(C) in
-      let module CPH = Greedy.Make(C) in
-
-      let (problem,preprocess) = PreprocessProblem.compute C.preprocess_steps initial_problem in
-      let greedy_heuristic_sol = CPH.compute @@ CPH.init ~preprocess problem [||] in
-      match greedy_heuristic_sol with
-      | None -> failwith "greedy should not return None"
-      | Some greedy_s -> 
-        let greedy_makespan = greedy_s.(Array.length greedy_s - 1) in
-        let interupter = BranchAndBound.Interupter.node (3000 - 10*(Array.length problem.instruction_usages)) in (*TODO adapt to size ?*)
-        let problem = {problem with max_latency = greedy_makespan} in
-        match BnB.compute @@ BnB.init ~preprocess ~interupter problem [||] with
-        | BnB.Proven_Optimal (s,_,_) | BnB.Unkown_Possible (s,_,_) -> 
-          let solution = ExportProblem.to_solution s in
-          ExportProblem.check_schedule initial_problem solution;
-          Some solution
-        | BnB.Proven_Impossible | BnB.Unkown -> Some greedy_s
-    in
-
-    let compute_rp (module C:BNB_Config.T) = (*TODO : loop*)
-
-      let module BnB = BranchAndBound.Make(C) in
-      let module CPH = Greedy.Make(C) in
-
-      let (problem,preprocess) = PreprocessProblem.compute C.preprocess_steps initial_problem in
-      complet_reference_counting problem;
-
-      (*compute greedy*)
-      let greedy_scheduler = CPH.init ~preprocess problem Machregsaux.nr_regs in
-      let greedy_heuristic_sol = CPH.compute greedy_scheduler  in
-      match greedy_heuristic_sol with
-      | None -> failwith "greedy should not return None"
-      | Some greedy_s -> 
-      let greedy_register_pressure = CPH.compute_regpress greedy_scheduler in
-      let greedy_makespan = greedy_s.(Array.length greedy_s - 1) in
-
-      let initial_makespan_upper_bound = greedy_makespan * 2 in
-      
-      (* initialize branch and bound*)
-      let problem = if problem.max_latency = -1 then {problem with max_latency = initial_makespan_upper_bound} else problem in 
-      let start_regpress_coeff = Array.fold_left (max) 0 @@ StepInstructionScheduler.BaseRC.current_regpress @@ StepInstructionScheduler.BaseRC.init problem Machregsaux.nr_regs in
-      let end_regpress_coeff = Array.fold_left (max) 0 greedy_register_pressure in
-      let interupter = BranchAndBound.Interupter.node (300000 / (Array.length problem.instruction_usages)) in (*TODO adapt to size ?*)
-      let bnb = BnB.init ~preprocess problem Machregsaux.nr_regs in
-
-      let schedules = ref [] in
-      let makespan_upper_bound = ref initial_makespan_upper_bound in (* never try more than twice the greedy makespan *)
-
-      (* Printf.printf "(%d) " (Array.length problem.instruction_usages);flush stdout; *)
-      (* launch branch and bound*)
-      for coeff = start_regpress_coeff to end_regpress_coeff do
-        (* Printf.printf "%d " coeff;flush stdout; *)
-        let bnb_sub = 
-          BnB.set_upper_bound !makespan_upper_bound @@
-          BnB.set_max_regpress (Array.map (fun _ -> coeff) Machregsaux.nr_regs) @@
-          BnB.set_interupter interupter @@
-          BnB.copy bnb in
-        match BnB.compute bnb_sub with
-        | BnB.Unkown | BnB.Proven_Impossible -> ()
-        | BnB.Proven_Optimal (s,m,(* rp *)_) | BnB.Unkown_Possible (s,m,(* rp *)_) -> 
-          makespan_upper_bound := m;
-          schedules := s::(!schedules)
-      done;
-      (* Printf.printf "\n";flush stdout; *)
-      match !schedules with
-      | [] -> Some greedy_s
-      | s::_ -> 
-        let solution = ExportProblem.to_solution s in
-        ExportProblem.check_schedule initial_problem solution;
-        Some solution
-    in *)
-
-    (* let res = match initial_problem.reference_counting, Array.length initial_problem.instruction_usages with
-    | Some _, s when s<101 -> compute_rp (module ISOR_config.Config_BNB_RP_small)
-    | Some _, s (* s>100*) -> compute_rp (module ISOR_config.Config_BNB_RP_big)
-    | None  , s when s<101 -> compute_no_rp (module ISOR_config.Config_BNB_small)
-    | None  , s (* s>100*) -> compute_no_rp (module ISOR_config.Config_BNB_big)
-    in
-    res 
-    ) *)
   | "EXPORT_TO_JSON" -> (fun problem -> 
     (*save the problem*)
     let id = ExportProblem.adv_id () in
