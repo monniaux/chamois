@@ -8,13 +8,13 @@ module type T = sig
         choose : critical path first by default
         preprocess : ISORconfig by default
     *)
-    val init : ?choose:Strategy.t -> ?preprocess:PreprocessProblem.t -> problem -> int array -> t
+    val init : ?choose:Strategy.t -> problem -> int array -> t
     (* val compute_CP : t -> int array *)
 
     (**
         return the schedule. Compute only if alreay computed
     *)
-    val compute_schedule : t -> int array
+    val compute_schedule : t -> PreprocessProblem.unprocessed_solution
 
     (**
         return a lower and upper bound on the optimal makespan.
@@ -30,10 +30,10 @@ module type T = sig
     val compute_regpress : t -> int array
 
 
-    (**
+    (*
         return the schedule in the correct format. Compute only if alreay computed
     *)
-    val compute : t -> solution option
+    (* val compute : t -> solution option *)
 
 end
 

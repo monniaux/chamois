@@ -4,11 +4,11 @@ module Preprocess = PreprocessProblem
 
 module type T = sig 
     type t
-    val init : ?choose:Strategy.t -> ?preprocess:PreprocessProblem.t -> problem -> int array -> t
-    val compute_schedule : t -> int array
+    val init : ?choose:Strategy.t ->(*  ?preprocess:PreprocessProblem.t -> *) problem -> int array -> t
+    val compute_schedule : t -> Preprocess.unprocessed_solution
     val compute_bounds : t -> int * int
     val compute_regpress : t -> int array
-    val compute : t -> solution option
+    (* val compute : t -> solution option *)
 end
 
 module Make(Config:BNB_Config.T) = struct
@@ -17,7 +17,6 @@ module Make(Config:BNB_Config.T) = struct
     start :  Scheduler.t;
     (* problem : problem; *)
     (* initial_problem : problem; *)
-    postprocess : Preprocess.t;
     choose : Strategy.t;
     (*computed value*)
     mutable schedule : int array option;
@@ -25,11 +24,9 @@ module Make(Config:BNB_Config.T) = struct
     mutable regpress : int array option;
 }
 
-let init ?(choose) ?(preprocess) initial_problem nr_regs = 
+let init ?(choose) initial_problem nr_regs = 
     (*TODO check if MUST DO TC ? *)
-    let (problem,postprocess) = match preprocess with
-    | Some postprocess -> (initial_problem,postprocess)
-    | _ -> Preprocess.compute Config.preprocess_steps initial_problem in
+    let problem = initial_problem in
     
     let start = Scheduler.init problem nr_regs in
 
@@ -39,7 +36,7 @@ let init ?(choose) ?(preprocess) initial_problem nr_regs =
         let cp = Scheduler.compute_cp start in
         Strategy.from_order cp (* (Strategy.reverse_order cp) *) (* (Strategy.random_order cp)  *)
     in
-    {start;(* problem; *)(* initial_problem; *)postprocess;choose;schedule=None;bounds=None;regpress=None}
+    {start;(* problem; *)(* initial_problem; *)choose;schedule=None;bounds=None;regpress=None}
 
 (* let compute_CP self = (Scheduler.compute_cp self.start) *)
 
@@ -99,10 +96,10 @@ let compute_core self =
 
 let compute_schedule self = 
     match self.schedule with
-    | Some v -> v
+    | Some v -> Preprocess.{raw_solution=v}
     | None -> 
     let _ = compute_core self in
-    Option.get self.schedule
+    Preprocess.{raw_solution=Option.get self.schedule}
 
 let compute_bounds self = 
     match self.bounds with
@@ -118,7 +115,7 @@ let compute_regpress self =
     let _ = compute_core self in
     Option.get self.regpress
 
-let compute self : solution option = 
+(* let compute self : solution option = 
     let heuristic_schedule =
       match self.schedule with
       | Some s -> s
@@ -128,5 +125,5 @@ let compute self : solution option =
     in
     let solution = ExportProblem.to_solution @@ Preprocess.postprocess heuristic_schedule self.postprocess (* (Array.append heuristic_schedule [|heuristic_ms|]) *) in
     (* check_schedule self.initial_problem solution; *)
-    Some solution
+    Some solution *)
 end
