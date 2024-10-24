@@ -38,16 +38,16 @@ variables:
   - make -j "$NJOBS" clightgen
 
 .common_test_simu: &common_test_simu
-  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS1" all test 
-  - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS1" EXECUTE="$SIMU"
+  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="-fsecu-ip-cfc $OPTS1" all test 
+  - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="-fsecu-ip-cfc $OPTS1" EXECUTE="$SIMU"
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
-  - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="$OPTS1" EXECUTE="$SIMU" test
+  - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="-fsecu-ip-cfc $OPTS1" EXECUTE="$SIMU" test
   # The below might helps to generate the platform.info file
   - (cd test/random/csmith && $CSMITH_BIN -v)
-  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
+  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static -fsecu-ip-cfc $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
   - mv $YARPGEN_BIN test/random/yarpgen/
-  - ulimit -s65536 && make -j "$NJOBS" -C test/random/yarpgen TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" $BITS
+  - ulimit -s65536 && make -j "$NJOBS" -C test/random/yarpgen TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT CCOMPOPTS="-fsecu-ip-cfc $OPTS1" $SIMU" $BITS
   - mkdir -p test/ccg/ccg && mv $CCG_BIN test/ccg/ccg/
   - make -j "$NJOBS" -C test/random/ccg
 
