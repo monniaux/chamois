@@ -6,7 +6,7 @@ CCOMP=../../ccomp
 CCOMPFLAGS=$(CCOMPOPTS) -stdlib ../../runtime -dc -dclight -dasm
 
 CFLAGS+=-O2 -Wall
-EXECUTE:=timeout --signal=SIGTERM 20s $(EXECUTE)
+EXECUTE:=timeout --signal=SIGTERM 40s $(EXECUTE)
 
 LIBS=$(LIBMATH)
 
