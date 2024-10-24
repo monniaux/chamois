@@ -25,15 +25,21 @@ Definition transf_sig sig :=
 
 Parameter ipcfc_pre: ident.
 
-(** TODO improve *)
-Fixpoint hash_list seed (l: list ident) :=
+(** MurmurHash *)
+Fixpoint hash_list m r (l: list ident) h :=
   match l with
-  | [] => Z.zero
-  | hd::tl => Z.add (Zpos hd) (seed * (hash_list seed tl))
+  | [] => h
+  | hd::tl =>
+      let h := Int.xor h (Int.repr (Zpos hd)) in
+      let h := Int.mul h m in
+      let h := Int.xor h (Int.shl h r) in
+      hash_list m r tl h
   end.
 
-Definition hash_entry_sig (qi: qualident) := Int.repr (hash_list 42 (proj1_sig qi)).
-Definition hash_exit_sig (qi: qualident) := Int.repr (hash_list 73 (proj1_sig qi)).
+Definition hash_entry_sig (qi: qualident) :=
+  hash_list (Int.repr 0x5bd1e995) (Int.repr 15) (proj1_sig qi) (Int.repr 0).
+Definition hash_exit_sig (qi: qualident) :=
+  hash_list (Int.repr 0x1b44c290) (Int.repr 15) (proj1_sig qi) (Int.repr 0).
 
 Opaque hash_entry_sig hash_exit_sig.
 
@@ -205,9 +211,9 @@ Definition check_exit_sigs {F V} (ids : list (_ * globdef (AST.fundef F) V)) :=
           | _ => OK tt
           end) ids.
 
-Module IntOrder <: Orders.TotalLeBool.
-  Definition t := int.
-  Definition leb x y := negb (Int.lt y x).
+Module SigOrder <: Orders.TotalLeBool.
+  Definition t : Type := (qualident * int).
+  Definition leb (x y: t) := negb (Int.lt (snd y) (snd x)).
 
   Lemma leb_total : forall x y,
       leb x y = true \/ leb y x = true.
@@ -222,9 +228,9 @@ Module IntOrder <: Orders.TotalLeBool.
       leb y z = true ->
       leb x z = true.
   Proof.
-    intros * LT1 LT2.
+    intros [] [] [] LT1 LT2.
     unfold leb in *. rewrite Int.not_lt, Bool.orb_true_iff in *.
-    destruct LT1, LT2.
+    destruct LT1, LT2; simpl in *.
     all:repeat
           match goal with
           | H: Int.eq _ _ = true |- _ => apply Int.same_if_eq in H; subst
@@ -237,25 +243,26 @@ Module IntOrder <: Orders.TotalLeBool.
   Lemma leb_antisym : forall x y,
       leb x y = true ->
       leb y x = true ->
-      Int.eq x y = true.
+      Int.eq (snd x) (snd y) = true.
   Proof.
     intros * LE1 LE2.
-    unfold IntOrder.leb in *. rewrite Int.not_lt, Bool.orb_true_iff in *.
-    destruct LE1, LE2; auto.
+    unfold SigOrder.leb in *. rewrite Int.not_lt, Bool.orb_true_iff in *.
+    destruct LE1, LE2; simpl in *; auto.
     - rewrite Int.lt_not, Bool.andb_true_iff, H in H0.
       destruct H0; simpl in H0. congruence.
     - now rewrite Int.eq_sym.
   Qed.
-End IntOrder.
+End SigOrder.
 
-Module IntSort := Sort(IntOrder).
+Module IntSort := Sort(SigOrder).
 
-Fixpoint check_norepet_int acc l :=
+Fixpoint check_norepet_int (acc: qualident * int) l :=
   match l with
   | [] => OK tt
-  | hd::tl =>
-      if Int.eq hd acc then Error (msg "IPCFC: Duplicate entry sig")
-      else check_norepet_int hd tl
+  | (id, sig)::tl =>
+      if Int.eq sig (snd acc)
+      then Error (MSG "IPCFC: Duplicate entry sig for " :: errcode_of_qualident (fst acc) ++ MSG " and " :: errcode_of_qualident id)
+      else check_norepet_int (id, sig) tl
   end.
 
 Definition check_entry_sigs {F V} (ids : list (_ * globdef (AST.fundef F) V)) :=
@@ -264,7 +271,7 @@ Definition check_entry_sigs {F V} (ids : list (_ * globdef (AST.fundef F) V)) :=
                            | Gfun (Internal _) => Some id
                            | _ => None
                            end) ids in
-  let sigs := IntSort.sort (List.map hash_entry_sig ids) in
+  let sigs := IntSort.sort (List.map (fun id => (id, hash_entry_sig id)) ids) in
   match sigs with [] => OK tt | hd::tl => check_norepet_int hd tl end.
 
 (** Indicates which functions to protect; currently all except the private ones *)
@@ -474,17 +481,20 @@ Qed.
 
 Lemma check_norepet_int_correct : forall tl hd tt,
     check_norepet_int hd tl = OK tt ->
-    StronglySorted (fun x y => IntOrder.leb x y = true) (hd::tl) ->
-    list_norepet (hd::tl).
+    StronglySorted (fun x y => SigOrder.leb x y = true) (hd::tl) ->
+    list_norepet (map snd (hd::tl)).
 Proof.
   induction tl; intros * CHECK SORT; inv SORT; simpl in CHECK.
   - repeat constructor. intros [].
   - cases_eq; [inv CHECK|].
     constructor; eauto.
-    intros [|]; subst.
-    + rewrite Int.eq_true in EQ. congruence.
-    + inv H2. inv H1. eapply Forall_forall in H6; [|eauto].
-      rewrite IntOrder.leb_antisym in EQ; auto.
+    intros [|]; simpl in *; subst.
+    + rewrite Int.eq_true in EQ0. congruence.
+    + inv H2. inv H1.
+      assert (exists id, In (id, snd hd) tl) as (?&IN).
+      { eapply in_map_iff in H as ((?&?)&?&?); simpl in *; subst; eauto. }
+      eapply Forall_forall in H6; [|eauto].
+      replace i with (snd (q, i)) in EQ0 by auto. rewrite SigOrder.leb_antisym in EQ0; simpl; auto.
       congruence.
 Qed.
 
@@ -498,15 +508,15 @@ Lemma check_entry_sigs_correct {F V} : forall ids,
 Proof.
   intros * CHECK. unfold check_entry_sigs in *.
   remember (IntSort.sort _) as sorted.
-  assert (list_norepet sorted) as ND; [|clear CHECK].
+  assert (list_norepet (map snd sorted)) as ND; [|clear CHECK].
   { destruct sorted; [constructor|].
     eapply check_norepet_int_correct; eauto.
     rewrite Heqsorted. eapply IntSort.StronglySorted_sort.
-    intros ??? LT1 LT2. eapply IntOrder.leb_trans; eauto.
+    intros ??? LT1 LT2. eapply SigOrder.leb_trans; eauto.
   }
   remember (map_filter _ _) as filtered.
-  assert (Permutation (map hash_entry_sig filtered) sorted) as PERM.
-  { subst sorted. apply IntSort.Permuted_sort. }
+  assert (Permutation (map hash_entry_sig filtered) (List.map snd sorted)) as PERM.
+  { subst sorted. rewrite <- IntSort.Permuted_sort, map_map. auto. }
   assert (list_norepet (map hash_entry_sig filtered)) as ND'.
   { eapply list_norepet_Perm; [|eauto]. now rewrite PERM. }
   intros * IN1 IN2 EQ.
