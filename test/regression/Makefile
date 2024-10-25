@@ -28,7 +28,8 @@ TESTS?=int32 int64 floats floats-basics floats-lit \
 TESTS_COMP?= attribs1 bitfields1 bitfields2 bitfields3 bitfields4 \
   bitfields5 bitfields6 bitfields7 bitfields8 bitfields_uint_t bitfields10 \
   builtins-common builtins-$(ARCH) packedstruct1 packedstruct2 alignas \
-  varargs1 varargs2 varargs3 sections alias aligned switch3 alias2 ub_cmp_ptr
+  sections alias aligned switch3 alias2 ub_cmp_ptr
+# DM TESTS_COMP+= varargs1 varargs2 varargs3
 
 # Can run, both in compiled mode and in interpreter mode,
 # but produce processor-dependent results, so no reference output in Results

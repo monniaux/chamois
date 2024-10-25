@@ -6,7 +6,7 @@ CFLAGS=-O -Wno-overflow -Wno-constant-conversion
 
 TESTS=fixed.compcert fixed.cc2compcert fixed.compcert2cc \
      struct.compcert struct.cc2compcert struct.compcert2cc
-# TESTS+= vararg.compcert vararg.cc2compcert vararg.compcert2cc
+# DM TESTS+= vararg.compcert vararg.cc2compcert vararg.compcert2cc
 
 DIFFTESTS=layout.compcert layout.cc \
           staticlayout.compcert staticlayout.cc
