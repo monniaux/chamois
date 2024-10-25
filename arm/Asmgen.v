@@ -31,10 +31,49 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope error_monad_scope.
 
-(** * Translation from Asmblock to assembly language
-      Inspired from the Aarch64's backend (see aarch64/Asm.v and aarch64/Asmgen.v) *)
+(** Functions called by the Asmexpand ocaml file, inspired and adapted from Asmblockgen.v *)
 
-Module Asmblock_TRANSF.
+Module Asmgen_expand.
+
+Definition iterate_op (op1 op2: shift_op -> instruction) (l: list int) (k: code) :=
+  match l with
+  | nil =>
+      op1 (SOimm Int.zero) :: k                 (**r should never happen *)
+  | i :: l' =>
+      op1 (SOimm i) :: map (fun i => op2 (SOimm i)) l' ++ k
+  end.
+
+Definition loadimm_word (r: ireg) (n: int) (k: code) :=
+  let hi := Int.shru n (Int.repr 16) in
+  if Int.eq hi Int.zero
+  then Asm.Pmovw r n :: k
+  else Asm.Pmovw r (Int.zero_ext 16 n) :: Asm.Pmovt r hi :: k.
+
+Definition loadimm (r: ireg) (n: int) (k: code) :=
+  let d1 := decompose_int n in
+  let d2 := decompose_int (Int.not n) in
+  let l1 := List.length d1 in
+  let l2 := List.length d2 in
+  if Nat.leb l1 1%nat then
+    Asm.Pmov r (SOimm n) :: k
+  else if Nat.leb l2 1%nat then
+    Asm.Pmvn r (SOimm (Int.not n)) :: k
+  else if Archi.thumb2_support then
+    loadimm_word r n k
+  else if Nat.leb l1 l2 then
+    iterate_op (Asm.Pmov r) (Asm.Porr r r) d1 k
+  else
+    iterate_op (Asm.Pmvn r) (Asm.Pbic r r) d2 k.
+
+Definition addimm (r1 r2: ireg) (n: int) (k: code) :=
+  if Int.ltu (Int.repr (-256)) n then
+    Asm.Psub r1 r2 (SOimm (Int.neg n)) :: k
+  else
+   (let d1 := decompose_int n in
+    let d2 := decompose_int (Int.neg n) in
+    if Nat.leb (List.length d1) (List.length d2)
+    then iterate_op (Asm.Padd r1 r2) (Asm.Padd r1 r1) d1 k
+    else iterate_op (Asm.Psub r1 r2) (Asm.Psub r1 r1) d2 k).
 
 (** Recognition of integer immediate arguments for arithmetic operations.
 - ARM: immediates are 8-bit quantities zero-extended and rotated right
@@ -112,103 +151,12 @@ Definition mk_immed_mem_float (x: int): int :=
   else
     Int.zero_ext 10 x.
 
-(** Decomposition of a 32-bit integer into a list of immediate arguments,
-    whose sum or "or" or "xor" equals the integer. *)
+End Asmgen_expand.
 
-Fixpoint decompose_int_arm (N: nat) (n p: int): list int :=
-  match N with
-  | Datatypes.O =>
-      if Int.eq n Int.zero then nil else n :: nil
-  | Datatypes.S M =>
-      if Int.eq (Int.and n (Int.shl (Int.repr 3) p)) Int.zero then
-        decompose_int_arm M n (Int.add p (Int.repr 2))
-      else
-        let m := Int.shl (Int.repr 255) p in
-        Int.and n m ::
-        decompose_int_arm M (Int.and n (Int.not m)) (Int.add p (Int.repr 2))
-  end.
+(** * Translation from Asmblock to assembly language
+      Inspired from the Aarch64's backend (see aarch64/Asm.v and aarch64/Asmgen.v) *)
 
-Fixpoint decompose_int_thumb (N: nat) (n p: int): list int :=
-  match N with
-  | Datatypes.O =>
-      if Int.eq n Int.zero then nil else n :: nil
-  | Datatypes.S M =>
-      if Int.eq (Int.and n (Int.shl Int.one p)) Int.zero then
-        decompose_int_thumb M n (Int.add p Int.one)
-      else
-        let m := Int.shl (Int.repr 255) p in
-        Int.and n m ::
-        decompose_int_thumb M (Int.and n (Int.not m)) (Int.add p Int.one)
-  end.
-
-Definition decompose_int_base (n: int): list int :=
-  if thumb tt
-  then if is_immed_arith_thumb_special n
-       then n :: nil
-       else decompose_int_thumb 24%nat n Int.zero
-  else decompose_int_arm 12%nat n Int.zero.
-
-Definition decompose_int (n: int) : list int :=
-  match decompose_int_base n with
-  | nil => Int.zero :: nil
-  | l   => l
-  end.
-
-Definition iterate_op (op1 op2: shift_op -> instruction) (l: list int) (k: code) :=
-  match l with
-  | nil =>
-      op1 (SOimm Int.zero) :: k                 (**r should never happen *)
-  | i :: l' =>
-      op1 (SOimm i) :: map (fun i => op2 (SOimm i)) l' ++ k
-  end.
-
-(** Smart constructors for integer immediate arguments. *)
-
-Definition loadimm_word (r: ireg) (n: int) (k: code) :=
-  let hi := Int.shru n (Int.repr 16) in
-  if Int.eq hi Int.zero
-  then Asm.Pmovw r n :: k
-  else Asm.Pmovw r (Int.zero_ext 16 n) :: Asm.Pmovt r hi :: k.
-
-Definition loadimm (r: ireg) (n: int) (k: code) :=
-  let d1 := decompose_int n in
-  let d2 := decompose_int (Int.not n) in
-  let l1 := List.length d1 in
-  let l2 := List.length d2 in
-  if Nat.leb l1 1%nat then
-    Asm.Pmov r (SOimm n) :: k
-  else if Nat.leb l2 1%nat then
-    Asm.Pmvn r (SOimm (Int.not n)) :: k
-  else if Archi.thumb2_support then
-    loadimm_word r n k
-  else if Nat.leb l1 l2 then
-    iterate_op (Asm.Pmov r) (Asm.Porr r r) d1 k
-  else
-    iterate_op (Asm.Pmvn r) (Asm.Pbic r r) d2 k.
-
-Definition addimm (r1 r2: ireg) (n: int) (k: code) :=
-  if Int.ltu (Int.repr (-256)) n then
-    Asm.Psub r1 r2 (SOimm (Int.neg n)) :: k
-  else
-   (let d1 := decompose_int n in
-    let d2 := decompose_int (Int.neg n) in
-    if Nat.leb (List.length d1) (List.length d2)
-    then iterate_op (Asm.Padd r1 r2) (Asm.Padd r1 r1) d1 k
-    else iterate_op (Asm.Psub r1 r2) (Asm.Psub r1 r1) d2 k).
-
-Definition rsubimm (r1 r2: ireg) (n: int) (k: code) :=
-  iterate_op (Asm.Prsb r1 r2) (Asm.Padd r1 r1) (decompose_int n) k.
-
-Definition andimm (r1 r2: ireg) (n: int) (k: code) :=
-  if is_immed_arith n
-  then Asm.Pand r1 r2 (SOimm n) :: k
-  else iterate_op (Asm.Pbic r1 r2) (Asm.Pbic r1 r1) (decompose_int (Int.not n)) k.
-
-Definition orimm  (r1 r2: ireg) (n: int) (k: code) :=
-  iterate_op (Asm.Porr r1 r2) (Asm.Porr r1 r1) (decompose_int n) k.
-
-Definition xorimm  (r1 r2: ireg) (n: int) (k: code) :=
-  iterate_op (Asm.Peor r1 r2) (Asm.Peor r1 r1) (decompose_int n) k.
+Module Asmblock_TRANSF.
 
 (** Translation of a shift immediate operation (type [Op.shift]) *)
 
@@ -575,5 +523,4 @@ End Asmblock_TRANSF.
 Definition transf_program (p: Mach.program) : res Asm.program :=
   let mbp := Machblockgen.transf_program p in
   do abp <- Asmblockgen.transf_program mbp;
-  do abp' <- (time "PostpassScheduling total oracle+verification" PostpassScheduling.transf_program) abp;
-  Asmblock_TRANSF.transf_program abp'.
+  Asmblock_TRANSF.transf_program abp.

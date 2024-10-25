@@ -844,7 +844,7 @@ BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v IterList.v \\
     Asmblockdeps.v \\
     AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v Parallelizability.v\\
     ImpConfig.v ImpCore.v ImpExtern.v ImpHCons.v ImpIO.v ImpLoops.v ImpMonads.v ImpPrelude.v
-EXTRA_EXTRACTION=   Asmgen.Asmgen_expand.loadimm32 Asmgen.Asmgen_expand.addimm64 Asmgen.Asmgen_expand.storeptr
+EXTRA_EXTRACTION=Asmgen.Asmgen_expand.loadimm32 Asmgen.Asmgen_expand.addimm64 Asmgen.Asmgen_expand.storeptr
 EOF
 fi
 
@@ -879,7 +879,11 @@ BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v IterList.v\\
     ForwardSimulationBlock.v PostpassScheduling.v PostpassSchedulingproof.v\\
     AbstractBasicBlocksDef.v SeqSimuTheory.v ImpSimuTest.v Parallelizability.v\\
     ExtValues.v
-EXTRA_EXTRACTION=Asm.shift_op_eq
+EXTRA_EXTRACTION=Asm.shift_op_eq\\
+    Asmgen.Asmgen_expand.loadimm Asmgen.Asmgen_expand.addimm Asmgen.Asmgen_expand.loadimm_word Asmgen.Asmgen_expand.iterate_op\\
+    Asmgen.Asmgen_expand.mk_immed_mem_small Asmgen.Asmgen_expand.mk_immed_mem_word Asmgen.Asmgen_expand.mk_immed_mem_float\\
+    Asmgen.Asmgen_expand.is_immed_arith Asmgen.Asmgen_expand.is_immed_arith_thumb_special Asmgen.Asmgen_expand.is_immed_arith_thumb\\
+    Asmgen.Asmgen_expand.is_immed_arith_arm
 EOF
 fi
 

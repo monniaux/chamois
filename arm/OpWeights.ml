@@ -26,7 +26,7 @@ module Cortex_R5=
     let latency_of_op (op : operation) (nargs : int) =
       match op with
       | Ointconst n ->
-         List.length (Asmgen.loadimm Asm.IR3 n []) 
+         List.length (Asmblockgen.loadimm Asm.IR3 n []) 
       | Omove
       | Ocopy | Ocopyimm _ -> 1
       | Ofloatconst _ -> 4 (* TODO *)

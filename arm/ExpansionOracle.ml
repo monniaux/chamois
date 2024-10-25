@@ -22,7 +22,7 @@ open BTLcommonaux
 open AST
 open Camlcoq
 open Maps
-open Asmgen
+open Asmblockgen
 open PrintBTL
 open DebugPrint
 

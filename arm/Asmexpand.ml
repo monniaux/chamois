@@ -37,16 +37,16 @@ let _64 = coqint_of_camlint 64l
 (* No S suffix because they are applied to SP most of the time. *)
 
 let expand_movimm dst n =
-  List.iter emit (Asmgen.loadimm dst n [])
+  List.iter emit (Asmgen.Asmgen_expand.loadimm dst n [])
 
 let expand_subimm dst src n =
   if dst <> src || n <> _0 then begin
-    List.iter emit (Asmgen.addimm dst src (Int.neg n) [])
+    List.iter emit (Asmgen.Asmgen_expand.addimm dst src (Int.neg n) [])
   end
 
 let expand_addimm dst src n =
   if dst <> src || n <> _0 then begin
-    List.iter emit (Asmgen.addimm dst src n [])
+    List.iter emit (Asmgen.Asmgen_expand.addimm dst src n [])
   end
 
 let expand_int64_arith conflict rl fn =
@@ -70,9 +70,9 @@ let expand_int64_arith conflict rl fn =
 let expand_annot_val kind txt targ args res =
   emit (Pbuiltin (EF_annot(kind,txt,[targ]), args, BR_none));
   match args, res with
-  | [BA(IR src)], BR(IR dst) ->
+  | [BA (DR (IR src))], BR (DR (IR dst)) ->
      if dst <> src then emit (Pmov (dst,SOreg src))
-  | [BA(FR src)], BR(FR dst) ->
+  | [BA (DR (FR src))], BR (DR (FR dst)) ->
      if dst <> src then emit (Pfcpyd (dst,src))
   | _, _ ->
      raise (Error "ill-formed __builtin_annot_intval")
@@ -92,14 +92,14 @@ let memcpy_small_arg sz al arg tmp =
       then n <= 1020l && n >= -1020l (* only LDR/STR/FLDD/FSTD will be used *)
       else n <= 255l && n >= -255l in
   match arg with
-  | BA (IR r) ->
+  | BA (DR (IR r)) ->
       (r, _0)
   | BA_addrstack ofs ->
       if offset_in_range ofs
       && offset_in_range (Int.add ofs (Int.repr (Z.of_uint sz)))
       then (IR13, ofs)
       else begin expand_addimm tmp IR13 ofs; (tmp, _0) end
-  | BA_addptr (BA (IR r), (BA_int ofs)) ->
+  | BA_addptr (BA (DR (IR r)), (BA_int ofs)) ->
       if offset_in_range ofs
       && offset_in_range (Int.add ofs (Int.repr (Z.of_uint sz)))
       then (r, ofs)
@@ -109,9 +109,9 @@ let memcpy_small_arg sz al arg tmp =
 
 let base_reg arg =
   match arg with
-  | BA (IR r) -> r
+  | BA (DR (IR r)) -> r
   | BA_addrstack _ -> IR13
-  | BA_addptr (BA (IR r), (BA_int _)) -> r
+  | BA_addptr (BA (DR (IR r)), (BA_int _)) -> r
   | _ -> assert false;;
 
 let expand_builtin_memcpy_small sz al (src : Asm.preg AST.builtin_arg) (dst : Asm.preg AST.builtin_arg) =
@@ -141,11 +141,11 @@ let expand_builtin_memcpy_small sz al (src : Asm.preg AST.builtin_arg) (dst : As
 
 let memcpy_big_arg arg tmp =
   match arg with
-  | BA (IR r) ->
+  | BA (DR (IR r)) ->
       if r <> tmp then emit (Pmov(tmp, SOreg r))
   | BA_addrstack ofs ->
       expand_addimm tmp IR13 ofs
-  | BA_addptr (BA (IR r), (BA_int ofs)) ->
+  | BA_addptr (BA (DR (IR r)), (BA_int ofs)) ->
       expand_addimm tmp r ofs
   | _ ->
       assert false
@@ -186,30 +186,30 @@ let expand_builtin_memcpy  sz al args =
 let offset_in_range chunk ofs =
   match chunk with
   | Mint8signed | Mint16signed | Mint16unsigned  ->
-    Int.eq (Asmgen.mk_immed_mem_small ofs) ofs
+    Int.eq (Asmgen.Asmgen_expand.mk_immed_mem_small ofs) ofs
   | Mint8unsigned | Mint32 ->
-    Int.eq (Asmgen.mk_immed_mem_word ofs) ofs
+    Int.eq (Asmgen.Asmgen_expand.mk_immed_mem_word ofs) ofs
   | Mfloat32 | Mfloat64 ->
-    Int.eq (Asmgen.mk_immed_mem_float ofs) ofs
+    Int.eq (Asmgen.Asmgen_expand.mk_immed_mem_float ofs) ofs
   | Mint64 ->
-    Int.eq (Asmgen.mk_immed_mem_word ofs) ofs &&
-    Int.eq (Asmgen.mk_immed_mem_word (Int.add ofs _4)) (Int.add ofs _4)
+    Int.eq (Asmgen.Asmgen_expand.mk_immed_mem_word ofs) ofs &&
+    Int.eq (Asmgen.Asmgen_expand.mk_immed_mem_word (Int.add ofs _4)) (Int.add ofs _4)
   | _ ->
     assert false
 
 let expand_builtin_vload_common chunk base ofs res =
   match chunk, res with
-  | (Mbool | Mint8unsigned), BR(IR res) ->
+  | (Mbool | Mint8unsigned), BR (DR (IR res)) ->
      emit (Pldrb (res, base, SOimm ofs))
-  | Mint8signed, BR(IR res) ->
+  | Mint8signed, BR (DR (IR res)) ->
      emit (Pldrsb (res, base, SOimm ofs))
-  | Mint16unsigned, BR(IR res) ->
+  | Mint16unsigned, BR (DR (IR res)) ->
      emit (Pldrh (res, base, SOimm ofs))
-  | Mint16signed, BR(IR res) ->
+  | Mint16signed, BR (DR (IR res)) ->
      emit (Pldrsh (res, base, SOimm ofs))
-  | Mint32, BR(IR res) ->
+  | Mint32, BR (DR (IR res)) ->
      emit (Pldr (res, base, SOimm ofs))
-  | Mint64, BR_splitlong(BR(IR res1), BR(IR res2)) ->
+  | Mint64, BR_splitlong(BR (DR (IR res1)), BR (DR (IR res2))) ->
      let ofs_hi = if Archi.big_endian then ofs else Int.add ofs _4 in
      let ofs_lo = if Archi.big_endian then Int.add ofs _4 else ofs in
      if base <> res2 then begin
@@ -219,16 +219,16 @@ let expand_builtin_vload_common chunk base ofs res =
 	 emit (Pldr (res1, base, SOimm ofs_hi));
 	 emit (Pldr (res2, base, SOimm ofs_lo))
        end
-  | Mfloat32, BR(FR res) ->
+  | Mfloat32, BR (DR (FR res)) ->
      emit (Pflds (res, base, ofs))
-  | Mfloat64, BR(FR res) ->
+  | Mfloat64, BR (DR (FR res)) ->
      emit (Pfldd (res, base, ofs))
   | _ ->
      assert false
 
 let expand_builtin_vload chunk args res =
   match args with
-  | [BA(IR addr)] ->
+  | [BA (DR (IR addr))] ->
       expand_builtin_vload_common chunk addr _0 res
   | [BA_addrstack ofs] ->
       if offset_in_range chunk ofs then
@@ -240,7 +240,7 @@ let expand_builtin_vload chunk args res =
   | [BA_addrglobal(id, ofs)] ->
       emit (Ploadsymbol (IR14,id,ofs));
       expand_builtin_vload_common chunk IR14 _0 res
-  | [BA_addptr(BA(IR addr), BA_int ofs)] ->
+  | [BA_addptr (BA (DR (IR addr)), BA_int ofs)] ->
       if offset_in_range chunk ofs then
         expand_builtin_vload_common chunk addr ofs res
       else begin
@@ -252,27 +252,27 @@ let expand_builtin_vload chunk args res =
 
 let expand_builtin_vstore_common chunk base ofs src =
   match chunk, src with
-  | (Mbool | Mint8signed | Mint8unsigned), BA(IR src) ->
+  | (Mbool | Mint8signed | Mint8unsigned), BA (DR (IR src)) ->
      emit (Pstrb (src, base, SOimm ofs))
-  | (Mint16signed | Mint16unsigned), BA(IR src) ->
+  | (Mint16signed | Mint16unsigned), BA (DR (IR src)) ->
      emit (Pstrh (src, base, SOimm ofs))
-  | Mint32, BA(IR src) ->
+  | Mint32, BA (DR (IR src)) ->
      emit (Pstr (src, base, SOimm ofs))
-  | Mint64, BA_splitlong(BA(IR src1), BA(IR src2)) ->
+  | Mint64, BA_splitlong(BA (DR (IR src1)), BA (DR (IR src2))) ->
      let ofs_hi = if Archi.big_endian then ofs else Int.add ofs _4 in
      let ofs_lo = if Archi.big_endian then Int.add ofs _4 else ofs in
      emit (Pstr (src2, base, SOimm ofs_lo));
      emit (Pstr (src1, base, SOimm ofs_hi))
-  | Mfloat32, BA(FR src) ->
+  | Mfloat32, BA (DR (FR src)) ->
      emit (Pfsts (src, base, ofs))
-  | Mfloat64, BA(FR src) ->
+  | Mfloat64, BA (DR (FR src)) ->
      emit (Pfstd (src, base, ofs))
   | _ ->
      assert false
 
 let expand_builtin_vstore chunk args =
   match args with
-  | [BA(IR addr); src] ->
+  | [BA (DR (IR addr)); src] ->
       expand_builtin_vstore_common chunk addr _0 src
   | [BA_addrstack ofs; src] ->
       if offset_in_range chunk ofs then
@@ -284,7 +284,7 @@ let expand_builtin_vstore chunk args =
   | [BA_addrglobal(id, ofs); src] ->
       emit (Ploadsymbol (IR14,id,ofs));
       expand_builtin_vstore_common chunk IR14 _0 src
-  | [BA_addptr(BA(IR addr), BA_int ofs); src] ->
+  | [BA_addptr(BA (DR (IR addr)), BA_int ofs); src] ->
       if offset_in_range chunk ofs then
         expand_builtin_vstore_common chunk addr ofs src
       else begin
@@ -326,30 +326,30 @@ let expand_builtin_va_start r =
 let expand_builtin_inline name args res =
   match name, args, res with
   (* Integer arithmetic *)
-  | "__builtin_bswap64" , [BA_splitlong(BA(IR ah), BA(IR al))],
-                          BR_splitlong(BR(IR rh), BR(IR rl)) ->
+  | "__builtin_bswap64" , [BA_splitlong (BA (DR (IR ah)), BA (DR (IR al)))],
+                          BR_splitlong (BR (DR (IR rh)), BR (DR (IR rl))) ->
      expand_int64_arith (rl = al) rl (fun rl ->
         emit (Prev (rl, ah));
         emit (Prev (rh, al)))
-  | ("__builtin_bswap" | "__builtin_bswap32"), [BA(IR a1)], BR(IR res) ->
+  | ("__builtin_bswap" | "__builtin_bswap32"), [BA (DR (IR a1))], BR (DR (IR res)) ->
      emit (Prev (res, a1))
-  | "__builtin_bswap16", [BA(IR a1)], BR(IR res) ->
+  | "__builtin_bswap16", [BA (DR (IR a1))], BR (DR (IR res)) ->
      emit (Prev16 (res, a1))
-  | ("__builtin_clz" | "__builtin_clzl"), [BA(IR a1)], BR(IR res) ->
+  | ("__builtin_clz" | "__builtin_clzl"), [BA (DR (IR a1))], BR (DR (IR res)) ->
      emit (Pclz (res, a1))
-  | "__builtin_clzll", [BA_splitlong(BA (IR ah), BA (IR al))], BR(IR res) ->
+  | "__builtin_clzll", [BA_splitlong (BA (DR (IR ah)), BA (DR (IR al)))], BR (DR (IR res)) ->
      emit (Pclz (IR14, al));
      emit (Pcmp (ah, SOimm _0));
      emit (Pmovite (TCeq, IR14, SOreg IR14, SOimm _0));
      emit (Pclz (res, ah));
      emit (Padd (res, res, SOreg IR14))
-  | ("__builtin_ctz" | "__builtin_ctzl"), [BA(IR a1)], BR(IR res) ->
+  | ("__builtin_ctz" | "__builtin_ctzl"), [BA (DR (IR a1))], BR (DR (IR res)) ->
      emit (Psub(IR14, a1, SOimm _1));    (* tmp := x-1 *)
      emit (Pmvn(res, SOreg a1));         (* res := ~(x) *)
      emit (Pand(res, IR14, SOreg res));  (* res := tmp & ~(x) *)
      emit (Pclz(res, res));              (* res := #leading zeros *)
      emit (Prsb(res, res, SOimm _32))    (* res := 32 - #leading zeros *)
-  | "__builtin_ctzll", [BA_splitlong(BA(IR ah), BA(IR al))], BR(IR res) ->
+  | "__builtin_ctzll", [BA_splitlong (BA (DR (IR ah)), BA (DR (IR al)))], BR (DR (IR res)) ->
      let lbl1 = new_label () in
      let lbl2 = new_label () in
      (* low word equal to zero? *)
@@ -371,11 +371,11 @@ let expand_builtin_inline name args res =
      emit (Prsb(res, res, SOimm _32));
      emit (Plabel lbl2)
   (* Float arithmetic *)
-  | ("__builtin_fsqrt" | "__builtin_sqrt"), [BA(FR a1)], BR(FR res) ->
+  | ("__builtin_fsqrt" | "__builtin_sqrt"), [BA (DR (FR a1))], BR (DR (FR res)) ->
      emit (Pfsqrt (res,a1))
   (* 64-bit integer arithmetic *)
-  | "__builtin_negl", [BA_splitlong(BA(IR ah), BA(IR al))],
-                      BR_splitlong(BR(IR rh), BR(IR rl)) ->
+  | "__builtin_negl", [BA_splitlong (BA (DR (IR ah)), BA (DR (IR al)))],
+                      BR_splitlong (BR (DR (IR rh)), BR (DR (IR rl))) ->
       expand_int64_arith (rl = ah ) rl (fun rl ->
         emit (Prsbs (rl,al,SOimm _0));
         (* No "rsc" instruction in Thumb2.  Emulate based on
@@ -387,34 +387,34 @@ let expand_builtin_inline name args res =
         end else begin
 	  emit (Prsc (rh,ah,SOimm _0))
         end)
-  | "__builtin_addl", [BA_splitlong(BA(IR ah), BA(IR al));
-                       BA_splitlong(BA(IR bh), BA(IR bl))],
-                      BR_splitlong(BR(IR rh), BR(IR rl)) ->
+  | "__builtin_addl", [BA_splitlong (BA (DR (IR ah)), BA (DR (IR al)));
+                       BA_splitlong (BA (DR (IR bh)), BA (DR (IR bl)))],
+                      BR_splitlong (BR (DR (IR rh)), BR (DR (IR rl))) ->
      expand_int64_arith (rl = ah || rl = bh) rl
 			(fun rl ->
 			 emit (Padds (rl,al,SOreg bl));
 			 emit (Padc (rh,ah,SOreg bh)))
-  | "__builtin_subl", [BA_splitlong(BA(IR ah), BA(IR al));
-                       BA_splitlong(BA(IR bh), BA(IR bl))],
-                      BR_splitlong(BR(IR rh), BR(IR rl)) ->
+  | "__builtin_subl", [BA_splitlong (BA (DR (IR ah)), BA (DR (IR al)));
+                       BA_splitlong (BA (DR (IR bh)), BA (DR (IR bl)))],
+                      BR_splitlong (BR (DR (IR rh)), BR (DR (IR rl))) ->
      expand_int64_arith (rl = ah || rl = bh) rl
 		       (fun rl ->
 			emit (Psubs (rl,al,SOreg bl));
 			emit (Psbc (rh,ah,SOreg bh)))
-  | "__builtin_mull", [BA(IR a); BA(IR b)],
-                      BR_splitlong(BR(IR rh), BR(IR rl)) ->
+  | "__builtin_mull", [BA (DR (IR a)); BA (DR (IR b))],
+                      BR_splitlong (BR (DR (IR rh)), BR (DR (IR rl))) ->
      emit (Pumull (rl,rh,a,b))
   (* Memory accesses *)
-  | "__builtin_read16_reversed", [BA(IR a1)], BR(IR res) ->
+  | "__builtin_read16_reversed", [BA (DR (IR a1))], BR (DR (IR res)) ->
      emit (Pldrh (res,a1,SOimm _0));
      emit (Prev16 (res, res));
-  | "__builtin_read32_reversed", [BA(IR a1)], BR(IR res) ->
+  | "__builtin_read32_reversed", [BA (DR (IR a1))], BR (DR (IR res)) ->
      emit (Pldr (res,a1,SOimm _0));
      emit (Prev (res, res));
-  | "__builtin_write16_reversed", [BA(IR a1); BA(IR a2)], _ ->
+  | "__builtin_write16_reversed", [BA (DR (IR a1)); BA (DR (IR a2))], _ ->
      emit (Prev16 (IR14, a2));
      emit (Pstrh (IR14, a1, SOimm _0))
-  | "__builtin_write32_reversed", [BA(IR a1); BA(IR a2)], _ ->
+  | "__builtin_write32_reversed", [BA (DR (IR a1)); BA (DR (IR a2))], _ ->
      emit (Prev (IR14, a2));
      emit (Pstr (IR14, a1, SOimm _0))
   (* Synchronization *)
@@ -427,7 +427,7 @@ let expand_builtin_inline name args res =
   | "__builtin_isb", [], _ ->
      emit Pisb
   (* Vararg stuff *)
-  | "__builtin_va_start", [BA(IR a)], _ ->
+  | "__builtin_va_start", [BA (DR (IR a))], _ ->
      expand_builtin_va_start a
   (* No operation *)
   | "__builtin_nop", [], _ ->
@@ -625,7 +625,7 @@ let expand_instruction instr =
        if (is_current_function_variadic ())
        then coqint_of_camlint (Int32.add 16l (camlint_of_coqint sz))
        else sz in
-     if Asmgen.is_immed_arith sz
+     if Asmgen.Asmgen_expand.is_immed_arith sz
      then expand_addimm IR13 IR13 sz
      else begin
        if camlint_of_coqint ofs >= 4096l then begin
@@ -691,8 +691,8 @@ let float_reg_to_dwarf reg =
      64 + reg
 
 let preg_to_dwarf = function
-   | IR r -> int_reg_to_dwarf r
-   | FR r -> float_reg_to_dwarf r
+   | DR IR r -> int_reg_to_dwarf r
+   | DR FR r -> float_reg_to_dwarf r
    | _ -> assert false
 
 
