@@ -567,6 +567,9 @@ let convertIkind k a : coq_type =
 
 let convertFkind k a : coq_type =
   match k with
+  | C.FFloat16 ->
+      unsupported "'_Float16' type";
+      Tfloat (F32, a)
   | C.FFloat -> Tfloat (F32, a)
   | C.FDouble -> Tfloat (F64, a)
   | C.FLongDouble ->
@@ -840,6 +843,9 @@ let convertFloat f kind =
   match f with
   | FInfinity s ->
      begin match kind with
+     | FFloat16 ->
+        unsupported "'_Float16' type";
+	Ctyping.econst_single (Float.to_single Float.zero)
      | FFloat ->
         Ctyping.econst_single (Binary.B754_infinity s)
      | FDouble | FLongDouble ->
@@ -847,6 +853,9 @@ let convertFloat f kind =
      end
   | FBits pl ->
      begin match kind with
+     | FFloat16 ->
+        unsupported "'_Float16' type";
+	Ctyping.econst_single (Float.to_single Float.zero)
      | FFloat ->
         Ctyping.econst_single (Float32.of_bits (coqint_of_camlint64 pl))
      | FDouble | FLongDouble ->
@@ -854,23 +863,32 @@ let convertFloat f kind =
      end
   | FConstant f ->
      let mant = z_of_str f.C.hex (f.C.intPart ^ f.C.fracPart) 0 in
-     begin match mant with
+     match mant with
      | Z.Z0 ->
         begin match kind with
+        | FFloat16 ->
+           unsupported "'_Float16' type";
+	   Ctyping.econst_single (Float.to_single Float.zero)
         | FFloat ->
 	   Ctyping.econst_single (Float.to_single Float.zero)
         | FDouble | FLongDouble ->
 	   Ctyping.econst_float Float.zero
         end
      | Z.Zpos mant ->
+        
         let sgExp = match f.C.exp.[0] with '+' | '-' -> true | _ -> false in
         let exp = z_of_str false f.C.exp (if sgExp then 1 else 0) in
         let exp = if f.C.exp.[0] = '-' then Z.neg exp else exp in
         let shift_exp =
 	  (if f.C.hex then 4 else 1) * String.length f.C.fracPart in
         let exp = Z.sub exp (Z.of_uint shift_exp) in
+        
         let base = P.of_int (if f.C.hex then 2 else 10) in
+        
         begin match kind with
+        | FFloat16 ->
+           unsupported "'_Float16' type";
+	   Ctyping.econst_single (Float.to_single Float.zero)
         | FFloat ->
 	   let f = Float32.from_parsed base mant exp in
            checkFloatOverflow f "float";
@@ -880,8 +898,9 @@ let convertFloat f kind =
            checkFloatOverflow f "double";
            Ctyping.econst_float f
         end
+
      | Z.Zneg _ -> assert false
-     end
+
 (** Expressions *)
 
 let check_volatile_bitfield env e =
