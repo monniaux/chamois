@@ -74,7 +74,6 @@ let builtins = {
       (* "__builtin_kvx_cbsdl", (TInt(ILongLong, []), [TInt(IULongLong, [])], false); *)
       (* "__builtin_kvx_clz", (TInt(IInt, []), [TInt(IUInt, [])], false); *)
       "__builtin_kvx_clzw", (TInt(IInt, []), [TInt(IUInt, [])], false);
-      "__builtin_clzll", (TInt(ILongLong, []), [TInt(IULongLong, [])], false);
       "__builtin_kvx_ctzw", (TInt(IInt, []), [TInt(IUInt, [])], false);
       "__builtin_ctzll", (TInt(ILongLong, []), [TInt(IULongLong, [])], false);
       (* "__builtin_kvx_clzdl", (TInt(ILongLong, []), [TInt(IULongLong, [])], false); *)
