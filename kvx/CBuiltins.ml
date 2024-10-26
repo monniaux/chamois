@@ -75,11 +75,9 @@ let builtins = {
       (* "__builtin_kvx_clz", (TInt(IInt, []), [TInt(IUInt, [])], false); *)
       "__builtin_kvx_clzw", (TInt(IInt, []), [TInt(IUInt, [])], false);
       "__builtin_kvx_ctzw", (TInt(IInt, []), [TInt(IUInt, [])], false);
-      "__builtin_ctzll", (TInt(ILongLong, []), [TInt(IULongLong, [])], false);
       (* "__builtin_kvx_clzdl", (TInt(ILongLong, []), [TInt(IULongLong, [])], false); *)
       (* "__builtin_kvx_cmove", (TInt(IInt, []), [TInt(IInt, []); TInt(IInt, []); TInt(IInt, [])], false); *)
       (* "__builtin_kvx_ctz", (TInt(IInt, []), [TInt(IUInt, [])], false); *)
-      "__builtin_kvx_ctzw", (TInt(IInt, []), [TInt(IUInt, [])], false);
       "__builtin_kvx_ctzd", (TInt(ILongLong, []), [TInt(IULongLong, [])], false);
       (* "__builtin_kvx_ctzdl", (TInt(ILongLong, []), [TInt(IULongLong, [])], false); *)
       (* "__builtin_kvx_extfz", (TInt(IUInt, []), [TInt(IUInt, []); TInt(IUInt, []); TInt(IUInt, [])], false); *)
@@ -111,9 +109,6 @@ let builtins = {
     "__builtin_fnmsub",
       (TFloat(FDouble, []),
        [TFloat(FDouble, []); TFloat(FDouble, []); TFloat(FDouble, [])], false); *)
-    "__builtin_fabsf",
-      (TFloat(FFloat, []),
-       [TFloat(FFloat, [])], false);
     "__builtin_fmax",
       (TFloat(FDouble, []),
        [TFloat(FDouble, []); TFloat(FDouble, [])], false);
