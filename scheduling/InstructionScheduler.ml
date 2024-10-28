@@ -11,8 +11,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-
-include InstructionSchedulerTypes
+open InstructionSchedulerTypes
 open DebugPrint
 open RTLcommonaux
 open BTL_BlockOptimizeraux
@@ -36,22 +35,6 @@ let with_in_channel chan f = with_destructor close_in chan f;;
 
 (** Schedule instructions on a synchronized pipeline
 @author David Monniaux, CNRS, VERIMAG *)
-
-(* type latency_constraint = {
-    instr_from : int;
-    instr_to : int;
-    latency : int };;
-
-type problem = {
-  max_latency : int;
-  resource_bounds : int array;
-  live_regs_entry : Registers.Regset.t;
-  typing : regenv;
-  reference_counting : ((Registers.reg, int * int) Hashtbl.t
-                       * ((Registers.reg * mentions_element) list array)) option;
-  instruction_usages : int array array;
-  latency_constraints : latency_constraint list;
-  };; *)
 
 let print_problem channel problem =
   (if problem.max_latency >= 0
@@ -363,33 +346,29 @@ let _ = fun x -> priority_list_scheduler INSTRUCTION_ORDER x;;
  * register usage *)
 module Lineage =
   struct
-    (* reg_typ (a, b): a is register class, b is multiplicity *)
-    type lineage = { list: int list; back: int; reg_typ: (int * int) }
-    let make list reg_typ =
+    type lineage = { list: int list; back: int; reg_class: AST.typ }
+    let make list reg_class =
       match List.rev list with
       | [] -> assert false
-      | x :: _ -> { list; back = x; reg_typ }
+      | x :: _ -> { list; back = x; reg_class }
     let to_list x = x.list
     let front x = List.hd x.list
     let back x = x.back
-    let get_reg_typ x = x.reg_typ
+    let get_reg_class x = x.reg_class
   end
 
 let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let nr_instructions = get_nr_instructions problem in
   let live_regs_entry = problem.live_regs_entry in
   let successors = get_successors problem in
-  let times = Array.make (nr_instructions + 1) None in
+  let times = Array.make (nr_instructions + 1) None
+  and class_r r = problem.typing r in
 
   (*debug_flag := true;*)
-  let count, mentions =
+  let _, mentions =
     match problem.reference_counting with
     | Some (l, r) -> l, r
     | None -> assert false in
-
-  let typ_r r =
-    let e = Hashtbl.find count r in
-    (e.rg_class, e.multiplicity) in
 
   debug "mentions:\n";
   Array.iteri (fun i l ->
@@ -603,7 +582,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
                   let regi = Hashtbl.find_opt def_reg_map vi'
                   and regj = Hashtbl.find_opt def_reg_map vj in
                   (match regi, regj with
-                   | Some regi, Some regj when (typ_r regi) <> (typ_r regj) ->
+                   | Some regi, Some regj when (class_r regi) <> (class_r regj) ->
                        cur_lin, recomp, in_lin
                    | _ -> continue_lineage vj cur_lin recomp (IS.add vj in_lin))
             | _ -> cur_lin, recomp, in_lin in
@@ -617,12 +596,12 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
     (* reversing order due to list append *)
     let ret = List.map (fun l ->
       let l = List.rev l in
-      let reg_typ =
+      let reg_class =
         match List.find_map (fun n ->
           Hashtbl.find_opt def_reg_map n) l with
-        | Some rc -> (typ_r rc)
-        | None -> (Machregsaux.class_of_type RTLtypes.default, multiplicity_of_type RTLtypes.default) in
-      Lineage.make l reg_typ) lineages in
+        | Some rc -> (class_r rc)
+        | None -> RTLtypes.default in
+      Lineage.make l reg_class) lineages in
     ret in
 
   let ht = compute_height ddg in
@@ -643,7 +622,14 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   List.iteri (fun i l ->
     debug "\n .(%d):" i;
     List.iter (debug " %d") (Lineage.to_list l);
-    debug " typ[%d, %d]" (fst (Lineage.get_reg_typ l)) (snd (Lineage.get_reg_typ l))) lineages;
+    debug " %s"
+      (match Lineage.get_reg_class l with
+       | AST.Tint -> "Tint"
+       | AST.Tfloat -> "Tfloat"
+       | AST.Tlong -> "Tlong"
+       | AST.Tsingle -> "Tsingle"
+       | AST.Tany32 -> "Tany32"
+       | AST.Tany64 -> "Tany64")) lineages;
   debug "\n";
 
   (* removing lineages that start with no def *)
@@ -694,12 +680,12 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let is_candidate_param strong (d, g) (c, f) ddg =
     not (ddg_is_livein c) &&
     not (reaches c g ddg) && (if strong then Fun.id else not) (reaches d f ddg) in
-  let ll_get_typ ll =
-    Lineage.get_reg_typ @@ List.hd ll in
-  let ll_same_typ dg cf =
-    (ll_get_typ dg = ll_get_typ cf) in
+  let ll_get_class ll =
+    Lineage.get_reg_class @@ List.hd ll in
+  let ll_same_class dg cf =
+    (ll_get_class dg = ll_get_class cf) in
   let enough_class ll cnt_arr =
-    cnt_arr.(fst (ll_get_typ ll)) >= 0 in
+    cnt_arr.(Machregsaux.class_of_type (ll_get_class ll)) >= 0 in
   let enough_lineages cnt_arr =
     Array.for_all (fun a -> a >= 0) cnt_arr in
   let lineage_fusion lineages ddg ht =
@@ -707,8 +693,9 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       let cnt_arr = Array.copy Machregsaux.nr_regs in
       if lazy_opt &&
         (List.iter (fun l ->
-           let (rc, ml) = Lineage.get_reg_typ (List.hd (fst l)) in
-           cnt_arr.(rc) <- cnt_arr.(rc) - ml) lineages;
+           let typ = Lineage.get_reg_class (List.hd (fst l)) in
+           let rc = Machregsaux.class_of_type typ in
+           cnt_arr.(rc) <- cnt_arr.(rc) - multiplicity_of_type typ) lineages;
            enough_lineages cnt_arr) then
              (debug "\nstopping fusion due to aggressive opt.";
               lineages) else
@@ -731,9 +718,9 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       match Seq.find (fun (ix, iy) ->
         let (dg, dgc), (cf, cfc) = lineages.(ix), lineages.(iy) in
         debug "\nis_candidate (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (is_candidate dgc cfc ddg);
-        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_typ dg cf);
+        debug "\nll_same_class (%d, %d) (%d, %d): %b" (fst dgc) (snd dgc) (fst cfc) (snd cfc) (ll_same_class dg cf);
         debug "\nenough_class (%d, %d): %b" (fst dgc) (snd dgc) (enough_class dg cnt_arr);
-        ll_same_typ dg cf && not (enough_class dg cnt_arr) && is_candidate dgc cfc ddg) top_down with
+        ll_same_class dg cf && not (enough_class dg cnt_arr) && is_candidate dgc cfc ddg) top_down with
       | Some (ix, iy) ->
           let ldg, lcf = lineages.(ix), lineages.(iy) in
           let (dg, (d, g)), (cf, (c, f)) = ldg, lcf in
@@ -793,7 +780,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       (lf <> l'f) &&
       (((reaches_memo lf l'b) &&
         (reaches_memo l'f lb)) ||
-       (not (ll_same_typ l l')) ||
+       (not (ll_same_class l l')) ||
        (ddg_is_livein lf && ddg_is_livein l'f)))
     (Array.mapi (fun i x -> (i, x)) lineages |> Array.to_list) |> List.map fst in
 
@@ -861,20 +848,22 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
   let lineages_colors =
     if lazy_opt then
       let color_map = Hashtbl.create 42 in
-      let typ_of_assq ll =
-        Lineage.get_reg_typ (List.hd (List.hd ll)) in
+      let class_of_assq ll =
+        let typ = Lineage.get_reg_class (List.hd (List.hd ll)) in
+        let rc = Machregsaux.class_of_type typ in
+        (typ, rc) in
       let get_crit_class color_assq =
         let cnt_arr = Array.copy Machregsaux.nr_regs in
         List.iter (fun (_, l) ->
-          let (rc, ml) = typ_of_assq l in
-          cnt_arr.(rc) <- cnt_arr.(rc) - ml) color_assq;
+          let (typ, rc) = class_of_assq l in
+          cnt_arr.(rc) <- cnt_arr.(rc) - (multiplicity_of_type typ)) color_assq;
         Array.map ((>=) 0) cnt_arr in
       let lin_len ll =
         List.(fold_left (fun acc l -> length (Lineage.to_list l) + acc) 0 ll) in
       let reorder_assq color_assq =
         let crit_class = get_crit_class color_assq in
         let put_last l =
-          let (rc, _) = typ_of_assq l in
+          let (_, rc) = class_of_assq l in
           List.length l = 1 || crit_class.(rc) in
         let last =  List.filter (fun (_, l) -> put_last l) color_assq in
         let first = List.filter (fun (_, l) -> not (put_last l)) color_assq in
@@ -890,7 +879,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
         let cant_reduce =
           let crit_class = get_crit_class color_assq in
           List.for_all (fun (_, l) ->
-            let (rc, _) = typ_of_assq l in
+            let (_, rc) = class_of_assq l in
             List.length l == 1 || crit_class.(rc)) in
         if cant_reduce color_assq then
           flat color_assq
@@ -1874,6 +1863,7 @@ let reverse_problem problem =
     max_latency = problem.max_latency;
     resource_bounds = problem.resource_bounds;
     live_regs_entry = Registers.Regset.empty; (* PLACEHOLDER *)
+    typing = problem.typing;
     (* Not needed for the revlist sched, and for now we wont bother
        with creating a reverse scheduler aware of reg press *)
     reference_counting = problem.reference_counting;
@@ -2814,7 +2804,7 @@ let scheduler_by_name name =
   | "regpres" -> validated_scheduler regpres_scheduler
   | "regpres_old" -> validated_scheduler reg_pres_scheduler_old
   | "greedy" -> Printf.fprintf stderr "WARNING ! greedy does not compute correct makespan !\n"; greedy_scheduler
-  | "mris" -> failwith "mris has been selected in scheduler_by_name"
+  | "mris" -> failwith "mris has been selected in postpass while it is not supported."
   (* | "critical_path" -> InstructionSchedulerOR.CriticalPathHeuristic.scheduler *)
   (* | "bnb" -> InstructionSchedulerOR.BranchAndBound.scheduler *)
   | "DEBUG_critical_path" -> 

@@ -16,6 +16,7 @@ open AST
 open BTL
 open Maps
 open InstructionScheduler
+open InstructionSchedulerTypes
 open Registers
 open PrepassSchedulingOracleDeps
 open PrintBTL
@@ -476,7 +477,7 @@ let get_inum seqa_elem =
 let print_deps deps seqa =
   debug "Printing dependencies:\n";
   List.iter
-    (fun {InstructionScheduler.instr_from; instr_to; latency} ->
+    (fun {instr_from; instr_to; latency} ->
       debug "(%2d,%2d) depends on (%2d,%2d), latency: %2d\n"
           (get_inum seqa.(instr_from)) instr_from  (get_inum seqa.(instr_to)) instr_to latency)
     deps
@@ -527,6 +528,7 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = live_entry_regs;
+    typing = typing;
     reference_counting = reference_counting;
     instruction_usages =
       Array.map (resources_of_instruction opweights) (Array.map fst seqa);
