@@ -1,4 +1,4 @@
 [submodule "test"]
 	path = test
 	branch = main
-	url = git@gricad-gitlab.univ-grenoble-alpes.fr:certicompil/chamois-test.git
+	url = https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-test
