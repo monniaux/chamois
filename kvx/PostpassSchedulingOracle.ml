@@ -17,6 +17,7 @@ open Asmblock
 open Printf
 open Camlcoq
 open InstructionScheduler
+open InstructionSchedulerTypes
 open TargetPrinter.Target
 
 let debug = false
