@@ -528,7 +528,7 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = live_entry_regs;
-    typing = typing;
+    typing;
     reference_counting = reference_counting;
     instruction_usages =
       Array.map (resources_of_instruction opweights) (Array.map fst seqa);

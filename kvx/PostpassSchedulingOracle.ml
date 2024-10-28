@@ -804,6 +804,7 @@ let build_problem bb =
   instruction_usages = instruction_usages bb;
   latency_constraints = latency_constraints bb;
   live_regs_entry = Registers.Regset.empty; (* unused here *)
+  typing = (fun x -> AST.Tint);
   reference_counting = None
 }
 
