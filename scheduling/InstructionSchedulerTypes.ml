@@ -3,10 +3,6 @@ open Camlcoq
 open BTL_BlockOptimizeraux
 open RTLtyping
 
-module IS = Set.Make (Int)
-module IM = Map.Make (Int)
-module PM = Map.Make (P)
-
 type latency_constraint = {
   instr_from : int;
   instr_to : int;
