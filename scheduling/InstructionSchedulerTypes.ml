@@ -1,7 +1,8 @@
 open Registers
-open Camlcoq
 open BTL_BlockOptimizeraux
 open RTLtyping
+
+module IM = Map.Make (Int)
 
 type latency_constraint = {
   instr_from : int;
