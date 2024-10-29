@@ -16,8 +16,8 @@ open DebugPrint
 open RTLcommonaux
 open BTL_BlockOptimizeraux
 open Registers
-open RTLtyping
 open Camlcoq
+open Op
 
 module IS = Set.Make (Int)
 module IM = Map.Make (Int)
