@@ -328,8 +328,8 @@ documentation: $(FILES) ccomp
 	rm -f doc/html/ocaml/*
 	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
-	setopt null_glob && coq2html -d doc/html/ -base compcert -short-names \
-	  $(patsubst %, %/*.glob, $(DIRS)) \
+	coq2html -d doc/html/ -base compcert -short-names \
+	  $(wildcard $(patsubst %, %/*.glob, $(DIRS))) \
           $(filter-out doc/coq2html cparser/Parser.v ccomp, $^)
 
 tools/ndfun: tools/ndfun.ml
