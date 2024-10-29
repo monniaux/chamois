@@ -192,6 +192,7 @@ let chamois_optims_opts =
                         <optim>=regpres: list scheduling aware of register
                         pressure,
                         <optim>=regpres_old: old variant of regpres,
+                        <optim>=bnb: branch and bound approach,
                         <optim>=mris: list scheduling with minimum register
                         instruction sequence,
                         <optim>=mris_lazy: lazy version of the mris scheduler,
