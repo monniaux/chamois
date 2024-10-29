@@ -17,6 +17,7 @@ open Asmblock
 open Printf
 open Camlcoq
 open InstructionScheduler
+open InstructionSchedulerTypes
 open TargetPrinter.Target
 
 let debug = false
@@ -804,7 +805,7 @@ let build_problem bb =
   instruction_usages = instruction_usages bb;
   latency_constraints = latency_constraints bb;
   live_regs_entry = Registers.Regset.empty; (* unused here *)
-  typing = (fun x -> AST.Tint);             (* unused here *)
+  typing = (fun x -> AST.Tint);
   reference_counting = None
 }
 
@@ -942,7 +943,7 @@ let do_schedule bb =
   let solution = scheduler_by_name (!Clflags.option_fpostpass_sched) problem
   in match solution with
   | None -> failwith "Could not find a valid schedule"
-  | Some sol ->
+  | Some (sol, _) ->
      ((if debug then print_schedule sol);
      let bundles = bundlize_solution bb sol in 
       (if debug then

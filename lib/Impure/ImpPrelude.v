@@ -85,6 +85,57 @@ Extract Inlined Constant phys_eq => "(==)".
 #[global] Hint Resolve phys_eq_correct: wlp.
 
 
+
+(* Deriving Jacques-Henri Jourdan's Physical Equality (from an idea of David Monniaux):
+
+See JHJ's Phd  https://hal.science/tel-01327023v1/preview/thesis.pdf#page=194
+
+*)
+
+Program Definition jourdan_phys_eq_aux {A B} (x y: A)
+  (fast_path: unit -> x=y -> B)
+  (slow_path: unit -> B)
+  (Hdet: forall (Heq: x=y), fast_path tt Heq = slow_path tt)
+  : {r: B | r = slow_path tt} :=
+    det_coerce (DO b <~ mk_annot (phys_eq x y);;
+                match b with
+                | true => RET (fast_path tt _)
+                | false => RET (slow_path tt)
+                end)
+                slow_path _.
+Next Obligation.
+  eapply phys_eq_correct; eauto.
+Qed.
+Next Obligation.
+  generalize r H; clear r H.
+  eapply revert_wlp_0. wlp_simplify.
+  generalize exta0 Hexta0; clear exta0 Hexta0.
+  eapply revert_wlp_0.
+  destruct exta as [ [ | ] ]; simpl in *; wlp_simplify.
+Qed.
+Next Obligation.
+  eapply det_coerce_correct.
+Qed.
+
+Definition jourdan_phys_eq {A B} (x y: A)
+  (fast_path: {_:unit | x=y } -> B)
+  (slow_path: unit -> B)
+  (Hdet: forall (Heq: x=y), fast_path (exist _ tt Heq) = slow_path tt)
+  : B
+ := ` (jourdan_phys_eq_aux x y (fun _ Heq => fast_path (exist _ tt Heq)) slow_path Hdet).
+
+Lemma jourdan_phys_eq_correct {A B} (x y: A)
+  (fast_path: {_:unit | x=y } -> B)
+  (slow_path: unit -> B)
+  (Hdet: forall (Heq: x=y), fast_path (exist _ tt Heq) = slow_path tt):
+  jourdan_phys_eq x y fast_path slow_path Hdet = slow_path tt.
+Proof.
+  unfold jourdan_phys_eq.
+  destruct (jourdan_phys_eq_aux _ _ _ _ _); simpl; auto.
+Qed.
+
+
+
 Axiom struct_eq: forall {A}, A -> A -> ?? bool.
 Axiom struct_eq_correct: forall A (x y:A), WHEN struct_eq x y ~> b THEN if b then x=y else x<>y.
 Extract Inlined Constant struct_eq => "(=)".

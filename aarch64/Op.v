@@ -1201,8 +1201,8 @@ Definition is_trivial_op (op: operation) : bool :=
 
 Definition is_cheaper_than (op1 op2: operation) : bool :=
   match op1, op2 with
-  | (Oaddlimm _ | Omove), (Oaddrsymbol _ _) => true
-  | _, _ => false
+  | (Oaddrsymbol _ _), (Oaddlimm _ | Omove) => false
+  | _, _ => true
   end.
 Opaque is_cheaper_than.
 

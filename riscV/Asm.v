@@ -352,7 +352,10 @@ Inductive instruction : Type :=
   | Pselectl (rd: ireg) (rb: ireg0) (rt: ireg0) (rf: ireg0)
   | Pnop (real: bool)                             (**r nop instruction *)
   | Pgetcanary (rd: ireg)
-  | Pstack_chk_fail. 
+  | Pstack_chk_fail 
+  | Pcfi_rel_offset (ofs: int)                      (**r .cfi_rel_offset debug directive *)
+  | Pcfi_adjust (ofs: int).                         (**r .cfi_adjust debug directive *)
+
 
 (** The pseudo-instructions are the following:
 
@@ -983,17 +986,19 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
           end
       | _ => Stuck
       end
+  | Pcfi_rel_offset _ =>
+      Next (nextinstr rs) m
   | Pbuiltin ef args res =>
       Stuck (**r treated specially below *)
   | Pnop _ => Next (nextinstr rs) m (**r Pnop is used by an oracle during expansion *)
-
-  (** The following instructions and directives are not generated directly by Asmgen,
-      so we do not model them. *)
   | Pfsqrts d s =>
       Next (nextinstr (rs#d <- (Val.sqrtfs rs#s))) m
   | Pfsqrtd d s =>
       Next (nextinstr (rs#d <- (Val.sqrtf rs#s))) m
 
+  (** The following instructions and directives are not generated directly by Asmgen,
+      so we do not model them. *)
+  | Pcfi_adjust _
   | Pfence
 
   | Pfmins _ _ _

@@ -18,7 +18,7 @@ Require Import BTL_SEsimuref.
 
 Import SvalNotations.
 
-(** Target op simplifications using "fake" values *)
+(** * Expansions and rewrites of macro-instructions using "fake" symbolic values *)
 
 Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (iinfo : option BTL.inst_info)
   : option (sval * list okclause) :=

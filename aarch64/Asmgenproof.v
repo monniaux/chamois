@@ -7,9 +7,8 @@
 (*           Justus Fasse       UGA, VERIMAG                   *)
 (*           Xavier Leroy       INRIA Paris-Rocquencourt       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
-(*           Cyril Six          Kalray                         *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -511,7 +510,7 @@ Proof.
   erewrite equal_body_size; eauto.
   rewrite list_length_z_nat.
   repeat (rewrite app_length).
-  rewrite plus_assoc. auto.
+  rewrite Nat.add_assoc. auto.
 Qed.
 
 Lemma size_of_blocks_max_pos_aux:
@@ -832,6 +831,7 @@ Proof.
   - inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
+  - inv BASIC; auto.
   - inv BASIC; auto.
 Qed.
 
@@ -1387,7 +1387,14 @@ Proof.
     eapply nextinstr_agree_but_pc; intros;
     try rewrite <- H0, AG; auto.
     try eapply ptrofs_nextinstr_agree; auto; rewrite <- H0;
-    assumption. }
+      assumption. }
+  { monadInv TRANSBI; inv_matchi. 
+    inversion BASIC.
+    repeat (econstructor; eauto).
+    eapply nextinstr_agree_but_pc; intros;
+    try rewrite <- H0, AG; auto.
+    try eapply ptrofs_nextinstr_agree; auto; rewrite <- H0;
+      assumption. }
 Qed.
 
 Lemma find_basic_instructions b ofs f bb tc: forall
@@ -1659,7 +1666,7 @@ Lemma asm_label_pos_header: forall z a x0 x1 lbl
 Proof.
   intros.
   unfold size.
-  rewrite <- plus_assoc. rewrite Nat2Z.inj_add.
+  rewrite <- Nat.add_assoc. rewrite Nat2Z.inj_add.
   rewrite list_length_z_nat.
   replace (z + (Z.of_nat (Datatypes.length (header a)) + Z.of_nat (Datatypes.length (body a) + length_opt (exit a)))) with (z + Z.of_nat (Datatypes.length (header a)) + Z.of_nat (Datatypes.length (body a) + length_opt (exit a))) by lia.
   eapply (label_pos_body (body a) x0 x1 (z + Z.of_nat (Datatypes.length (header a))) (exit a) lbl). auto.

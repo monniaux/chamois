@@ -41,6 +41,7 @@ open Conventions1
 open Conventions
 open IRC
 open XTL
+open LTLcommonaux
 
 (* Detection of 2-address operations *)
 
@@ -1184,12 +1185,15 @@ and more_rounds f ts count =
 
 and success f alloc =
   let f' = transl_function f alloc in
+  let (get_cnt, set_cnt) = spill_analysis f' in
   if !option_dalloctrace then begin
     fprintf !pp "-------------- Candidate allocation\n\n";
-    PrintLTL.print_function !pp (intern_string "f") f'
+    PrintLTL.print_function !pp (intern_string "f") f';
+    fprintf !pp "spill trace:\n";
+    fprintf !pp "- getstack: %d\n" get_cnt;
+    fprintf !pp "- setstack: %d\n\n" set_cnt;
   end;
   f'
-
 
 let regalloc f =
   init_trace();

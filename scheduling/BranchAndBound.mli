@@ -27,18 +27,17 @@ module type T = sig
     possible result. A result is unkown in case of interuption (timeout).     
     *)
     type result = 
-    | Proven_Optimal of int array * int * int array
+    | Proven_Optimal of PreprocessProblem.unprocessed_solution * int * int array
     | Proven_Impossible
-    | Unkown_Possible of int array * int * int array
+    | Unkown_Possible of PreprocessProblem.unprocessed_solution * int * int array
     | Unkown
 
     (**
     Initialised the exectution, given a problem and a vector of maximum register pressure (will be ignored if used without regpress). The optional arguments are : 
     - [choose] : order in witch the branch will be explored (default : critical path)
     - [interupter] : interupter rule (default none). Carefull, a "timeout" start counting from the line its created.
-    - [preprocess] : the rule to generate a result from the preprocessed problem. Is some, will skip preprocess step and use this rule to generate the solution. Use PreprocessProblem.dummy to skip preprocess.
     *)
-    val init : ?choose:Strategy.t -> ?interupter:Interupter.t -> ?preprocess:PreprocessProblem.t -> ?tracker:BranchAndBoundTracker.t -> problem -> int array -> t
+    val init : ?choose:Strategy.t -> ?interupter:Interupter.t -> (* ?preprocess:PreprocessProblem.t -> *) ?tracker:BranchAndBoundTracker.t -> problem -> int array -> t
 
     (**
     copy the state of the execution. Does not copy memorised information, instead use a reference to the same memory.
@@ -65,7 +64,7 @@ module type T = sig
     *)
     val compute : t -> result
 
-    val compute_regpress : t -> float -> result Seq.t
+    (* val compute_regpress : t -> float -> result Seq.t *)
 end
 
 module Make(_:BNB_Config.T) : T

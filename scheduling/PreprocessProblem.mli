@@ -1,6 +1,9 @@
 open InstructionSchedulerTypes
 
 type t
+type unprocessed_solution = {
+    raw_solution:int array
+}
 
 val dummy : t
 
@@ -17,4 +20,4 @@ val compute : (
         inc_0_latency:          (problem -> problem * t) -> 
         (problem -> problem * t) list 
     ) -> problem -> problem * t
-val postprocess : int array -> t -> int array
+val postprocess : unprocessed_solution -> t -> int array

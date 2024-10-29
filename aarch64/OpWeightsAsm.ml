@@ -5,7 +5,7 @@
 (*           David Monniaux     CNRS, VERIMAG                  *)
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*                                                             *)
-(*  Copyright Kalray. Copyright VERIMAG. All rights reserved.  *)
+(*  Copyright VERIMAG. All rights reserved.  *)
 (*  This file is distributed under the terms of the INRIA      *)
 (*  Non-Commercial License Agreement.                          *)
 (*                                                             *)
@@ -83,7 +83,7 @@ module Cortex_A53 = struct
     | PBasic (Pcvtuw2x (_, _)) -> 2
     | PBasic (Pcvtx2w _) -> 1
     | PBasic (Pnop true) -> 1 
-    | PBasic (Pnop false) -> 0 
+    | PBasic ((Pnop false) | (Pcfi_rel_offset _)) -> 0 
     | PControl _ -> 6
 
   let resources_of_op (i : instruction) (nargs : int) =
@@ -127,7 +127,7 @@ module Cortex_A53 = struct
     | PBasic (Pcvtsw2x (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtuw2x (_, _)) -> [| 1; 1; 0; 0 |]
     | PBasic (Pcvtx2w _) -> [| 1; 1; 0; 0 |]
-    | PBasic (Pnop false) -> [| 0; 0; 0; 0 |]
+    | PBasic ((Pnop false) | (Pcfi_rel_offset _)) -> [| 0; 0; 0; 0 |]
     | PBasic (Pnop true) -> [| 1; 1; 0; 0 |]
     | PControl _ -> resource_bounds
 

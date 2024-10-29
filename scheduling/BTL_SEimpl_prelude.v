@@ -757,7 +757,8 @@ Lemma hrs_lr_get_spec ctx sis hrs lr
     list_sval_equiv ctx hlsv lsv.
 Proof.
   intros hlsv H.
-  apply hrs_lir_get_spec in H as (lsv & LMAP & EQ); eauto.
+  apply hrs_lir_get_spec in H.
+  destruct (H ctx sis sis RR RR) as (lsv & LMAP & EQ); eauto.
   rewrite lmap_sv_ir_input_of in LMAP.
   eauto.
 Qed.

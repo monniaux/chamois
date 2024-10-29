@@ -153,7 +153,7 @@ let match_name (name:string) (f:(module BNB_Config.T) -> 'a) : 'a =
   let process_name = String.lowercase_ascii name in
   match process_name with
   | "raw" -> f (module NORP.Raw)
-  | "reference" | "ref" -> f (module NORP.Reference)
+  |"post" | "postpass" | "reference" | "ref" -> f (module NORP.Reference)
   | "referencesmall" | "refsmall" -> f (module NORP.Reference)
   | "nospminimization" | "nominimization" | "nomin" | "nospmin" -> f (module NORP.NoSPMinimization)
   | "simplespmemorization" | "simplememorization" | "simplemem" | "simplespmem" -> f (module NORP.SimpleMemorization)
@@ -163,7 +163,7 @@ let match_name (name:string) (f:(module BNB_Config.T) -> 'a) : 'a =
   | "nores" -> f (module NORP.NoRes)
 
   | "rpraw" -> f (module RP.Raw)
-  | "rpreference" | "rpref" -> f (module RP.Reference)
+  | "prepass" | "pre" | "rpreference" | "rpref" -> f (module RP.Reference)
 
   | _ -> failwith ("unkown module "^name)
 

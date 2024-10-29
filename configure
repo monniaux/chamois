@@ -99,6 +99,9 @@ Options:
   -mandir <dir>        Install man pages in <dir>
   -coqdevdir <dir>     Install Coq development (.vo files) in <dir>
   -toolprefix <pref>   Prefix names of tools ("gcc", etc) with <pref>
+  -ldtool <tool>       Specify which linker to use
+  -astool <tool>       Specify which assembler to use
+  -cpptool <tool>      Specify which preprocessor to use
   -ppx-landmarks       Instrument the whole code using ocaml-landmarks
   -ppx-bisect          Instrument the ocaml code (but not the extracted coq) using ocaml-bisect
   -use-external-Flocq  Use an already-installed Flocq library
@@ -137,6 +140,12 @@ while : ; do
         coqdevdir="$2"; install_coqdev=true; shift;;
     -toolprefix|--toolprefix)
         toolprefix="$2"; shift;;
+    -ldtool|--ldtool)
+        ldtool="$2"; shift;;
+    -astool|--astool)
+        astool="$2"; shift;;
+    -cpptool|--cpptool)
+        cpptool="$2"; shift;;
     -no-runtime-lib)
         has_runtime_lib=false;;
     -no-standard-headers)
@@ -476,6 +485,11 @@ if test "$arch" = "aarch64"; then
   esac
 fi
 
+# Overwrite tools if specified
+#
+if test -n "$ldtool"; then clinker="$ldtool"; fi
+if test -n "$astool"; then casm="$astool"; fi
+if test -n "$cpptool"; then cprepro="$cpptool"; fi
 
 #
 # Finalize Target Configuration
@@ -551,19 +565,19 @@ missingtools=false
 echo "Testing Coq... " | tr -d '\n'
 coq_ver=$(${COQBIN}coqc -v 2>/dev/null | tr -d '\r' | sed -n -e 's/The Coq Proof Assistant, version \([^ ]*\).*$/\1/p')
 case "$coq_ver" in
-  8.14.0|8.14.1|8.15.0|8.15.1|8.15.2|8.16.0|8.16.1|8.17.0|8.17.1)
+  8.14.0|8.14.1|8.15.1|8.15.2|8.16.0|8.16.1|8.17.0|8.17.1|8.18.0|8.19.0|8.19.1|8.19.2)
         echo "version $coq_ver -- good!";;
   ?*)
         echo "version $coq_ver -- UNSUPPORTED"
         if $ignore_coq_version; then
             echo "Warning: this version of Coq is unsupported, proceed at your own risks."
         else
-            echo "Error: CompCert requires a version of Coq between 8.12.0 and 8.17.1"
+            echo "Error: CompCert requires a version of Coq between 8.14.0 and 8.19.1"
             missingtools=true
         fi;;
   "")
         echo "NOT FOUND"
-        echo "Error: make sure Coq version 8.15.2 is installed."
+        echo "Error: make sure Coq is installed."
         missingtools=true;;
 esac
 

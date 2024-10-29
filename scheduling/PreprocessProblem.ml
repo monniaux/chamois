@@ -1,9 +1,12 @@
 open InstructionSchedulerTypes
-
+(*open BTL_BlockOptimizeraux*)
 
 (********************************************************************************)
 
 type t = int array -> int array
+type unprocessed_solution = {
+    raw_solution:int array
+}
 
 let (dummy:t) = (fun a -> a)
 
@@ -238,8 +241,8 @@ let minimize (p:problem) : problem * t =
     in
     p *)
 
-let add_register_latency (p:problem) : problem * t =
-  match p.reference_counting with
+let add_register_latency (p:problem) : problem * t = failwith "Not implemented"
+  (* match p.reference_counting with
   | None -> p,(fun a -> a)
   | Some (by_r,by_i) -> 
     (* 
@@ -258,8 +261,8 @@ let add_register_latency (p:problem) : problem * t =
       List.iter (fun (r,do_read) ->
         let (write,read) = Hashtbl.find reg_tbl r in
         match do_read with
-        | true -> Hashtbl.replace reg_tbl r (write,i::read)
-        | false -> assert (write=None); Hashtbl.replace reg_tbl r (Some i,read)
+        | Arg | ExtArg -> Hashtbl.replace reg_tbl r (write,i::read)
+        | Def -> assert (write=None); Hashtbl.replace reg_tbl r (Some i,read)
       ) rl
     ) by_i;
 
@@ -274,7 +277,7 @@ let add_register_latency (p:problem) : problem * t =
         ) rl
     ) reg_tbl;
 
-    {p with latency_constraints = !new_latency_constraints},(fun a -> a)
+    {p with latency_constraints = !new_latency_constraints},(fun a -> a) *)
 
 
 let compute steps p : problem * t = 
@@ -293,4 +296,4 @@ let _to_solution s (restore:t) =
     (* Log.p 3 (fun _ -> Printf.printf "true solution : [%s]\n" (string_of_int_array sol)); *)
     sol
 
-let postprocess s (restore:t) = restore s
+let postprocess (s:unprocessed_solution) (restore:t) = restore s.raw_solution

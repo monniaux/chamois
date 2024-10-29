@@ -1275,6 +1275,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
           end
       | _ => Stuck
       end
+  | Pcfi_rel_offset _ =>
+      Next (nextinstr rs) m
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** loads and stores pairs int/int64 *)
   | Pldpw rd1 rd2 chk1 chk2 a =>
@@ -1323,7 +1325,6 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pfmax _ _ _ _
   | Pfmin _ _ _ _
   | Pcfi_adjust _ 
-  | Pcfi_rel_offset _
   | Pstack_chk_fail =>
       Stuck
   end.
