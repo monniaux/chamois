@@ -387,7 +387,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSF).
 
 Lemma senv_preserved:
@@ -1146,13 +1146,19 @@ Ltac UseTransfer :=
   destruct or; simpl; eauto 2 with na.
   eapply magree_extends; eauto. apply nlive_all.
 
+- (* assert *)
+  TransfInstr; UseTransfer.
+  econstructor; split.
+  eapply exec_Inop; eauto.
+  eapply match_succ_states; eauto. simpl; auto.
+
 - (* internal function *)
   monadInv FUN. generalize EQ. unfold transf_function. fold (vanalyze cu f). intros EQ'.
   destruct (analyze (vanalyze cu f) f) as [an|] eqn:AN; inv EQ'.
   exploit Mem.alloc_extends; eauto. apply Z.le_refl. apply Z.le_refl.
   intros (tm' & A & B).
   econstructor; split.
-  econstructor; simpl; eauto.
+  econstructor; simpl; eauto using Val.has_argtype_list_lessdef.
   simpl. econstructor; eauto.
   apply eagree_init_regs; auto.
   apply mextends_agree; auto.

@@ -91,14 +91,14 @@ Inductive wt_instr : instruction -> Prop :=
       forall s,
       valid_successor s ->
       wt_instr (Inop s)
-  | wt_Iopmove:
-      forall r1 r s,
-      env r = env r1 ->
+  | wt_Iopspecial:
+      forall op args res s,
       valid_successor s ->
-      wt_instr (Iop Omove (r1 :: nil) r s)
+      wt_special_op op (map env args) (env res) ->
+      wt_instr (Iop op args res s)
   | wt_Iop:
       forall op args res s,
-      op <> Omove ->
+      is_special_op op = false ->
       map env args = fst (type_of_operation op) ->
       env res = snd (type_of_operation op) ->
       valid_successor s ->
@@ -118,14 +118,14 @@ Inductive wt_instr : instruction -> Prop :=
   | wt_Icall:
       forall sig ros args res s,
       match ros with inl r => env r = Tptr | inr s => True end ->
-      map env args = sig.(sig_args) ->
+      map env args = proj_sig_args sig ->
       env res = proj_sig_res sig ->
       valid_successor s ->
       wt_instr (Icall sig ros args res s)
   | wt_Itailcall:
       forall sig ros args,
       match ros with inl r => env r = Tptr | inr s => True end ->
-      map env args = sig.(sig_args) ->
+      map env args = proj_sig_args sig ->
       sig.(sig_res) = funct.(fn_sig).(sig_res) ->
       tailcall_possible sig ->
       wt_instr (Itailcall sig ros args)
@@ -133,7 +133,7 @@ Inductive wt_instr : instruction -> Prop :=
       forall ef args res s,
       match ef with
       | EF_annot _ _ _ | EF_debug _ _ _ => True
-      | _ => map type_of_builtin_arg args = (ef_sig ef).(sig_args)
+      | _ => map type_of_builtin_arg args = proj_sig_args (ef_sig ef)
       end ->
       type_of_builtin_res res = proj_sig_res (ef_sig ef) ->
       valid_successor s ->
@@ -151,14 +151,18 @@ Inductive wt_instr : instruction -> Prop :=
       list_length_z tbl * 4 <= Int.max_unsigned ->
       wt_instr (Ijumptable arg tbl)
   | wt_Ireturn_none:
-      funct.(fn_sig).(sig_res) = Tvoid ->
+      funct.(fn_sig).(sig_res) = Xvoid ->
       wt_instr (Ireturn None)
   | wt_Ireturn_some:
       forall arg ty,
-      funct.(fn_sig).(sig_res) <> Tvoid ->
+      funct.(fn_sig).(sig_res) <> Xvoid ->
       env arg = proj_sig_res funct.(fn_sig) ->
       env arg = ty ->
-      wt_instr (Ireturn (Some arg)).
+      wt_instr (Ireturn (Some arg))
+  | wt_Iassert:
+      forall cond args s1,
+      valid_successor s1 ->
+      wt_instr (Iassert cond args s1).
 
 End WT_INSTR.
 
@@ -170,7 +174,7 @@ End WT_INSTR.
 Record wt_function (f: function) (env: regenv): Prop :=
   mk_wt_function {
     wt_params:
-      map env f.(fn_params) = f.(fn_sig).(sig_args);
+      map env f.(fn_params) = proj_sig_args f.(fn_sig);
     wt_norepet:
       list_norepet f.(fn_params);
     wt_instrs:
@@ -195,16 +199,6 @@ Definition wt_program (p: program): Prop :=
 (** Type inference reuses the generic solver for unification constraints
   defined in module [Unityping]. *)
 
-Module RTLtypes <: TYPE_ALGEBRA.
-
-Definition t := typ.
-Definition eq := typ_eq.
-Definition default := Tint.
-
-End RTLtypes.
-
-Module S := UniSolver(RTLtypes).
-
 Section INFERENCE.
 
 Local Open Scope error_monad_scope.
@@ -227,7 +221,7 @@ Fixpoint check_successors (sl: list node): res unit :=
 
 (** Check structural constraints and process / record all type constraints. *)
 
-Definition type_ros (e: S.typenv) (ros: reg + ident) : res S.typenv :=
+Definition type_ros (e: S.typenv) (ros: reg + qualident) : res S.typenv :=
   match ros with
   | inl r => S.set e r Tptr
   | inr s => OK e
@@ -275,11 +269,7 @@ Definition type_instr (e: S.typenv) (i: instruction) : res S.typenv :=
       do x <- check_successor s; OK e
   | Iop op args res s =>
       do x <- check_successor s;
-      if is_move op then
-        match args with
-        | arg :: nil => do (changed, e') <- S.move e res arg; OK e'
-        | _ => Error (msg "ill-formed move")
-        end
+      if is_special_op op then type_special_op e op args res
       else
        (let (targs, tres) := type_of_operation op in
         do e1 <- S.set_list e args targs; S.set e1 res tres)
@@ -294,12 +284,12 @@ Definition type_instr (e: S.typenv) (i: instruction) : res S.typenv :=
   | Icall sig ros args res s =>
       do x <- check_successor s;
       do e1 <- type_ros e ros;
-      do e2 <- S.set_list e1 args sig.(sig_args);
+      do e2 <- S.set_list e1 args (proj_sig_args sig);
       S.set e2 res (proj_sig_res sig)
   | Itailcall sig ros args =>
       do e1 <- type_ros e ros;
-      do e2 <- S.set_list e1 args sig.(sig_args);
-      if rettype_eq sig.(sig_res) f.(fn_sig).(sig_res) then
+      do e2 <- S.set_list e1 args (proj_sig_args sig);
+      if xtype_eq sig.(sig_res) f.(fn_sig).(sig_res) then
         if tailcall_is_possible sig
         then OK e2
         else Error(msg "tailcall not possible")
@@ -310,7 +300,7 @@ Definition type_instr (e: S.typenv) (i: instruction) : res S.typenv :=
       do e1 <-
         match ef with
         | EF_annot _ _ _ | EF_debug _ _ _ => OK e
-        | _ => type_builtin_args e args sig.(sig_args)
+        | _ => type_builtin_args e args (proj_sig_args sig)
         end;
       type_builtin_res e1 res (proj_sig_res sig)
  | Icond cond args s1 s2 _ =>
@@ -324,11 +314,14 @@ Definition type_instr (e: S.typenv) (i: instruction) : res S.typenv :=
       then OK e1
       else Error(msg "jumptable too big")
   | Ireturn optres =>
-      match optres, rettype_eq f.(fn_sig).(sig_res) Tvoid with
+      match optres, xtype_eq f.(fn_sig).(sig_res) Xvoid with
       | None, left _ => OK e
       | Some r, right _ => S.set e r (proj_sig_res f.(fn_sig))
       | _, _ => Error(msg "bad return")
       end
+  | Iassert cond args s1 =>
+      do x1 <- check_successor s1; OK e
+      (* S.set_list e args (type_of_condition cond) *)
   end.
 
 Definition type_code (e: S.typenv): res S.typenv :=
@@ -352,7 +345,7 @@ Definition check_params_norepet (params: list reg): res unit :=
 
 Definition type_function : res regenv :=
   do e1 <- type_code S.initial;
-  do e2 <- S.set_list e1 f.(fn_params) f.(fn_sig).(sig_args);
+  do e2 <- S.set_list e1 f.(fn_params) (proj_sig_args f.(fn_sig));
   do te <- S.solve e2;
   do x1 <- check_params_norepet f.(fn_params);
   do x2 <- check_successor f.(fn_entrypoint);
@@ -465,11 +458,11 @@ Lemma type_instr_incr:
 Proof.
   intros; destruct i; try (monadInv H); eauto with ty.
 - (* op *)
-  destruct (is_move o) eqn:ISMOVE.
-  destruct l; try discriminate. destruct l; monadInv EQ0. eauto with ty.
-  destruct (type_of_operation o) as [targs tres] eqn:TYOP. monadInv EQ0. eauto with ty.
+  destruct (is_special_op o) eqn:ISSPECIAL.
+  + eapply type_special_op_incr; eauto.
+  + destruct (type_of_operation o) as [targs tres] eqn:TYOP. monadInv EQ0. eauto with ty.
 - (* tailcall *)
-  destruct (rettype_eq (sig_res s) (sig_res (fn_sig f))); try discriminate.
+  destruct (xtype_eq (sig_res s) (sig_res (fn_sig f))); try discriminate.
   destruct (tailcall_is_possible s) eqn:TCIP; inv EQ2.
   eauto with ty.
 - (* builtin *)
@@ -479,7 +472,7 @@ Proof.
   eauto with ty.
 - (* return *)
   simpl in H.
-  destruct o as [r|] eqn: RET; destruct (rettype_eq (sig_res (fn_sig f)) Tvoid); try discriminate.
+  destruct o as [r|] eqn: RET; destruct (xtype_eq (sig_res (fn_sig f)) Xvoid); try discriminate.
   eauto with ty.
   inv H; auto with ty.
 Qed.
@@ -490,17 +483,12 @@ Lemma type_instr_sound:
 Proof.
   intros; destruct i; try (monadInv H); simpl.
 - (* nop *)
-  constructor; eauto with ty.
+  econstructor; eauto with ty.
 - (* op *)
-  destruct (is_move o) eqn:ISMOVE.
-  (* move *)
-  + assert (o = Omove) by (unfold is_move in ISMOVE; destruct o; congruence).
-    subst o.
-    destruct l; try discriminate. destruct l; monadInv EQ0.
-    constructor. eapply S.move_sound; eauto. eauto with ty.
+  destruct (is_special_op o) eqn:ISSPECAL.
+  + constructor; eauto using type_special_op_sound, check_successor_sound.
   + destruct (type_of_operation o) as [targs tres] eqn:TYOP. monadInv EQ0.
-    apply wt_Iop.
-    unfold is_move in ISMOVE; destruct o; congruence.
+    apply wt_Iop; auto.
     rewrite TYOP. eapply S.set_list_sound; eauto with ty.
     rewrite TYOP. eapply S.set_sound; eauto with ty.
     eauto with ty.
@@ -521,7 +509,7 @@ Proof.
   eapply S.set_sound; eauto with ty.
   eauto with ty.
 - (* tailcall *)
-  destruct (rettype_eq (sig_res s) (sig_res (fn_sig f))); try discriminate.
+  destruct (xtype_eq (sig_res s) (sig_res (fn_sig f))); try discriminate.
   destruct (tailcall_is_possible s) eqn:TCIP; inv EQ2.
   constructor.
   eapply type_ros_sound; eauto with ty.
@@ -546,9 +534,13 @@ Proof.
   auto.
 - (* return *)
   simpl in H.
-  destruct o as [r|] eqn: RET; destruct (rettype_eq (sig_res (fn_sig f)) Tvoid); try discriminate.
+  destruct o as [r|] eqn: RET; destruct (xtype_eq (sig_res (fn_sig f)) Xvoid); try discriminate.
   econstructor. auto. eapply S.set_sound; eauto with ty. eauto.
   inv H. constructor. auto.
+- (* assert *)
+  constructor. eauto with ty.
+  (* eapply S.set_list_sound; eauto with ty. *)
+  (* eauto with ty. *)
 Qed.
 
 Lemma type_code_sound:
@@ -661,17 +653,17 @@ Proof.
   induction 2; simpl.
 - (* nop *)
   econstructor; split. rewrite check_successor_complete; simpl; eauto. auto.
-- (* move *)
-  exploit S.move_complete; eauto. intros (changed & e' & A & B).
-  exists e'; split. rewrite check_successor_complete by auto; simpl. rewrite A; auto. auto.
+- (* special instruction *)
+  replace (is_special_op op) with true by (now inv H1).
+  rewrite check_successor_complete by auto; simpl.
+  eapply type_special_op_complete; eauto.
 - (* other op *)
   destruct (type_of_operation op) as [targ tres]. simpl in *.
   exploit S.set_list_complete. eauto. eauto. intros [e1 [A B]].
   exploit S.set_complete. eexact B. eauto. intros [e2 [C D]].
   exists e2; split; auto.
   rewrite check_successor_complete by auto; simpl.
-  replace (is_move op) with false. rewrite A; simpl; rewrite C; auto.
-  destruct op; reflexivity || congruence.
+  rewrite H0, A; simpl; rewrite C; auto.
 - (* load *)
   exploit S.set_list_complete. eauto. eauto. intros [e1 [A B]].
   exploit S.set_complete. eexact B. eauto. intros [e2 [C D]].
@@ -727,6 +719,11 @@ Proof.
   rewrite H0, dec_eq_true. exists e; auto.
 - (* return some *)
   rewrite dec_eq_false by auto. apply S.set_complete; auto.
+- (* assert *)
+  (* exploit S.set_list_complete. eauto. eauto. intros [e1 [A B]]. *)
+  exists e; split; auto.
+  rewrite check_successor_complete by auto; simpl.
+  auto.
 Qed.
 
 Lemma type_code_complete:
@@ -760,7 +757,7 @@ Proof.
   intros. destruct H.
   destruct (type_code_complete te S.initial) as (e1 & A & B).
   auto. apply S.satisf_initial.
-  destruct (S.set_list_complete te f.(fn_params) f.(fn_sig).(sig_args) e1) as (e2 & C & D); auto.
+  destruct (S.set_list_complete te f.(fn_params) (proj_sig_args f.(fn_sig)) e1) as (e2 & C & D); auto.
   destruct (S.solve_complete te e2) as (te' & E); auto.
   exists te'; unfold type_function.
   rewrite A; simpl. rewrite C; simpl. rewrite E; simpl.
@@ -836,11 +833,15 @@ Lemma wt_exec_Iop:
   wt_regset env rs ->
   wt_regset env (rs#res <- v).
 Proof.
-  intros. inv H.
-  simpl in H0. inv H0. apply wt_regset_assign; auto.
-  rewrite H4; auto.
-  eapply wt_regset_assign; auto.
-  rewrite H8. eapply type_of_operation_sound; eauto.
+  intros. apply wt_regset_assign; auto.
+  inv H.
+  - (* special operation *)
+    eapply wt_exec_special_op; eauto.
+    rewrite list_forall2_map1, list_forall2_map2. apply list_forall2_same.
+    intros. apply H1.
+  - (* general operations *)
+    rewrite H8; auto.
+    eapply type_of_operation_sound; eauto.
 Qed.
 
 Lemma wt_exec_Iload:
@@ -885,7 +886,7 @@ Qed.
 
 Inductive wt_stackframes: list stackframe -> signature -> Prop :=
   | wt_stackframes_nil: forall sg,
-      sg.(sig_res) = Tint ->
+      sg.(sig_res) = Xint ->
       wt_stackframes nil sg
   | wt_stackframes_cons:
       forall s res f sp pc rs env sg,
@@ -906,7 +907,7 @@ Inductive wt_state: state -> Prop :=
       forall s f args m,
       wt_stackframes s (funsig f) ->
       wt_fundef f ->
-      Val.has_type_list args (sig_args (funsig f)) ->
+      Val.has_type_list args (proj_sig_args (funsig f)) ->
       wt_state (Callstate s f args m)
   | wt_state_return:
       forall s v m sg,
@@ -953,7 +954,7 @@ Proof.
       destruct ros; simpl in H0.
       pattern fd. apply Genv.find_funct_prop with fundef unit p (rs#r).
       exact wt_p. exact H0.
-      caseEq (Genv.find_symbol ge i); intros; rewrite H1 in H0.
+      caseEq (Genv.find_symbol ge q); intros; rewrite H1 in H0.
       pattern fd. apply Genv.find_funct_ptr_prop with fundef unit p b.
       exact wt_p. exact H0.
       discriminate.
@@ -965,7 +966,7 @@ Proof.
       destruct ros; simpl in H0.
       pattern fd. apply Genv.find_funct_prop with fundef unit p (rs#r).
       exact wt_p. exact H0.
-      caseEq (Genv.find_symbol ge i); intros; rewrite H1 in H0.
+      caseEq (Genv.find_symbol ge q); intros; rewrite H1 in H0.
       pattern fd. apply Genv.find_funct_ptr_prop with fundef unit p b.
       exact wt_p. exact H0.
       discriminate.
@@ -981,10 +982,12 @@ Proof.
   (* Ireturn *)
   - econstructor; eauto.
     inv WTI; simpl. auto. rewrite <- H3. auto.
+  (* Icond *)
+  - econstructor; eauto.
   (* internal function *)
-  - simpl in *. inv H5.
+  - simpl in *. inv H6.
     econstructor; eauto.
-    inv H1. apply wt_init_regs; auto. rewrite wt_params0. auto.
+    inv H2. apply wt_init_regs; auto. rewrite wt_params0. auto.
   (* external function *)
   - econstructor; eauto.
     eapply external_call_well_typed; eauto.

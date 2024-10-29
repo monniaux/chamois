@@ -49,7 +49,7 @@ Definition build_jump start tmpreg srcregs dstregs pc0
 Definition process_instr id start params tmpreg new_pc new_code pc instr :=
   match instr with
   | Itailcall sig (inr id') srcregs =>
-      if (Pos.eq_dec id id') &&
+      if (QualIdent.eq id id') &&
            (Nat.eq_dec (List.length srcregs) (List.length params))
       then build_jump start tmpreg srcregs params new_pc
                       (PTree.set pc (Inop new_pc) new_code)
@@ -67,7 +67,7 @@ Definition successors_inside f :=
                (PTree.elements (fn_code f)).
 
 (* Process the function. The new instructions and temporary registers are placed above all instructions and registers inside the function. *)
-Definition transf_function' (id: ident) (f: function) :=
+Definition transf_function' (id: qualident) (f: function) :=
       (let start := fn_entrypoint f in
        let tmpreg := Pos.succ (RTL.max_reg_function f) in
        let params := fn_params f in
@@ -84,7 +84,7 @@ Definition transf_function' (id: ident) (f: function) :=
                               code'
                         start)).
   
-Definition transf_function (ge: Genv.t fundef unit) (id : ident) (f : function) :=
+Definition transf_function (ge: Genv.t fundef unit) (id : qualident) (f : function) :=
   if option_eq_dec eq_fundef (find_function ge (inr id) (Regmap.init Vundef)) (Some (Internal f))
   then
     if successors_inside f
@@ -92,7 +92,7 @@ Definition transf_function (ge: Genv.t fundef unit) (id : ident) (f : function) 
     else Error (msg "Tailrec: successor points outside")
   else Error (msg "Tailrec: functions don't match; report and pass -fno-tailrec until fixed").
     
-Definition transf_fundef (ge: Genv.t fundef unit) (id: ident) (fd: fundef) : Errors.res fundef :=
+Definition transf_fundef (ge: Genv.t fundef unit) (id: qualident) (fd: fundef) : Errors.res fundef :=
   AST.transf_partial_fundef (transf_function ge id) fd.
 
 Definition transf_program (p: program): Errors.res program :=

@@ -3,6 +3,7 @@ stages:
   - test
 
 variables:
+  GIT_SUBMODULE_STRATEGY: recursive
   # Number of parallel execution **in each docker**
   NJOBS: 2
   # Docker-in-docker stuff

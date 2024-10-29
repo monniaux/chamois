@@ -35,45 +35,48 @@ Definition match_prog (p: Cminor.program) (tp: CminorSel.program) :=
 (** Processing of helper functions *)
 
 Lemma record_globdefs_sound:
-  forall dm id gd, (record_globdefs dm)!id = Some gd -> dm!id = Some gd.
+  forall dm id gd, (record_globdefs dm)!.id = Some gd -> dm!.id = Some gd.
 Proof.
   intros.
-  set (f := fun m id gd => if globdef_of_interest gd then PTree.set id gd m else m) in *.
-  set (P := fun m m' => m'!id = Some gd -> m!id = Some gd).
-  assert (X: P dm (PTree.fold f dm (PTree.empty _))).
-  { apply PTree_Properties.fold_rec.
+  set (f := fun m id gd => if globdef_of_interest gd then QITree.set id gd m else m) in *.
+  set (P := fun m m' => m'!.id = Some gd -> m!.id = Some gd).
+  assert (X: P dm (QITree.fold f dm (QITree.empty))).
+  { apply QITree_Properties.fold_rec.
   - unfold P; intros. rewrite <- H0; auto.
-  - red. rewrite ! PTree.gempty. auto.
-  - unfold P; intros. rewrite PTree.gsspec. unfold f in H3.
+  - red. rewrite ! QITree.gempty. auto.
+  - unfold P; intros. rewrite QITree.gsspec. unfold f in H3.
     destruct (globdef_of_interest v).
-    + rewrite PTree.gsspec in H3. destruct (peq id k); auto.
-    + apply H2 in H3. destruct (peq id k). congruence. auto. }
+    + rewrite QITree.gsspec in H3. destruct (QITree.elt_eq id k); auto.
+    + apply H2 in H3. destruct (QITree.elt_eq id k). congruence. auto. }
   apply X. auto.
 Qed.
 
 Lemma lookup_helper_correct_1:
   forall globs name sg id,
   lookup_helper globs name sg = OK id ->
-  globs!id = Some (Gfun (External (EF_runtime name sg))).
+  globs!.(QualIdent.root id) = Some (Gfun (External (EF_runtime name sg))).
 Proof.
   intros.
-  set (P := fun (m: PTree.t globdef) res => res = Some id -> m!id = Some(Gfun(External (EF_runtime name sg)))).
-  assert (P globs (PTree.fold (lookup_helper_aux name sg) globs None)).
-  { apply PTree_Properties.fold_rec; red; intros.
+  set (P := fun (m: QITree.t globdef) res => res = Some id -> m!.(QualIdent.root id) = Some(Gfun(External (EF_runtime name sg)))).
+  assert (P globs (QITree.fold (lookup_helper_aux name sg) globs None)).
+  { apply QITree_Properties.fold_rec; red; intros.
   - rewrite <- H0. apply H1; auto.
   - discriminate.
-  - assert (EITHER: k = id /\ v = Gfun (External (EF_runtime name sg))
+  - assert (EITHER: k = (QualIdent.root id) /\ v = Gfun (External (EF_runtime name sg))
                 \/  a = Some id).
-    { unfold lookup_helper_aux in H3. destruct v; auto. destruct f; auto. destruct e; auto.
+    { unfold lookup_helper_aux in H3. destruct k, v; auto.
+      destruct x as [|? [|]]; auto.
+      2:{ right. clear - H3. repeat (destruct x; auto). }
+      destruct f; auto. destruct e; auto.
       destruct (String.string_dec name name0); auto.
-      destruct (signature_eq sg sg0); auto.
-      inversion H3. left; split; auto. repeat f_equal; auto. }
+      destruct (signature_eq sg sg0); simpl in *; auto. inv H3.
+      left; split; auto. unfold QualIdent.root. repeat f_equal; auto using QualIdent.bounded_length_proofs_unicity. }
     destruct EITHER as [[X Y] | X].
-    subst k v. apply PTree.gss.
-    apply H2 in X. rewrite PTree.gso by congruence. auto.
+    subst k v. apply QITree.gss.
+    apply H2 in X. rewrite QITree.gso by congruence. auto.
   }
   red in H0. unfold lookup_helper in H.
-  destruct (PTree.fold (lookup_helper_aux name sg) globs None); inv H. auto.
+  destruct (QITree.fold (lookup_helper_aux name sg) globs None); inv H. auto.
 Qed.
 
 Lemma lookup_helper_correct:
@@ -132,7 +135,7 @@ Proof.
 Qed.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSF).
 
 Lemma senv_preserved:
@@ -173,7 +176,7 @@ Lemma helper_functions_preserved:
 Proof.
   assert (X: forall id name sg, helper_declared prog id name sg -> helper_declared tprog id name sg).
   { unfold helper_declared; intros.
-    generalize (match_program_defmap _ _ _ _ _ TRANSF id).
+    generalize (match_program_defmap _ _ _ _ _ TRANSF (QualIdent.root id)).
     unfold Cminor.fundef; rewrite H; intros R; inv R. inv H2.
     destruct H4 as (cu & A & B). monadInv B. auto. }
   unfold helper_functions_declared; intros. decompose [Logic.and] H; clear H. auto 22.
@@ -362,7 +365,7 @@ Lemma eval_sel_select:
   eval_expr tge sp e m le a3 v3 ->
   Val.bool_of_val v1 b ->
   exists v, eval_expr tge sp e m le (sel_select ty a1 a2 a3) v
-        /\  Val.lessdef (Val.select (Some b) v2 v3 ty) v.
+        /\  Val.lessdef (Val.normalize (Val.select (Some b) v2 v3) ty) v.
 Proof.
   unfold sel_select; intros.
   specialize (eval_condition_of_expr _ _ _ _ H H2). 
@@ -371,7 +374,7 @@ Proof.
 - eapply eval_select; eauto. 
 - exists (if b then v2 else v3); split.
   econstructor; eauto. eapply eval_condexpr_of_expr; eauto. destruct b; auto.
-  apply Val.lessdef_normalize.
+  simpl. apply Val.lessdef_normalize.
 Qed.
 
 (** Known built-in functions *)
@@ -393,17 +396,17 @@ Proof.
       inv SEL. inv SEM.
       destruct (build_case_intconst a0); inv H2.
       * eexists. split. econstructor. constructor. eassumption. constructor.
-        reflexivity. constructor.
+        reflexivity. apply Val.lessdef_normalize.
       * eexists. split. econstructor. constructor. eassumption. constructor.
-      eassumption. constructor. reflexivity. constructor.
+        eassumption. constructor. reflexivity. apply Val.lessdef_normalize.
 + (* select *)
   inv ARGS; try discriminate. inv H0; try discriminate. inv H2; try discriminate. inv H3; try discriminate.
   inv SEL.
   simpl in SEM. destruct v1; inv SEM.
-  replace (Val.normalize (if Int.eq i Int.zero then v2 else v0) t)
-     with (Val.select (Some (negb (Int.eq i Int.zero))) v0 v2 t)
-       by (destruct (Int.eq i Int.zero); reflexivity).
-  eapply eval_sel_select; eauto. constructor.
+  edestruct eval_sel_select with (v1:=Vint i) (v2:=v0) as (?&?EQ&?LESS); eauto. constructor.
+  do 2 esplit; eauto.
+  eapply Val.lessdef_trans; [|eauto].
+  destruct (Int.eq _ _); apply Val.lessdef_refl.
 + (* fabs *)
   inv ARGS; try discriminate. inv H0; try discriminate.
   inv SEL.  
@@ -527,7 +530,7 @@ Proof.
   intros e id. unfold expr_is_addrof_ident.
   destruct e; try congruence.
   destruct c; try congruence.
-  predSpec Ptrofs.eq Ptrofs.eq_spec i0 Ptrofs.zero; congruence.
+  predSpec Ptrofs.eq Ptrofs.eq_spec i Ptrofs.zero; congruence.
 Qed.
 
 Lemma classify_call_correct:
@@ -548,7 +551,7 @@ Proof.
   destruct (Genv.find_symbol ge id) as [b|] eqn:FS; try discriminate.
   rewrite Genv.find_funct_find_funct_ptr in H1.
   assert (DFL: exists b1, Genv.find_symbol ge id = Some b1 /\ Vptr b Ptrofs.zero = Vptr b1 Ptrofs.zero) by (exists b; auto).
-  unfold globdef; destruct (prog_defmap unit)!id as [[[f|ef] |gv] |] eqn:G; auto.
+  unfold globdef; destruct (prog_defmap unit)!.id as [[[f|ef] |gv] |] eqn:G; auto.
   destruct (ef_inline ef) eqn:INLINE; auto.
   destruct (prog_defmap_linkorder _ _ _ _ H G) as (gd & P & Q).
   inv Q. inv H2.
@@ -855,7 +858,7 @@ Proof.
   exists (Vfloat f); split; auto. econstructor. constructor. auto.
   exists (Vsingle f); split; auto. econstructor. constructor. auto.
   exists (Vlong i); split; auto. apply eval_longconst.
-  unfold Genv.symbol_address; rewrite <- symbols_preserved; fold (Genv.symbol_address tge i i0). apply eval_addrsymbol.
+  unfold Genv.symbol_address; rewrite <- symbols_preserved; fold (Genv.symbol_address tge q i). apply eval_addrsymbol.
   apply eval_addrstack.
   (* Eunop *)
   exploit IHeval_expr; eauto. intros [v1' [A B]].
@@ -900,7 +903,7 @@ Lemma sel_select_opt_correct:
   Val.has_type v2 ty ->
   Val.bool_of_val vcond b ->
   env_lessdef e e' -> Mem.extends m m' ->
-  exists v', eval_expr tge sp e' m' le a v' /\ Val.lessdef (Val.select (Some b) v1 v2 ty) v'.
+  exists v', eval_expr tge sp e' m' le a v' /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v'.
 Proof.
   unfold sel_select_opt; intros. 
   destruct (condition_of_expr (sel_expr cond)) as [cnd args] eqn:C.
@@ -912,7 +915,7 @@ Proof.
   exploit eval_select; eauto. intros (v' & X & Y). 
   exists v'; split; eauto. 
   eapply Val.lessdef_trans; [|eexact Y].
-  apply Val.select_lessdef; auto.
+  apply Val.normalize_lessdef, Val.select_lessdef; auto.
 Qed.
 
 Lemma sel_builtin_arg_correct:
@@ -1084,8 +1087,8 @@ Proof.
 Qed.
 
 Lemma if_conversion_base_correct:
-  forall f env cond id ifso ifnot s e ty vb b sp m tf tk e' m',
-  if_conversion_base (known_id f) env cond id ifso ifnot = Some s ->
+  forall f env cond id ifso ifnot kont s e ty vb b sp m tf tk e' m',
+  if_conversion_base (known_id f) env cond id ifso ifnot kont = Some s ->
   def_env f e -> wt_env env e ->
   env id = ty ->
   wt_expr env ifso ty ->
@@ -1100,10 +1103,7 @@ Lemma if_conversion_base_correct:
            E0 (State tf Sskip tk sp (PTree.set id v' e') m').
 Proof.
   unfold if_conversion_base; intros. rewrite H2 in H. clear H2.
-  destruct (is_known (known_id f) id &&
-            safe_expr (known_id f) ifso &&
-            safe_expr (known_id f) ifnot &&
-            if_conversion_heuristic cond ifso ifnot ty) eqn:C; try discriminate.
+  destruct andb eqn:C; try discriminate.
   destruct (sel_select_opt ty cond ifso ifnot) as [a'|] eqn:SSO; simpl in H; inv H.
   InvBooleans.
   destruct (eval_safe_expr ge f sp e m ifso) as (v1 & EV1); auto.
@@ -1111,14 +1111,14 @@ Proof.
   assert (TY1: Val.has_type v1 ty) by (eapply wt_eval_expr; eauto).
   assert (TY2: Val.has_type v2 ty) by (eapply wt_eval_expr; eauto).
   exploit sel_select_opt_correct; eauto. intros (v' & EV' & LD).
-  simpl in LD. rewrite Val.normalize_idem in LD by (destruct b; auto).
+  simpl in LD. rewrite Val.normalize_idem in LD.
   exists v1, v2, v'; intuition auto.
-  constructor. eexact EV'.
+  constructor. eexact EV'. destruct b; auto.
 Qed.
 
 Lemma if_conversion_correct:
-  forall f env tyret cond ifso ifnot s vb b k f' k' sp e m e' m',
-  if_conversion (known_id f) env cond ifso ifnot = Some s ->
+  forall f env tyret cond ifso ifnot kont s vb b k f' k' sp e m e' m',
+  if_conversion (known_id f) env cond ifso ifnot kont = Some s ->
   def_env f e -> wt_env env e ->
   wt_stmt env tyret ifso ->
   wt_stmt env tyret ifnot ->
@@ -1166,8 +1166,8 @@ End EXPRESSIONS.
 (** Semantic preservation for functions and statements. *)
 
 Inductive match_cont: Cminor.program -> helper_functions -> known_idents -> typenv -> Cminor.cont -> CminorSel.cont -> Prop :=
-  | match_cont_seq: forall cunit hf ki env s s' k k',
-      sel_stmt (prog_defmap cunit) ki env s = OK s' ->
+  | match_cont_seq: forall cunit hf ki env s kont s' k k',
+      sel_stmt (prog_defmap cunit) ki env s kont = OK s' ->
       match_cont cunit hf ki env k k' ->
       match_cont cunit hf ki env (Cminor.Kseq s k) (Kseq s' k')
   | match_cont_block: forall cunit hf ki env k k',
@@ -1190,12 +1190,12 @@ with match_call_cont: Cminor.cont -> CminorSel.cont -> Prop :=
       match_call_cont (Cminor.Kcall id f sp e k) (Kcall id f' sp e' k').
 
 Inductive match_states: Cminor.state -> CminorSel.state -> Prop :=
-  | match_state: forall cunit hf f f' s k s' k' sp e m e' m' env
+  | match_state: forall cunit hf f f' s kont k s' k' sp e m e' m' env
         (LINK: linkorder cunit prog)
         (HF: helper_functions_declared cunit hf)
         (TF: sel_function (prog_defmap cunit) hf f = OK f')
         (TYF: type_function f = OK env)
-        (TS: sel_stmt (prog_defmap cunit) (known_id f) env s = OK s')
+        (TS: sel_stmt (prog_defmap cunit) (known_id f) env s kont = OK s')
         (MC: match_cont cunit hf (known_id f) env k k')
         (LD: env_lessdef e e')
         (ME: Mem.extends m m'),
@@ -1243,6 +1243,19 @@ Inductive match_states: Cminor.state -> CminorSel.state -> Prop :=
         (Cminor.Returnstate v (Cminor.Kcall optid f sp e k) m)
         (State f' Sskip k' sp e' m').
 
+Remark match_states_skip: forall cunit hf f f' k k' sp e m e' m' env
+        (LINK: linkorder cunit prog)
+        (HF: helper_functions_declared cunit hf)
+        (TF: sel_function (prog_defmap cunit) hf f = OK f')
+        (TYF: type_function f = OK env)
+        (MC: match_cont cunit hf (known_id f) env k k')
+        (LD: env_lessdef e e')
+        (ME: Mem.extends m m'),
+  match_states (Cminor.State f Cminor.Sskip k sp e m) (State f' Sskip k' sp e' m').
+Proof.
+  intros. eapply match_state with (kont := Sskip); eauto.
+Qed.
+
 Remark call_cont_commut:
   forall cunit hf ki env k k',
   match_cont cunit hf ki env k k' -> match_call_cont (Cminor.call_cont k) (call_cont k').
@@ -1277,19 +1290,18 @@ Proof.
   red; intros; simpl. rewrite CL1; apply CL2.
 Qed.
 
-Lemma if_conversion_base_nolabel: forall (hf: helper_functions) ki env a id a1 a2 s,
-  if_conversion_base ki env a id a1 a2 = Some s ->
+Lemma if_conversion_base_nolabel: forall (hf: helper_functions) ki env a id a1 a2 kont s,
+  if_conversion_base ki env a id a1 a2 kont = Some s ->
   nolabel' s.
 Proof.
   unfold if_conversion_base; intros.
-  destruct (is_known ki id && safe_expr ki a1 && safe_expr ki a2 &&
-            if_conversion_heuristic a a1 a2 (env id)); try discriminate.
+  destruct andb; try discriminate.
   destruct (sel_select_opt (env id) a a1 a2); inv H. 
   red; auto.
 Qed.
 
-Lemma if_conversion_nolabel: forall (hf: helper_functions) ki env a s1 s2 s,
-  if_conversion ki env a s1 s2 = Some s ->
+Lemma if_conversion_nolabel: forall (hf: helper_functions) ki env a s1 s2 kont s,
+  if_conversion ki env a s1 s2 kont = Some s ->
   nolabel s1 /\ nolabel s2 /\ nolabel' s.
 Proof.
   unfold if_conversion; intros.
@@ -1313,12 +1325,12 @@ Proof.
 Qed. 
 
 Remark find_label_commut:
-  forall cunit hf ki env lbl s k s' k',
+  forall cunit hf ki env lbl s kont k s' k',
   match_cont cunit hf ki env k k' ->
-  sel_stmt (prog_defmap cunit) ki env s = OK s' ->
+  sel_stmt (prog_defmap cunit) ki env s kont = OK s' ->
   match Cminor.find_label lbl s k, find_label lbl s' k' with
   | None, None => True
-  | Some(s1, k1), Some(s1', k1') => sel_stmt (prog_defmap cunit) ki env s1 = OK s1' /\ match_cont cunit hf ki env k1 k1'
+  | Some(s1, k1), Some(s1', k1') => exists kont1, sel_stmt (prog_defmap cunit) ki env s1 kont1 = OK s1' /\ match_cont cunit hf ki env k1 k1'
   | _, _ => False
   end.
 Proof.
@@ -1333,33 +1345,34 @@ Proof.
 (* builtin *)
 - rewrite sel_builtin_nolabel; auto.
 (* seq *)
-- exploit (IHs1 (Cminor.Kseq s2 k)). constructor; eauto. eauto.
+- exploit (IHs1 x (Cminor.Kseq s2 k)). econstructor; eauto. eauto.
   destruct (Cminor.find_label lbl s1 (Cminor.Kseq s2 k)) as [[sx kx] | ];
-  destruct (find_label lbl x (Kseq x0 k')) as [[sy ky] | ];
-  intuition. apply IHs2; auto.
-(* ifthenelse *)
-- destruct (if_conversion ki env e s1 s2) as [s|] eqn:IFC.
+  destruct (find_label lbl x0 (Kseq x k')) as [[sy ky] | ];
+  intuition. apply (IHs2 kont); eauto.
+- destruct if_conversion as [s|] eqn:IFC.
   inv SE. exploit if_conversion_nolabel; eauto. intros (A & B & C).
   rewrite A, B, C. auto.
   monadInv SE; simpl.
-  exploit (IHs1 k); eauto.
+  exploit (IHs1 kont k); eauto.
   destruct (Cminor.find_label lbl s1 k) as [[sx kx] | ];
   destruct (find_label lbl x k') as [[sy ky] | ];
-  intuition. apply IHs2; auto.
-(* loop *)
-- apply IHs. constructor; auto. simpl; rewrite EQ; auto. auto.
-(* block *)
-- apply IHs. constructor; auto. auto.
-(* switch *)
-- destruct b.
+  intuition. apply (IHs2 kont); eauto.
+- (* loop *) 
+  apply (IHs Sskip). apply match_cont_seq with (kont := Sskip); auto. simpl; rewrite EQ; auto. auto.
+- (* block *)
+  apply (IHs kont). constructor; auto. auto.
+- (* switch *)
+  destruct b.
   destruct (validate_switch Int64.modulus n l (compile_switch Int64.modulus n l)); inv SE.
   simpl; auto.
   destruct (validate_switch Int.modulus n l (compile_switch Int.modulus n l)); inv SE.
   simpl; auto.
-(* return *)
-- destruct o; inv SE; simpl; auto.
-(* label *)
-- destruct (ident_eq lbl l). auto. apply IHs; auto.
+- (* return *)
+  destruct o; inv SE; simpl; auto.
+- (* label *)
+  destruct (ident_eq lbl l).
+  + eauto.
+  + apply (IHs kont); eauto.
 Qed.
 
 (** The simulation diagram *)
@@ -1383,7 +1396,7 @@ Proof.
   inv MC. left; econstructor; split. apply plus_one; econstructor. econstructor; eauto.
   inv H.
 - (* skip block *)
-  inv MC. left; econstructor; split. apply plus_one; econstructor. econstructor; eauto.
+  inv MC. left; econstructor; split. apply plus_one; econstructor. eauto using match_states_skip.
   inv H.
 - (* skip call *)
   exploit Mem.free_parallel_extends; eauto. intros [m2' [A B]].
@@ -1395,14 +1408,14 @@ Proof.
   exploit sel_expr_correct; eauto. intros [v' [A B]].
   left; econstructor; split.
   apply plus_one; econstructor; eauto.
-  econstructor; eauto. apply set_var_lessdef; auto.
+  eapply match_states_skip; eauto. apply set_var_lessdef; auto.
 - (* store *)
   exploit sel_expr_correct. try apply LINK. try apply HF. eexact H. eauto. eauto. intros [vaddr' [A B]].
   exploit sel_expr_correct. try apply LINK. try apply HF. eexact H0. eauto. eauto. intros [v' [C D]].
   exploit Mem.storev_extends; eauto. intros [m2' [P Q]].
   left; econstructor; split.
   apply plus_one; eapply eval_store; eauto.
-  econstructor; eauto.
+  eauto using match_states_skip.
 - (* Scall *)
   exploit classify_call_correct; eauto.
   destruct (classify_call (prog_defmap cunit) a) as [ | id | ef].
@@ -1446,37 +1459,39 @@ Proof.
   eapply call_cont_commut; eauto.
 - (* Sbuiltin *)
   exploit sel_builtin_correct; eauto. intros (e2' & m2' & P & Q & R).
-  left; econstructor; split. eexact P. econstructor; eauto.
+  left; econstructor; split. eexact P. eauto using match_states_skip.
 - (* Seq *)
   left; econstructor; split.
   apply plus_one; constructor.
-  econstructor; eauto. constructor; auto.
+  econstructor; eauto. econstructor; eauto.
 - (* Sifthenelse *)
-  simpl in TS. destruct (if_conversion (known_id f) env a s1 s2) as [s|] eqn:IFC; monadInv TS.
+  simpl in TS. destruct if_conversion as [s|] eqn:IFC; monadInv TS.
 + inv WTS. inv WT_FN. assert (env0 = env) by congruence. subst env0. inv WT_STMT.
   exploit if_conversion_correct; eauto.
   set (s0 := if b then s1 else s2). intros (n & e1 & e1' & A & B & C).
   right; right. econstructor; exists n.
   split. eexact A. eapply eventually_implies. eexact B.
-  intros S3 EQ; subst S3. econstructor; eauto.
+  intros S3 EQ; subst S3. eauto using match_states_skip.
 + exploit sel_expr_correct; eauto. intros [v' [A B]].
   assert (Val.bool_of_val v' b). inv B. auto. inv H0.
   left; exists (State f' (if b then x else x0) k' sp e' m'); split.
   apply plus_one; econstructor; eauto. eapply eval_condexpr_of_expr; eauto.
-  econstructor; eauto. destruct b; auto.
+  econstructor; eauto. destruct b; eauto.
 - (* Sloop *)
   left; econstructor; split. apply plus_one; constructor. econstructor; eauto.
-  constructor; auto. simpl; rewrite EQ; auto.
+  apply match_cont_seq with Sskip; auto. simpl; rewrite EQ; auto.
 - (* Sblock *)
   left; econstructor; split. apply plus_one; constructor. econstructor; eauto. constructor; auto.
 - (* Sexit seq *)
-  inv MC. left; econstructor; split. apply plus_one; constructor. econstructor; eauto.
+  inv MC. left; econstructor; split. apply plus_one; constructor.
+  eapply match_state with (kont := Sskip); eauto.
   inv H.
 - (* Sexit0 block *)
-  inv MC. left; econstructor; split. apply plus_one; constructor. econstructor; eauto.
+  inv MC. left; econstructor; split. apply plus_one; constructor. eauto using match_states_skip.
   inv H.
 - (* SexitS block *)
-  inv MC. left; econstructor; split. apply plus_one; constructor. econstructor; eauto.
+  inv MC. left; econstructor; split. apply plus_one; constructor.
+  eapply match_state with (kont := Sskip); eauto.
   inv H.
 - (* Sswitch *)
   inv H0; simpl in TS.
@@ -1485,13 +1500,13 @@ Proof.
   exploit sel_expr_correct; eauto. intros [v' [A B]]. inv B.
   left; econstructor; split.
   apply plus_one; econstructor. eapply sel_switch_int_correct; eauto.
-  econstructor; eauto.
+  eapply match_state with (kont := Sskip); eauto.
 + set (ct := compile_switch Int64.modulus default cases) in *.
   destruct (validate_switch Int64.modulus default cases ct) eqn:VALID; inv TS.
   exploit sel_expr_correct; eauto. intros [v' [A B]]. inv B.
   left; econstructor; split.
   apply plus_one; econstructor. eapply sel_switch_long_correct; eauto.
-  econstructor; eauto.
+  eapply match_state with (kont := Sskip); eauto.
 - (* Sreturn None *)
   exploit Mem.free_parallel_extends; eauto. intros [m2' [P Q]].
   erewrite <- stackspace_function_translated in P by eauto.
@@ -1508,14 +1523,14 @@ Proof.
 - (* Slabel *)
   left; econstructor; split. apply plus_one; constructor. econstructor; eauto.
 - (* Sgoto *)
-  assert (sel_stmt (prog_defmap cunit) (known_id f) env (Cminor.fn_body f) = OK (fn_body f')).
+  assert (sel_stmt (prog_defmap cunit) (known_id f) env (Cminor.fn_body f) Sskip = OK (fn_body f')).
   { monadInv TF; simpl. congruence. }
-  exploit (find_label_commut cunit hf (known_id f) env lbl (Cminor.fn_body f) (Cminor.call_cont k)).
+  exploit (find_label_commut cunit hf (known_id f) env lbl (Cminor.fn_body f) Sskip (Cminor.call_cont k)).
     apply match_cont_other. eapply call_cont_commut; eauto. eauto.
   rewrite H.
   destruct (find_label lbl (fn_body f') (call_cont k'0))
   as [[s'' k'']|] eqn:?; intros; try contradiction.
-  destruct H1.
+  destruct H1 as (cont1 & P & Q).
   left; econstructor; split.
   apply plus_one; econstructor; eauto.
   econstructor; eauto.
@@ -1525,7 +1540,7 @@ Proof.
   exploit Mem.alloc_extends. eauto. eauto. apply Z.le_refl. apply Z.le_refl.
   intros [m2' [A B]].
   left; econstructor; split.
-  apply plus_one; econstructor; simpl; eauto.
+  apply plus_one; econstructor; simpl; eauto using Val.has_argtype_list_lessdef.
   econstructor; simpl; eauto.
   apply match_cont_other; auto.
   apply set_locals_lessdef. apply set_params_lessdef; auto.
@@ -1544,9 +1559,9 @@ Proof.
   inv MC.
   left; econstructor; split.
   apply plus_one; econstructor.
-  econstructor; eauto. destruct optid; simpl; auto. apply set_var_lessdef; auto.
+  eapply match_states_skip; eauto. destruct optid; simpl; auto. apply set_var_lessdef; auto.
 - (* return of an external call turned into a Sbuiltin *)
-  right; left; split. simpl; lia. split. auto. econstructor; eauto.
+  right; left; split. simpl; lia. split. auto. eauto using match_states_skip.
 Qed.
 
 Lemma sel_initial_states:

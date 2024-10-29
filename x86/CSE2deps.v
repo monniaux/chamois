@@ -29,7 +29,7 @@ Definition may_overlap chunk addr args chunk' addr' args' :=
     then negb (can_swap_accesses_ofs ofs' chunk' ofs chunk)
     else true
   | (Aglobal symb ofs), (Aglobal symb' ofs'), nil, nil =>
-    if peq symb symb'
+    if QualIdent.eq symb symb'
     then negb (can_swap_accesses_ofs (Ptrofs.unsigned ofs') chunk' (Ptrofs.unsigned ofs) chunk)
     else false
   | (Ainstack ofs), (Ainstack ofs'), _, _ =>

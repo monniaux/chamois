@@ -42,19 +42,19 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+Proof. apply (Genv.find_symbol_match TRANSF). Qed.
 
 Lemma senv_preserved:
   Senv.equiv ge tge.
-Proof (Genv.senv_match TRANSF).
+Proof. apply (Genv.senv_match TRANSF). Qed.
 
 Lemma functions_translated:
   forall b f,
   Genv.find_funct_ptr ge b = Some f ->
   exists tf,
   Genv.find_funct_ptr tge b = Some tf /\ transf_fundef f = OK tf.
-Proof (Genv.find_funct_ptr_transf_partial TRANSF).
+Proof. apply (Genv.find_funct_ptr_transf_partial TRANSF). Qed.
 
 Lemma functions_transl:
   forall fb f tf,
@@ -74,7 +74,7 @@ Proof.
   lia.
 Qed.
 
-Hypothesis symbol_high_low: forall (id: ident) (ofs: ptrofs),
+Hypothesis symbol_high_low: forall (id: qualident) (ofs: ptrofs),
   Val.addl (symbol_high lk id ofs) (symbol_low lk id ofs) = Genv.symbol_address tge id ofs.
 
 (** * Proof of semantic preservation *)

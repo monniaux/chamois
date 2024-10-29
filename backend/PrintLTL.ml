@@ -52,7 +52,7 @@ let rec locs pp = function
 
 let ros pp = function
   | Coq_inl r -> mreg pp r
-  | Coq_inr s -> fprintf pp "\"%s\"" (extern_atom s)
+  | Coq_inr s -> fprintf pp "\"%s\"" (PrintAST.name_of_qualident s)
 
 let print_succ pp s dfl =
   let s = P.to_int s in
@@ -111,7 +111,7 @@ let print_block pp (pc, blk) =
   fprintf pp "\n"
 
 let print_function pp id f =
-  fprintf pp "%s() [stacksize=%Ld] {\n" (extern_atom id) (Z.to_int64 f.fn_stacksize);
+  fprintf pp "%s() [stacksize=%Ld] {\n" (PrintAST.name_of_qualident id) (Z.to_int64 f.fn_stacksize);
   let instrs =
     List.sort
       (fun (pc1, _) (pc2, _) -> compare pc2 pc1)

@@ -512,7 +512,7 @@ let print_sequence pp seqa =
     seqa
 
 let length_of_chunk = function
-  | Mint8signed | Mint8unsigned -> 1
+  | Mint8signed | Mint8unsigned | Mbool -> 1
   | Mint16signed | Mint16unsigned -> 2
   | Mint32 | Mfloat32 | Many32 -> 4
   | Mint64 | Mfloat64 | Many64 -> 8

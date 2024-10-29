@@ -106,8 +106,8 @@ Definition eval_static_condition
 Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   match op, vl with
   | Omove, v1::nil => v1
-  | Ocopy ty, v1::v2::nil => Itop
-  | Ocopyimm ty uid, v1::nil => Itop
+  | Ocopy, v1::v2::nil => Itop
+  | Ocopyimm uid, v1::nil => Itop
   | Ointconst n, nil => intconst n
   | Olongconst n, nil => longconst n
   | Ofloatconst n, nil => Itop
@@ -239,7 +239,7 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Osingleoflongu, v1::nil => Itop
 
   | Ocmp c, vl => of_optbool (eval_static_condition c vl)
-  | Osel c ty, v1::v2::vl => select (eval_static_condition c vl) v1 v2 ty
+  | Osel c, v1::v2::vl => select (eval_static_condition c vl) v1 v2
 
   | Obits_of_single, v1::nil => Itop
   | Obits_of_float, v1::nil => Itop

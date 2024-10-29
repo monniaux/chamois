@@ -74,9 +74,9 @@ Module Senv.
 
 Record t: Type := mksenv {
   (** Operations *)
-  find_symbol: ident -> option block;
-  public_symbol: ident -> bool;
-  invert_symbol: block -> option ident;
+  find_symbol: qualident -> option block;
+  public_symbol: qualident -> bool;
+  invert_symbol: block -> option qualident;
   block_is_volatile: block -> bool;
   nextblock: block;
   (** Properties *)
@@ -94,7 +94,7 @@ Record t: Type := mksenv {
     forall b, block_is_volatile b = true -> Plt b nextblock
 }.
 
-Definition symbol_address (ge: t) (id: ident) (ofs: ptrofs) : val :=
+Definition symbol_address (ge: t) (id: qualident) (ofs: ptrofs) : val :=
   match find_symbol ge id with
   | Some b => Vptr b ofs
   | None => Vundef
@@ -146,28 +146,28 @@ Variable V: Type.  (**r The type of information attached to variables *)
 (** The type of global environments. *)
 
 Record t: Type := mkgenv {
-  genv_public: list ident;              (**r which symbol names are public *)
-  genv_symb: PTree.t block;             (**r mapping symbol -> block *)
+  genv_public: list qualident;          (**r which symbol names are public *)
+  genv_symb: QITree.t block;            (**r mapping symbol -> block *)
   genv_defs: PTree.t (globdef F V);     (**r mapping block -> definition *)
   genv_next: block;                     (**r next symbol pointer *)
-  genv_symb_range: forall id b, PTree.get id genv_symb = Some b -> Plt b genv_next;
+  genv_symb_range: forall id b, QITree.get id genv_symb = Some b -> Plt b genv_next;
   genv_defs_range: forall b g, PTree.get b genv_defs = Some g -> Plt b genv_next;
   genv_vars_inj: forall id1 id2 b,
-    PTree.get id1 genv_symb = Some b -> PTree.get id2 genv_symb = Some b -> id1 = id2
+    QITree.get id1 genv_symb = Some b -> QITree.get id2 genv_symb = Some b -> id1 = id2
 }.
 
 (** ** Lookup functions *)
 
 (** [find_symbol ge id] returns the block associated with the given name, if any *)
 
-Definition find_symbol (ge: t) (id: ident) : option block :=
-  PTree.get id ge.(genv_symb).
+Definition find_symbol (ge: t) (id: qualident) : option block :=
+  QITree.get id ge.(genv_symb).
 
 (** [symbol_address ge id ofs] returns a pointer into the block associated
   with [id], at byte offset [ofs].  [Vundef] is returned if no block is associated
   to [id]. *)
 
-Definition symbol_address (ge: t) (id: ident) (ofs: ptrofs) : val :=
+Definition symbol_address (ge: t) (id: qualident) (ofs: ptrofs) : val :=
   match find_symbol ge id with
   | Some b => Vptr b ofs
   | None => Vundef
@@ -175,10 +175,10 @@ Definition symbol_address (ge: t) (id: ident) (ofs: ptrofs) : val :=
 
 (** [public_symbol ge id] says whether the name [id] is public and defined. *)
 
-Definition public_symbol (ge: t) (id: ident) : bool :=
+Definition public_symbol (ge: t) (id: qualident) : bool :=
   match find_symbol ge id with
   | None => false
-  | Some _ => In_dec ident_eq id ge.(genv_public)
+  | Some _ => In_dec QualIdent.eq id ge.(genv_public)
   end.
 
 (** [find_def ge b] returns the global definition associated with the given address. *)
@@ -203,8 +203,8 @@ Definition find_funct (ge: t) (v: val) : option F :=
 
 (** [invert_symbol ge b] returns the name associated with the given block, if any *)
 
-Definition invert_symbol (ge: t) (b: block) : option ident :=
-  PTree.fold
+Definition invert_symbol (ge: t) (b: block) : option qualident :=
+  QITree.fold
     (fun res id b' => if eq_block b b' then Some id else res)
     ge.(genv_symb) None.
 
@@ -225,16 +225,16 @@ Definition block_is_volatile (ge: t) (b: block) : bool :=
 
 (** ** Constructing the global environment *)
 
-Program Definition add_global (ge: t) (idg: ident * globdef F V) : t :=
+Program Definition add_global (ge: t) (idg: qualident * globdef F V) : t :=
   @mkgenv
     ge.(genv_public)
-    (PTree.set idg#1 ge.(genv_next) ge.(genv_symb))
+    (QITree.set idg#1 ge.(genv_next) ge.(genv_symb))
     (PTree.set ge.(genv_next) idg#2 ge.(genv_defs))
     (Pos.succ ge.(genv_next))
     _ _ _.
 Next Obligation.
   destruct ge; simpl in *.
-  rewrite PTree.gsspec in H. destruct (peq id i). inv H. apply Plt_succ.
+  rewrite QITree.gsspec in H. destruct (QITree.elt_eq id q). inv H. apply Plt_succ.
   apply Plt_trans_succ; eauto.
 Qed.
 Next Obligation.
@@ -245,15 +245,15 @@ Next Obligation.
 Qed.
 Next Obligation.
   destruct ge; simpl in *.
-  rewrite PTree.gsspec in H. rewrite PTree.gsspec in H0.
-  destruct (peq id1 i); destruct (peq id2 i).
+  rewrite QITree.gsspec in H. rewrite QITree.gsspec in H0.
+  destruct (QITree.elt_eq id1 q); destruct (QITree.elt_eq id2 q).
   congruence.
   inv H. eelim Plt_strict. eapply genv_symb_range0; eauto.
   inv H0. eelim Plt_strict. eapply genv_symb_range0; eauto.
   eauto.
 Qed.
 
-Definition add_globals (ge: t) (gl: list (ident * globdef F V)) : t :=
+Definition add_globals (ge: t) (gl: list (qualident * globdef F V)) : t :=
   List.fold_left add_global gl ge.
 
 Lemma add_globals_app:
@@ -263,8 +263,14 @@ Proof.
   intros. apply fold_left_app.
 Qed.
 
-Program Definition empty_genv (pub: list ident): t :=
-  @mkgenv pub (PTree.empty _) (PTree.empty _) 1%positive _ _ _.
+Program Definition empty_genv (pub: list qualident): t :=
+  @mkgenv pub (QITree.empty) (PTree.empty _) 1%positive _ _ _.
+Next Obligation.
+  rewrite QITree.gempty in H. congruence.
+Qed.
+Next Obligation.
+  rewrite QITree.gempty in H. congruence.
+Qed.
 
 Definition globalenv (p: program F V) :=
   add_globals (empty_genv p.(prog_public)) p.(prog_defs).
@@ -317,7 +323,7 @@ Proof.
 Qed.
 
 Remark in_norepet_unique:
-  forall id g (gl: list (ident * globdef F V)),
+  forall id g (gl: list (qualident * globdef F V)),
   In (id, g) gl -> list_norepet (map fst gl) ->
   exists gl1 gl2, gl = gl1 ++ (id, g) :: gl2 /\ ~In id (map fst gl2).
 Proof.
@@ -410,18 +416,18 @@ Qed.
 
 Theorem find_def_symbol:
   forall p id g,
-  (prog_defmap p)!id = Some g <-> exists b, find_symbol (globalenv p) id = Some b /\ find_def (globalenv p) b = Some g.
+  (prog_defmap p)!.id = Some g <-> exists b, find_symbol (globalenv p) id = Some b /\ find_def (globalenv p) b = Some g.
 Proof.
   intros.
-  set (P := fun m ge => m!id = Some g <-> exists b, find_symbol ge id = Some b /\ find_def ge b = Some g).
+  set (P := fun m ge => m!.id = Some g <-> exists b, find_symbol ge id = Some b /\ find_def ge b = Some g).
   assert (REC: forall l m ge,
             P m ge ->
-            P (fold_left (fun m idg => PTree.set idg#1 idg#2 m) l m)
+            P (fold_left (fun m idg => QITree.set idg#1 idg#2 m) l m)
               (add_globals ge l)).
   { induction l as [ | [id1 g1] l]; intros; simpl.
   - auto.
   - apply IHl. unfold P, add_global, find_symbol, find_def; simpl.
-    rewrite ! PTree.gsspec. destruct (peq id id1).
+    rewrite ! QITree.gsspec. destruct (QITree.elt_eq id id1).
     + subst id1. split; intros.
       inv H0. exists (genv_next ge); split; auto. apply PTree.gss.
       destruct H0 as (b & A & B). inv A. rewrite PTree.gss in B. auto.
@@ -432,7 +438,7 @@ Proof.
       apply Plt_ne. eapply genv_symb_range; eauto.
   }
   apply REC. unfold P, find_symbol, find_def; simpl.
-  rewrite ! PTree.gempty. split.
+  rewrite ! QITree.gempty. split.
   congruence.
   intros (b & A & B); congruence.
 Qed.
@@ -444,11 +450,11 @@ Theorem find_symbol_exists:
 Proof.
   intros. unfold globalenv. eapply add_globals_ensures; eauto.
 (* preserves *)
-  intros. unfold find_symbol; simpl. rewrite PTree.gsspec. destruct (peq id id0).
+  intros. unfold find_symbol; simpl. rewrite QITree.gsspec. destruct (QITree.elt_eq id id0).
   econstructor; eauto.
   auto.
 (* ensures *)
-  intros. unfold find_symbol; simpl. rewrite PTree.gss. econstructor; eauto.
+  intros. unfold find_symbol; simpl. rewrite QITree.gss. econstructor; eauto.
 Qed.
 
 Theorem find_symbol_inversion : forall p x b,
@@ -457,11 +463,11 @@ Theorem find_symbol_inversion : forall p x b,
 Proof.
   intros until b; unfold globalenv. eapply add_globals_preserves.
 (* preserves *)
-  unfold find_symbol; simpl; intros. rewrite PTree.gsspec in H1.
-  destruct (peq x id). subst x. change id with (fst (id, g)). apply List.in_map; auto.
+  unfold find_symbol; simpl; intros. rewrite QITree.gsspec in H1.
+  destruct (QITree.elt_eq x id). subst x. change id with (fst (id, g)). apply List.in_map; auto.
   auto.
 (* base *)
-  unfold find_symbol; simpl; intros. rewrite PTree.gempty in H. discriminate.
+  unfold find_symbol; simpl; intros. rewrite QITree.gempty in H. discriminate.
 Qed.
 
 Theorem find_def_inversion:
@@ -530,12 +536,12 @@ Theorem invert_find_symbol:
   invert_symbol ge b = Some id -> find_symbol ge id = Some b.
 Proof.
   intros until b; unfold find_symbol, invert_symbol.
-  apply PTree_Properties.fold_rec.
+  apply QITree_Properties.fold_rec.
   intros. rewrite H in H0; auto.
   congruence.
-  intros. destruct (eq_block b v). inv H2. apply PTree.gss.
-  rewrite PTree.gsspec. destruct (peq id k).
-  subst. assert (m!k = Some b) by auto. congruence.
+  intros. destruct (eq_block b v). inv H2. apply QITree.gss.
+  rewrite QITree.gsspec. destruct (QITree.elt_eq id k).
+  subst. assert (m!.k = Some b) by auto. congruence.
   auto.
 Qed.
 
@@ -546,11 +552,11 @@ Proof.
   intros until b.
   assert (find_symbol ge id = Some b -> exists id', invert_symbol ge b = Some id').
   unfold find_symbol, invert_symbol.
-  apply PTree_Properties.fold_rec.
+  apply QITree_Properties.fold_rec.
   intros. rewrite H in H0; auto.
-  rewrite PTree.gempty; congruence.
+  rewrite QITree.gempty; congruence.
   intros. destruct (eq_block b v). exists k; auto.
-  rewrite PTree.gsspec in H2. destruct (peq id k).
+  rewrite QITree.gsspec in H2. destruct (QITree.elt_eq id k).
   inv H2. congruence. auto.
 
   intros; exploit H; eauto. intros [id' A].
@@ -558,7 +564,7 @@ Proof.
   congruence.
 Qed.
 
-Definition advance_next (gl: list (ident * globdef F V)) (x: positive) :=
+Definition advance_next (gl: list (qualident * globdef F V)) (x: positive) :=
   List.fold_left (fun n g => Pos.succ n) gl x.
 
 Remark genv_next_add_globals:
@@ -647,7 +653,7 @@ Definition perm_globvar (gv: globvar V) : permission :=
   else if gv.(gvar_readonly) then Readable
   else Writable.
 
-Definition alloc_global (m: mem) (idg: ident * globdef F V): option mem :=
+Definition alloc_global (m: mem) (idg: qualident * globdef F V): option mem :=
   match idg with
   | (id, Gfun f) =>
       let (m1, b) := Mem.alloc m 0 1 in
@@ -666,7 +672,7 @@ Definition alloc_global (m: mem) (idg: ident * globdef F V): option mem :=
       end
   end.
 
-Fixpoint alloc_globals (m: mem) (gl: list (ident * globdef F V))
+Fixpoint alloc_globals (m: mem) (gl: list (qualident * globdef F V))
                        {struct gl} : option mem :=
   match gl with
   | nil => Some m
@@ -708,7 +714,7 @@ Proof.
   transitivity (Mem.nextblock m0). eauto.
   destruct a; simpl in H; try (eapply Mem.nextblock_store; eauto; fail).
   congruence.
-  destruct (find_symbol ge i); try congruence. eapply Mem.nextblock_store; eauto.
+  destruct (find_symbol ge q); try congruence. eapply Mem.nextblock_store; eauto.
 Qed.
 
 Remark alloc_global_nextblock:
@@ -769,7 +775,7 @@ Proof.
     intros; split; eauto with mem.
   destruct i; simpl in H; eauto.
   inv H; tauto.
-  destruct (find_symbol ge i); try discriminate. eauto.
+  destruct (find_symbol ge q0); try discriminate. eauto.
 Qed.
 
 Remark store_init_data_list_perm:
@@ -855,7 +861,7 @@ Proof.
   intros. destruct i; simpl in *;
   try (eapply Mem.store_unchanged_on; eauto; fail).
   inv H; apply Mem.unchanged_on_refl.
-  destruct (find_symbol ge i); try congruence.
+  destruct (find_symbol ge q); try congruence.
   eapply Mem.store_unchanged_on; eauto;
   unfold Mptr; destruct Archi.ptr64; eauto.
 Qed.
@@ -942,7 +948,7 @@ Proof.
   { destruct (zle 0 z). rewrite Z2Nat.id; extlia. destruct z; try discriminate. simpl. extlia. }
   rewrite <- EQ. apply H0. lia. simpl. lia.
 - rewrite init_data_size_addrof. simpl.
-  destruct (find_symbol ge i) as [b'|]; try discriminate.
+  destruct (find_symbol ge q) as [b'|]; try discriminate.
   rewrite (Mem.loadbytes_store_same _ _ _ _ _ _ H).
   unfold encode_val, Mptr; destruct Archi.ptr64; reflexivity.
 Qed.
@@ -988,7 +994,7 @@ Definition read_as_zero (m: mem) (b: block) (ofs len: Z) : Prop :=
   (align_chunk chunk | p) ->
   Mem.load chunk m b p =
   Some (match chunk with
-        | Mint8unsigned | Mint8signed | Mint16unsigned | Mint16signed | Mint32 => Vint Int.zero
+        | Mbool | Mint8unsigned | Mint8signed | Mint16unsigned | Mint16signed | Mint32 => Vint Int.zero
         | Mint64 => Vlong Int64.zero
         | Mfloat32 => Vsingle Float32.zero
         | Mfloat64 => Vfloat Float.zero
@@ -1091,10 +1097,10 @@ Proof.
   intros; unfold P. simpl; extlia.
 + rewrite init_data_size_addrof in *.
   split; auto.
-  destruct (find_symbol ge i); try congruence.
+  destruct (find_symbol ge q); try congruence.
   exists b0; split; auto.
-  transitivity (Some (Val.load_result Mptr (Vptr b0 i0))).
-  eapply (A Mptr (Vptr b0 i0)); eauto.
+  transitivity (Some (Val.load_result Mptr (Vptr b0 i))).
+  eapply (A Mptr (Vptr b0 i)); eauto.
   unfold Val.load_result, Mptr; destruct Archi.ptr64; auto.
 Qed.
 
@@ -1368,7 +1374,7 @@ Proof.
   intros.
   destruct id; simpl in H1; try (eapply Mem.store_inject_neutral; eauto; fail).
   congruence.
-  destruct (find_symbol ge i) as [b'|] eqn:E; try discriminate.
+  destruct (find_symbol ge q) as [b'|] eqn:E; try discriminate.
   eapply Mem.store_inject_neutral; eauto.
   econstructor. unfold Mem.flat_inj. apply pred_dec_true; auto. eauto.
   rewrite Ptrofs.add_zero. auto.
@@ -1491,7 +1497,7 @@ Proof.
   { intros. apply Mem.store_valid_access_3 in H0. destruct H0. congruence. }
   destruct i; simpl in H; eauto.
   simpl. apply Z.divide_1_l.
-  destruct (find_symbol ge i); try discriminate. eapply DFL. eassumption.
+  destruct (find_symbol ge q); try discriminate. eapply DFL. eassumption.
   unfold Mptr, init_data_alignment; destruct Archi.ptr64; auto.
 Qed.
 
@@ -1664,7 +1670,7 @@ Record match_genvs (ge1: t A V) (ge2: t B W): Prop := {
   mge_next:
     genv_next ge2 = genv_next ge1;
   mge_symb:
-    forall id, PTree.get id (genv_symb ge2) = PTree.get id (genv_symb ge1);
+    forall id, QITree.get id (genv_symb ge2) = QITree.get id (genv_symb ge1);
   mge_defs:
     forall b, option_rel R (PTree.get b (genv_defs ge1)) (PTree.get b (genv_defs ge2))
 }.
@@ -1677,7 +1683,7 @@ Lemma add_global_match:
 Proof.
   intros. destruct H. constructor; simpl; intros.
 - congruence.
-- rewrite mge_next0, ! PTree.gsspec. destruct (peq id0 id); auto.
+- rewrite mge_next0, ! QITree.gsspec. destruct (QITree.elt_eq id0 id); auto.
 - rewrite mge_next0, ! PTree.gsspec. destruct (peq b (genv_next ge1)).
   constructor; auto.
   auto.
@@ -1764,7 +1770,7 @@ Proof.
 Qed.
 
 Theorem find_symbol_match:
-  forall (s : ident),
+  forall (s : qualident),
   find_symbol (globalenv tp) s = find_symbol (globalenv p) s.
 Proof.
   intros. destruct globalenvs_match. apply mge_symb0.
@@ -1860,7 +1866,7 @@ Proof.
 Qed.
 
 Theorem find_symbol_transf_partial:
-  forall (s : ident),
+  forall (s : qualident),
   find_symbol (globalenv tp) s = find_symbol (globalenv p) s.
 Proof.
   intros. eapply (find_symbol_match progmatch).
@@ -1907,7 +1913,7 @@ Proof.
 Qed.
 
 Theorem find_symbol_transf:
-  forall (s : ident),
+  forall (s : qualident),
   find_symbol (globalenv tp) s = find_symbol (globalenv p) s.
 Proof.
   intros. eapply (find_symbol_match progmatch).

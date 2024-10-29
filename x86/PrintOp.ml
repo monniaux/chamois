@@ -66,20 +66,21 @@ let print_addressing reg pp = function
       fprintf pp "%a * %s + %s" reg r1 (Z.to_string sc) (Z.to_string n)
   | Aindexed2scaled(sc, n), [r1; r2] ->
       fprintf pp "%a + %a * %s + %s" reg r1 reg r2 (Z.to_string sc) (Z.to_string n)
-  | Aglobal(id, ofs), [] -> fprintf pp "%s + %s" (extern_atom id) (Z.to_string ofs)
-  | Abased(id, ofs), [r1] -> fprintf pp "%s + %s + %a" (extern_atom id) (Z.to_string ofs) reg r1
-  | Abasedscaled(sc,id, ofs), [r1] -> fprintf pp "%s + %s + %a * %ld" (extern_atom id) (Z.to_string ofs) reg r1 (camlint_of_coqint sc)
+  | Aglobal(id, ofs), [] -> fprintf pp "%s + %s" (PrintAST.name_of_qualident id) (Z.to_string ofs)
+  | Abased(id, ofs), [r1] -> fprintf pp "%s + %s + %a" (PrintAST.name_of_qualident id) (Z.to_string ofs) reg r1
+  | Abasedscaled(sc,id, ofs), [r1] -> fprintf pp "%s + %s + %a * %ld" (PrintAST.name_of_qualident id) (Z.to_string ofs) reg r1 (camlint_of_coqint sc)
   | Ainstack ofs, [] -> fprintf pp "stack(%s)" (Z.to_string ofs)
   | _ -> fprintf pp "<bad addressing>"
 
 let print_operation reg pp = function
   | Omove, [r1] -> reg pp r1
-  | (Ocopy ty), [r1; r2] -> fprintf pp "copy(%a, %a, %s)" reg r1 reg r2 (PrintAST.name_of_type ty)
+  | Ocopy, [r1; r2] -> fprintf pp "copy(%a, %a)" reg r1 reg r2
+  | Ocopyimm uid, [r1] -> fprintf pp "copy(%ld, %a)" (camlint_of_coqint uid) reg r1
   | Ointconst n, [] -> fprintf pp "%ld" (camlint_of_coqint n)
   | Olongconst n, [] -> fprintf pp "%LdL" (camlint64_of_coqint n)
   | Ofloatconst n, [] -> fprintf pp "%.15F" (camlfloat_of_coqfloat n)
   | Osingleconst n, [] -> fprintf pp "%.15Ff" (camlfloat_of_coqfloat32 n)
-  | Oindirectsymbol id, [] -> fprintf pp "&%s" (extern_atom id)
+  | Oindirectsymbol id, [] -> fprintf pp "&%s" (PrintAST.name_of_qualident id)
   | Ocast8signed, [r1] -> fprintf pp "int8signed(%a)" reg r1
   | Ocast8unsigned, [r1] -> fprintf pp "int8unsigned(%a)" reg r1
   | Ocast16signed, [r1] -> fprintf pp "int16signed(%a)" reg r1
@@ -167,10 +168,10 @@ let print_operation reg pp = function
   | Olongofsingle, [r1] -> fprintf pp "longofsingle(%a)" reg r1
   | Osingleoflong, [r1] -> fprintf pp "singleoflong(%a)" reg r1
   | Ocmp c, args -> print_condition reg pp (c, args)
-  | Osel (c, ty), r1::r2::args ->
-      fprintf pp "%a ?%s %a : %a"
+  | Osel c, r1::r2::args ->
+      fprintf pp "%a ? %a : %a"
          (print_condition reg) (c, args)
-         (PrintAST.name_of_type ty) reg r1 reg r2
+         reg r1 reg r2
   | Ogetcanary, [] -> fprintf pp "getcanary"
   | _ -> fprintf pp "<bad operator>"
 

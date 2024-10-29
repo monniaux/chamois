@@ -101,11 +101,11 @@ Notation "'RA'" := LR (only parsing) : asm.
 
 Inductive constant: Type :=
   | Cint: int -> constant
-  | Csymbol_low: ident -> ptrofs -> constant
-  | Csymbol_high: ident -> ptrofs -> constant
-  | Csymbol_sda: ident -> ptrofs -> constant
-  | Csymbol_rel_low: ident -> ptrofs -> constant
-  | Csymbol_rel_high: ident -> ptrofs -> constant.
+  | Csymbol_low: qualident -> ptrofs -> constant
+  | Csymbol_high: qualident -> ptrofs -> constant
+  | Csymbol_sda: qualident -> ptrofs -> constant
+  | Csymbol_rel_low: qualident -> ptrofs -> constant
+  | Csymbol_rel_high: qualident -> ptrofs -> constant.
 
 (** A note on constants: while immediate operands to PowerPC
   instructions must be representable in 16 bits (with
@@ -160,8 +160,8 @@ Inductive instruction : Type :=
   | Pbctrl: signature -> instruction                          (**r branch to contents of CTR and link *)
   | Pbdnz: label -> instruction                               (**r decrement CTR and branch if not zero *)
   | Pbf: crbit -> label -> instruction                        (**r branch if false *)
-  | Pbl: ident -> signature -> instruction                    (**r branch and link *)
-  | Pbs: ident -> signature -> instruction                    (**r branch to symbol *)
+  | Pbl: qualident -> signature -> instruction                    (**r branch and link *)
+  | Pbs: qualident -> signature -> instruction                    (**r branch to symbol *)
   | Pblr: instruction                                         (**r branch to contents of register LR *)
   | Pbt: crbit -> label -> instruction                        (**r branch if true *)
   | Pbtbl: ireg -> list label -> instruction                  (**r N-way branch through a jump table (pseudo) *)
@@ -511,8 +511,8 @@ Variable ge: genv.
   symbolic references [symbol + offset] and splits their
   actual values into two 16-bit halves. *)
 
-Parameter low_half: genv -> ident -> ptrofs -> val.
-Parameter high_half: genv -> ident -> ptrofs -> val.
+Parameter low_half: genv -> qualident -> ptrofs -> val.
+Parameter high_half: genv -> qualident -> ptrofs -> val.
 
 (** The fundamental property of these operations is that, when applied
   to the address of a symbol, their results can be recombined by
@@ -530,17 +530,17 @@ Axiom low_high_half:
   register pointing to the base of the small data area containing
   symbol [symb].  We leave this transformation up to the linker. *)
 
-Parameter symbol_is_small_data: ident -> ptrofs -> bool.
-Parameter small_data_area_offset: genv -> ident -> ptrofs -> val.
+Parameter symbol_is_small_data: qualident -> ptrofs -> bool.
+Parameter small_data_area_offset: genv -> qualident -> ptrofs -> val.
 
 Axiom small_data_area_addressing:
   forall id ofs,
   symbol_is_small_data id ofs = true ->
   small_data_area_offset ge id ofs = Genv.symbol_address ge id ofs.
 
-Parameter symbol_is_rel_data: ident -> ptrofs -> bool.
+Parameter symbol_is_rel_data: qualident -> ptrofs -> bool.
 
-Parameter symbol_is_aligned: ident -> Z -> bool.
+Parameter symbol_is_aligned: qualident -> Z -> bool.
 
 (** Armed with the [low_half] and [high_half] functions,
   we can define the evaluation of a symbolic constant.

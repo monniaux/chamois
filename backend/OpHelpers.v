@@ -18,17 +18,6 @@ Require Import Op CminorSel.
   runtime library functions.  The following type class collects
   the names of these functions. *)
 
-Definition sig_l_l := mksignature (Tlong :: nil) Tlong cc_default.
-Definition sig_l_f := mksignature (Tlong :: nil) Tfloat cc_default.
-Definition sig_l_s := mksignature (Tlong :: nil) Tsingle cc_default.
-Definition sig_f_l := mksignature (Tfloat :: nil) Tlong cc_default.
-Definition sig_ll_l := mksignature (Tlong :: Tlong :: nil) Tlong cc_default.
-Definition sig_li_l := mksignature (Tlong :: Tint :: nil) Tlong cc_default.
-Definition sig_ii_l := mksignature (Tint :: Tint :: nil) Tlong cc_default.
-Definition sig_ii_i := mksignature (Tint :: Tint :: nil) Tint cc_default.
-Definition sig_ff_f := mksignature (Tfloat :: Tfloat :: nil) Tfloat cc_default.
-Definition sig_ss_s := mksignature (Tsingle :: Tsingle :: nil) Tsingle cc_default.
-
 Class helper_functions := mk_helper_functions {
   i64_dtos: ident;                      (**r float64 -> signed long *)
   i64_dtou: ident;                      (**r float64 -> unsigned long *)
@@ -52,3 +41,14 @@ Class helper_functions := mk_helper_functions {
   f64_div: ident;                       (**float division*)
   f32_div: ident;                       (**float division*)
 }.
+
+Definition sig_l_l := [Xlong ---> Xlong]%asttyp.
+Definition sig_l_f := [Xlong ---> Xfloat]%asttyp.
+Definition sig_l_s := [Xlong ---> Xsingle]%asttyp.
+Definition sig_f_l := [Xfloat ---> Xlong]%asttyp.
+Definition sig_ll_l := [Xlong; Xlong ---> Xlong]%asttyp.
+Definition sig_li_l := [Xlong; Xint ---> Xlong]%asttyp.
+Definition sig_ii_l := [Xint; Xint ---> Xlong]%asttyp.
+Definition sig_ii_i := [Xint; Xint ---> Xint]%asttyp.
+Definition sig_ff_f := [Xfloat; Xfloat ---> Xfloat]%asttyp.
+Definition sig_ss_s := [Xsingle; Xsingle ---> Xsingle]%asttyp.

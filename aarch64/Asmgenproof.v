@@ -48,11 +48,11 @@ Let tge := Genv.globalenv tprog.
 Definition lk :aarch64_linker := {| Asmblock.symbol_low:=Asm.symbol_low tge; Asmblock.symbol_high:=Asm.symbol_high tge|}.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+Proof. apply (Genv.find_symbol_match TRANSF). Qed.
 
 Lemma symbol_addresses_preserved:
-  forall (s: ident) (ofs: ptrofs),
+  forall (s: qualident) (ofs: ptrofs),
   Genv.symbol_address tge s ofs = Genv.symbol_address ge s ofs.
 Proof.
   intros; unfold Genv.symbol_address; rewrite symbols_preserved; reflexivity.
@@ -62,7 +62,7 @@ Lemma senv_preserved:
   Senv.equiv ge tge.
 Proof (Genv.senv_match TRANSF).
 
-Lemma symbol_high_low: forall (id: ident) (ofs: ptrofs),
+Lemma symbol_high_low: forall (id: qualident) (ofs: ptrofs),
   Val.addl (Asmblock.symbol_high lk id ofs) (Asmblock.symbol_low lk id ofs) = Genv.symbol_address ge id ofs.
 Proof.
   unfold lk; simpl. intros; rewrite Asm.symbol_high_low; unfold Genv.symbol_address;

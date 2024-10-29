@@ -107,6 +107,8 @@ Proof.
   destruct a; inv H; SimplVM.
 - (* integer *)
   exists (Vint n); auto.
+- (* integer or undef *)
+  exists (Vint n); split; auto. inv H0; auto.
 - (* float *)
   destruct (generate_float_constants tt); inv H2. exists (Vfloat f); auto.
 - (* single *)
@@ -235,11 +237,11 @@ Proof.
 Qed.
 
 Lemma make_select_correct:
-  forall c ty r1 r2 args vl,
+  forall c r1 r2 args vl,
   vl = map (fun r => AE.get r ae) args ->
-  let (op', args') := make_select c ty r1 r2 args vl in
+  let (op', args') := make_select c r1 r2 args vl in
   exists v, eval_operation ge (Vptr sp Ptrofs.zero) op' rs##args' m = Some v
-         /\ Val.lessdef (Val.select (eval_condition c rs##args m) rs#r1 rs#r2 ty) v.
+         /\ Val.lessdef (Val.select (eval_condition c rs##args m) rs#r1 rs#r2) v.
 Proof.
   unfold make_select; intros.
   destruct (resolve_branch (eval_static_condition c vl)) as [b|] eqn:RB.
@@ -250,7 +252,7 @@ Proof.
   { eapply resolve_branch_sound; eauto. 
     rewrite <- EC. apply eval_static_condition_sound with bc. 
     subst vl. exact (aregs_sound _ _ _ args MATCH). }
-  subst b'. apply Val.lessdef_normalize.
+  subst b'. apply Val.lessdef_refl.
 - generalize (cond_strength_reduction_correct c args vl H).
   destruct (cond_strength_reduction c args vl) as [cond' args']; intros EQ.
   econstructor; split. simpl; eauto. rewrite EQ; auto.

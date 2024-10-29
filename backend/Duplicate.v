@@ -128,7 +128,7 @@ Definition verify_match_inst dupmap inst tinst :=
       | Icall s' ri' lr' r' n' =>
           do u <- verify_is_copy dupmap n n';
           if (signature_eq s s') then
-            if (product_eq Pos.eq_dec ident_eq ri ri') then
+            if (product_eq Pos.eq_dec QualIdent.eq ri ri') then
               if (list_eq_dec Pos.eq_dec lr lr') then
                 if (Pos.eq_dec r r') then OK tt
                 else Error (msg "Different r r' in Icall")
@@ -140,7 +140,7 @@ Definition verify_match_inst dupmap inst tinst :=
   | Itailcall s ri lr => match tinst with
       | Itailcall s' ri' lr' =>
           if (signature_eq s s') then
-            if (product_eq Pos.eq_dec ident_eq ri ri') then
+            if (product_eq Pos.eq_dec QualIdent.eq ri ri') then
               if (list_eq_dec Pos.eq_dec lr lr') then OK tt
               else Error (msg "Different lr in Itailcall")
             else Error (msg "Different ri in Itailcall")
@@ -183,6 +183,15 @@ Definition verify_match_inst dupmap inst tinst :=
           if (option_eq Pos.eq_dec or or') then OK tt
           else Error (msg "Different or in Ireturn")
       | _ => Error (msg "verify_match_inst Ireturn") end
+
+  | Iassert cond lr n1 => match tinst with
+      | Iassert cond' lr' n1' =>
+          if (list_eq_dec eq_assert_arg lr lr') then
+            if (eq_condition cond cond') then
+              verify_is_copy dupmap n1 n1'
+            else Error (msg "Incompatible conditions in Icond")
+          else Error (msg "Different lr in Icond")
+      | _ => Error (msg "verify_match_inst Icond") end
   end.
 
 Definition verify_mapping_mn dupmap f f' (m: positive*positive) :=

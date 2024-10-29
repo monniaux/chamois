@@ -81,7 +81,7 @@ let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
   let osucc = ref None in
   let btli =
     match inst with
-    | Inop s ->
+    | Inop s | Iassert (_, _, s) ->
         osucc := Some s;
         Bnop (Some iinfo)
     | Iop (op, lr, rd, s) ->

@@ -311,7 +311,7 @@ Definition fp_divu32 a b :=
                          qr_var :::
                          (Eop Ocast32unsigned ((Eletvar (1%nat)):::Enil)):::Enil) in
   let qr_m1 := Eop (Oaddlimm (Int64.repr (-1)%Z)) (qr_var:::Enil) in
-  let cases := Eop (Osel (Ccompl0 Clt) Tlong)
+  let cases := Eop (Osel (Ccompl0 Clt))
                    (qr_m1 ::: qr_var ::: rem ::: Enil) in (* (Elet qr cases) *)
   Eop Olowlong ((Elet a (Elet (lift b) (Elet qr cases))) ::: Enil).
 
@@ -640,14 +640,14 @@ Qed.
 
 Definition e_is_neg a := Eop (Ocmp (Ccompimm Clt Int.zero)) (a ::: Enil).
 Definition e_xorw a b := Eop Oxor (a ::: b ::: Enil).
-Definition e_ite ty c vc v1 v2 := Eop (Osel c ty) (v1 ::: v2 ::: vc ::: Enil).
+Definition e_ite c vc v1 v2 := Eop (Osel c) (v1 ::: v2 ::: vc ::: Enil).
 Definition e_neg a := Eop Oneg (a ::: Enil).
 Definition e_abs a := Eop (Oabsdiffimm Int.zero) (a ::: Enil).
 
 Definition fp_divs32 a b :=
   Elet a (Elet (lift b)
     (Elet (fp_divu32 (e_abs (Eletvar (1%nat))) (e_abs (Eletvar (0%nat))))
-          (e_ite Tint (Ccompu0 Cne) (e_xorw (e_is_neg (Eletvar 2%nat))
+          (e_ite (Ccompu0 Cne) (e_xorw (e_is_neg (Eletvar 2%nat))
                                             (e_is_neg (Eletvar 1%nat)))
                  (e_neg (Eletvar 0%nat)) (Eletvar 0%nat)))).
 
@@ -836,7 +836,7 @@ Qed.
 Definition fp_mods32z a b :=
   Elet a (Elet (lift b)
     (Elet (fp_modu32 (e_abs (Eletvar (1%nat))) (e_abs (Eletvar (0%nat))))
-          (e_ite Tint (Ccomp0 Clt) (Eletvar 2%nat)
+          (e_ite (Ccomp0 Clt) (Eletvar 2%nat)
                  (e_neg (Eletvar 0%nat)) (Eletvar 0%nat)))).
 
 Theorem fp_mods32z_correct :

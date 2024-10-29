@@ -15,6 +15,8 @@ Require Import Coqlib.
 Require Import Decidableplus.
 Require Import Maps.
 Require Import AST.
+Require Import Globalenvs.
+Require Import Values.
 Require Import Op.
 Require Compopts.
 
@@ -195,9 +197,9 @@ Global Opaque
 
 Definition two_address_op (op: operation) : bool :=
   match op with
-  | Ocopy _ | Ocopyimm _ _
+  | Ocopy | Ocopyimm _
   | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _ => true
-  | Osel _ _ => Compopts.binary_cmov tt
+  | Osel _ => Compopts.binary_cmov tt
   | _ => false
   end.
 
@@ -219,3 +221,36 @@ Definition builtin_constraints (ef: external_function) :
 (* Do builtins destroy the return address? *)
 Definition builtin_destroys_ra : external_function -> list (builtin_arg mreg) -> builtin_res mreg -> bool := 
   fun _ _ _ => true.
+
+(** * Linear typing *)
+
+Definition wt_linear_special_op op args res : bool :=
+  match op, args with
+  | Omove, arg :: nil
+  | Ocopyimm _, arg :: nil =>
+      subtype (mreg_type arg) (mreg_type res)
+  | Ocopy, arg1 :: arg2 :: nil =>
+      subtype (mreg_type arg1) (mreg_type res)
+  | Osel c, arg1 :: arg2 :: args =>
+      subtype (mreg_type arg1) (mreg_type res)
+      && subtype (mreg_type arg2) (mreg_type res)
+  | _, _ => false
+  end.
+
+Lemma special_op_linear_type_preservation {F V} (ge: Genv.t F V) :
+  forall op args res sp m vargs v,
+  eval_operation ge sp op vargs m = Some v ->
+  list_forall2 (fun v r => Val.has_type v (mreg_type r)) vargs args ->
+  wt_linear_special_op op args res = true ->
+  Val.has_type v (mreg_type res).
+Proof.
+  intros [] * EVAL WTARGS WT; simpl in *; try congruence.
+  all:repeat (destruct args as [|? args]; simpl in *; try congruence; []).
+  all:repeat (match goal with
+              | H: list_forall2 _ _ (_::_) |- _ => inv H
+              | H: list_forall2 _ _ nil |- _ => inv H
+              | H: Some _ = Some _ |- _ => inv H
+              end); eauto using Val.has_subtype.
+  InvBooleans.
+  destruct eval_condition as [[]|]; simpl; eauto using Val.has_subtype.
+Qed.

@@ -496,6 +496,7 @@ Section OPERATIONS.
   | Icall _ _ _ dst pc' => (pc', (Some (kill_reg dst (kill_mem rel))))::nil
   | Ibuiltin ef _ res pc' => (pc', (Some (kill_builtin_res res (apply_external_call ef rel))))::nil
   | Itailcall _ _ _ | Ireturn _ => nil
+  | Iassert _ _ pc' => (pc', (Some rel))::nil
   end.
   End PER_NODE.
 

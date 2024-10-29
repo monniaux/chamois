@@ -12,7 +12,6 @@
 
 (* Types used for writing dwarf debug information *)
 
-open Camlcoq
 open Sections
 
 (* Basic types for the value of attributes *)
@@ -42,7 +41,7 @@ type location_expression =
   | DW_OP_reg of constant
 
 type location_value =
-  | LocSymbol of atom
+  | LocSymbol of AST.qualident
   | LocRef of address
   | LocSimple of location_expression
   | LocList of location_expression list
@@ -311,7 +310,7 @@ module type DWARF_TARGET =
   sig
     val label: out_channel -> int -> unit
     val section: out_channel -> section_name -> unit
-    val symbol: out_channel -> atom -> unit
+    val symbol: out_channel -> AST.qualident -> unit
     val comment: string
     val address: string
   end

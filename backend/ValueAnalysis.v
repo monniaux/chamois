@@ -244,6 +244,8 @@ Definition transfer (f: function) (rm: romem) (pc: node) (ae: aenv) (am: amem) :
   | Some(Ijumptable arg tbl) =>
       mapi (fun i s => (s, (VA.State (AE.set arg (I (Int.repr i)) ae) am))) tbl
   | Some(Ireturn arg) => nil
+  | Some(Iassert cond args s1) =>
+      (s1, VA.State ae am) :: nil
   end.
 
 Definition relax_ae kills ae :=
@@ -303,10 +305,19 @@ Definition mfunction_entry :=
      am_top := Nonstack |}.
 
 (** Below, [relax=false] => do not remove dead registers from the abstract state, because it may degrade with some optimizations (e.g. a previous version of the CSE) *)
+
+(* =======
+Definition analyze (rm: romem) (f: function): PMap.t VA.t :=
+  let lu := Liveness.last_uses f in
+  let entry := VA.State (einit_regs f.(fn_params) f.(fn_sig).(sig_args)) mfunction_entry in
+  match DS.fixpoint f.(fn_code) successors_instr (transfer' f lu rm)
+                    f.(fn_entrypoint) entry with
+>>>>>>> 926c4208a0a5ce614eda78ce33f649c24e9a2acd
+ *)
 Definition analyze (relax:bool) (rm: romem) (f: function): PMap.t VA.t :=
   let lu := ASSERT relax IN Some (last_uses f) in
   let entry := (f.(fn_entrypoint),
-                 VA.State (einit_regs f.(fn_params)) mfunction_entry) :: nil in
+                 VA.State (einit_regs f.(fn_params)  f.(fn_sig).(sig_args)) mfunction_entry) :: nil in
   match MDS.solution_opt (fun (_ : node) => true) (transfer' f lu rm) entry
                     with
   | None => PMap.init (VA.State AE.top mtop)
@@ -354,18 +365,18 @@ Definition definitive_initializer (init: list init_data) : bool :=
   | _ => true
   end.
 
-Definition alloc_global {fdef: Type} (rm: romem) (idg: ident * globdef fdef unit): romem :=
+Definition alloc_global {fdef: Type} (rm: romem) (idg: qualident * globdef fdef unit): romem :=
   match idg with
   | (id, Gfun f) =>
-      PTree.remove id rm
+      QITree.remove id rm
   | (id, Gvar v) =>
       if v.(gvar_readonly) && negb v.(gvar_volatile)
       then 
          let oab := if definitive_initializer v.(gvar_init) 
                    then Some (store_init_data_list (ablock_init Pbot) 0 v.(gvar_init))
                    else None in
-         PTree.set id oab rm
-      else PTree.remove id rm
+         QITree.set id oab rm
+      else QITree.remove id rm
   end.
 
 Definition romem_for {genF : Type} (p: AST.program genF unit) : romem :=
@@ -378,6 +389,7 @@ Definition romem_for {genF : Type} (p: AST.program genF unit) : romem :=
 Lemma analyze_entrypoint:
   forall relax rm f vl m bc,
   (forall v, In v vl -> vmatch bc v (Ifptr Nonstack)) ->
+  Val.has_argtype_list vl f.(fn_sig).(sig_args) ->
   mmatch bc m mfunction_entry ->
   exists ae am,
      (analyze relax rm f)!!(fn_entrypoint f) = VA.State ae am
@@ -387,7 +399,7 @@ Proof.
   intros.
   unfold analyze.
   set (lu := Liveness.last_uses f).
-  set (entry := VA.State (einit_regs f.(fn_params)) mfunction_entry).
+  set (entry := VA.State (einit_regs f.(fn_params) f.(fn_sig).(sig_args)) mfunction_entry).
   destruct MDS.solution_opt as [res | ] eqn: SOLUTION.
   - assert (A: VA.ge res!!(fn_entrypoint f) entry).
     { apply (MDS.solution_includes_initial _ _ _ _ _ _ SOLUTION).
@@ -401,7 +413,7 @@ Proof.
     auto.
   - exists AE.top, mtop.
     split. apply PMap.gi.
-    split. apply ematch_ge with (einit_regs (fn_params f)).
+    split. apply ematch_ge with (einit_regs (fn_params f) f.(fn_sig).(sig_args)).
     apply ematch_init; auto. apply AE.ge_top.
     eapply mmatch_top'; eauto.
 Qed.
@@ -413,7 +425,7 @@ Lemma analyze_successor:
   VA.ge (analyze relax rm f)!!s (VA.State ae' am').
 Proof.
   unfold analyze; intros.
-  set (entry := VA.State (einit_regs f.(fn_params)) mfunction_entry) in *.
+  set (entry := VA.State (einit_regs f.(fn_params)  f.(fn_sig).(sig_args)) mfunction_entry) in *.
   destruct MDS.solution_opt as [res | ] eqn:SOLUTION.
   - assert (MDS.is_stable (transfer' f (ASSERT relax IN Some (last_uses f)) rm) res) as STABLE. 
     { eapply (MDS.solution_stable _ _ _ _ _ SOLUTION).
@@ -569,7 +581,7 @@ Lemma mmatch_no_stack: forall m am astk,
 Proof.
   intros. destruct H. constructor; simpl; intros.
 - elim (NOSTACK b); auto.
-- rewrite PTree.gempty in H0; discriminate.
+- rewrite QITree.gempty in H0; discriminate.
 - eapply smatch_no_stack; eauto.
 - eapply smatch_no_stack; eauto.
 - auto.
@@ -657,7 +669,7 @@ Proof.
     subst b. apply SMSTACK.
     elim (NOSTACK b); auto.
   + (* globals *)
-    rewrite PTree.gempty in H0; discriminate.
+    rewrite QITree.gempty in H0; discriminate.
   + (* nonstack *)
     destruct (eq_block b sp). congruence. eapply SM; auto. eapply mmatch_nonstack; eauto.
   + (* top *)
@@ -747,7 +759,7 @@ Proof.
 - (* mmatch top *)
   constructor; simpl; intros.
   + destruct (eq_block b sp). congruence. elim n. eapply bc_stack; eauto.
-  + rewrite PTree.gempty in H0; discriminate.
+  + rewrite QITree.gempty in H0; discriminate.
   + destruct (eq_block b sp).
     subst b. eapply SM. eapply mmatch_stack; eauto.
     eapply SM. eapply mmatch_nonstack; eauto.
@@ -834,7 +846,7 @@ Proof.
 - (* mmatch top *)
   constructor; simpl; intros.
   + destruct (eq_block b sp). congruence. elim n. eapply bc_stack; eauto.
-  + rewrite PTree.gempty in H0; discriminate.
+  + rewrite QITree.gempty in H0; discriminate.
   + destruct (eq_block b sp). congruence.
     eapply SM. eauto. eapply mmatch_nonstack; eauto.
   + destruct (eq_block b sp). congruence.
@@ -923,7 +935,7 @@ Proof.
     subst b. eapply SM. eapply mmatch_nonstack; eauto. congruence.
     elim (NOSTACK b); auto.
   + (* globals *)
-    rewrite PTree.gempty in H0; discriminate.
+    rewrite QITree.gempty in H0; discriminate.
   + (* nonstack *)
     destruct (eq_block b sp). congruence. eapply SM; auto. eapply mmatch_nonstack; eauto.
   + (* top *)
@@ -1038,7 +1050,7 @@ Proof.
     subst b. exact BSTK.
     elim (NOSTACK b); auto.
   + (* globals *)
-    rewrite PTree.gempty in H0; discriminate.
+    rewrite QITree.gempty in H0; discriminate.
   + (* nonstack *)
     destruct (eq_block b sp). congruence. eapply SM; auto. eapply mmatch_nonstack; eauto.
   + (* top *)
@@ -1180,7 +1192,7 @@ Proof.
 - (* mmatch top *)
   constructor; simpl; intros.
   + apply ablock_init_sound. apply SMTOP. simpl; congruence.
-  + rewrite PTree.gempty in H0; discriminate.
+  + rewrite QITree.gempty in H0; discriminate.
   + apply SMTOP; auto.
   + apply SMTOP; auto.
   + red; simpl; intros. destruct (plt b (Mem.nextblock m)).
@@ -1851,6 +1863,10 @@ Proof.
   eapply romatch_free; eauto.
   eapply mmatch_free; eauto.
 
+- (* assert *)
+  eexists; split; auto. eapply sound_succ_state; eauto.
+  unfold transfer. rewrite H. auto with datatypes.
+
 - (* internal function *)
   exploit (allocate_stack ge); eauto.
   intros (bc' & A & B & C & D & E & F & G).
@@ -2045,7 +2061,7 @@ Proof.
 - (* space *)
   simpl in H. inv H. auto.
 - (* addrof *)
-  simpl in H. destruct (Genv.find_symbol ge i) as [b'|] eqn:FS; try discriminate.
+  simpl in H. destruct (Genv.find_symbol ge q) as [b'|] eqn:FS; try discriminate.
   eapply ablock_store_sound; eauto. constructor. constructor. apply GMATCH; auto.
 Qed.
 
@@ -2071,7 +2087,7 @@ Proof.
   intros. eapply bmatch_inv; eauto.
   intros. destruct id; try (eapply Mem.loadbytes_store_other; eauto; fail); simpl in H.
   inv H; auto.
-  destruct (Genv.find_symbol ge i); try discriminate.
+  destruct (Genv.find_symbol ge q); try discriminate.
   eapply Mem.loadbytes_store_other; eauto.
 Qed.
 
@@ -2132,7 +2148,7 @@ Proof.
 - destruct (Mem.alloc m 0 1) as [m1 b1] eqn:ALLOC.
   unfold Genv.find_symbol in H2; simpl in H2.
   unfold Genv.find_var_info, Genv.find_def in H3; simpl in H3.
-  rewrite PTree.gsspec in H2. destruct (peq id id1).
+  rewrite QITree.gsspec in H2. destruct (QITree.elt_eq id id1).
   inv H2. rewrite PTree.gss in H3. discriminate.
   assert (Plt b (Genv.genv_next g)) by (eapply Genv.genv_symb_range; eauto).
   rewrite PTree.gso in H3 by (apply Plt_ne; auto).
@@ -2149,7 +2165,7 @@ Proof.
   destruct (Genv.store_init_data_list ge m2 b1 0 (gvar_init gv)) as [m3 | ] eqn:SIDL; try discriminate.
   unfold Genv.find_symbol in H2; simpl in H2.
   unfold Genv.find_var_info, Genv.find_def in H3; simpl in H3.
-  rewrite PTree.gsspec in H2. destruct (peq id id1).
+  rewrite QITree.gsspec in H2. destruct (QITree.elt_eq id id1).
 + injection H2; clear H2; intro EQ.
   rewrite EQ, PTree.gss in H3. injection H3; clear H3; intros EQ'; subst v.
   assert (b = b1). { erewrite Mem.alloc_result by eauto. congruence. }
@@ -2191,11 +2207,11 @@ Proof.
   eapply alloc_global_match; eauto.
 Qed.
 
-Definition romem_consistent (defmap: PTree.t (globdef genF unit)) (rm: romem) :=
+Definition romem_consistent (defmap: QITree.t (globdef genF unit)) (rm: romem) :=
   forall id ab,
-  rm!id = Some ab ->
+  rm!.id = Some ab ->
   exists v,
-     defmap!id = Some (Gvar v)
+     defmap!.id = Some (Gvar v)
   /\ v.(gvar_readonly) = true
   /\ v.(gvar_volatile) = false
   /\ (ab <> None -> (definitive_initializer v.(gvar_init) = true /\ ab = Some (store_init_data_list (ablock_init Pbot) 0 v.(gvar_init)))).
@@ -2203,20 +2219,20 @@ Definition romem_consistent (defmap: PTree.t (globdef genF unit)) (rm: romem) :=
 Lemma alloc_global_consistent:
   forall dm rm idg,
   romem_consistent dm rm ->
-  romem_consistent (PTree.set (fst idg) (snd idg) dm) (alloc_global rm idg).
+  romem_consistent (QITree.set (fst idg) (snd idg) dm) (alloc_global rm idg).
 Proof.
   intros; red; intros. destruct idg as [id1 [f1 | v1]]; simpl in *.
-- rewrite PTree.grspec in H0. destruct (PTree.elt_eq id id1); try discriminate.
-  rewrite PTree.gso by auto. apply H; auto.
+- rewrite QITree.grspec in H0. destruct (QITree.elt_eq id id1); try discriminate.
+  rewrite QITree.gso by auto. apply H; auto.
 - destruct (gvar_readonly v1 && negb (gvar_volatile v1)) eqn: R0.
   + InvBooleans. rewrite negb_true_iff in H2.
-    rewrite PTree.gsspec in *. destruct (peq id id1); inv H0; auto.
+    rewrite QITree.gsspec in *. destruct (QITree.elt_eq id id1); inv H0; auto.
     exists v1.
     do 3 (split; auto).
     intros X.
     destruct (definitive_initializer (gvar_init v1)); intuition congruence.
-  + rewrite PTree.grspec in H0. destruct (PTree.elt_eq id id1); try discriminate.
-    rewrite PTree.gso by auto. apply H; auto.
+  + rewrite QITree.grspec in H0. destruct (QITree.elt_eq id id1); try discriminate.
+    rewrite QITree.gso by auto. apply H; auto.
 Qed.
 
 Lemma romem_for_consistent:
@@ -2224,11 +2240,11 @@ Lemma romem_for_consistent:
 Proof.
   assert (REC: forall l dm rm,
             romem_consistent dm rm ->
-            romem_consistent (fold_left (fun m idg => PTree.set (fst idg) (snd idg) m) l dm)
+            romem_consistent (fold_left (fun m idg => QITree.set (fst idg) (snd idg) m) l dm)
                              (fold_left alloc_global l rm)).
   { induction l; intros; simpl; auto. apply IHl. apply alloc_global_consistent; auto. }
   intros. apply REC.
-  red; intros. rewrite PTree.gempty in H; discriminate.
+  red; intros. rewrite QITree.gempty in H; discriminate.
 Qed.
 
 End INIT.

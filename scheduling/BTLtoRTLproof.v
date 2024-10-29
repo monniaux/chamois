@@ -385,7 +385,8 @@ Proof.
   (* exec_function_internal *)
   - inversion TRANSF as [dupmap f0 f0' MATCHF|]; subst. eexists. split.
     + eapply plus_one. apply RTL.exec_function_internal.
-      erewrite <- preserv_fnstacksize; eauto.
+      * erewrite <- preserv_fnsig by eassumption. assumption.
+      * erewrite <- preserv_fnstacksize; eauto.
     + erewrite <- preserv_fnparams; eauto.
       eapply match_states_intro; eauto.
       exploit dupmap_entrypoint; eauto; intros MN; inv MN; inv H.

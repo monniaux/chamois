@@ -46,7 +46,7 @@ Local Open Scope cminorsel_scope.
 
 (** ** Constants **)
 
-Definition addrsymbol (id: ident) (ofs: ptrofs) :=
+Definition addrsymbol (id: qualident) (ofs: ptrofs) :=
   Eop (Oaddrsymbol id ofs) Enil.
 
 Definition addrstack (ofs: ptrofs) :=
@@ -83,7 +83,7 @@ Nondetfunction addimm (n: int) (e: expr) :=
   | _                            => Eop (Oaddimm n) (e ::: Enil)
   end.
 
-Nondetfunction addsymbol (s: ident) (ofs: ptrofs) (e: expr) :=
+Nondetfunction addsymbol (s: qualident) (ofs: ptrofs) (e: expr) :=
   match e with
   | Eop (Ointconst n) Enil => Eop (Oaddrsymbol s (Ptrofs.add ofs (Ptrofs.of_int n))) Enil
   | Eop (Oaddimm n) (t ::: Enil) => Eop (Oaddsymbol s (Ptrofs.add ofs (Ptrofs.of_int n))) (t ::: Enil)
@@ -528,7 +528,7 @@ Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
      | Tlong => Archi.ppc64
      | _ => false
      end
-  then Some (Eop (Osel cond ty) (e1 ::: e2 ::: args))
+  then Some (Eop (Osel cond) (e1 ::: e2 ::: args))
   else None.
 
 (** ** Recognition of addressing modes for load and store operations *)

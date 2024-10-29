@@ -44,19 +44,19 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
-Proof (Genv.find_symbol_match TRANSF).
+  forall s, Genv.find_symbol tge s = Genv.find_symbol ge s.
+Proof. apply (Genv.find_symbol_match TRANSF). Qed.
 
 Lemma senv_preserved:
   Senv.equiv ge tge.
-Proof (Genv.senv_match TRANSF).
+Proof. apply (Genv.senv_match TRANSF). Qed.
 
 Lemma functions_translated:
   forall b f,
   Genv.find_funct_ptr ge b = Some f ->
   exists tf,
   Genv.find_funct_ptr tge b = Some tf /\ transf_fundef f = OK tf.
-Proof (Genv.find_funct_ptr_transf_partial TRANSF).
+Proof. apply (Genv.find_funct_ptr_transf_partial TRANSF). Qed.
 
 Lemma functions_transl:
   forall fb f tf,
@@ -509,9 +509,9 @@ Proof.
     unfold transl_cond_float32. exploreInst; try discriminate.
     unfold transl_cond_notfloat32. exploreInst; try discriminate.
   - simpl in TIB. unfold transl_load in TIB. exploreInst; try discriminate.
-    all: monadInv TIB; unfold transl_memory_access in EQ0; unfold transl_memory_access2 in EQ0; unfold transl_memory_access2XS in EQ0; exploreInst; try discriminate.
+    all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate.
   - simpl in TIB. unfold transl_store in TIB. exploreInst; try discriminate.
-    all: monadInv TIB; unfold transl_memory_access in EQ0; unfold transl_memory_access2 in EQ0; unfold transl_memory_access2XS in EQ0; exploreInst; try discriminate. 
+    all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate. 
 Qed.
 
 Lemma transl_basic_code_nonil:
@@ -1183,7 +1183,7 @@ Local Transparent destroyed_by_op.
     simpl in EQ0. unfold transl_load in EQ0.
     destruct addr; simpl in H.
     all: unfold transl_load_rrrXS, transl_load_rrr, transl_load_rro in EQ0;
-    monadInv EQ0; unfold transl_memory_access2XS, transl_memory_access2, transl_memory_access in EQ2;
+    monadInv EQ0; unfold transl_memory_access2XS, transl_memory_access2, transl_memory_access in EQ0;
     destruct args as [|h0 t0]; try discriminate;
     destruct t0 as [|h1 t1]; try discriminate;
     destruct t1 as [|h2 t2]; try discriminate.

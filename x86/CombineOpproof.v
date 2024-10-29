@@ -25,9 +25,8 @@ Variable ge: genv.
 Variable sp: val.
 Variable m: mem.
 Variable get: valnum -> option rhs.
-Variable bc: block_classification.
 Variable valu: valnum -> val.
-Hypothesis get_sound: forall v rhs, get v = Some rhs -> rhs_eval_to bc valu ge sp m rhs (valu v).
+Hypothesis get_sound: forall v rhs, get v = Some rhs -> rhs_eval_to valu ge sp m rhs (valu v).
 
 Lemma get_op_sound:
   forall v op vl, get v = Some (Op op vl) -> eval_operation ge sp op (map valu vl) m = Some (valu v).
@@ -54,6 +53,9 @@ Proof.
   (* of and *)
   UseGetSound. rewrite <- H.
   destruct v; simpl; auto.
+  (* of xorimm *)
+  UseGetSound. rewrite <- H.
+  destruct v; simpl; auto. rewrite Int.xor_is_zero; auto.
 Qed.
 
 Lemma combine_compimm_eq_0_sound:
@@ -69,6 +71,9 @@ Proof.
   destruct (eval_condition c (map valu args) m); simpl; auto. destruct b; auto.
   (* of and *)
   UseGetSound. rewrite <- H. destruct v; auto.
+  (* of xorimm *)
+  UseGetSound. rewrite <- H.
+  destruct v; simpl; auto. rewrite Int.xor_is_zero; auto.
 Qed.
 
 Lemma combine_compimm_eq_1_sound:
@@ -200,14 +205,14 @@ Proof.
  (* sel cond true *)
  - exists (valu x). simpl in H0.
    destruct (eval_condition cond (map valu args1) m) eqn:?; simpl; split; auto; inv H0; auto.
-   rewrite (combine_cond'_sound cond args1 b true); eauto.  destruct (valu x), ty; auto.
+   rewrite (combine_cond'_sound cond args1 b true); eauto.
  (* sel cond false *)
  - exists (valu y). simpl in H0.
    destruct (eval_condition cond (map valu args1) m) eqn:?; simpl; split; auto; inv H0; auto.
-   rewrite (combine_cond'_sound cond args1 b false); eauto.  destruct (valu y), ty; auto.
+   rewrite (combine_cond'_sound cond args1 b false); eauto.
  (* sel cond same *)
  - exists (valu y); split; auto. inv H0. destruct (eval_condition cond (map valu args1) m); auto.
-   simpl. destruct b, (valu y), ty; auto.
+   simpl. destruct b; auto.
  - exists r; split; auto. rewrite <- H0.
    simpl. erewrite combine_cond_sound; eauto.
 Qed.

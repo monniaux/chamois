@@ -45,7 +45,7 @@ let mnemonic_names = StringSet.of_list
 
 type instruction_arg =
   | ALabel of positive
-  | Atom of positive
+  (* | Atom of positive *)
   | Data32 of Integers.Int.int
   | Data64 of Integers.Int64.int
   | DFreg of freg
@@ -58,7 +58,7 @@ type instruction_arg =
   | SPreg of sreg
   | Shift of shift_op
   | String of string
-  | Symbol of ident * BinNums.coq_Z
+  | Symbol of qualident * BinNums.coq_Z
   | Condition of string
 
 let makedata (c : code_constant) : instruction_arg =
@@ -112,14 +112,14 @@ let pp_label pp l =
 
 let pp_symbol pp (id, ofs) =
   pp_jobject_start pp;
-  pp_jmember ~first:true pp "Name" pp_atom id;
+  pp_jmember ~first:true pp "Name" pp_qualident id;
   pp_jmember pp "Offset" pp_z ofs;
   pp_jobject_end pp
 
 
 let pp_arg pp = function
   | ALabel lbl -> pp_label pp lbl
-  | Atom a -> pp_atom_constant pp a
+  (* | Atom a -> pp_atom_constant pp a *)
   | Data32 i -> pp_jsingle_object pp "Data32" pp_int i
   | Data64 i -> pp_jsingle_object pp "Data64" pp_int64 i
   | DFreg fr -> pp_freg pp fr
@@ -171,7 +171,7 @@ let pp_instructions pp ic =
             let annots = AisAnnot.json_ais_annot TargetPrinter.preg_annot "r13" (camlstring_of_coqstring txt) args in
             let annots = List.map (function
                 | AisAnnot.String s -> String s
-                | AisAnnot.Symbol s -> Atom s
+                | AisAnnot.Symbol s -> Symbol (s, Z.zero)
                 | AisAnnot.Label _ -> assert false (* should never happen *)
               ) annots in
             instruction pp "Pannot" annots
@@ -198,6 +198,7 @@ let pp_instructions pp ic =
     | Pcfi_rel_offset _ -> assert false
     (* Should be eliminated in constant expansion step *)
     | Pflis(r1, f) -> assert false
+    | Pflid(r1, f) -> assert false
     | Ploadsymbol(r1, id, ofs) -> assert false
     (* ARM instructions *)
     | Padc(r1, r2, so) -> instruction pp "Padc" [Ireg r1; Ireg r2; Shift so]
@@ -209,10 +210,10 @@ let pp_instructions pp ic =
     | Pbc(bit, lbl) -> instruction pp "Pbc" [Condition (TargetPrinter.condition_name bit); ALabel lbl]
     | Pbic(r1, r2, so) -> instruction pp "Pbic" [Ireg r1; Ireg r2; Shift so]
     | Pblreg(r, sg) -> instruction pp "Pblreg" [Ireg r]
-    | Pblsymb(id, sg) -> instruction pp "Pblsymb" [Atom id]
+    | Pblsymb(id, sg) -> instruction pp "Pblsymb" [Symbol (id, Z.zero)]
     | Pbne(lbl) -> instruction pp "Pbne" [ALabel lbl]
     | Pbreg(r, sg) -> instruction pp "Pbreg" [Ireg r]
-    | Pbsymb(id, sg) -> instruction pp "Pbsymb" [Atom id]
+    | Pbsymb(id, sg) -> instruction pp "Pbsymb" [Symbol (id, Z.zero)]
     | Pbtbl(r, tbl) -> instruction pp "Pbtbl" ((Ireg r)::(List.map (fun a -> ALabel a) tbl))
     | Pclz(r1, r2) -> instruction pp "Pclz" [Ireg r1; Ireg r2]
     | Pcmp(r1,so) -> instruction pp "Pcmp" [Ireg r1; Shift so]
@@ -235,7 +236,6 @@ let pp_instructions pp ic =
     | Pfdivs(r1, r2, r3) -> instruction pp "Pfdivs" [SFreg r1; SFreg r2; SFreg r3]
     | Pfldd(r1, r2, n) | Pfldd_a(r1, r2, n) -> instruction pp "Pfldd" [DFreg r1; Ireg r2; Long n]
     | Pflds(r1, r2, n) -> instruction pp "Pflds" [SFreg r1; Ireg r2; Long n]
-    | Pflid(r1, f) -> instruction pp "Pflid" [DFreg r1; Float64 f]
     | Pfmuld(r1, r2, r3) -> instruction pp "Pfmuld" [DFreg r1; DFreg r2; DFreg r3]
     | Pfmlad(r1, r2, r3) -> instruction pp "Pfmlad" [DFreg r1; DFreg r2; DFreg r3]
     | Pfmlsd(r1, r2, r3) -> instruction pp "Pfmlsd" [DFreg r1; DFreg r2; DFreg r3]

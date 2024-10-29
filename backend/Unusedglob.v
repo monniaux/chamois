@@ -22,19 +22,19 @@ Local Open Scope string_scope.
 
 (** The working set *)
 
-Module IS := FSetAVL.Make(OrderedPositive).
+Module IS := FSetAVL.Make(OrderedQualIdent).
 
 Record workset := mk_workset {
   w_seen :> IS.t;
-  w_todo: list ident
+  w_todo: list qualident
 }.
 
-Definition add_workset (id: ident) (w: workset) : workset :=
+Definition add_workset (id: qualident) (w: workset) : workset :=
   if IS.mem id w.(w_seen)
   then w
   else {| w_seen := IS.add id w.(w_seen); w_todo := id :: w.(w_todo) |}.
 
-Fixpoint addlist_workset (l: list ident) (w: workset) : workset :=
+Fixpoint addlist_workset (l: list qualident) (w: workset) : workset :=
   match l with
   | nil => w
   | id :: l' => addlist_workset l' (add_workset id w)
@@ -42,7 +42,15 @@ Fixpoint addlist_workset (l: list ident) (w: workset) : workset :=
 
 (** Global symbols referenced in a function or variable definition *)
 
-Definition ref_instruction (i: instruction) : list ident :=
+Definition globals_of_assert_arg (a: assert_arg) :=
+  match a with
+  | AA_reg _ => nil
+  | AA_load _ addr _ => globals_addressing addr
+  end.
+
+Definition globals_of_assert_args := flat_map globals_of_assert_arg.
+
+Definition ref_instruction (i: instruction) : list qualident :=
   match i with
   | Inop _ => nil
   | Iop op _ _ _ => globals_operation op
@@ -56,6 +64,7 @@ Definition ref_instruction (i: instruction) : list ident :=
   | Icond cond _ _ _ _ => nil
   | Ijumptable _ _ => nil
   | Ireturn _ => nil
+  | Iassert _ args _ => globals_of_assert_args args
   end.
 
 Definition add_ref_instruction (w: workset) (pc: node) (i: instruction) : workset :=
@@ -73,10 +82,10 @@ Definition add_ref_init_data (w: workset) (i: init_data) : workset :=
 Definition add_ref_globvar (gv: globvar unit) (w: workset): workset :=
   List.fold_left add_ref_init_data gv.(gvar_init) w.
 
-Definition prog_map : Type := PTree.t (globdef fundef unit).
+Definition prog_map : Type := QITree.t (globdef fundef unit).
 
-Definition add_ref_definition (pm: prog_map) (id: ident) (w: workset): workset :=
-  match pm!id with
+Definition add_ref_definition (pm: prog_map) (id: qualident) (w: workset): workset :=
+  match pm!.id with
   | None => w
   | Some (Gfun (Internal f)) => add_ref_function f w
   | Some (Gfun (External ef)) => w
@@ -110,7 +119,7 @@ Definition used_globals (p: program) (pm: prog_map) : option IS.t :=
 (** We also eliminate multiple definitions of the same global name, keeping only
   the last definition (in program definition order). *)
 
-Fixpoint filter_globdefs (used: IS.t) (accu defs: list (ident * globdef fundef unit)) :=
+Fixpoint filter_globdefs (used: IS.t) (accu defs: list (qualident * globdef fundef unit)) :=
   match defs with
   | nil => accu
   | (id, gd) :: defs' =>
@@ -123,8 +132,8 @@ Fixpoint filter_globdefs (used: IS.t) (accu defs: list (ident * globdef fundef u
   global names referenced are defined in the compilation unit, with
   the possible exception of the [prog_main] name. *)
 
-Definition global_defined (p: program) (pm: prog_map) (id: ident) : bool :=
-  match pm!id with Some _ => true | None => ident_eq id (prog_main p) end.
+Definition global_defined (p: program) (pm: prog_map) (id: qualident) : bool :=
+  match pm!.id with Some _ => true | None => QualIdent.eq id (prog_main p) end.
 
 Definition transf_program (p: program) : res program :=
   let pm := prog_defmap p in

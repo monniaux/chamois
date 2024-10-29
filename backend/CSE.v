@@ -78,7 +78,7 @@ Fixpoint find_valnum_rhs (r: rhs) (eqs: list equation)
   match eqs with
   | nil => None
   | Eq v str r' :: eqs1 =>
-      if str && eq_rhs r r' then Some v else find_valnum_rhs r eqs1
+      if str && compat_rhs r r' then Some v else find_valnum_rhs r eqs1
   end.
 
 (** [find_valnum_rhs' rhs eqs] is similar, but also accepts equations
@@ -89,7 +89,7 @@ Fixpoint find_valnum_rhs' (r: rhs) (eqs: list equation)
   match eqs with
   | nil => None
   | Eq v str r' :: eqs1 =>
-      if eq_rhs r r' then Some v else find_valnum_rhs' r eqs1
+      if compat_rhs r r' then Some v else find_valnum_rhs' r eqs1
   end.
 
 (** [find_valnum_num vn eqs] searches the list of equations [eqs]
@@ -206,7 +206,7 @@ Definition add_load (app: VA.t) (n: numbering) (rd: reg)
                     (chunk: memory_chunk) (addr: addressing)
                     (rs: list reg) :=
   let (n1, vs) := valnum_regs n rs in
-  let av := vaddressing app addr rs in
+  let av := aaddressing app addr rs in
   add_rhs n1 rd (Load chunk addr vs av).
 
 (** [set_unknown n rd] returns a numbering where [rd] is mapped to
@@ -248,8 +248,7 @@ Definition kill_equations (pred: rhs -> bool) (n: numbering) : numbering :=
 Definition filter_after_store rm (n: numbering) (p: aptr) (sz: Z) (r: rhs) :=
   match r with
   | Op op vl => false
-  | Load chunk addr vl av =>
-      let ptr := aptr_of_aval av in
+  | Load chunk addr vl ptr =>
       negb (is_ro_ptr rm ptr || pdisjoint ptr (size_chunk chunk) p sz)
   end.
 
@@ -278,7 +277,7 @@ we must turn the [Load] equations into non-strict ones. Thus, the [wkill_eqs] va
 Definition filter_loads rm (r: rhs) : bool :=
   match r with
   | Op op _ => op_depends_on_memory op
-  | Load chunk addr vl av => let ptr := aptr_of_aval av in negb (is_ro_ptr rm ptr)
+  | Load chunk addr vl ptr => negb (is_ro_ptr rm ptr)
   end.
 
 Fixpoint wkill_eqs (pred: rhs -> bool) (eqs: list equation) : list equation :=
@@ -294,7 +293,6 @@ Definition kill_all_loads rm (n: numbering) : numbering :=
      num_reg  := n.(num_reg);
      num_val  := n.(num_val) |}.
 
-
 (** [add_store_result n chunk addr rargs rsrc] updates the numbering [n]
   to reflect the knowledge gained after executing an instruction
   [Istore chunk addr rargs rsrc].  An equation [vsrc >= Load chunk addr vargs]
@@ -303,6 +301,7 @@ Definition kill_all_loads rm (n: numbering) : numbering :=
 
 Definition store_normalized_range (chunk: memory_chunk) : aval :=
   match chunk with
+  | Mbool => Uns Ptop 1
   | Mint8signed => Sgn Ptop 8
   | Mint8unsigned => Uns Ptop 8
   | Mint16signed => Sgn Ptop 16
@@ -315,9 +314,8 @@ Definition add_store_result (app: VA.t) (n: numbering) (chunk: memory_chunk) (ad
   if vincl (avalue app rsrc) (store_normalized_range chunk) then
     let (n1, vsrc) := valnum_reg n rsrc in
     let (n2, vargs) := valnum_regs n1 rargs in
-    let av := vaddressing app addr rargs in
-   {| num_next := n2.(num_next);
-       num_eqs  := Eq vsrc false (Load chunk addr vargs av) :: n2.(num_eqs);
+    {| num_next := n2.(num_next);
+       num_eqs  := Eq vsrc false (Load chunk addr vargs (aaddressing app addr rargs)) :: n2.(num_eqs);
        num_reg  := n2.(num_reg);
        num_val  := n2.(num_val) |}
   else n.
@@ -352,9 +350,7 @@ Definition shift_memcpy_eq (src sz delta: Z) (e: equation) :=
       && zeq (Z.modulo delta (align_chunk chunk)) 0
       && zle 0 j
       && zle j Ptrofs.max_unsigned
-      then
-        let ofs := Ptrofs.repr j in
-        Some(Eq l strict (Load chunk (Ainstack ofs) nil (Ptr (Stk ofs))))
+      then Some(Eq l strict (Load chunk (Ainstack (Ptrofs.repr j)) nil (Stk (Ptrofs.repr j))))
       else None
   | _ => None
   end.
@@ -528,6 +524,8 @@ Definition transfer (f: function) rm (approx: PMap.t VA.t) (pc: node) (before: n
           before
       | Ireturn optarg =>
           before
+      | Iassert _ _ _ =>
+          before
       end
   end.
 
@@ -564,7 +562,7 @@ Definition transf_instr (n: numbering) (instr: instruction) :=
         end
   | Iload TRAP chunk addr args dst s =>
       let (n1, vl) := valnum_regs n args in
-      match find_rhs n1 (Load chunk addr vl Vtop) with
+      match find_rhs n1 (Load chunk addr vl Ptop) with
       | Some r =>
           Iop Omove (r :: nil) dst s
       | None =>
@@ -583,6 +581,7 @@ Definition transf_instr (n: numbering) (instr: instruction) :=
           let (cond', args') := reduce _ combine_cond n1 cond args vl in
           Icond cond' args' s1 s2 i
       end
+  | Iassert _ _ s => Inop s
   | _ =>
       instr
   end.

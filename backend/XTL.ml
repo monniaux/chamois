@@ -32,8 +32,8 @@ type instruction =
   | Xop of operation * var list * var
   | Xload of trapping_mode * memory_chunk * addressing * var list * var
   | Xstore of memory_chunk * addressing * var list * var
-  | Xcall of signature * (var, ident) sum * var list * var list
-  | Xtailcall of signature * (var, ident) sum * var list
+  | Xcall of signature * (var, qualident) sum * var list * var list
+  | Xtailcall of signature * (var, qualident) sum * var list
   | Xbuiltin of external_function * var builtin_arg list * var builtin_res
   | Xbranch of node
   | Xcond of condition * var list * node * node * bool option
@@ -175,7 +175,7 @@ let type_instr = function
       ()
   | Xbuiltin(ef, args, res) ->
       let sg = ef_sig ef in
-      type_builtin_args args sg.sig_args;
+      type_builtin_args args (proj_sig_args sg);
       type_builtin_res res (proj_sig_res sg)
   | Xbranch s ->
       ()

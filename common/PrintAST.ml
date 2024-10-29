@@ -28,15 +28,23 @@ let name_of_type = function
   | Tany32 -> "any32"
   | Tany64 -> "any64"
 
-let name_of_rettype = function
-  | Tret t -> name_of_type t
-  | Tvoid -> "void"
-  | Tint8signed -> "int8s"
-  | Tint8unsigned -> "int8u"
-  | Tint16signed -> "int16s"
-  | Tint16unsigned -> "int16u"
+let name_of_xtype = function
+  | Xbool -> "bool"
+  | Xint8signed -> "int8s"
+  | Xint8unsigned -> "int8u"
+  | Xint16signed -> "int16s"
+  | Xint16unsigned -> "int16u"
+  | Xint -> "int"
+  | Xfloat -> "float"
+  | Xlong -> "long"
+  | Xsingle -> "single"
+  | Xany32 -> "any32"
+  | Xany64 -> "any64"
+  | Xptr -> "ptr"
+  | Xvoid -> "void"
 
 let name_of_chunk = function
+  | Mbool -> "bool"
   | Mint8signed -> "int8s"
   | Mint8unsigned -> "int8u"
   | Mint16signed -> "int16s"
@@ -54,6 +62,15 @@ let spp_profiling_id () (x : Digest.t) : string =
     Printf.bprintf s "%02x" (Char.code (String.get x i))
   done;
   Buffer.contents s;;
+
+let rec name_of_qualident (id : qualident) =
+  match id with
+  | [] -> invalid_arg "name_of_qualident"
+  | [id] -> extern_atom id
+  | [pre; id] ->
+    (extern_atom pre)^".."^(extern_atom id)
+  | pre::tl ->
+    (extern_atom pre)^".."^(name_of_qualident tl)
 
 let name_of_external = function
   | EF_external(name, sg) -> sprintf "extern %S" (camlstring_of_coqstring name)
@@ -85,9 +102,9 @@ let rec print_builtin_arg px oc = function
       fprintf oc "sp + %ld" (camlint_of_coqint ofs)
   | BA_loadglobal(chunk, id, ofs) ->
       fprintf oc "%s[&%s + %ld]"
-              (name_of_chunk chunk) (extern_atom id) (camlint_of_coqint ofs)
+              (name_of_chunk chunk) (name_of_qualident id) (camlint_of_coqint ofs)
   | BA_addrglobal(id, ofs) ->
-      fprintf oc "&%s + %ld" (extern_atom id) (camlint_of_coqint ofs)
+      fprintf oc "&%s + %ld" (name_of_qualident id) (camlint_of_coqint ofs)
   | BA_splitlong(hi, lo) ->
       fprintf oc "splitlong(%a, %a)"
                  (print_builtin_arg px) hi (print_builtin_arg px) lo

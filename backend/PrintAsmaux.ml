@@ -25,9 +25,9 @@ module type TARGET =
       val print_prologue: out_channel -> unit
       val print_epilogue: out_channel -> unit
       val print_align: out_channel -> int -> unit
-      val print_comm_symb:  out_channel -> Z.t -> P.t -> int -> unit
-      val print_var_info: out_channel -> P.t -> unit
-      val print_fun_info: out_channel -> P.t -> unit
+      val print_comm_symb:  out_channel -> Z.t -> AST.qualident -> int -> unit
+      val print_var_info: out_channel -> AST.qualident -> unit
+      val print_fun_info: out_channel -> AST.qualident -> unit
       val print_file_line: out_channel -> string -> int -> unit
       val print_optional_fun_info: out_channel -> unit
       val print_instructions: out_channel -> coq_function -> unit
@@ -35,7 +35,7 @@ module type TARGET =
       val section: out_channel -> section_name -> unit
       val name_of_section: section_name -> string
       val comment: string
-      val symbol: out_channel -> P.t -> unit
+      val symbol: out_channel -> AST.qualident -> unit
       val default_falignment: int
       val label: out_channel -> int -> unit
       val address: string
@@ -100,11 +100,11 @@ let reset_literals () =
 
 let current_function_stacksize = ref 0l
 let current_function_sig =
-  ref { sig_args = []; sig_res = Tvoid; sig_cc = cc_default }
+  ref { sig_args = []; sig_res = Xvoid; sig_cc = cc_default }
 
 (* Functions for printing of symbol names *)
 let elf_symbol oc symb =
-  fprintf oc "%s" (extern_atom symb)
+  fprintf oc "%s" (PrintAST.name_of_qualident symb)
 
 let elf_symbol_offset oc (symb, ofs) =
   elf_symbol oc symb;
@@ -187,12 +187,12 @@ let rec annot_arg preg_string sp_reg_name = function
          (camlint_of_coqint ofs)
   | BA_loadglobal(chunk, id, ofs) ->
       sprintf "mem(\"%s\" + %ld, %ld)"
-         (extern_atom id)
+         (PrintAST.name_of_qualident id)
          (camlint_of_coqint ofs)
          (camlint_of_coqint (size_chunk chunk))
   | BA_addrglobal(id, ofs) ->
       sprintf "(\"%s\" + %ld)"
-         (extern_atom id)
+         (PrintAST.name_of_qualident id)
          (camlint_of_coqint ofs)
   | BA_splitlong(hi, lo) ->
       sprintf "(%s * 0x100000000 + %s)"
@@ -273,8 +273,8 @@ let re_asm_param_2 = Str.regexp "%\\([QR]?\\)\\([0-9]+\\)"
 let print_inline_asm print_preg oc txt sg args res =
   let (operands, ty_operands) =
     match sg.sig_res with
-    | Tvoid -> (args, sg.sig_args)
-    | tres -> (builtin_arg_of_res res :: args, proj_rettype tres :: sg.sig_args) in
+    | Xvoid -> (args, proj_sig_args sg)
+    | tres -> (builtin_arg_of_res res :: args, proj_xtype tres :: proj_sig_args sg) in
   let print_fragment = function
   | Str.Text s ->
       output_string oc s
@@ -439,3 +439,12 @@ let macos_mergeable_string_section sz =
   | 0 | 2 | 4 -> ".const"
   | 1 -> ".cstring"
   | _ -> assert false
+
+(** Marking the stack as non executable *)
+
+let print_nonexec_stack_note oc =
+  match Configuration.system with
+  | "linux" | "bsd" ->
+      output_string oc "\n\t.section .note.GNU-stack,\"\",%progbits\n"
+  | _ ->
+      ()

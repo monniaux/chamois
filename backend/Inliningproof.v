@@ -35,7 +35,7 @@ Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
 Lemma symbols_preserved:
-  forall (s: ident), Genv.find_symbol tge s = Genv.find_symbol ge s.
+  forall (s: qualident), Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof (Genv.find_symbol_match TRANSF).
 
 Lemma senv_preserved:
@@ -392,7 +392,7 @@ Lemma find_inlined_function:
   forall fenv id rs fd f,
   fenv_compat prog fenv ->
   find_function ge (inr id) rs = Some fd ->
-  fenv!id = Some f ->
+  fenv!.id = Some f ->
   fd = Internal f.
 Proof.
   intros.
@@ -767,9 +767,7 @@ Proof.
     destruct (zle sz 2). extlia.
     destruct (zle sz 4). extlia.
     auto.
-  destruct chunk; simpl in *; auto.
-  apply Z.divide_1_l.
-  apply Z.divide_1_l.
+  destruct chunk; simpl in *; auto using Z.divide_1_l.
   apply H2; lia.
   apply H2; lia.
 Qed.
@@ -1198,6 +1196,12 @@ Proof.
   eapply Mem.free_left_inject; eauto.
   inv FB. rewrite H4 in PRIV. eapply range_private_free_left; eauto.
 
+- (* assert *)
+  exploit tr_funbody_inv; eauto. intros TR; inv TR.
+  left; econstructor; split.
+  eapply plus_one. eapply exec_Inop; eauto.
+  econstructor; eauto.
+
 - (* internal function, not inlined *)
   assert (A: exists f', tr_function cunit f f' /\ fd' = Internal f').
   { Errors.monadInv FD. exists x. split; auto. eapply transf_function_spec; eauto. }
@@ -1206,33 +1210,34 @@ Proof.
   { eapply tr_function_linkorder; eauto. }
   inversion TR; subst.
   exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl.
-    instantiate (1 := fn_stacksize f'). inv H1. extlia.
+    instantiate (1 := fn_stacksize f'). inv H2. extlia.
   intros [F' [m1' [sp' [A [B [C [D E]]]]]]].
   left; econstructor; split.
   eapply plus_one. eapply exec_function_internal; eauto.
-  rewrite H6. econstructor.
+  rewrite H5; eauto using Val.has_argtype_list_inject.
+  rewrite H7. econstructor.
   instantiate (1 := F'). apply match_stacks_inside_base.
   assert (SP: sp' = Mem.nextblock m'0) by (eapply Mem.alloc_result; eauto).
   rewrite <- SP in MS0.
   eapply match_stacks_invariant; eauto.
     intros. destruct (eq_block b1 stk).
-    subst b1. rewrite D in H8; inv H8. eelim Plt_strict; eauto.
-    rewrite E in H8; auto.
-    intros. exploit Mem.perm_alloc_inv. eexact H. eauto.
+    subst b1. rewrite D in H9; inv H9. eelim Plt_strict; eauto.
+    rewrite E in H9; auto.
+    intros. exploit Mem.perm_alloc_inv. eexact H0. eauto.
     destruct (eq_block b1 stk); intros; auto.
-    subst b1. rewrite D in H8; inv H8. eelim Plt_strict; eauto.
+    subst b1. rewrite D in H9; inv H9. eelim Plt_strict; eauto.
     intros. eapply Mem.perm_alloc_1; eauto.
     intros. exploit Mem.perm_alloc_inv. eexact A. eauto.
     rewrite dec_eq_false; auto with ordered_type.
   auto. auto. auto. eauto. auto.
-  rewrite H5. apply agree_regs_init_regs. eauto. auto. inv H1; auto. congruence. auto.
+  rewrite H6. apply agree_regs_init_regs. eauto. auto. inv H2; auto. congruence. auto.
   eapply Mem.valid_new_block; eauto.
   red; intros. split.
-  eapply Mem.perm_alloc_2; eauto. inv H1; extlia.
-  intros; red; intros. exploit Mem.perm_alloc_inv. eexact H. eauto.
+  eapply Mem.perm_alloc_2; eauto. inv H2; extlia.
+  intros; red; intros. exploit Mem.perm_alloc_inv. eexact H0. eauto.
   destruct (eq_block b stk); intros.
-  subst. rewrite D in H9; inv H9. inv H1; extlia.
-  rewrite E in H9; auto. eelim Mem.fresh_block_alloc. eexact A. eapply Mem.mi_mappedblocks; eauto.
+  subst. rewrite D in H10; inv H10. inv H2; extlia.
+  rewrite E in H10; auto. eelim Mem.fresh_block_alloc. eexact A. eapply Mem.mi_mappedblocks; eauto.
   auto.
   intros. exploit Mem.perm_alloc_inv; eauto. rewrite dec_eq_true. lia.
 
@@ -1269,7 +1274,7 @@ Proof.
   eauto. auto.
   apply agree_regs_incr with F; auto.
   auto. auto. auto.
-  rewrite H2. eapply range_private_alloc_left; eauto.
+  rewrite H3. eapply range_private_alloc_left; eauto.
   auto. auto.
 
 - (* external function *)

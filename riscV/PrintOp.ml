@@ -107,13 +107,14 @@ let print_condition reg pp = function
 
 let print_operation reg pp = function
   | Omove, [r1] -> reg pp r1
-  | (Ocopy ty), [r1; r2] -> fprintf pp "copy(%a, %a, %s)" reg r1 reg r2 (PrintAST.name_of_type ty)
+  | Ocopy, [r1; r2] -> fprintf pp "copy(%a, %a)" reg r1 reg r2
+  | Ocopyimm uid, [r1] -> fprintf pp "copy(%ld, %a)" (camlint_of_coqint uid) reg r1
   | Ointconst n, [] -> fprintf pp "Ointconst(%ld)" (camlint_of_coqint n)
   | Olongconst n, [] -> fprintf pp "Olongconst(%LdL)" (camlint64_of_coqint n)
   | Ofloatconst n, [] -> fprintf pp "Ofloatconst(%F)" (camlfloat_of_coqfloat n)
   | Osingleconst n, [] -> fprintf pp "Osingleconst(%Ff)" (camlfloat_of_coqfloat32 n)
   | Oaddrsymbol(id, ofs), [] ->
-      fprintf pp "\"%s\" + %Ld" (extern_atom id) (camlint64_of_ptrofs ofs)
+      fprintf pp "\"%s\" + %Ld" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Oaddrstack ofs, [] ->
       fprintf pp "stack(%Ld)" (camlint64_of_ptrofs ofs)
   | Ocast8signed, [r1] -> fprintf pp "int8signed(%a)" reg r1
@@ -253,6 +254,6 @@ let print_operation reg pp = function
 let print_addressing reg pp = function
   | Aindexed n, [r1] -> fprintf pp "%a + %Ld" reg r1 (camlint64_of_ptrofs n)
   | Aglobal(id, ofs), [] ->
-      fprintf pp "\"%s\" + %Ld" (extern_atom id) (camlint64_of_ptrofs ofs)
+      fprintf pp "\"%s\" + %Ld" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Ainstack ofs, [] -> fprintf pp "stack(%Ld)" (camlint64_of_ptrofs ofs)
   | _ -> fprintf pp "<bad addressing>"

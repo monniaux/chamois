@@ -23,29 +23,29 @@ Require Import Op Registers RTL.
   inlining, as determined by the external heuristic
   [should_inline]. *)
 
-Definition funenv : Type := PTree.t function.
+Definition funenv : Type := QITree.t function.
 
-Definition size_fenv (fenv: funenv) := PTree_Properties.cardinal fenv.
+Definition size_fenv (fenv: funenv) := QITree_Properties.cardinal fenv.
 
 Parameter inlining_info: Type.  (* abstract type, implemented on the Caml side *)
 
 Parameter inlining_analysis: program -> inlining_info.
 
-Parameter should_inline: inlining_info -> ident -> function -> bool.
+Parameter should_inline: inlining_info -> qualident -> function -> bool.
 
-Definition add_globdef (io: inlining_info) (fenv: funenv) (idg: ident * globdef fundef unit) : funenv :=
+Definition add_globdef (io: inlining_info) (fenv: funenv) (idg: qualident * globdef fundef unit) : funenv :=
   match idg with
   | (id, Gfun (Internal f)) =>
       if should_inline io id f
-      then PTree.set id f fenv
-      else PTree.remove id fenv
+      then QITree.set id f fenv
+      else QITree.remove id fenv
   | (id, _) =>
-      PTree.remove id fenv
+      QITree.remove id fenv
   end.
 
 Definition funenv_program (p: program) : funenv :=
   let io := inlining_analysis p in
-  List.fold_left (add_globdef io) p.(prog_defs) (PTree.empty function).
+  List.fold_left (add_globdef io) p.(prog_defs) (QITree.empty).
 
 (** State monad *)
 
@@ -194,7 +194,7 @@ Definition sreg (ctx: context) (r: reg) := shiftpos r ctx.(dreg).
 
 Definition sregs (ctx: context) (rl: list reg) := List.map (sreg ctx) rl.
 
-Definition sros (ctx: context) (ros: reg + ident) := sum_left_map (sreg ctx) ros.
+Definition sros (ctx: context) (ros: reg + qualident) := sum_left_map (sreg ctx) ros.
 
 Definition sop (ctx: context) (op: operation) :=
   shift_stack_operation ctx.(dstk) op.
@@ -289,25 +289,25 @@ Variable rec: forall fenv', (size_fenv fenv' < size_fenv fenv)%nat -> context ->
 
 (** Given a register-or-symbol [ros], can we inline the corresponding call? *)
 
-Inductive inline_decision (ros: reg + ident) : Type :=
+Inductive inline_decision (ros: reg + qualident) : Type :=
   | Cannot_inline
-  | Can_inline (id: ident) (f: function) (P: ros = inr reg id) (Q: fenv!id = Some f).
+  | Can_inline (id: qualident) (f: function) (P: ros = inr reg id) (Q: fenv!.id = Some f).
 
 Arguments Cannot_inline {ros}.
 Arguments Can_inline {ros}.
 
-Program Definition can_inline (ros: reg + ident): inline_decision ros :=
+Program Definition can_inline (ros: reg + qualident): inline_decision ros :=
   match ros with
   | inl r => Cannot_inline
-  | inr id => match fenv!id with Some f => Can_inline id f _ _ | None => Cannot_inline end
+  | inr id => match fenv!.id with Some f => Can_inline id f _ _ | None => Cannot_inline end
   end.
 
 (** Inlining of a call to function [f].  An appropriate context is
   created, then the CFG of [f] is recursively copied, then moves
   are inserted to copy the arguments of the call to the parameters of [f]. *)
 
-Definition inline_function (ctx: context) (id: ident) (f: function)
-                           (P: PTree.get id fenv = Some f)
+Definition inline_function (ctx: context) (id: qualident) (f: function)
+                           (P: QITree.get id fenv = Some f)
                            (args: list reg)
                            (retpc: node) (retreg: reg) : mon node :=
   let npc := max_pc_function f in
@@ -315,21 +315,21 @@ Definition inline_function (ctx: context) (id: ident) (f: function)
   do dpc <- reserve_nodes npc;
   do dreg <- reserve_regs nreg;
   let ctx' := callcontext ctx dpc dreg nreg f.(fn_stacksize) retpc retreg in
-  do x <- rec (PTree.remove id fenv) (PTree_Properties.cardinal_remove P) ctx' f;
+  do x <- rec (QITree.remove id fenv) (QITree_Properties.cardinal_remove P) ctx' f;
   add_moves (sregs ctx args) (sregs ctx' f.(fn_params)) (spc ctx' f.(fn_entrypoint)).
 
 (** Inlining of a tail call to function [f].  Similar to [inline_function],
   but the new context is different. *)
 
-Definition inline_tail_function (ctx: context) (id: ident) (f: function)
-                               (P: PTree.get id fenv = Some f)
+Definition inline_tail_function (ctx: context) (id: qualident) (f: function)
+                               (P: QITree.get id fenv = Some f)
                                (args: list reg): mon node :=
   let npc := max_pc_function f in
   let nreg := max_reg_function f in
   do dpc <- reserve_nodes npc;
   do dreg <- reserve_regs nreg;
   let ctx' := tailcontext ctx dpc dreg nreg f.(fn_stacksize) in
-  do x <- rec (PTree.remove id fenv) (PTree_Properties.cardinal_remove P) ctx' f;
+  do x <- rec (QITree.remove id fenv) (QITree_Properties.cardinal_remove P) ctx' f;
   add_moves (sregs ctx args) (sregs ctx' f.(fn_params)) (spc ctx' f.(fn_entrypoint)).
 
 (** The instruction generated for a [Ireturn] instruction found in an
@@ -413,6 +413,8 @@ Definition expand_instr (ctx: context) (pc: node) (i: instruction): mon unit :=
       | Some rinfo =>
           set_instr (spc ctx pc) (inline_return ctx or rinfo)
       end
+  | Iassert _ _ s =>
+      set_instr (spc ctx pc) (Inop (spc ctx s))
   end.
 
 (** The expansion of a function [f] iteratively expands all its

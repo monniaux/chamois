@@ -449,7 +449,7 @@ Lemma step_simulation:
 Proof.
   induction 1; intros; inv MS.
   - econstructor; split.
-    + apply plus_one. apply exec_Inop.
+    + apply plus_one. eapply exec_Inop; eauto.
       erewrite transf_function_at; eauto. apply I.
     + constructor; auto.
   - econstructor; split.
@@ -658,9 +658,15 @@ Proof.
       erewrite transf_function_at; eauto. apply I.
       rewrite stacksize_preserved. eassumption.
     + constructor; auto.
+  - do 2 esplit.
+    + apply plus_one. eapply exec_Iassert; eauto.
+      erewrite transf_function_at; eauto. apply I.
+      eapply eval_assert_args_preserved in H0; eauto using symbols_preserved.
+    + constructor; auto.
   - econstructor; split.
     + apply plus_one. apply exec_function_internal.
-      rewrite stacksize_preserved. eassumption.
+      * assumption.
+      * rewrite stacksize_preserved. eassumption.
     + constructor; auto.
   - econstructor; split.
     + apply plus_one. apply exec_function_external.

@@ -252,7 +252,8 @@ let print_pset = LICMaux.pp_pset
 let rtl_successors_pref = function
 | Itailcall _ | Ireturn _ -> []
 | Icall(_,_,_,_,n) | Ibuiltin(_,_,_,n) | Inop n | Iop (_,_,_,n)
-| Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n) -> [n]
+| Iload (_,_,_,_,_,n) | Istore (_,_,_,_,n)
+| Iassert (_,_,n) -> [n]
 | Icond (_,_,n1,n2,p) -> (match p with
   | Some true -> [n1]
   | Some false -> [n2]
@@ -516,7 +517,8 @@ let dfs code entrypoint = begin
         visited := PTree.set node true !visited;
         let next_nodes = (match get_some @@ PTree.get node code with
         | Icall(_, _, _, _, n) | Ibuiltin (_, _, _, n) | Iop (_, _, _, n)
-        | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n) | Inop n -> [n]
+        | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n) | Inop n
+        | Iassert (_,_,n) -> [n]
         | Ijumptable (_, ln) -> ln
         | Itailcall _ | Ireturn _ -> []
         | Icond (_, _, n1, n2, info) -> (match info with
@@ -582,7 +584,8 @@ let select_traces_linear code entrypoint =
     is_visited := PTree.set node true !is_visited;
     let next_node = match (get_some @@ PTree.get node code) with
       | Icall(_, _, _, _, n) | Ibuiltin (_, _, _, n) | Iop (_, _, _, n)
-      | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n) | Inop n -> Some n
+      | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n) | Inop n
+      | Iassert (_, _, n) -> Some n
       | Ijumptable _ | Itailcall _ | Ireturn _ -> None
       | Icond (_, _, n1, n2, info) -> (match info with
         | Some false -> Some n2
@@ -679,6 +682,7 @@ let change_pointers code n n' ps =
       | Iop (a, b, c, n0) -> assert (n0 = n); Iop (a, b, c, n')
       | Iload (a, b, c, d, e, n0) -> assert (n0 = n); Iload (a, b, c, d, e, n')
       | Istore (a, b, c, d, n0) -> assert (n0 = n); Istore (a, b, c, d, n')
+      | Iassert (a, b, n0) -> assert (n0 = n); Iassert (a, b, n')
       | Itailcall _ | Ireturn _ -> failwith "That instruction cannot be a predecessor" in
     new_code := PTree.set node new_pred_inst !new_code) ps;
   !new_code
@@ -882,6 +886,7 @@ let change_nexts fwmap = function
   | Istore (a, b, c, d, n) -> Istore (a, b, c, d, apply_map fwmap n)
   | Itailcall (a, b, c) -> Itailcall (a, b, c)
   | Ireturn o -> Ireturn o
+  | Iassert (a, b, n) -> Iassert (a, b, apply_map fwmap n)
 
 (** Clone a list of instructions into free pc indexes
  *

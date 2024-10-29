@@ -47,8 +47,8 @@ Definition bblock_body := list basic_inst.
 
 (** ** control flow instructions *)
 Inductive control_flow_inst: Type :=
-  | MBcall: signature -> mreg + ident -> control_flow_inst
-  | MBtailcall: signature -> mreg + ident -> control_flow_inst
+  | MBcall: signature -> mreg + qualident -> control_flow_inst
+  | MBtailcall: signature -> mreg + qualident -> control_flow_inst
   | MBbuiltin: external_function -> list (builtin_arg mreg) -> builtin_res mreg -> control_flow_inst
   | MBgoto: label -> control_flow_inst
   | MBcond: condition -> list mreg -> label -> control_flow_inst
@@ -153,7 +153,7 @@ Variable rao:function -> code -> ptrofs -> Prop.
 Variable ge:genv.
 
 Definition find_function_ptr
-        (ge: genv) (ros: mreg + ident) (rs: regset) : option block :=
+        (ge: genv) (ros: mreg + qualident) (rs: regset) : option block :=
   match ros with
   | inl r =>
       match rs r with

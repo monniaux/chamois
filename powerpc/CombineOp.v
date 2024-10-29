@@ -27,6 +27,8 @@ Function combine_compimm_ne_0 (x: valnum) : option(condition * list valnum) :=
   match get x with
   | Some(Op (Ocmp c) ys) => Some (c, ys)
   | Some(Op (Oandimm n) ys) => Some (Cmasknotzero n, ys)
+  | Some(Op (Oxorimm n) ys) =>
+      if Int.eq n (Int.sign_ext 16 n) then Some (Ccompimm Cne n, ys) else None
   | _ => None
   end.
 
@@ -34,6 +36,8 @@ Function combine_compimm_eq_0 (x: valnum) : option(condition * list valnum) :=
   match get x with
   | Some(Op (Ocmp c) ys) => Some (negate_condition c, ys)
   | Some(Op (Oandimm n) ys) => Some (Cmaskzero n, ys)
+  | Some(Op (Oxorimm n) ys) =>
+      if Int.eq n (Int.sign_ext 16 n) then Some (Ccompimm Ceq n, ys) else None
   | _ => None
   end.
 
@@ -138,13 +142,13 @@ Function combine_op (op: operation) (args: list valnum) : option(operation * lis
           | None => None
           end
       end
-  | Osel cond ty, x :: y :: args =>
+  | Osel cond, x :: y :: args =>
       match combine_cond' cond args with
       | Some b => Some (Omove, (if b then x else y) :: nil)
       | None =>
           if eq_valnum x y then Some (Omove, x :: nil) else
           match combine_cond cond args with
-          | Some (cond', args') => Some (Osel cond' ty, x :: y :: args')
+          | Some (cond', args') => Some (Osel cond', x :: y :: args')
           | None => None
           end
       end

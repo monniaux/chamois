@@ -70,7 +70,7 @@ let get_ok (caller : string) : 'a Errors.res -> 'a = function
       failwith (str ^ (Buffer.contents buf))
 
 let predicted_successor = function
-  | Inop n | Iop (_, _, _, n) | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n)
+  | Inop n | Iop (_, _, _, n) | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n) | Iassert (_, _, n)
     ->
       Some n
   | Icall (_, _, _, _, n) | Ibuiltin (_, _, _, n) -> None
@@ -99,6 +99,7 @@ let change_successor old_s new_s = function
       Ijumptable (arg, tbl')
   | Itailcall _ | Ireturn _ ->
       failwith "change_successor: no successors to change"
+  | Iassert (cond, lr, s) -> Iassert (cond, lr, new_s)
 
 let get_regindent = function Coq_inr _ -> [] | Coq_inl r -> [ r ]
 

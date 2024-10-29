@@ -225,7 +225,7 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           | Some (Icall s' ri' lr' r' pc2) =>
               do u <- verify_is_copy dupmap cfg indirect pc1 pc2;
               if (signature_eq s s') then
-                if (product_eq Pos.eq_dec ident_eq ri ri') then
+                if (product_eq Pos.eq_dec QualIdent.eq ri ri') then
                   if (list_eq_dec Pos.eq_dec lr lr') then
                     if (Pos.eq_dec r r') then OK None
                     else Error (msg "BTL.verify_block: different r r' in Bcall")
@@ -238,7 +238,7 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           match cfg'!pc with
           | Some (Itailcall s' ri' lr') =>
               if (signature_eq s s') then
-                if (product_eq Pos.eq_dec ident_eq ri ri') then
+                if (product_eq Pos.eq_dec QualIdent.eq ri ri') then
                   if (list_eq_dec Pos.eq_dec lr lr') then OK None
                   else Error (msg "BTL.verify_block: different lr in Btailcall")
                 else Error (msg "BTL.verify_block: different ri in Btailcall")

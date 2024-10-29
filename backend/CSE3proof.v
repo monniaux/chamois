@@ -240,7 +240,7 @@ Qed.
 
 Inductive match_stackframes: list stackframe -> list stackframe -> signature -> Prop :=
   | match_stackframes_nil: forall sg,
-      sg.(sig_res) = Tint ->
+      sg.(sig_res) = Xint ->
       match_stackframes nil nil sg
   | match_stackframes_cons:
       forall res f sp pc rs s tf ts sg tenv
@@ -272,7 +272,7 @@ Inductive match_states: state -> state -> Prop :=
       forall s f args m ts tf
         (STACKS: match_stackframes s ts (funsig tf))
         (FUN: param_transf_fundef params f = OK tf)
-        (WTARGS: Val.has_type_list args (sig_args (funsig tf))),
+        (WTARGS: Val.has_type_list args (proj_sig_args (funsig tf))),
       match_states (Callstate s f args m)
                    (Callstate ts tf args m)
   | match_states_return:
@@ -553,7 +553,6 @@ Proof.
            rewrite H0 in FIND_SOUND.
            rewrite FIND_SOUND; auto.
            unfold fmap_sem.
-           Set Printing All.
            change RB.t with (option RELATION.t).
            fold invs. fold invs in INV_PC.
            rewrite INV_PC.
@@ -1201,13 +1200,41 @@ Proof.
          * rewrite stacksize_preserved with (f:=f); eauto.
        + econstructor; eauto.
          simpl. trivial.
+  - (* Iassert *)
+    exists (State ts tf sp pc' rs m). split.
+    + eapply exec_Iassert; eauto.
+      TR_AT. reflexivity.
+      eapply eval_assert_args_preserved in H0; eauto using symbols_preserved.
+    + econstructor; eauto.
+
+      (* BEGIN INVARIANT *)
+      fold ctx. fold invs.
+      assert ((check_inductiveness f tenv invs)=true) as IND by (eapply transf_function_invariants_inductive; eauto).
+      unfold check_inductiveness in IND.
+      rewrite andb_true_iff in IND.
+      destruct IND as [IND_entry IND_step].
+      rewrite PTree_Properties.for_all_correct in IND_step.
+      pose proof (IND_step pc _ H) as IND_step_me.
+      clear IND_entry IND_step.
+      destruct (invs # pc) as [inv_pc | ] eqn:INV_pc; cbn in REL.
+      2: contradiction.
+      cbn in IND_step_me.
+      destruct (invs # pc') as [inv_pc' | ] eqn:INV_pc'; cbn in *.
+      2: discriminate.
+      rewrite andb_true_iff in IND_step_me.
+      destruct IND_step_me.
+      unfold sem_rel_b.
+      apply (rel_ge inv_pc inv_pc'); auto.
+      (* END INVARIANT *)
+
   - (* Callstate internal *)
     monadInv FUN.
     rename x into tf.
     destruct (transf_function_is_typable f tf EQ) as [tenv TENV].
     econstructor; split.
     + apply exec_function_internal.
-      rewrite stacksize_preserved with (f:=f); eauto.
+      * erewrite sig_preserved2 by eassumption. assumption.
+      * rewrite stacksize_preserved with (f:=f); eauto.
     + rewrite params_preserved with (tf:=tf) (f:=f) by assumption.
       rewrite entrypoint_preserved with (tf:=tf) (f:=f) by assumption.
       econstructor; eauto.

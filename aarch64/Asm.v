@@ -152,7 +152,7 @@ Inductive addressing: Type :=
   | ADlsl (base: iregsp) (r: ireg) (n: int)          (**r base plus reg LSL n *)
   | ADsxt (base: iregsp) (r: ireg) (n: int)          (**r base plus SIGN-EXT(reg) LSL n *)
   | ADuxt (base: iregsp) (r: ireg) (n: int)          (**r base plus ZERO-EXT(reg) LSL n *)
-  | ADadr (base: iregsp) (id: ident) (ofs: ptrofs)   (**r base plus low address of [id + ofs] *)
+  | ADadr (base: iregsp) (id: qualident) (ofs: ptrofs)   (**r base plus low address of [id + ofs] *)
   | ADpostincr (base: iregsp) (n: int64).            (**r base plus offset; base is updated after *)
 
 Inductive shift_op: Type :=
@@ -175,8 +175,8 @@ Inductive instruction: Type :=
   (** Branches *)
   | Pb (lbl: label)                                                   (**r branch *)
   | Pbc (c: testcond) (lbl: label)                                    (**r conditional branch *)
-  | Pbl (id: ident) (sg: signature)                                   (**r jump to function and link *)
-  | Pbs (id: ident) (sg: signature)                                   (**r jump to function *)
+  | Pbl (id: qualident) (sg: signature)                               (**r jump to function and link *)
+  | Pbs (id: qualident) (sg: signature)                               (**r jump to function *)
   | Pblr (r: ireg) (sg: signature)                                    (**r indirect jump and link *)
   | Pbr (r: ireg) (sg: signature)                                     (**r indirect jump *)
   | Pret (r: ireg)                                                    (**r return *)
@@ -223,8 +223,8 @@ Inductive instruction: Type :=
   | Pmovn (sz: isize) (rd: ireg) (n: Z) (pos: Z)                      (**r move [NOT(n << pos)] to [rd] *)
   | Pmovk (sz: isize) (rd: ireg) (n: Z) (pos: Z)                      (**r insert 16 bits of [n] at [pos] in rd *)
   (** PC-relative addressing *)
-  | Padrp (rd: ireg) (id: ident) (ofs: ptrofs)                        (**r set [rd] to high address of [id + ofs] *)
-  | Paddadr (rd: ireg) (r1: ireg) (id: ident) (ofs: ptrofs)           (**r add the low address of [id + ofs] *)
+  | Padrp (rd: ireg) (id: qualident) (ofs: ptrofs)                    (**r set [rd] to high address of [id + ofs] *)
+  | Paddadr (rd: ireg) (r1: ireg) (id: qualident) (ofs: ptrofs)       (**r add the low address of [id + ofs] *)
   (** Bit-field operations *)
   | Psbfiz (sz: isize) (rd: ireg) (r1: ireg) (r: int) (s: Z)          (**r sign extend and shift left *)
   | Psbfx (sz: isize) (rd: ireg) (r1: ireg) (r: int) (s: Z)           (**r shift right and sign extend *)
@@ -319,7 +319,7 @@ Inductive instruction: Type :=
   | Pallocframe (sz: Z) (linkofs: ptrofs)                             (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                              (**r deallocate stack frame and restore previous frame *)
   | Plabel (lbl: label)                                               (**r define a code label *)
-  | Ploadsymbol (rd: ireg) (id: ident)                                (**r load the address of [id] *)
+  | Ploadsymbol (rd: ireg) (id: qualident)                            (**r load the address of [id] *)
   | Pcvtsw2x (rd: ireg) (r1: ireg)                                    (**r sign-extend 32-bit int to 64-bit *)
   | Pcvtuw2x (rd: ireg) (r1: ireg)                                    (**r zero-extend 32-bit int to 64-bit *)
   | Pcvtx2w (rd: ireg)                                                (**r retype a 64-bit int as a 32-bit int *)
@@ -356,11 +356,11 @@ Definition genv := Genv.t fundef unit.
   - a low part, usable as an offset in an addressing mode;
   - a high part, usable as argument to the ADRP instruction. *)
 
-Parameter symbol_low: genv -> ident -> ptrofs -> val.
-Parameter symbol_high: genv -> ident -> ptrofs -> val.
+Parameter symbol_low: genv -> qualident -> ptrofs -> val.
+Parameter symbol_high: genv -> qualident -> ptrofs -> val.
 
 Axiom symbol_high_low:
-  forall (ge: genv) (id: ident) (ofs: ptrofs),
+  forall (ge: genv) (id: qualident) (ofs: ptrofs),
   Val.addl (symbol_high ge id ofs) (symbol_low ge id ofs) = Genv.symbol_address ge id ofs.
 
 (** * Operational semantics *)

@@ -72,7 +72,7 @@ Lemma find_function_translated:
 Proof.
   unfold find_function; intros; destruct ros; simpl.
   apply functions_translated; auto.
-  rewrite symbols_preserved. destruct (Genv.find_symbol ge i).
+  rewrite symbols_preserved. destruct (Genv.find_symbol ge q).
   apply function_ptr_translated; auto.
   congruence.
 Qed.

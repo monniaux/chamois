@@ -97,13 +97,14 @@ let print_condition reg pp = function
 
 let print_operation reg pp = function
   | Omove, [r1] -> reg pp r1
-  | (Ocopy ty), [r1; r2] -> fprintf pp "copy(%a, %a, %s)" reg r1 reg r2 (PrintAST.name_of_type ty)
+  | Ocopy, [r1; r2] -> fprintf pp "copy(%a, %a)" reg r1 reg r2
+  | Ocopyimm uid, [r1] -> fprintf pp "copyimm(%ld, %a)" (camlint_of_coqint uid) reg r1
   | Ointconst n, [] -> fprintf pp "%ld" (camlint_of_coqint n)
   | Olongconst n, [] -> fprintf pp "%LdL" (camlint64_of_coqint n)
   | Ofloatconst n, [] -> fprintf pp "%F" (camlfloat_of_coqfloat n)
   | Osingleconst n, [] -> fprintf pp "%Ff" (camlfloat_of_coqfloat32 n)
   | Oaddrsymbol(id, ofs), [] ->
-      fprintf pp "\"%s\" + %Ld" (extern_atom id) (camlint64_of_ptrofs ofs)
+      fprintf pp "\"%s\" + %Ld" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Oaddrstack ofs, [] ->
       fprintf pp "stack(%Ld)" (camlint64_of_ptrofs ofs)
 (* 32-bit integer arithmetic *)
@@ -231,10 +232,10 @@ let print_operation reg pp = function
   | Osingleoflongu, [r1] -> fprintf pp "singleoflongu(%a)" reg r1
 (* Boolean tests *)
   | Ocmp c, args -> print_condition reg pp (c, args)
-  | Osel (c, ty), r1::r2::args ->
-      fprintf pp "%a ?%s %a : %a"
+  | Osel c, r1::r2::args ->
+      fprintf pp "%a ? %a : %a"
          (print_condition reg) (c, args)
-         (PrintAST.name_of_type ty) reg r1 reg r2
+         reg r1 reg r2
   | Ogetcanary, [] -> fprintf pp "getcanary"
   | _ -> fprintf pp "<bad operator>"
 
@@ -244,6 +245,6 @@ let print_addressing reg pp = function
   | Aindexed2shift a, [r1; r2] -> fprintf pp "%a + %a << %ld" reg r1 reg r2 (camlint_of_coqint a)
   | Aindexed2ext(x, a), [r1; r2] -> fprintf pp "%a + %s(%a) << %ld" reg r1 (extend_name x) reg r2 (camlint_of_coqint a)
   | Aglobal(id, ofs), [] ->
-      fprintf pp "\"%s\" + %Ld" (extern_atom id) (camlint64_of_ptrofs ofs)
+      fprintf pp "\"%s\" + %Ld" (PrintAST.name_of_qualident id) (camlint64_of_ptrofs ofs)
   | Ainstack ofs, [] -> fprintf pp "stack(%Ld)" (camlint64_of_ptrofs ofs)
   | _ -> fprintf pp "<bad addressing>"

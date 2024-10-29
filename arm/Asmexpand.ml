@@ -194,7 +194,7 @@ let offset_in_range chunk ofs =
 
 let expand_builtin_vload_common chunk base ofs res =
   match chunk, res with
-  | Mint8unsigned, BR(IR res) ->
+  | (Mbool | Mint8unsigned), BR(IR res) ->
      emit (Pldrb (res, base, SOimm ofs))
   | Mint8signed, BR(IR res) ->
      emit (Pldrsb (res, base, SOimm ofs))
@@ -247,7 +247,7 @@ let expand_builtin_vload chunk args res =
 
 let expand_builtin_vstore_common chunk base ofs src =
   match chunk, src with
-  | (Mint8signed | Mint8unsigned), BA(IR src) ->
+  | (Mbool | Mint8signed | Mint8unsigned), BA(IR src) ->
      emit (Pstrb (src, base, SOimm ofs))
   | (Mint16signed | Mint16unsigned), BA(IR src) ->
      emit (Pstrh (src, base, SOimm ofs))
@@ -486,7 +486,7 @@ module FixupEABI = struct
     in fixup 0 tyl
 
   let fixup_arguments dir sg =
-    fixup_conventions dir sg.sig_args
+    fixup_conventions dir (proj_sig_args sg)
 
   let fixup_result dir sg =
     fixup_conventions dir (proj_sig_res sg :: [])
@@ -573,7 +573,7 @@ module FixupHF = struct
     if sg.sig_cc.cc_vararg <> None then
       FixupEABI.fixup_arguments dir sg
     else begin
-      let act = fixup_actions (Array.make 16 false) 0 sg.sig_args in
+      let act = fixup_actions (Array.make 16 false) 0 (proj_sig_args sg) in
       match dir with
       | Outgoing -> fixup_outgoing act
       | Incoming -> fixup_incoming act

@@ -353,10 +353,10 @@ Definition transl_op
       | FR r, FR a => OK (Pfcpyd r a :: k)
       |  _  ,  _   => Error(msg "Asmgen.Omove")
       end
-  | Ocopy _, a1 :: a2 :: nil =>
+  | Ocopy, a1 :: a2 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
-  | Ocopyimm _ _, a1 :: nil =>
+  | Ocopyimm _, a1 :: nil =>
       assertion (mreg_eq res a1);
       OK (Pnop false :: k)
   | Ointconst n, nil =>
@@ -592,7 +592,7 @@ Definition transl_op
       do r <- ireg_of res;
       transl_cond cmp args
         (Pmovite (cond_for_cond cmp) r (SOimm Int.one) (SOimm Int.zero) :: k)
-  | Osel cmp ty, a1 :: a2 :: args =>
+  | Osel cmp, a1 :: a2 :: args =>
       match preg_of res with
       | IR r => 
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;
@@ -789,12 +789,8 @@ Definition transl_load (trap : trapping_mode)
 Definition transl_store (chunk: memory_chunk) (addr: addressing)
                        (args: list mreg) (src: mreg) (k: code) :=
   match chunk with
-  | Mint8signed =>
-      transl_memory_access_int Pstrb mk_immed_mem_small src addr args k
   | Mint8unsigned =>
       transl_memory_access_int Pstrb mk_immed_mem_word src addr args k
-  | Mint16signed =>
-      transl_memory_access_int Pstrh mk_immed_mem_small src addr args k
   | Mint16unsigned =>
       transl_memory_access_int Pstrh mk_immed_mem_small src addr args k
   | Mint32 =>

@@ -409,7 +409,7 @@ Lemma loadind_correct:
   /\ forall r, data_preg r = true -> r <> preg_of dst -> rs'#r = rs#r.
 Proof.
   unfold loadind; intros.
-  set (addr := Addrmode (Some base) None (inl (ident * ptrofs) (Ptrofs.unsigned ofs))) in *.
+  set (addr := Addrmode (Some base) None (inl (_ * ptrofs) (Ptrofs.unsigned ofs))) in *.
   assert (eval_addrmode ge addr rs = Val.offset_ptr rs#base ofs).
   { apply eval_addrmode_indexed. destruct (rs base); auto || discriminate. }
   rewrite <- H1 in H0.
@@ -427,7 +427,7 @@ Lemma storeind_correct:
   /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_setstack ty) -> rs'#r = rs#r.
 Proof.
   unfold storeind; intros.
-  set (addr := Addrmode (Some base) None (inl (ident * ptrofs) (Ptrofs.unsigned ofs))) in *.
+  set (addr := Addrmode (Some base) None (inl (_ * ptrofs) (Ptrofs.unsigned ofs))) in *.
   assert (eval_addrmode ge addr rs = Val.offset_ptr rs#base ofs).
   { apply eval_addrmode_indexed. destruct (rs base); auto || discriminate. }
   rewrite <- H1 in H0.
@@ -1205,7 +1205,7 @@ Proof.
 Qed.
 
 Lemma mk_sel_correct:
-  forall xc ty rd r2 k c ob rs m,
+  forall xc rd r2 k c ob rs m,
   mk_sel xc rd r2 k = OK c ->
   rd <> r2 ->
   match ob with
@@ -1214,7 +1214,7 @@ Lemma mk_sel_correct:
   end ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
-  /\ Val.lessdef (Val.select ob rs#rd rs#r2 ty) rs'#rd
+  /\ Val.lessdef (Val.select ob rs#rd rs#r2) rs'#rd
   /\ forall r, data_preg r = true -> r <> rd -> rs'#r = rs r.
 Proof.
   intros. destruct xc; monadInv H; simpl in H1.
@@ -1227,7 +1227,7 @@ Proof.
      end).
   split. rewrite nextinstr_inv, Pregmap.gss by eauto with asmgen.
   destruct ob; simpl; auto. destruct H1 as [_ B]; unfold v; rewrite B. 
-  destruct b; apply Val.lessdef_normalize.
+  destruct b; auto.
   intros; Simplifs.
 - econstructor; split.
   eapply exec_straight_two. 
@@ -1250,17 +1250,17 @@ Proof.
   destruct (eval_testcond (negate_testcond c2) rs) as [b2|]; try discriminate.
   inv B. apply negb_sym in H1. subst b.
   replace v2 with (if b2 then rs#r2 else v1).
-  unfold v1. destruct b1, b2; apply Val.lessdef_normalize.
+  unfold v1. destruct b1, b2; auto.
   unfold v2. destruct b2; symmetry; Simplifs.
   intros; Simplifs.
 Qed.
 
 Lemma transl_sel_correct:
-  forall ty cond args rd r2 k c rs m,
+  forall cond args rd r2 k c rs m,
   transl_sel cond args rd r2 k = OK c ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
-  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#rd rs#r2 ty) rs'#rd
+  /\ Val.lessdef (Val.select (eval_condition cond (map rs (map preg_of args)) m) rs#rd rs#r2) rs'#rd
   /\ forall r, data_preg r = true -> r <> rd -> rs'#r = rs r.
 Proof.
   unfold transl_sel; intros. destruct (ireg_eq rd r2); monadInv H. 
@@ -1271,7 +1271,7 @@ Proof.
   intros; Simplifs.
 - destruct (transl_cond_correct _ _ _ _ rs m EQ0) as (rs1 & A & B & C).
   rewrite <- negate_testcond_for_condition in B.
-  destruct (mk_sel_correct _ ty _ _ _ _ _ rs1 m EQ n B) as (rs2 & D & E & F).
+  destruct (mk_sel_correct _ _ _ _ _ _ rs1 m EQ n B) as (rs2 & D & E & F).
   exists rs2; split. 
   eapply exec_straight_trans; eauto. 
   split. rewrite ! C in E by auto with asmgen. exact E.
@@ -1327,23 +1327,6 @@ Transparent destroyed_by_op.
 (* move *)
   { exploit mk_mov_correct; eauto. intros [rs2 [A [B C]]].
   apply SAME. exists rs2. eauto. }
-(* copy *)
-  { eexists. split.
-    { apply exec_straight_one. reflexivity. reflexivity. }
-    split.
-    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
-      apply Val.lessdef_normalize.
-    }
-    intros. apply nextinstr_inv1. assumption.
-  }
-  { eexists. split.
-    { apply exec_straight_one. reflexivity. reflexivity. }
-    split.
-    { cbn. rewrite nextinstr_inv1 by apply preg_of_data.
-      apply Val.lessdef_normalize.
-    }
-    intros. apply nextinstr_inv1. assumption.
-  }
 
 (* intconst *)
   apply SAME. destruct (Int.eq_dec n Int.zero). subst n. TranslOp. TranslOp.
@@ -1549,20 +1532,8 @@ Proof.
   exploit transl_addressing_mode_correct; eauto. intro EA.
   assert (EA': eval_addrmode ge x rs = a). destruct a; simpl in H1; try discriminate; inv EA; auto.
   rewrite <- EA' in H1. destruct chunk; ArgsInv.
-(* int8signed *)
-  eapply mk_storebyte_correct; eauto.
-  destruct (eval_addrmode ge x rs); simpl; auto. rewrite <- Mem.store_signed_unsigned_8; auto.
 (* int8unsigned *)
   eapply mk_storebyte_correct; eauto.
-(* int16signed *)
-  econstructor; split.
-  apply exec_straight_one. simpl. unfold exec_store.
-  replace (Mem.storev Mint16unsigned m (eval_addrmode ge x rs) (rs x0))
-     with (Mem.storev Mint16signed m (eval_addrmode ge x rs) (rs x0)).
-  rewrite H1. eauto.
-  destruct (eval_addrmode ge x rs); simpl; auto. rewrite Mem.store_signed_unsigned_16; auto.
-  auto.
-  intros. Simplifs.
 (* int16unsigned *)
   econstructor; split.
   apply exec_straight_one. simpl. unfold exec_store. rewrite H1. eauto. auto.
