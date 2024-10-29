@@ -246,7 +246,7 @@ let xorimm vn a1 dest n =
 
 let loadimm vn dest n =
   let d1 = decompose_int n in
-  let d2 = decompose_int (Int.neg n) in
+  let d2 = decompose_int (Int.not n) in
   let l1 = List.length d1 in
   let l2 = List.length d2 in
   if l1 <= 1 then
