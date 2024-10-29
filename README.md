@@ -27,8 +27,8 @@ Main features:
 
 * A companion benchmarking toolkit provided on [the Chamois-Benchs repository](https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-benchs).
 * A backend for the Coolidge VLIW KVX processor.
-* Postpass scheduling passes for KVX, ARMv8 (aarch64) and RISC-V along with a
-  preprocessing peephole optimizer.  NOT RISC-V !
+* Postpass scheduling passes for KVX and ARMv8 (aarch64) along with a
+  preprocessing peephole optimizer.
 * Improved subexpression elimination: two passes CSE2 and CSE3. Both go through
   loops and feature a small alias analysis.
 * A generic prepass scheduling optimizer with a multi-purpose preprocessing
