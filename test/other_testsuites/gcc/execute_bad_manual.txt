@@ -1,1 +1,0 @@
-string-opt-18.c uses mempcpy
