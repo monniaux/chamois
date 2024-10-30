@@ -214,12 +214,13 @@ let iterate_op vn la dest op1 op2 l =
     | i :: [] -> [ addinst vn (op1 i) la dest ]
     | i :: l' ->
         let il = iter_loop l' in
-        let i2 = addinst vn (op2 i) [ dest ] dest in
-        i2 :: il in
+        let dest', l = extract_arg il in
+        let i2 = addinst vn (op2 i) [ dest' ] dest in
+        i2 :: l in
   iter_loop (List.rev l)
 
 let addimm vn a1 dest n =
-  let ret = if Int.ltu (Int.repr (Z.of_sint (-256))) n
+  if Int.ltu (Int.repr (Z.of_sint (-256))) n
   then
     [ addinst vn (OEsubimm (Int.neg n)) [ a1 ] dest ]
   else
@@ -227,8 +228,7 @@ let addimm vn a1 dest n =
     let d2 = decompose_int (Int.neg n) in
     if (List.length d1) <= (List.length d2)
     then iterate_op vn [ a1 ] dest (fun n -> OEaddimm n) (fun n -> OEaddimm n) d1
-    else iterate_op vn [ a1 ] dest (fun n -> OEsubimm n) (fun n -> OEsubimm n) d2 in
-  ret
+    else iterate_op vn [ a1 ] dest (fun n -> OEsubimm n) (fun n -> OEsubimm n) d2
 
 let rsubimm vn a1 dest n =
   iterate_op vn [ a1 ] dest (fun n -> OErsbimm n) (fun n -> OEaddimm n) (decompose_int n)
