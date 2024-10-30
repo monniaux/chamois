@@ -284,6 +284,7 @@ let chamois_codegen_opts =
     -fsecu-opaque-copies  Use opaque copies to protect countermeasures [on]
     -fsecu-dup-loads      Duplicate well defined loads [on]
     -fsecu-cfc            Add intra-procedural control-flow checking to marked functions [on]
+    -fsecu-cfc-all        Add intra-procedural control-flow checking to all functions [off]
     -fsecu-ip-cfc         Add inter-procedural control-flow checking to all functions [off]
 |}
 
@@ -632,6 +633,7 @@ let cmdline_actions =
   @ f_opt "secu-opaque-copies" option_opaque_copies
   @ f_opt "secu-dup-loads" option_dup_loads
   @ f_opt "secu-cfc" option_intra_cfc
+  @ f_opt "secu-cfc-all" option_intra_cfc_all
   @ f_opt "secu-ip-cfc" option_inter_cfc
   @ f_opt "fast-jumptables" option_fast_jumptables
   @ f_opt "binary-cmov" option_binary_cmov

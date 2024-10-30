@@ -59,7 +59,7 @@ Ltac destruct_disjs :=
 Lemma transf_code_cond_inv f tf env : forall pc c rs pc1 pc2 pred,
     wt_function f env ->
     transf_function f = OK tf ->
-    In (Harden CFC) (fn_attr f) ->
+    do_protect f = true ->
     let code := fn_code tf in
     code!pc = Some (Icond c rs pc1 pc2 pred) ->
     (exists sigs joins abort pcf c' rs' pc1' pc2' pred',
@@ -71,18 +71,18 @@ Lemma transf_code_cond_inv f tf env : forall pc c rs pc1 pc2 pred,
         /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)).
 Proof.
   intros * WT TR HARDEN ? FIND; subst code. repeat monadInv.
-  destruct (in_dec _ _); try contradiction. repeat monadInv.
+  rewrite HARDEN in EQ. repeat monadInv.
   destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
   2-12:intros; autounfold with rtlcm; try destruct is_join; repeat constructor.
   destruct TR as (?&?&?). simpl in *. destruct_disjs; destruct_conjs; eauto 14.
   all:inv_transf_function; destruct is_join; inv_transf_function.
 Qed.
 
-Lemma transf_function_Harden : forall f tf,
+Lemma transf_function_protect : forall f tf,
     transf_function f = OK tf ->
-    In (Harden CFC) (fn_attr tf) <-> In (Harden CFC) (fn_attr f).
+    do_protect tf = do_protect f.
 Proof.
-  intros. repeat monadInv. reflexivity.
+  intros. unfold do_protect. repeat monadInv. reflexivity.
 Qed.
 
 Section CFC.
@@ -208,7 +208,7 @@ Opaque transf_function.
 (** Actual security proof. First, handle the fault step *)
 
 Lemma fault_step: forall st0 t0 st1 (attacked: function) st2,
-    In (Harden CFC) (fn_attr attacked) ->
+    do_protect attacked = true ->
     RTL.initial_state tprog st0 ->
     star step tge st0 t0 st1 ->
     fstep tge (Valid st1) [Event_fault (Fault_invertcond attacked)] st2 ->
@@ -226,7 +226,7 @@ Proof.
     eapply steps_has_function in STEPS; eauto. simpl; auto. }
   eapply find_function_translated_inv in FIND as (fd&FIND&EQ); eauto.
   destruct fd; repeat monadInv.
-  rewrite transf_function_Harden in HARDEN; eauto.
+  erewrite transf_function_protect in HARDEN; eauto.
   assert (exists env, wt_function f env) as (env&WTF).
   { eapply find_function_inversion in FIND as (?&IN).
     eapply WT in IN. inv IN. eauto. }
@@ -333,7 +333,7 @@ Proof.
 Qed.
 
 Theorem transf_program_secure: forall (attacked: function),
-    In (Harden CFC) (fn_attr attacked) ->
+    do_protect attacked = true ->
     secure_against tprog (Fault_invertcond attacked).
 Proof.
   intros ??? INIT FSTEP FAULT.

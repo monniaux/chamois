@@ -129,9 +129,12 @@ Definition transf_builtin pc ef rs r pc1 :=
 
 End transfer_instruction.
 
+Definition do_protect f :=
+  in_dec eq_function_attr (Harden CFC) (fn_attr f) || Compopts.intra_cfc_all tt.
+
 Definition transf_function (f : function) :=
   do res <-
-    if in_dec eq_function_attr (Harden CFC) (fn_attr f) then
+    if do_protect f then
       let maxr := max_reg_function f in
       let gsr := Pos.succ maxr in
       let rts := Pos.succ gsr in

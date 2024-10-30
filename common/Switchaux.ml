@@ -95,7 +95,7 @@ let compile_switch attr modulus default table =
   if ZSet.is_empty keys then CTaction default else begin
     let minkey = ZSet.min_elt keys
     and maxkey = ZSet.max_elt keys in
-    if not (List.mem AST.(CFC) attr) && dense_enough (List.length tbl) minkey maxkey
+    if not (Compopts.intra_cfc_all () || List.mem AST.(CFC) attr) && dense_enough (List.length tbl) minkey maxkey
     then compile_switch_as_jumptable default tbl minkey maxkey
     else compile_switch_as_tree modulus default tbl
   end

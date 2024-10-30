@@ -137,14 +137,14 @@ Ltac extlia := unfold gsr, rts in *; Coqlib.extlia.
 
 Lemma transf_function_entry :
   forall f tf,
-    In (Harden CFC) (fn_attr f) ->
+    do_protect f = true ->
     transf_function f = OK tf ->
     exists sigs joins,
       compute_sigs f = OK (sigs, joins)
       /\ (fn_code tf)!(fn_entrypoint tf) = Some (Iop (Ointconst (get_sig sigs (fn_entrypoint f))) [] (gsr f) (fn_entrypoint f)).
 Proof.
   intros * FIND NOTCOND; simpl. unfold transf_function in *. repeat pMonadInv.
-  destruct (in_dec _ _); auto; [|congruence]. Errors.monadInv MON.
+  rewrite FIND in MON. Errors.monadInv MON.
   do 3 esplit; eauto.
   destruct (CounterMeasures.transf_function) eqn:TR; simpl.
   eapply transf_function_entry in TR; eauto; inv_seq; eauto.
@@ -152,7 +152,7 @@ Qed.
 
 Lemma transf_code_correct:
   forall f tf pc i,
-    In (Harden CFC) (fn_attr f) ->
+    do_protect f = true ->
     f.(fn_code)!pc = Some i ->
     transf_function f = OK tf ->
     exists abort sigs joins e seq cont,
@@ -167,7 +167,7 @@ Lemma transf_code_correct:
       /\ spec_seq abort (fn_code tf) pc seq cont.
 Proof.
   intros * FIND TR NOTCOND. repeat monadInv.
-  destruct (in_dec _ _); auto; [|congruence]; repeat monadInv.
+  rewrite FIND in EQ; repeat monadInv.
   destruct CounterMeasures.transf_function eqn:?TR; simpl.
   eapply transf_function_correct in TR; eauto; simpl in TR; destruct_conjs; eauto.
   destruct transf_instr as (?&?&?) eqn:?TR. destruct TR as (?&?&?).
@@ -178,7 +178,7 @@ Qed.
 
 Definition match_regs (fn : function) pc (rs rs' : regset) :=
     (forall r, (r <= RTL.max_reg_function fn)%positive -> rs'#r = rs#r)
-  /\ (In (Harden CFC) fn.(fn_attr) ->
+  /\ (do_protect fn = true ->
      exists sigs joins, compute_sigs fn = OK (sigs, joins)
                    /\ rs'#(gsr fn) = Vint (get_sig sigs pc)).
 
@@ -187,9 +187,9 @@ Inductive match_stacks: list RTL.stackframe -> list RTL.stackframe -> Prop :=
 | match_frames_cons: forall tail tail' res f tf sp pc0 pc pc' rs rs'
     (REG_OK : (res <= max_reg_function f)%positive)
     (TR: transf_function f = OK tf)
-    (PC1: ~In (Harden CFC) (fn_attr f) -> pc' = pc)
+    (PC1: do_protect f = false -> pc' = pc)
     (REGS: match_regs f pc0 rs rs')
-    (PC2: In (Harden CFC) (fn_attr f) ->
+    (PC2: do_protect f = true ->
           exists joins sigs,
             compute_sigs f = OK (sigs, joins)
             /\ (if is_join joins pc
@@ -248,12 +248,12 @@ Qed.
 
 Lemma match_regs_update_pc1 :
   forall f pc pc' rs rs',
-    ~In (Harden CFC) (fn_attr f) ->
+    do_protect f = false ->
     match_regs f pc rs rs' ->
     match_regs f pc' rs rs'.
 Proof.
   intros * EQ (?&M2).
-  split; auto. intros HARD. contradiction.
+  split; auto. intros HARD. congruence.
 Qed.
 
 Lemma match_regs_update_pc2 :
@@ -272,12 +272,12 @@ Qed.
 
 Lemma match_regs_assign1 :
   forall f pc rs rs' res v,
-    ~In (Harden CFC) (fn_attr f) ->
+    do_protect f = false ->
     match_regs f pc rs rs' ->
     match_regs f pc (rs # res <- v) (rs' # res <- v).
 Proof.
   unfold match_regs. intros * ? (REGS1 & REGS2).
-  split; intros; [|contradiction].
+  split; intros; [|congruence].
   destruct (peq r res).
   - subst r. repeat rewrite Regmap.gss. reflexivity.
   - repeat rewrite Regmap.gso by congruence.
@@ -342,7 +342,7 @@ Proof.
   intros. inv MS.
   assert (TF':=TF).
   unfold transf_function in TF'; repeat pMonadInv.
-  destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f)); repeat monadInv.
+  destruct (do_protect f) eqn:PROT; simpl in *; repeat monadInv.
 
   Local Ltac imply :=
     match goal with
@@ -374,7 +374,7 @@ Proof.
   -{ (* regular state in protected function *)
       destruct CounterMeasures.transf_function eqn:TR; clear TR.
       inv STEP.
-      all:(eapply transf_code_correct in i as TR; eauto; simpl in *; inv_seq).
+      all:(eapply transf_code_correct in TF as TR; eauto; simpl in *; inv_seq).
       all:(rewrite EQ in H; inv H).
       all:(eapply compute_sigs_correct in EQ as SIGS; eauto; simpl in SIGS).
 
@@ -429,7 +429,7 @@ Proof.
         1,2:replace (rs' ## args) with (rs ## args) by (repeat imply; destruct ros; simpl; auto).
         1,2:do 2 (econstructor; eauto).
         1,4:eapply max_reg_function_def; eauto.
-        1:intros; contradiction.
+        1:intros; congruence.
         1,2:intros; repeat (esplit; eauto); rewrite J; eauto.
 
       - (* Itailcall *)
@@ -465,7 +465,7 @@ Proof.
           eapply max_reg_function_use in H7; eauto.
           extlia. }
         assert (rs' ## args = rs ## args) as EQARGS by repeat imply.
-        destruct REGS as (REGS1 & REGS2). specialize (REGS2 i) as (?&?&SIGS'&GSR).
+        destruct REGS as (REGS1 & REGS2). specialize (REGS2 PROT) as (?&?&SIGS'&GSR).
         rewrite EQ in SIGS'; inv SIGS'.
 
         do 2 esplit.
@@ -545,7 +545,7 @@ Proof.
         2:{ repeat imply. destruct ros; simpl; auto. }
         do 2 (econstructor; eauto using match_regs_update_pc1).
         -- eapply max_reg_function_def; eauto; simpl; auto.
-        -- intros. contradiction.
+        -- intros. congruence.
     + edestruct find_function_translated as (tfd&?&?); eauto.
       do 2 esplit; [eapply plus_one, exec_Itailcall with (fd:=tfd); eauto|].
       * destruct ros; simpl in *; auto. repeat imply.
@@ -592,9 +592,9 @@ Proof.
         rewrite Regmap.gso; auto.
       }
 
-    destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f0)).
+    destruct (do_protect f0) eqn:PROT.
     (* change of entrypoint *)
-    *{ eapply transf_function_entry in i as (?&?&?&ENTRY); eauto.
+    *{ eapply transf_function_entry in PROT as (?&?&?&ENTRY); eauto.
        eexists. split; [eapply plus_two|econstructor]; eauto using Events.Eapp_E0.
       - apply exec_function_internal; eauto. rewrite STACKSIZE; eauto.
       - eapply exec_Iop; eauto.
@@ -609,13 +609,12 @@ Proof.
     *{ eexists. split; [|econstructor; eauto].
        - apply plus_one.
          replace (fn_entrypoint f0) with (fn_entrypoint x).
-         2:{ repeat monadInv. destruct (in_dec _ _); repeat monadInv; auto.
-             congruence. }
+         2:{ repeat monadInv. rewrite PROT in EQ0. inv EQ0. auto. }
          apply exec_function_internal; auto.
          now rewrite STACKSIZE.
        - split; auto.
          + intros. now rewrite PARAMS.
-         + intros; contradiction. }
+         + intros; congruence. }
     + (* external *)
     eexists. split; [|econstructor; eauto].
     apply plus_one, exec_function_external.
@@ -623,7 +622,7 @@ Proof.
 
   - (* Returnstate *)
     inv STACKS; inv STEP.
-    destruct (in_dec eq_function_attr (Harden CFC) (fn_attr f)).
+    destruct (do_protect f) eqn:PROT.
     + (* protected *)
       destruct PC2 as (?&?&SIGS&PC'); auto.
       destruct is_join.
@@ -635,11 +634,11 @@ Proof.
         apply match_regs_assign2; auto.
         eapply match_regs_update_pc2 with (pc:=pc0); eauto.
     + (* unprotected *)
-      specialize (PC1 n); subst.
+      specialize (PC1 eq_refl); subst.
       eexists. split; [eapply plus_one, exec_return|].
       econstructor; eauto.
       apply match_regs_assign2; auto.
-      split; [apply REGS|intros; contradiction].
+      split; [apply REGS|intros; congruence].
 Qed.
 
 (** Correctness theorem *)

@@ -206,7 +206,9 @@ Extract Constant Compopts.opaque_copies =>
 Extract Constant Compopts.dup_loads =>
   "fun _ -> !Clflags.option_dup_loads".
 Extract Constant Compopts.intra_cfc =>
-  "fun _ -> !Clflags.option_intra_cfc".
+  "fun _ -> !Clflags.option_intra_cfc || !Clflags.option_intra_cfc_all".
+Extract Constant Compopts.intra_cfc_all =>
+  "fun _ -> !Clflags.option_intra_cfc_all".
 Extract Constant Compopts.inter_cfc =>
   "fun _ -> !Clflags.option_inter_cfc".
 Extract Constant Compopts.binary_cmov =>

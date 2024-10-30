@@ -162,8 +162,9 @@ Parameter opaque_copies : unit -> bool.
 (* Load protection *)
 Parameter dup_loads : unit -> bool.
 
-(* Intra-procedural control-flow checking ) *)
+(* Intra-procedural control-flow checking *)
 Parameter intra_cfc : unit -> bool.
+Parameter intra_cfc_all : unit -> bool.
 
 (* Inter-procedural control-flow checking *)
 Parameter inter_cfc : unit -> bool.
