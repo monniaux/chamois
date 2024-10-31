@@ -524,16 +524,19 @@ let define_problem (opweights : opweights) (live_entry_regs : Regset.t)
   (*debug_flag := true;*)
   print_deps simple_deps seqa;
   (*debug_flag := false;*)
+  let instruction_usages = Array.map (resources_of_instruction opweights) (Array.map fst seqa) in
+  let res = 
   {
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = live_entry_regs;
     typing;
     reference_counting = reference_counting;
-    instruction_usages =
-      Array.map (resources_of_instruction opweights) (Array.map fst seqa);
+    instruction_usages = instruction_usages;
     latency_constraints = simple_deps;
-  };;
+  } in
+  res
+;;
 
 let add_sequentiality_constraints n constraints0 =
   let tab = Hashtbl.create (2*n) in
@@ -617,6 +620,7 @@ let compute_greedy_makespan opweights seqa =
 let schedule_sequence seqa olast live_regs_entry typing va refcount ifliftopt =
   let opweights = OpWeights.get_opweights () in
   let nr_instructions = Array.length seqa in
+  try
   if nr_instructions <= 1 then None else
   let problem =
     define_problem opweights live_regs_entry typing va (Some refcount) seqa ifliftopt in
@@ -650,6 +654,10 @@ let schedule_sequence seqa olast live_regs_entry typing va refcount ifliftopt =
            (Marshal.to_bytes seqa [] |> Digest.bytes |> Digest.to_hex));
       Some (new_positions, renaming)
   | None -> None
+  with Failure s ->
+  Printf.printf "failure in prepass scheduling: %s\n" s;
+  None
+
 
 let dubious_compute_greedy_makespan seqa btl =
   if Array.length seqa > 0 then (
