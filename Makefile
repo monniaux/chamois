@@ -31,7 +31,10 @@ endif
 BACKENDLIB?=Asmgenproof0.v Asmgenproof1.v
 
 DIRS := lib lib/Impure common $(ARCHDIRS) scheduling backend cfrontend driver \
-	export cparser
+	cparser
+ifeq ($(CLIGHTGEN),true)
+DIRS += export
+endif
 
 RECDIRS:=lib common $(ARCHDIRS) scheduling backend cfrontend driver exportclight \
   cparser
@@ -321,7 +324,7 @@ OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
 
 DIRS_INCLUDES=$(foreach DIR,$(DIRS),-I $(DIR))
 
-documentation: $(FILES) ccomp
+documentation: $(FILES)
 	mkdir -p doc/html
 	mkdir -p doc/html/ocaml
 	rm -f doc/html/*.html
@@ -329,8 +332,8 @@ documentation: $(FILES) ccomp
 	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
 	coq2html -d doc/html/ -base compcert -short-names \
-	  $(wildcard $(patsubst %, %/*.glob, $(DIRS))) \
-          $(filter-out doc/coq2html cparser/Parser.v ccomp, $^)
+	  $(patsubst %, %/*.glob, $(DIRS)) \
+          $(filter-out cparser/Parser.v, $^)
 
 tools/ndfun: tools/ndfun.ml
 ifeq ($(OCAML_NATIVE_COMP),true)
@@ -434,7 +437,7 @@ cparser/Parser.v: cparser/Parser.vy
 
 depend: $(GENERATED) depend1
 
-depend1: $(FILES) export/Clightdefs.v
+depend1: $(FILES)
 	@echo "Analyzing Coq dependencies"
 	@$(COQDEP) $^ > .depend
 
