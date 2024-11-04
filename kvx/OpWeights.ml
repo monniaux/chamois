@@ -40,27 +40,33 @@ let insn_of_cond cond nargs =
   | [] -> failwith "OpWeights.insn_of_cond"
   | h::_ -> h;;
 
+let fix_chunk = function
+  | AST.Mbool -> AST.Mint8unsigned
+  | chunk -> chunk
+
+let rec last = function
+  | [] -> failwith "last"
+  | [h] -> h
+  | h::t -> last t
+
 let insns_of_load trap chunk addressing (nargs : int) =
-  match Asmblockgen.transl_load trap chunk addressing
+  match Asmblockgen.transl_load trap (fix_chunk chunk) addressing
           (bogus_inputs nargs) bogus_register [] with
   | Errors.Error msg -> failwith "OpWeights.insns_of_load"
   | Errors.OK insns -> insns;;
 
 let insn_of_load trap chunk addressing nargs =
-  match insns_of_load trap chunk addressing nargs with
-  | [] -> failwith "OpWeights.insn_of_load"
-  | h::_ -> h;;
+  last (insns_of_load trap chunk
+          addressing nargs)
 
 let insns_of_store chunk addressing (nargs : int) =
-  match Asmblockgen.transl_store chunk addressing
+  match Asmblockgen.transl_store (fix_chunk chunk) addressing
           (bogus_inputs nargs) bogus_register [] with
   | Errors.Error msg -> failwith "OpWeights.insns_of_store"
   | Errors.OK insns -> insns;;
 
 let insn_of_store chunk addressing nargs =
-  match insns_of_store chunk addressing nargs with
-  | [] -> failwith "OpWeights.insn_of_store"
-  | h::_ -> h;;
+  last (insns_of_store chunk addressing nargs)
 
 let latency_of_op (op : operation) (nargs : int) =
   let insn = insn_of_op op nargs in
