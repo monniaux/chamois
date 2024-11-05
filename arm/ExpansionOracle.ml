@@ -209,15 +209,19 @@ let addinst vn op args rd =
 (** Expansion functions *)
 
 let iterate_op vn la dest op1 op2 l =
+  let n = List.length l - 1 in
+  let reg_list = dest :: Seq.(map (fun _ -> r2pi ()) (take n (repeat ())) |> List.of_seq) in
   let rec iter_loop = function
     | [] -> assert false
-    | i :: [] -> [ addinst vn (op1 i) la dest ]
-    | i :: l' ->
+    | (i, r) :: [] ->
+        [ addinst vn (op1 i) la r ]
+    | (i, r) :: l' ->
         let il = iter_loop l' in
-        let dest', l = extract_arg il in
-        let i2 = addinst vn (op2 i) [ dest' ] dest in
+        let r', l = extract_arg il in
+        let i2 = addinst vn (op2 i) [ r' ] r in
         i2 :: l in
-  iter_loop (List.rev l)
+  let iter_list = Seq.zip (List.to_seq (List.rev l)) (List.to_seq reg_list) |> List.of_seq in
+  iter_loop iter_list
 
 let addimm vn a1 dest n =
   if Int.ltu (Int.repr (Z.of_sint (-256))) n
