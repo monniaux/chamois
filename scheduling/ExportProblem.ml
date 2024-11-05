@@ -145,7 +145,7 @@ let to_json name problem nr_regs =
         Printf.fprintf file "{\"empty\":\"\"}";(*AAAAAAAAAAAAAAAAAAAAAAAAAAAAA*)
         Printf.fprintf file "],\n";
         
-        let string_of_mention = function Def -> "Def" | Arg -> "Arg" | ExtArg -> "ExtArg" in
+        let string_of_mention = function Def -> "\"Def\"" | Arg -> "\"Arg\"" | ExtArg -> "\"ExtArg\"" in
 
         Printf.fprintf file "\"instructions\" : [%s]"
           (string_of_array_adv ~sep:", \n" instructions (fun l ->
