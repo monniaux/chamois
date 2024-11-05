@@ -21,7 +21,7 @@ Require Import Errors.
 Open Scope error_monad_scope.
 
 Definition transf_sig sig :=
-  mksignature (Tptr::Tint::sig_args sig) (sig_res sig) (sig_cc sig).
+  mksignature (Xptr::Xint::sig_args sig) (sig_res sig) (sig_cc sig).
 
 Parameter ipcfc_pre: ident.
 
@@ -129,7 +129,7 @@ Definition transf_init_prot f :=
   let tmp1 := Pos.succ rts in
   let tmp2 := Pos.succ tmp1 in
   let tmp3 := Pos.succ tmp2 in
-  let oret := match sig_res (fn_sig f) with Tvoid => None | _ => Some tmp3 end in
+  let oret := match sig_res (fn_sig f) with Xvoid => None | _ => Some tmp3 end in
   do fid' <- harden_name fid;
   OK (Ssinstr (Iop (Ointconst (hash_entry_sig fid)) [] gsrv);;
       Ssinstr (Istore Mint32 (Ainstack Ptrofs.zero) [] gsrv);;

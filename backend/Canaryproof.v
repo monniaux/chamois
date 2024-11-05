@@ -193,6 +193,12 @@ Proof.
   destruct f; reflexivity.
 Qed.
 
+Lemma sig_function_preserved:
+  forall f, fn_sig (transf_function f) = fn_sig f.
+Proof.
+  intros. reflexivity.
+Qed.
+
 Lemma find_function_translated:
   forall ros rs fd,
   find_function ge ros rs = Some fd ->
@@ -1095,7 +1101,7 @@ Proof.
 
   (* internal call *)
   - rename m' into m2. rename m'0 into m'. rename stk' into s'.
-    rename H into ALLOC.
+    rename H0 into ALLOC.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
@@ -1152,10 +1158,13 @@ Proof.
       try now (exfalso; eapply canary_needed_getcanary in CANARY; eauto).
       all:(do 2 esplit; plus_step 3; try apply plus_one).
       all:rewrite ? TR; repeat subgoals; eauto.
+      { eapply Val.has_argtype_list_lessdef; eassumption. }
       all:(setoid_rewrite <-TR; repeat subgoals;
            eauto using Mem.valid_new_block, canary_perm_store, canary_perm_alloc').
     + do 2 esplit; eauto.
-      * apply plus_one. apply exec_function_internal. eassumption.
+      * apply plus_one. apply exec_function_internal.
+        { eapply Val.has_argtype_list_lessdef; eassumption. }
+        eassumption.
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
         { unfold transf_function. rewrite CANARY. reflexivity. }
         rewrite ENTRYPOINT.

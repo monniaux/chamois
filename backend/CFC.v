@@ -15,6 +15,7 @@ Import ListNotations.
 Require Import AST.
 Require Import RTL RTLpast Op Registers.
 Require Import CounterMeasures.
+Require Compopts.
 
 Open Scope error_monad_scope.
 

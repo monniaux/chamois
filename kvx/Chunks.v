@@ -22,15 +22,16 @@ Local Open Scope Z_scope.
 
 Definition zscale_of_chunk (chunk: memory_chunk) : Z :=
   match chunk with
-  | Mint8signed => 0
+  | Mbool
+  | Mint8signed
   | Mint8unsigned => 0
-  | Mint16signed => 1
+  | Mint16signed 
   | Mint16unsigned => 1
-  | Mint32 => 2
-  | Mint64 => 3
-  | Mfloat32 => 2
-  | Mfloat64 => 3
+  | Mint32
+  | Mfloat32
   | Many32 => 2
+  | Mint64 
+  | Mfloat64
   | Many64 => 3
   end.
 Definition scale_of_chunk chunk := Vint (Int.repr (zscale_of_chunk chunk)).

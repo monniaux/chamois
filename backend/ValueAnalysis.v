@@ -307,10 +307,19 @@ Definition mfunction_entry :=
      am_top := Nonstack |}.
 
 (** Below, [relax=false] => do not remove dead registers from the abstract state, because it may degrade with some optimizations (e.g. a previous version of the CSE) *)
+
+(* =======
+Definition analyze (rm: romem) (f: function): PMap.t VA.t :=
+  let lu := Liveness.last_uses f in
+  let entry := VA.State (einit_regs f.(fn_params) f.(fn_sig).(sig_args)) mfunction_entry in
+  match DS.fixpoint f.(fn_code) successors_instr (transfer' f lu rm)
+                    f.(fn_entrypoint) entry with
+>>>>>>> 926c4208a0a5ce614eda78ce33f649c24e9a2acd
+ *)
 Definition analyze (relax:bool) (rm: romem) (f: function): PMap.t VA.t :=
   let lu := ASSERT relax IN Some (last_uses f) in
   let entry := (f.(fn_entrypoint),
-                 VA.State (einit_regs f.(fn_params)) mfunction_entry) :: nil in
+                 VA.State (einit_regs f.(fn_params)  f.(fn_sig).(sig_args)) mfunction_entry) :: nil in
   match MDS.solution_opt (fun (_ : node) => true) (transfer' f lu rm) entry
                     with
   | None => PMap.init (VA.State AE.top mtop)
@@ -382,6 +391,7 @@ Definition romem_for {genF : Type} (p: AST.program genF unit) : romem :=
 Lemma analyze_entrypoint:
   forall relax rm f vl m bc,
   (forall v, In v vl -> vmatch bc v (Ifptr Nonstack)) ->
+  Val.has_argtype_list vl f.(fn_sig).(sig_args) ->
   mmatch bc m mfunction_entry ->
   exists ae am,
      (analyze relax rm f)!!(fn_entrypoint f) = VA.State ae am
@@ -391,7 +401,7 @@ Proof.
   intros.
   unfold analyze.
   set (lu := Liveness.last_uses f).
-  set (entry := VA.State (einit_regs f.(fn_params)) mfunction_entry).
+  set (entry := VA.State (einit_regs f.(fn_params) f.(fn_sig).(sig_args)) mfunction_entry).
   destruct MDS.solution_opt as [res | ] eqn: SOLUTION.
   - assert (A: VA.ge res!!(fn_entrypoint f) entry).
     { apply (MDS.solution_includes_initial _ _ _ _ _ _ SOLUTION).
@@ -405,7 +415,7 @@ Proof.
     auto.
   - exists AE.top, mtop.
     split. apply PMap.gi.
-    split. apply ematch_ge with (einit_regs (fn_params f)).
+    split. apply ematch_ge with (einit_regs (fn_params f) f.(fn_sig).(sig_args)).
     apply ematch_init; auto. apply AE.ge_top.
     eapply mmatch_top'; eauto.
 Qed.
@@ -417,7 +427,7 @@ Lemma analyze_successor:
   VA.ge (analyze relax rm f)!!s (VA.State ae' am').
 Proof.
   unfold analyze; intros.
-  set (entry := VA.State (einit_regs f.(fn_params)) mfunction_entry) in *.
+  set (entry := VA.State (einit_regs f.(fn_params)  f.(fn_sig).(sig_args)) mfunction_entry) in *.
   destruct MDS.solution_opt as [res | ] eqn:SOLUTION.
   - assert (MDS.is_stable (transfer' f (ASSERT relax IN Some (last_uses f)) rm) res) as STABLE. 
     { eapply (MDS.solution_stable _ _ _ _ _ SOLUTION).

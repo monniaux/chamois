@@ -101,7 +101,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
   Qed.
 
   Definition entry_state (f : IR.function) : VA.t :=
-    VA.State (einit_regs (IR.fn_params f)) ValueAnalysis.mfunction_entry.
+    VA.State (einit_regs (IR.fn_params f) (IR.fn_sig f).(sig_args)) ValueAnalysis.mfunction_entry.
 
   Definition program := AST.program (fundef IR.function) unit.
   Definition prog_info : Type := romem.
@@ -432,6 +432,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
 
   Lemma function_init pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
+    (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
     (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)):
     exists aa gh',
       entry_state f = Astate aa /\
@@ -443,8 +444,9 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     eexists (mk_astate _ _), bc'; split. reflexivity.
     split; [constructor; auto|].
     - apply ematch_init.
-      apply Forall_forall; eapply Forall_impl. 2:exact ARGS.
-      simpl. intro; apply G.
+      + assumption. 
+      + apply Forall_forall; eapply Forall_impl. 2:exact ARGS.
+        simpl. intro; apply G.
     - constructor.
       + exact F.
       + apply Mem.alloc_result in ALLOC as sp_eq; subst sp.
@@ -675,7 +677,7 @@ Module BTL_ValueAADomain_Annotate (C : AnnotConfig) <: BTL_AnalysisLib.BTL_AADom
   Definition c_aaddr (a : aval) : option aval :=
     if C.conservative_bot
     then match a with
-         | Vbot | I _ | L _ | F _ | FS _ | Num _ => None
+         | Vbot | I _ | IU _ | L _ | F _ | FS _ | Num _ => None
          | Uns p _ | Sgn p _ | Ptr p | Ifptr p =>
              match p with
              | Pbot => None

@@ -29,6 +29,7 @@ Inductive platform_builtin : Type :=
 | BI_secu_wd (t: typ).
 
 Local Open Scope string_scope.
+Local Open Scope asttyp_scope.
 
 Definition platform_builtin_table : list (string * platform_builtin) :=
      ("__builtin_bits_of_float", BI_bits_of_float)
@@ -47,21 +48,35 @@ Definition platform_builtin_table : list (string * platform_builtin) :=
 
 Definition platform_builtin_sig (b: platform_builtin) : signature :=
   match b with
+<<<<<<< HEAD
   | BI_bits_of_float => mksignature (Tsingle :: nil) Tint cc_default
   | BI_bits_of_double => mksignature (Tfloat :: nil) Tlong cc_default
   | BI_float_of_bits => mksignature (Tint :: nil) Tsingle cc_default
   | BI_double_of_bits => mksignature (Tlong :: nil) Tfloat cc_default
   | BI_secu_wd t => mksignature (t :: nil) t cc_default
+=======
+  | BI_bits_of_float => [Xsingle ---> Xint]
+  | BI_bits_of_double => [Xfloat ---> Xlong]
+  | BI_float_of_bits => [Xint ---> Xsingle]
+  | BI_double_of_bits => [Xlong ---> Xfloat]
+>>>>>>> origin/chamois
   end.
 
 Program Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (platform_builtin_sig b)) :=
   match b with
+<<<<<<< HEAD
   | BI_bits_of_float => mkbuiltin_n1t Tsingle Tint Float32.to_bits
   | BI_bits_of_double => mkbuiltin_n1t Tfloat Tlong Float.to_bits
   | BI_float_of_bits => mkbuiltin_n1t Tint Tsingle Float32.of_bits
   | BI_double_of_bits => mkbuiltin_n1t Tlong Tfloat Float.of_bits
   | BI_secu_wd ty =>
       mkbuiltin_v1p ty (fun (x : val) => Val.welldefined x ty) _ _
+=======
+  | BI_bits_of_float => mkbuiltin_n1t Tsingle Xint Float32.to_bits
+  | BI_bits_of_double => mkbuiltin_n1t Tfloat Xlong Float.to_bits
+  | BI_float_of_bits => mkbuiltin_n1t Tint Xsingle Float32.of_bits
+  | BI_double_of_bits => mkbuiltin_n1t Tlong Xfloat Float.of_bits
+>>>>>>> origin/chamois
   end.
 Next Obligation.
   destruct v1; simpl; trivial;

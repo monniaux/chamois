@@ -415,6 +415,7 @@ Inductive step: state -> trace -> state -> Prop :=
       E0 (State s f sp pc' rs m)
   | exec_function_internal:
       forall s f args m m' stk,
+      Val.has_argtype_list args f.(fn_sig).(sig_args) ->
       Mem.alloc m 0 f.(fn_stacksize) = (m', stk) ->
       step (Callstate s (Internal f) args m)
         E0 (State s

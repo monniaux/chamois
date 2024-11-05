@@ -475,9 +475,8 @@ let make_builtin_memcpy args =
       if not (Z.eq (Z.modulo sz1 al1) Z.zero) then
         error "alignment argument of '__builtin_memcpy_aligned' must be a divisor of the size";
       (* Issue #28: must decay array types to pointer types *)
-      Ebuiltin( AST.EF_memcpy(sz1, al1),
-               Tcons(typeconv(typeof dst),
-                     Tcons(typeconv(typeof src), Tnil)),
+      Ebuiltin(AST.EF_memcpy(sz1, al1),
+               [typeconv(typeof dst); typeconv(typeof src)],
                Econs(dst, Econs(src, Enil)), Tvoid)
   | _ ->
     assert false
@@ -492,7 +491,7 @@ let va_list_ptr e =
 
 let make_builtin_va_arg_by_val helper ty ty_ret arg =
   let ty_fun =
-    Tfunction(Tcons(Tpointer(Tvoid, noattr), Tnil), ty_ret,  AST.cc_default) in
+    Tfunction([Tpointer(Tvoid, noattr)], ty_ret,  AST.cc_default) in
   Ecast
     (Ecall(Evalof(Evar(intern_string helper, ty_fun), ty_fun),
            Econs(va_list_ptr arg, Enil),
@@ -501,7 +500,7 @@ let make_builtin_va_arg_by_val helper ty ty_ret arg =
 
 let make_builtin_va_arg_by_ref helper ty arg =
   let ty_fun =
-    Tfunction(Tcons(Tpointer(Tvoid, noattr), Tcons(Ctyping.size_t, Tnil)),
+    Tfunction([Tpointer(Tvoid, noattr); Ctyping.size_t],
               Tpointer(Tvoid, noattr),  AST.cc_default) in
   let ty_ptr =
     Tpointer(ty, noattr) in
@@ -600,6 +599,9 @@ let convertIkind k a : coq_type =
 
 let convertFkind k a : coq_type =
   match k with
+  | C.FFloat16 ->
+      unsupported "'_Float16' type";
+      Tfloat (F32, a)
   | C.FFloat -> Tfloat (F32, a)
   | C.FDouble -> Tfloat (F64, a)
   | C.FLongDouble ->
@@ -642,7 +644,7 @@ let rec convertTyp env ?bitwidth t =
   | C.TFun(tres, targs, va, a) ->
       checkFunctionType env tres targs;
       Tfunction(begin match targs with
-                | None -> Tnil
+                | None -> []
                 | Some tl -> convertParams env tl
                 end,
                 convertTyp env tres,
@@ -671,8 +673,8 @@ let rec convertTyp env ?bitwidth t =
       convertIkind ik (convertAttr a)
 
 and convertParams env = function
-    | [] -> Tnil
-    | (id, ty) :: rem -> Tcons(convertTyp env ty, convertParams env rem)
+    | [] -> []
+    | (id, ty) :: rem -> convertTyp env ty :: convertParams env rem
 
 (* Convert types for the arguments to a function call.  The types for
    fixed arguments are taken from the function prototype.  The types
@@ -682,12 +684,12 @@ and convertParams env = function
 
 let rec convertTypArgs env tl el =
   match tl, el with
-  | _, [] -> Tnil
+  | _, [] -> []
   | [], e1 :: el ->
-      Tcons(convertTyp env (Cutil.default_argument_conversion env e1.etyp),
-            convertTypArgs env [] el)
+      convertTyp env (Cutil.default_argument_conversion env e1.etyp) ::
+      convertTypArgs env [] el
   | (id, t1) :: tl, e1 :: el ->
-      Tcons(convertTyp env t1, convertTypArgs env tl el)
+      convertTyp env t1 :: convertTypArgs env tl el
 
 (* Convert types for the arguments to inline asm statements and to
    the special built-in functions __builtin_annot, __builtin_ais_annot_
@@ -698,10 +700,10 @@ let rec convertTypArgs env tl el =
    and avoid inserting compiled code to convert the arguments. *)
 
 let rec convertTypAnnotArgs env = function
-  | [] -> Tnil
+  | [] -> []
   | e1 :: el ->
-      Tcons(convertTyp env (Cutil.unary_conversion env e1.etyp),
-            convertTypAnnotArgs env el)
+      convertTyp env (Cutil.unary_conversion env e1.etyp) ::
+      convertTypAnnotArgs env el
 
 let convertField env sid f =
   let id = intern_string f.fld_name
@@ -873,6 +875,9 @@ let convertFloat f kind =
   match f with
   | FInfinity s ->
      begin match kind with
+     | FFloat16 ->
+        unsupported "'_Float16' type";
+	Ctyping.econst_single (Float.to_single Float.zero)
      | FFloat ->
         Ctyping.econst_single (Binary.B754_infinity s)
      | FDouble | FLongDouble ->
@@ -880,6 +885,9 @@ let convertFloat f kind =
      end
   | FBits pl ->
      begin match kind with
+     | FFloat16 ->
+        unsupported "'_Float16' type";
+	Ctyping.econst_single (Float.to_single Float.zero)
      | FFloat ->
         Ctyping.econst_single (Float32.of_bits (coqint_of_camlint64 pl))
      | FDouble | FLongDouble ->
@@ -887,23 +895,32 @@ let convertFloat f kind =
      end
   | FConstant f ->
      let mant = z_of_str f.C.hex (f.C.intPart ^ f.C.fracPart) 0 in
-     begin match mant with
+     match mant with
      | Z.Z0 ->
         begin match kind with
+        | FFloat16 ->
+           unsupported "'_Float16' type";
+	   Ctyping.econst_single (Float.to_single Float.zero)
         | FFloat ->
 	   Ctyping.econst_single (Float.to_single Float.zero)
         | FDouble | FLongDouble ->
 	   Ctyping.econst_float Float.zero
         end
      | Z.Zpos mant ->
+        
         let sgExp = match f.C.exp.[0] with '+' | '-' -> true | _ -> false in
         let exp = z_of_str false f.C.exp (if sgExp then 1 else 0) in
         let exp = if f.C.exp.[0] = '-' then Z.neg exp else exp in
         let shift_exp =
 	  (if f.C.hex then 4 else 1) * String.length f.C.fracPart in
         let exp = Z.sub exp (Z.of_uint shift_exp) in
+        
         let base = P.of_int (if f.C.hex then 2 else 10) in
+        
         begin match kind with
+        | FFloat16 ->
+           unsupported "'_Float16' type";
+	   Ctyping.econst_single (Float.to_single Float.zero)
         | FFloat ->
 	   let f = Float32.from_parsed base mant exp in
            checkFloatOverflow f "float";
@@ -913,8 +930,9 @@ let convertFloat f kind =
            checkFloatOverflow f "double";
            Ctyping.econst_float f
         end
+
      | Z.Zneg _ -> assert false
-     end
+
 (** Expressions *)
 
 let check_volatile_bitfield env e =
@@ -1070,7 +1088,7 @@ let rec convertExpr env e =
       let targs2 = convertTypAnnotArgs env args2 in
       Ebuiltin(
          AST.EF_debug(P.of_int64 kind, intern_string text,
-                 typlist_of_typelist targs2),
+                 List.map typ_of_type targs2),
         targs2, convertExprList env args2, convertTyp env e.etyp)
 
   | C.ECall({edesc = C.EVar {name = "__builtin_annot"}}, args) ->
@@ -1078,7 +1096,7 @@ let rec convertExpr env e =
       | {edesc = C.EConst(CStr txt)} :: args1 ->
           let targs1 = convertTypAnnotArgs env args1 in
           Ebuiltin(
-             AST.EF_annot(P.of_int 1,coqstring_of_camlstring txt, typlist_of_typelist targs1),
+             AST.EF_annot(P.of_int 1,coqstring_of_camlstring txt, List.map typ_of_type targs1),
             targs1, convertExprList env args1, convertTyp env e.etyp)
       | _ ->
           error "argument 1 of '__builtin_annot' must be a string literal";
@@ -1091,7 +1109,7 @@ let rec convertExpr env e =
           let targ = convertTyp env
                          (Cutil.default_argument_conversion env arg.etyp) in
           Ebuiltin(AST.EF_annot_val(P.of_int 1,coqstring_of_camlstring txt, typ_of_type targ),
-                   Tcons(targ, Tnil), convertExprList env [arg],
+                   [targ], convertExprList env [arg],
                    convertTyp env e.etyp)
       | _ ->
           error "argument 1 of '__builtin_annot_intval' must be a string literal";
@@ -1107,7 +1125,7 @@ let rec convertExpr env e =
         let targs1 = convertTypAnnotArgs env args1 in
         AisAnnot.validate_ais_annot env !currentLocation txt args1;
           Ebuiltin(
-             AST.EF_annot(P.of_int 2,coqstring_of_camlstring (loc_string ^ txt), typlist_of_typelist targs1),
+             AST.EF_annot(P.of_int 2,coqstring_of_camlstring (loc_string ^ txt), List.map typ_of_type targs1),
             targs1, convertExprList env args1, convertTyp env e.etyp)
       | _ ->
           error "argument 1 of '__builtin_ais_annot' must be a string literal";
@@ -1134,9 +1152,8 @@ let rec convertExpr env e =
   | C.ECall({edesc = C.EVar {name = "__builtin_va_copy"}}, [arg1; arg2]) ->
       let dst = convertExpr env arg1 in
       let src = convertExpr env arg2 in
-      Ebuiltin( AST.EF_memcpy(Z.of_uint CBuiltins.size_va_list, Z.of_uint 4),
-               Tcons(Tpointer(Tvoid, noattr),
-                 Tcons(Tpointer(Tvoid, noattr), Tnil)),
+      Ebuiltin(AST.EF_memcpy(Z.of_uint CBuiltins.size_va_list, Z.of_uint 4),
+               [Tpointer(Tvoid, noattr); Tpointer(Tvoid, noattr)],
                Econs(va_list_ptr dst, Econs(va_list_ptr src, Enil)),
                Tvoid)
 
@@ -1583,8 +1600,6 @@ let helper_functions () = [
 ]
 
 let helper_function_declaration (name, tyres, tyargs) =
-  let tyargs =
-    List.fold_right (fun t tl -> Tcons(t, tl)) tyargs Tnil in
   let ef =
     AST.EF_runtime(coqstring_of_camlstring name,
                    signature_of_type tyargs tyres AST.cc_default) in

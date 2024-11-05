@@ -298,8 +298,10 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     exists dummy_ghost_env; split; constructor.
   Qed.
 
+  (* TODO? exploit ranges? *)
   Lemma function_init pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
+    (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
     (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)):
     exists aa gh',
       entry_state f = Astate aa /\
@@ -397,8 +399,8 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     { destruct chunk; try constructor;
       destruct Archi.ptr64; constructor. }
     unfold Mem.loadv in *; destruct a; try discriminate.
-    pose proof (Mem.load_rettype _ _ _ _ _ LOAD0) as RETTYPE.
-    destruct chunk; cbn in RETTYPE; destruct v.
+    pose proof (Mem.load_xtype _ _ _ _ _ LOAD0) as XTYPE.
+    destruct chunk; cbn in XTYPE; destruct v.
     all: try contradiction.
     all: try (constructor ; fail).
     all: try (destruct Archi.ptr64; constructor; fail).
@@ -407,7 +409,7 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
       assert (0 <= 8 < Int.zwordsize) as WSIZE.
       { change Int.zwordsize with 32. lia. }
       pose proof (Int.zero_ext_range 8 i0 WSIZE) as RANGE.
-      rewrite RETTYPE.
+      rewrite XTYPE.
       change (two_p 8) with 256 in *.
       unfold uint8_full_range. constructor; cbn; lia.
     }
@@ -415,17 +417,15 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
       assert (0 <= 16 < Int.zwordsize) as WSIZE.
       { change Int.zwordsize with 32. lia. }
       pose proof (Int.zero_ext_range 16 i0 WSIZE) as RANGE.
-      rewrite RETTYPE.
+      rewrite XTYPE.
       change (two_p 16) with 65536 in *.
       unfold uint16_full_range. constructor; cbn; lia.
     }
-    all: 
-      destruct Archi.ptr64; try (constructor; fail);
-      constructor;
-      pose proof (Int.unsigned_range i0);
-      change  Int_Modulus_Interval.modulus with 4294967296 in *;
-      unfold uint32_full_range; constructor; cbn; lia.
-    
+    all: destruct Archi.ptr64; try discriminate; try (apply vmatch_top; fail);
+       constructor;
+         pose proof (Int.unsigned_range i0);
+         change  Int_Modulus_Interval.modulus with 4294967296 in *;
+         unfold uint32_full_range; constructor; cbn; lia.
   Qed.
 
   Lemma transfer_store_correct chunk addr args a src m'

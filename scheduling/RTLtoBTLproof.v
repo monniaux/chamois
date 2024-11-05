@@ -851,13 +851,16 @@ Proof.
       exists (Some (normRTL (entry ib))); left; eexists; split.
       * apply plus_one.
         eapply exec_function_internal.
-        erewrite preserv_fnstacksize; eauto.
+        -- erewrite preserv_fnsig by eassumption. assumption.
+        -- erewrite preserv_fnstacksize; eauto.
       * erewrite preserv_fnparams; eauto.
         eapply match_states_entry_direct; eauto.
       * eapply plus_two; eauto. eapply exec_function_internal.
-        erewrite preserv_fnstacksize; eauto.
-        econstructor; eauto. rewrite H2.
-        repeat econstructor; eauto. eauto.
+        -- erewrite preserv_fnsig by eassumption. assumption.
+        -- erewrite preserv_fnstacksize; eauto.
+        -- econstructor; eauto. rewrite H2.
+           repeat econstructor; eauto.
+        -- eauto.
       * erewrite preserv_fnparams; eauto.
         eapply match_states_entry_direct; eauto.
     + (* External function *)

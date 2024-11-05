@@ -42,6 +42,12 @@ Proof.
   intros []; simpl; auto.
 Qed.
 
+Lemma fn_sig_preserved: forall f,
+  fn_sig (transf_function f) = fn_sig f.
+Proof.
+  intros []; simpl; auto.
+Qed.
+
 Lemma params_preserved: forall f,
   fn_params (transf_function f) = fn_params f.
 Proof. reflexivity. Qed.
@@ -313,6 +319,7 @@ Proof.
     + (* internal *)
       do 2 esplit; [eapply plus_two|].
       * eapply exec_function_internal.
+        { rewrite fn_sig_preserved. assumption. }
         erewrite stacksize_preserved; eauto.
       * eapply exec_Inop; eauto using transf_function_entry.
       * now rewrite <- Events.Eapp_E0.

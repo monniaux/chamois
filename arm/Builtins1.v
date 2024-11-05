@@ -25,6 +25,7 @@ Inductive platform_builtin : Type :=
 | BI_float_of_bits.
 
 Local Open Scope string_scope.
+Local Open Scope asttyp_scope.
 
 Definition platform_builtin_table : list (string * platform_builtin) :=
      ("__builtin_bits_of_float", BI_bits_of_float)
@@ -33,13 +34,13 @@ Definition platform_builtin_table : list (string * platform_builtin) :=
 
 Definition platform_builtin_sig (b: platform_builtin) : signature :=
   match b with
-  | BI_bits_of_float => mksignature (Tsingle :: nil) Tint cc_default
-  | BI_float_of_bits => mksignature (Tint :: nil) Tsingle cc_default
+  | BI_bits_of_float => [Xsingle ---> Xint ]
+  | BI_float_of_bits => [Xint ---> Xsingle ]
   end.
 
 Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (platform_builtin_sig b)) :=
   match b with
-  | BI_bits_of_float => mkbuiltin_n1t Tsingle Tint Float32.to_bits
-  | BI_float_of_bits => mkbuiltin_n1t Tint Tsingle Float32.of_bits
+  | BI_bits_of_float => mkbuiltin_n1t Tsingle Xint Float32.to_bits
+  | BI_float_of_bits => mkbuiltin_n1t Tint Xsingle Float32.of_bits
   end.
 

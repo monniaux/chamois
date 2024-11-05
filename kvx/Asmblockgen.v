@@ -1003,32 +1003,36 @@ Definition transl_memory_access
 
 Definition chunk2load (chunk: memory_chunk) :=
   match chunk with
-  | Mint8signed => Plb
-  | Mint8unsigned => Plbu
-  | Mint16signed => Plh
-  | Mint16unsigned => Plhu
-  | Mint32 => Plw
-  | Mint64 => Pld
-  | Mfloat32 => Pfls
-  | Mfloat64 => Pfld
-  | Many32 => Plw_a
-  | Many64 => Pld_a
+  | Mint8signed => OK Plb
+  | Mint8unsigned => OK Plbu
+  | Mint16signed => OK Plh
+  | Mint16unsigned => OK Plhu
+  | Mint32 => OK Plw
+  | Mint64 => OK Pld
+  | Mfloat32 => OK Pfls
+  | Mfloat64 => OK Pfld
+  | Many32 => OK Plw_a
+  | Many64 => OK Pld_a
+  | _ => Error(msg "chunk2load")
   end.
 
 Definition transl_load_rro (trap: trapping_mode) (chunk: memory_chunk) (addr: addressing)
            (args: list mreg) (dst: mreg) (k: bcode) : res bcode :=
+  do insn <- chunk2load chunk;
   do r <- ireg_of dst;
-  transl_memory_access (PLoadRRO trap (chunk2load chunk) r) addr args k.
+  transl_memory_access (PLoadRRO trap insn r) addr args k.
 
 Definition transl_load_rrr (trap: trapping_mode)  (chunk: memory_chunk) (addr: addressing)
            (args: list mreg) (dst: mreg) (k: bcode) : res bcode :=
+  do insn <- chunk2load chunk;
   do r <- ireg_of dst;
-  transl_memory_access2 (PLoadRRR trap (chunk2load chunk) r) addr args k.
+  transl_memory_access2 (PLoadRRR trap insn r) addr args k.
 
 Definition transl_load_rrrXS (trap: trapping_mode) (chunk: memory_chunk) (scale : Z)
            (args: list mreg) (dst: mreg) (k: bcode) : res bcode :=
+  do insn <- chunk2load chunk;
   do r <- ireg_of dst;
-  transl_memory_access2XS chunk (PLoadRRRXS trap (chunk2load chunk) r) scale args k.
+  transl_memory_access2XS chunk (PLoadRRRXS trap insn r) scale args k.
 
 Definition transl_load (trap : trapping_mode)
            (chunk: memory_chunk) (addr: addressing)
@@ -1041,30 +1045,34 @@ Definition transl_load (trap : trapping_mode)
 
 Definition chunk2store (chunk: memory_chunk) :=
   match chunk with
-  | Mint8signed | Mint8unsigned => Psb
-  | Mint16signed | Mint16unsigned => Psh
-  | Mint32 => Psw
-  | Mint64 => Psd
-  | Mfloat32 => Pfss
-  | Mfloat64 => Pfsd
-  | Many32 => Psw_a
-  | Many64 => Psd_a
+  | Mint8signed | Mint8unsigned => OK Psb
+  | Mint16signed | Mint16unsigned => OK Psh
+  | Mint32 => OK Psw
+  | Mint64 => OK Psd
+  | Mfloat32 => OK Pfss
+  | Mfloat64 => OK Pfsd
+  | Many32 => OK Psw_a
+  | Many64 => OK Psd_a
+  | _ => Error(msg "chunk2store")
   end.
 
 Definition transl_store_rro (chunk: memory_chunk) (addr: addressing)
            (args: list mreg) (src: mreg) (k: bcode) : res bcode :=
+  do insn <- chunk2store chunk;
   do r <- ireg_of src;
-  transl_memory_access (PStoreRRO (chunk2store chunk) r) addr args k.
+  transl_memory_access (PStoreRRO insn r) addr args k.
 
 Definition transl_store_rrr (chunk: memory_chunk) (addr: addressing)
            (args: list mreg) (src: mreg) (k: bcode) : res bcode :=
+  do insn <- chunk2store chunk;
   do r <- ireg_of src;
-  transl_memory_access2 (PStoreRRR (chunk2store chunk) r) addr args k.
+  transl_memory_access2 (PStoreRRR insn r) addr args k.
 
 Definition transl_store_rrrxs (chunk: memory_chunk) (scale: Z)
            (args: list mreg) (src: mreg) (k: bcode) : res bcode :=
+  do insn <- chunk2store chunk;
   do r <- ireg_of src;
-  transl_memory_access2XS chunk (PStoreRRRXS (chunk2store chunk) r) scale args k.
+  transl_memory_access2XS chunk (PStoreRRRXS insn r) scale args k.
 
 Definition transl_store (chunk: memory_chunk) (addr: addressing)
            (args: list mreg) (src: mreg) (k: bcode) : res bcode :=

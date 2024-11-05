@@ -41,7 +41,8 @@ let string_of_chunk = function
     | AST.Mfloat32 -> "float32"
     | AST.Mfloat64 -> "float64"
     | AST.Many32 -> "any32"
-    | AST.Many64 -> "any64";;
+    | AST.Many64 -> "any64"
+    | AST.Mbool -> "bool";;
 
 let print_reg channel i =
   Printf.fprintf channel "r%d" i;;

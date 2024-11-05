@@ -240,7 +240,7 @@ Qed.
 
 Inductive match_stackframes: list stackframe -> list stackframe -> signature -> Prop :=
   | match_stackframes_nil: forall sg,
-      sg.(sig_res) = Tint ->
+      sg.(sig_res) = Xint ->
       match_stackframes nil nil sg
   | match_stackframes_cons:
       forall res f sp pc rs s tf ts sg tenv
@@ -272,7 +272,7 @@ Inductive match_states: state -> state -> Prop :=
       forall s f args m ts tf
         (STACKS: match_stackframes s ts (funsig tf))
         (FUN: param_transf_fundef params f = OK tf)
-        (WTARGS: Val.has_type_list args (sig_args (funsig tf))),
+        (WTARGS: Val.has_type_list args (proj_sig_args (funsig tf))),
       match_states (Callstate s f args m)
                    (Callstate ts tf args m)
   | match_states_return:
@@ -553,7 +553,6 @@ Proof.
            rewrite H0 in FIND_SOUND.
            rewrite FIND_SOUND; auto.
            unfold fmap_sem.
-           Set Printing All.
            change RB.t with (option RELATION.t).
            fold invs. fold invs in INV_PC.
            rewrite INV_PC.
@@ -1234,7 +1233,8 @@ Proof.
     destruct (transf_function_is_typable f tf EQ) as [tenv TENV].
     econstructor; split.
     + apply exec_function_internal.
-      rewrite stacksize_preserved with (f:=f); eauto.
+      * erewrite sig_preserved2 by eassumption. assumption.
+      * rewrite stacksize_preserved with (f:=f); eauto.
     + rewrite params_preserved with (tf:=tf) (f:=f) by assumption.
       rewrite entrypoint_preserved with (tf:=tf) (f:=f) by assumption.
       econstructor; eauto.

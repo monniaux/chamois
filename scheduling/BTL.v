@@ -469,7 +469,7 @@ Lemma vmatch_dec bc v a:
   {vmatch bc v a}+{~vmatch bc v a}.
 Proof.
   case v, a; try solve [right; inversion 1 | left; constructor].
-  - case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
+  1,2: case (Int.eq_dec i n) as [<-|]; [left; constructor | right; inversion 1; congruence].
   - case (Z_le_dec 0 n) as [|].
     case (is_uns_dec n i) as [|].
     1:left; constructor; auto. all:right; inversion 1; auto.
@@ -712,6 +712,7 @@ Inductive step: state -> trace -> state -> Prop :=
       (STEP: iblock_step stack f sp rs m bc ib.(entry) t s)
       :step (State stack f sp pc rs m bc) t s
   | exec_function_internal stack f args m bc m' bc' stk
+      (ARGS: Val.has_argtype_list args f.(fn_sig).(sig_args))
       (ALLOC: Mem.alloc m 0 f.(fn_stacksize) = (m', stk))
       :step (Callstate stack (Internal f) args m bc)
          E0 (State stack
@@ -1064,7 +1065,7 @@ Module Undef_to_Lax.
       eapply exec_iblock; eauto.
       exists rs1', m1', fin; tauto.
     - eapply Mem.alloc_extends in ALLOC as (m1' & ? & ?); try apply Z.le_refl; eauto.
-      eexists _; split; econstructor; eauto using init_regs_lessdef.
+      eexists _; split; econstructor; eauto using init_regs_lessdef, Val.has_argtype_list_lessdef.
     - eapply external_call_mem_extends in EXTCALL as (vres' & m1' & ? & ? & ? & _); eauto.
       eexists _; split; econstructor; eauto.
     - inv STACK; inv H1.

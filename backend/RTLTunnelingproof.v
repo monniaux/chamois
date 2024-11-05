@@ -187,6 +187,14 @@ Proof.
   apply (Genv.find_symbol_match TRANSL).
 Qed.
 
+Lemma sig_function_preserved:
+  forall f tf, tunnel_function f = OK tf -> fn_sig tf = fn_sig f.
+Proof.
+  unfold tunnel_function. intros.
+  destruct (check_included _ _) in H. 2: congruence.
+  monadInv H. reflexivity.
+Qed.
+
 Lemma sig_preserved:
   forall f tf, tunnel_fundef f = OK tf -> funsig tf = funsig f.
 Proof.
@@ -602,7 +610,10 @@ Proof.
     intros (m2' & ALLOC & EXT).
     left. eexists. split.
     + eapply exec_function_internal.
-      rewrite <- (fn_stacksize_preserved f tf'). eapply ALLOC. eapply TF'.
+      * erewrite sig_function_preserved by eassumption.
+        eapply Val.has_argtype_list_lessdef. eassumption.
+        apply lessdef_forall2_list. assumption.
+      * rewrite <- (fn_stacksize_preserved f tf'). eapply ALLOC. eapply TF'.
     + rewrite (fn_entrypoint_preserved f tf'); try eassumption. apply match_states_intro; try eassumption.
       apply init_regs_lessdef. apply ARGS. apply TF'.
   - (* external function *)

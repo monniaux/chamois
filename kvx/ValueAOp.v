@@ -614,7 +614,11 @@ Proof.
     end)  with (Val.add (Vint n) (Val.shl a1 (Vint (int_of_shift1_4 shift)))).
     + eauto with va.
     + destruct a1; destruct shift; reflexivity.
-  - (*revsubimm*) inv H1; constructor.
+  - change (match a1 with
+            | Vint n2 => Vint (Int.sub n n2)
+            | _ => Vundef
+            end) with (Val.sub (Vint n) a1).
+    apply sub_sound. constructor. assumption.
   - replace (match Val.shl a1 (Vint (int_of_shift1_4 shift)) with
    | Vint n2 => Vint (Int.sub n n2)
    | _ => Vundef

@@ -3,6 +3,7 @@ stages:
   - test
 
 variables:
+  GIT_SUBMODULE_STRATEGY: recursive
   # Number of parallel execution **in each docker**
   NJOBS: 2
   # Docker-in-docker stuff
@@ -34,7 +35,8 @@ variables:
   OPTS1: ""
   # OPTS2 more ccomp options for Csmith, currently for KVX only (stack size)
   OPTS2: ""
-
+  DOCKERTAG: "moretests"
+  
 .build_script: &build_script
   - make -j "$NJOBS"
   - make -j "$NJOBS" clightgen
@@ -42,6 +44,8 @@ variables:
 .common_test_simu: &common_test_simu
   - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1" all test 
   - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
+  - mv $WD/c-testsuite test/other_testsuites/c-testsuite/
+  - make -j "$NJOBS" -C test/other_testsuites/c-testsuite/ CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
   - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU" test
@@ -66,15 +70,15 @@ workflow:
     - if: $CI_COMMIT_BRANCH == "chamois" || $CI_COMMIT_BRANCH == "kvx-work" || $CI_COMMIT_BRANCH == "kvx-work-ssa" || $CI_COMMIT_BRANCH == "kvx-work-velus" || $CI_COMMIT_BRANCH == "master"
 
 .common_64:
-  image: $REGISTRY/ccomp_verimag_dimg_64
+  image: $REGISTRY/ccomp_verimag_dimg_64:$DOCKERTAG
   stage: test
 
 .common_32:
-  image: $REGISTRY/ccomp_verimag_dimg_32
+  image: $REGISTRY/ccomp_verimag_dimg_32:$DOCKERTAG
   stage: test
 
 .common_kvx:
-  image: $REGISTRY/ccomp_verimag_dimg_kvx
+  image: $REGISTRY/ccomp_verimag_dimg_kvx:$DOCKERTAG
   stage: test
 
 docker_build:
@@ -85,17 +89,17 @@ docker_build:
   script:
     - docker login -u $DEPLOY_TOKEN_USER -p $DEPLOY_TOKEN_PASSWORD $CI_REGISTRY
     - cd docker
-    - docker build -t ccomp_verimag_dimg_base ./ccomp_verimag_docker_base/
-    - docker build --build-arg WD=$WD --build-arg NJOBS=$NJOBS --build-arg RV32_DIR=$RV32_DIR -t ccomp_verimag_dimg_64 ./ccomp_verimag_docker_64/
-    - docker build -t ccomp_verimag_dimg_32 ./ccomp_verimag_docker_32/
+    - docker build -t ccomp_verimag_dimg_base:$DOCKERTAG ./ccomp_verimag_docker_base/
+    - docker build --build-arg WD=$WD --build-arg NJOBS=$NJOBS --build-arg RV32_DIR=$RV32_DIR -t ccomp_verimag_dimg_64:$DOCKERTAG ./ccomp_verimag_docker_64/
+    - docker build -t ccomp_verimag_dimg_32:$DOCKERTAG ./ccomp_verimag_docker_32/
     - echo $KALRAY_SFTP_PASSWORD > ccomp_verimag_docker_kvx/$KALRAY_SFTP_PW_FILE
-    - docker build --build-arg KALRAY_SFTP_PW_FILE=$KALRAY_SFTP_PW_FILE --build-arg KALRAY_VERSION=$KALRAY_VERSION -t ccomp_verimag_dimg_kvx ./ccomp_verimag_docker_kvx/
-    - docker tag ccomp_verimag_dimg_64 $REGISTRY/ccomp_verimag_dimg_64
-    - docker tag ccomp_verimag_dimg_32 $REGISTRY/ccomp_verimag_dimg_32
-    - docker tag ccomp_verimag_dimg_kvx $REGISTRY/ccomp_verimag_dimg_kvx
-    - docker push $REGISTRY/ccomp_verimag_dimg_64
-    - docker push $REGISTRY/ccomp_verimag_dimg_32
-    - docker push $REGISTRY/ccomp_verimag_dimg_kvx
+    - docker build --build-arg KALRAY_SFTP_PW_FILE=$KALRAY_SFTP_PW_FILE --build-arg KALRAY_VERSION=$KALRAY_VERSION -t ccomp_verimag_dimg_kvx:$DOCKERTAG ./ccomp_verimag_docker_kvx/
+    - docker tag ccomp_verimag_dimg_64:$DOCKERTAG $REGISTRY/ccomp_verimag_dimg_64:$DOCKERTAG
+    - docker tag ccomp_verimag_dimg_32:$DOCKERTAG $REGISTRY/ccomp_verimag_dimg_32:$DOCKERTAG
+    - docker tag ccomp_verimag_dimg_kvx:$DOCKERTAG $REGISTRY/ccomp_verimag_dimg_kvx:$DOCKERTAG
+    - docker push $REGISTRY/ccomp_verimag_dimg_64:$DOCKERTAG
+    - docker push $REGISTRY/ccomp_verimag_dimg_32:$DOCKERTAG
+    - docker push $REGISTRY/ccomp_verimag_dimg_kvx:$DOCKERTAG
   rules:
     - changes:
         - docker/**/*
