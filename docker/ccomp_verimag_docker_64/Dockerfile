@@ -26,7 +26,7 @@ RUN set -x \
   && apt-get -y install autoconf automake autotools-dev python3 libmpc-dev libmpfr-dev libgmp-dev gawk build-essential bison flex texinfo gperf libtool patchutils bc zlib1g-dev libexpat-dev ninja-build \
   && git clone $RV32_URL/$RV32_GIT && cd $RV32_GIT \
   && mkdir $RV32_DIR && chown -R coq $RV32_DIR \
-  && ./configure --prefix=$WD/$RV32_DIR --with-arch=rv32gc --with-abi=ilp32d && make -j $NJOBS linux \
+  && ./configure --prefix=$WD/$RV32_DIR --with-arch=rv32gc --with-abi=ilp32d && make -j $NJOBS linux && make distclean \
   && cd $WD \
   # KVX \
   # bison, flex, libmpfr-dev, libboost-dev for gappa \
