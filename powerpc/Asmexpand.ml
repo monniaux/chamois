@@ -359,7 +359,7 @@ let expand_builtin_vstore chunk args =
 let expand_builtin_catch () =
   emit (Paddi (GPR3, GPR0, Cint (coqint_of_camlint 21l)));
   emit (Pbl ([intern_string "exit"],
-             { sig_args = [Tint]; sig_res = Tvoid; sig_cc = cc_default }))
+             { sig_args = [Xint]; sig_res = Xvoid; sig_cc = cc_default }))
 
 (* Handling of varargs *)
 let linkregister_offset = ref  _0
