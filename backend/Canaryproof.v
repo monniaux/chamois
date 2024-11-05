@@ -1158,7 +1158,7 @@ Proof.
       try now (exfalso; eapply canary_needed_getcanary in CANARY; eauto).
       all:(do 2 esplit; plus_step 3; try apply plus_one).
       all:rewrite ? TR; repeat subgoals; eauto.
-      { eapply Val.has_argtype_list_lessdef; eassumption. }
+      all: try (eapply Val.has_argtype_list_lessdef; eassumption).
       all:(setoid_rewrite <-TR; repeat subgoals;
            eauto using Mem.valid_new_block, canary_perm_store, canary_perm_alloc').
     + do 2 esplit; eauto.
