@@ -20,8 +20,8 @@ open BTL
 open Machine
 open RTLcommonaux
 open Registers
-open DebugPrint
 open BTLtypes
+open BTLcommonaux
 
 (* Number of registers used by a value *)
 
@@ -69,7 +69,7 @@ let apply_schedule bseq olast positions =
        let n' = fseq.(n) in
        match ib with
        | Bload (t, a, b, c, d, e) ->
-           (* If the load was trapping and has not be moved above a condition,
+           (* If the load was trapping and has not been moved above a condition,
               we change it back into a trapping load. *)
            let set_old = Hashtbl.find cbs_above_old n' in
            let set_new = Hashtbl.find cbs_above_new n' in
@@ -82,92 +82,124 @@ let apply_schedule bseq olast positions =
   let ibl = Array.to_list bseq_new in
   let rec build_iblock = function
     | [] -> failwith "build_iblock: empty list"
-    | [ ib ] -> ( match olast with Some last -> Bseq (ib, last) | None -> ib)
+    | [ ib ] -> (match olast with Some last -> Bseq (ib, last) | None -> ib)
     | ib1 :: ib2 :: k -> Bseq (ib1, build_iblock (ib2 :: k))
   in
   build_iblock ibl
 
-(** the useful one. Returns a hashtable with bindings of shape
- ** [(r,(t, n)], where [r] is a pseudo-register (Registers.reg),
- ** [t] is its class (according to [typing]), and [n] the number of
- ** times it's referenced as an argument in instructions of [seqa] ;
- ** and an array containing the list of regs referenced by each
- ** instruction, with a boolean to know whether it's as arg or dest *)
-let reference_counting (seqa : (iblock * Regset.t) array) (out_regs : Regset.t)
+type mentions_element = Def | Arg | ExtArg
+type register_info = {
+  multiplicity : int;
+  nb_read : int;
+  rg_class : int;
+}
+
+let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regset.t)
     (typing : RTLtyping.regenv) :
-    (reg, int * int) Hashtbl.t * (reg * bool) list array =
+    (reg, register_info) Hashtbl.t * (reg * mentions_element) list array =
   let retl = Hashtbl.create 42 in
-  let retr = Array.make (Array.length seqa) [] in
+  let retr = Array.make (Array.length seqa + 1) [] in
   (* retr.(i) : (r, b) -> (r', b') -> ...
-   * where b = true if seen as arg, false if seen as dest
-   *)
+   * where b = Arg if seen as arg, Dest if seen as dest, and ExtArg if seen
+   * as an external arg *)
   List.iter
     (fun reg ->
       let ty = typing reg in
-      Hashtbl.add retl reg (Machregsaux.class_of_type ty,
-                            multiplicity_of_type ty))
+      Hashtbl.add retl reg {
+        multiplicity = multiplicity_of_type ty;
+        nb_read = multiplicity_of_type ty;      (*add usage for all out registers TODO : check if true*)
+        rg_class = Machregsaux.class_of_type ty;
+      })
     (Regset.elements out_regs);
   let add_reg reg =
+    match Hashtbl.find_opt retl reg with
+    | Some {multiplicity;nb_read;rg_class} -> Hashtbl.add retl reg {
+        multiplicity;
+        nb_read = nb_read + multiplicity;      
+        rg_class;
+      }
+    | None -> 
     let ty = typing reg in
     let nr_regs = multiplicity_of_type ty in
-    match Hashtbl.find_opt retl reg with
-    | Some (t, n) -> Hashtbl.add retl reg (t, n + nr_regs)
-    | None -> Hashtbl.add retl reg (Machregsaux.class_of_type ty, nr_regs)
+    Hashtbl.add retl reg {
+      multiplicity = nr_regs;
+      nb_read = nr_regs;
+      rg_class = Machregsaux.class_of_type ty;
+    }
   in
-  let map_true = List.map (fun r -> (r, true)) in
+  let map_arg = List.map (fun r -> (r, Arg)) in
   Array.iteri
-    (fun i (ins, _) ->
-      match ins with
-      | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
-          List.iter add_reg args;
-          retr.(i) <- (dest, false) :: map_true args
-      | Bcond (_, args, ibso, _, _) ->
-          List.iter add_reg args;
-          retr.(i) <- map_true args
-      | Bstore (_, _, args, src, _) ->
-          List.iter add_reg args;
-          add_reg src;
-          retr.(i) <- (src, true) :: map_true args
-      | BF (Bcall (_, fn, args, dest, _), _) ->
-          List.iter add_reg args;
-          retr.(i) <-
-            (match fn with
-            | Datatypes.Coq_inl reg ->
-                add_reg reg;
-                (dest, false) :: (reg, true) :: map_true args
-            | _ -> (dest, false) :: map_true args)
-      | BF (Btailcall (_, fn, args), _) ->
-          List.iter add_reg args;
-          retr.(i) <-
-            (match fn with
-            | Datatypes.Coq_inl reg ->
-                add_reg reg;
-                (reg, true) :: map_true args
-            | _ -> map_true args)
-      | BF (Bbuiltin (_, args, dest, _), _) ->
-          let rec bar = function
-            | AST.BA r ->
-                add_reg r;
-                retr.(i) <- (r, true) :: retr.(i)
-            | AST.BA_splitlong (hi, lo) | AST.BA_addptr (hi, lo) ->
-                bar hi;
-                bar lo
-            | _ -> ()
-          in
-          List.iter bar args;
-          let rec bad = function
-            | AST.BR r -> retr.(i) <- (r, false) :: retr.(i)
-            | AST.BR_splitlong (hi, lo) ->
-                bad hi;
-                bad lo
-            | _ -> ()
-          in
-          bad dest
-      | BF (Bjumptable (reg, _), _) | BF (Breturn (Some reg), _) ->
-          add_reg reg;
-          retr.(i) <- [ (reg, true) ]
-      | _ -> ())
+    (fun i (ins, liveins) ->
+      (match ins with
+       | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
+           List.iter add_reg args;
+           retr.(i) <- (dest, Def) :: map_arg args
+       | Bcond (_, args, _, _, _) ->
+           List.iter add_reg args;
+           retr.(i) <- map_arg args
+       | Bstore (_, _, args, src, _) ->
+           List.iter add_reg args;
+           add_reg src;
+           retr.(i) <- (src, Arg) :: map_arg args
+       | BF (Bcall (_, fn, args, dest, _), _) ->
+           List.iter add_reg args;
+           retr.(i) <-
+             (match fn with
+             | Datatypes.Coq_inl reg ->
+                 add_reg reg;
+                 (dest, Def) :: (reg, Arg) :: map_arg args
+             | _ -> (dest, Def) :: map_arg args)
+       | BF (Btailcall (_, fn, args), _) ->
+           List.iter add_reg args;
+           retr.(i) <-
+             (match fn with
+             | Datatypes.Coq_inl reg ->
+                 add_reg reg;
+                 (reg, Arg) :: map_arg args
+             | _ -> map_arg args)
+       | BF (Bbuiltin (_, args, dest, _), _) ->
+           let rec bar = function
+             | AST.BA r ->
+                 add_reg r;
+                 retr.(i) <- (r, Arg) :: retr.(i)
+             | AST.BA_splitlong (hi, lo) | AST.BA_addptr (hi, lo) ->
+                 bar hi;
+                 bar lo
+             | _ -> ()
+           in
+           List.iter bar args;
+           let rec bad = function
+             | AST.BR r -> retr.(i) <- (r, Def) :: retr.(i)
+             | AST.BR_splitlong (hi, lo) ->
+                 bad hi;
+                 bad lo
+             | _ -> ()
+           in
+           bad dest
+       | BF (Bjumptable (reg, _), _) | BF (Breturn (Some reg), _) ->
+           add_reg reg;
+           retr.(i) <- [ (reg, Arg) ]
+       | _ -> ());
+      retr.(i) <- retr.(i) @ (List.map (fun r ->
+        add_reg r;
+        (r, ExtArg)) (Regset.elements liveins)))
     seqa;
+  (* add mention information about olast *)
+  let olast_mention =
+    let map_def = List.map (fun reg -> (reg, Def)) in
+    let map_arg = List.map (fun reg -> (reg, Arg)) in
+    let ld, la = get_olast_dest_args olast in
+    map_def ld @ map_arg la in
+  List.iter (fun (reg, _) -> add_reg reg) olast_mention;
+  retr.(Array.length retr - 1) <-
+    olast_mention @ (List.map (fun r -> (r, ExtArg)) (Regset.elements out_regs));
+  (* sorting for variable evaluation order *)
+  let sort_mentions l =
+    let args = List.filter (fun (_, arg) -> arg = Arg) l in
+    let defs = List.filter (fun (_, arg) -> arg = Def) l in
+    let eargs = List.filter (fun (_, arg) -> arg = ExtArg) l in
+    List.concat [args; defs; eargs] in
+  let retr = Array.map sort_mentions retr in
   (* print_string "mentions\n";
    * Array.iteri (fun i l ->
    *     print_int i;
@@ -194,7 +226,7 @@ let flatten_blk_basics ibf =
         []
     | Bseq ((Bcond (_, _, _, _, iinfo) as ib1), ib2) -> (
         match iinfo.iinfo_shadow.opt_info with
-        | Some _ -> [ ib1 ] @ traverse_blk ib2
+        | Some _ -> ib1 :: traverse_blk ib2
         | None ->
             last := Some ib;
             [])
@@ -203,67 +235,3 @@ let flatten_blk_basics ibf =
   in
   let ibl = traverse_blk ib in
   (Array.of_list ibl, !last)
-
-let get_live_regs_entry seqa ibf btl =
-  if !Clflags.option_debug_compcert > 6 then debug_flag := true;
-  let ret =
-    Array.fold_right
-      (fun (ins, liveins) regset_i ->
-        let regset = Regset.union liveins regset_i in
-        match ins with
-        | Bnop _ -> regset
-        | Bop (_, args, dest, _) | Bload (_, _, _, args, dest, _) ->
-            List.fold_left
-              (fun set reg -> Regset.add reg set)
-              (Regset.remove dest regset)
-              args
-        | Bstore (_, _, args, src, _) ->
-            List.fold_left
-              (fun set reg -> Regset.add reg set)
-              (Regset.add src regset) args
-        | BF (Bcall (_, fn, args, dest, _), _) ->
-            List.fold_left
-              (fun set reg -> Regset.add reg set)
-              ((match fn with
-               | Datatypes.Coq_inl reg -> Regset.add reg
-               | Datatypes.Coq_inr _ -> fun x -> x)
-                 (Regset.remove dest regset))
-              args
-        | BF (Btailcall (_, fn, args), _) ->
-            List.fold_left
-              (fun set reg -> Regset.add reg set)
-              (match fn with
-              | Datatypes.Coq_inl reg -> Regset.add reg regset
-              | Datatypes.Coq_inr _ -> regset)
-              args
-        | BF (Bbuiltin (_, args, dest, _), _) ->
-            List.fold_left
-              (fun set arg ->
-                let rec add reg set =
-                  match reg with
-                  | AST.BA r -> Regset.add r set
-                  | AST.BA_splitlong (hi, lo) | AST.BA_addptr (hi, lo) ->
-                      add hi (add lo set)
-                  | _ -> set
-                in
-                add arg set)
-              (let rec rem dest set =
-                 match dest with
-                 | AST.BR r -> Regset.remove r set
-                 | AST.BR_splitlong (hi, lo) -> rem hi (rem lo set)
-                 | _ -> set
-               in
-               rem dest regset)
-              args
-        | BF (Bjumptable (reg, _), _) | BF (Breturn (Some reg), _) ->
-            Regset.add reg regset
-        | Bcond (_, args, _, _, _) ->
-            List.fold_left (fun set reg -> Regset.add reg set) regset args
-        | _ -> regset)
-      seqa ibf.binfo.s_output_regs
-  in
-  debug "live in regs: ";
-  print_regset ret;
-  debug "\n";
-  debug_flag := false;
-  ret
