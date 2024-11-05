@@ -99,6 +99,9 @@ Options:
   -mandir <dir>        Install man pages in <dir>
   -coqdevdir <dir>     Install Coq development (.vo files) in <dir>
   -toolprefix <pref>   Prefix names of tools ("gcc", etc) with <pref>
+  -ldtool <tool>       Specify which linker to use
+  -astool <tool>       Specify which assembler to use
+  -cpptool <tool>      Specify which preprocessor to use
   -ppx-landmarks       Instrument the whole code using ocaml-landmarks
   -ppx-bisect          Instrument the ocaml code (but not the extracted coq) using ocaml-bisect
   -use-external-Flocq  Use an already-installed Flocq library
@@ -137,6 +140,12 @@ while : ; do
         coqdevdir="$2"; install_coqdev=true; shift;;
     -toolprefix|--toolprefix)
         toolprefix="$2"; shift;;
+    -ldtool|--ldtool)
+        ldtool="$2"; shift;;
+    -astool|--astool)
+        astool="$2"; shift;;
+    -cpptool|--cpptool)
+        cpptool="$2"; shift;;
     -no-runtime-lib)
         has_runtime_lib=false;;
     -no-standard-headers)
@@ -476,6 +485,11 @@ if test "$arch" = "aarch64"; then
   esac
 fi
 
+# Overwrite tools if specified
+#
+if test -n "$ldtool"; then clinker="$ldtool"; fi
+if test -n "$astool"; then casm="$astool"; fi
+if test -n "$cpptool"; then cprepro="$cpptool"; fi
 
 #
 # Finalize Target Configuration
