@@ -1,4 +1,4 @@
-FROM ccomp_verimag_dimg_base
+FROM ccomp_verimag_dimg_base:moretests
 
 ARG WD
 ARG NJOBS

@@ -31,7 +31,10 @@ endif
 BACKENDLIB?=Asmgenproof0.v Asmgenproof1.v
 
 DIRS := lib lib/Impure common $(ARCHDIRS) scheduling backend cfrontend driver \
-	export cparser
+	cparser
+ifeq ($(CLIGHTGEN),true)
+DIRS += export
+endif
 
 RECDIRS:=lib common $(ARCHDIRS) scheduling backend cfrontend driver exportclight \
   cparser
@@ -321,15 +324,16 @@ OCAML_FILES_DOC=scheduling/LazyCodeCore.ml scheduling/LazyCodeOracle.ml \
 
 DIRS_INCLUDES=$(foreach DIR,$(DIRS),-I $(DIR))
 
-documentation: $(FILES) ccomp
+documentation: $(FILES)
 	mkdir -p doc/html
 	mkdir -p doc/html/ocaml
 	rm -f doc/html/*.html
 	rm -f doc/html/ocaml/*
 	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
-	coq2html -d doc/html/ -base compcert -short-names doc/*.glob \
-          $(filter-out doc/coq2html cparser/Parser.v ccomp, $^)
+	coq2html -d doc/html/ -base compcert -short-names \
+	  $(patsubst %, %/*.glob, $(DIRS)) \
+          $(filter-out cparser/Parser.v, $^)
 
 tools/ndfun: tools/ndfun.ml
 ifeq ($(OCAML_NATIVE_COMP),true)
@@ -365,7 +369,7 @@ latexdoc:
 %.vo: %.v tools/gappa
 	@rm -f doc/$(*F).glob
 	@echo "COQC $*.v"
-	@$(COQC) -dump-glob doc/$(*F).glob $*.v
+	@$(COQC) $*.v
 	@$(PROFILE_ZIP)
 
 %.v: %.vp tools/ndfun
@@ -433,7 +437,7 @@ cparser/Parser.v: cparser/Parser.vy
 
 depend: $(GENERATED) depend1
 
-depend1: $(FILES) export/Clightdefs.v
+depend1: $(FILES)
 	@echo "Analyzing Coq dependencies"
 	@$(COQDEP) $^ > .depend
 
@@ -453,8 +457,7 @@ ifeq ($(INSTALL_COQDEV),true)
 	for d in $(DIRS); do \
           set -e; \
           install -d $(DESTDIR)$(COQDEVDIR)/$$d; \
-          install -m 0644 $$d/*.vo $(DESTDIR)$(COQDEVDIR)/$$d/; \
-          install -m 0644 $$d/*.v $(DESTDIR)$(COQDEVDIR)/$$d/; \
+          install -m 0644 $$d/*.v $$d/*.vo $$d/*.glob $(DESTDIR)$(COQDEVDIR)/$$d/; \
           if test -d $$d/.coq-native; then \
             install -d $(DESTDIR)$(COQDEVDIR)/$$d/.coq-native; \
             install -m 0644 $$d/.coq-native/* $(DESTDIR)$(COQDEVDIR)/$$d/.coq-native/; \
@@ -470,7 +473,8 @@ clean:
 	rm -f $(patsubst %, %/*.vo*, $(DIRS))
 	rm -f $(patsubst %, %/.*.aux, $(DIRS))
 	rm -rf $(patsubst %, %/.coq-native, $(DIRS))
-	rm -rf doc/html doc/*.glob
+	rm -f $(patsubst %, %/*.glob, $(DIRS))
+	rm -rf doc/html
 	rm -f driver/Version.ml driver/Compiler.v
 	rm -f compcert.ini compcert.config
 	rm -f extraction/STAMP extraction/*.ml extraction/*.mli .depend.extr extraction/extraction.v
