@@ -23,6 +23,11 @@
 *.cmt
 *.coverage
 .coq-native
+
+# vscode config
+dune-project
+.vscode/*
+
 # Emacs saves
 *~
 # Executables and configuration
