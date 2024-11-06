@@ -52,13 +52,17 @@ TOTAL, (Option "all_loads_nontrap"), Require, None, "Allnontrap";
 TOTAL, (Option "stack_protector"), Require, (Some "Canary"), "Canary";
 TOTAL, (Option "stack_protector"), Require, (Some "Post-canary renumber"), "Renumber";
 PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
-TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
-PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
-PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
-TOTAL, (Option "dup_loads"), NoRequire, (Some "Renumbering pre BTL (SB secu)"), "Renumber";
-PARTIAL, (Option "dup_loads"), NoRequire, (Some "Duplicate Loads"), "BTL_SBsecupasses";
-TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
-PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
+|];;
+
+let btl_passes =
+[|
+  TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
+  PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
+  PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
+  PARTIAL, (Option "dup_loads"), NoRequire, (Some "Duplicate Loads"), "BTL_SBsecupasses";
+  TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
+  PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
+  TOTAL, (Option "optim_forward_moves"), Require, (Some "Forwarding moves post scheduling"), "ForwardMoves";
 |];;
 
 let post_btl_passes =

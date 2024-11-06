@@ -58,6 +58,11 @@ opam pin add coq-flocq 4.1.0 --no-action
 opam install gappa coq-gappa coq-flocq
 ```
 
+You might need to add this opam repository for the above 
+```
+opam repo add coq-released https://coq.inria.fr/opam/released
+```
+
 ## Compilation
 
 You can choose change the installation directory by modifying the

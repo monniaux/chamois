@@ -21,6 +21,7 @@ open RTLcommonaux
 open Datatypes
 open Camlcoq
 open BTL_Invariants
+open AST
 
 (** Shadowfields related functions *)
 
@@ -309,3 +310,19 @@ let btl_max_reg (btl : BTL.code) (params : reg list) : int =
   PTree.fold (fun () _ ib -> iter_iblock ib.entry) btl ();
   !ret
 
+(* returns the list of defined and used registers for the last instruction of a btl block *)
+let get_olast_dest_args = function
+  | Some (Bseq (Bcond (_, args, _, _, _), _)) -> [], args 
+  | Some (BF (Breturn (Some arg), _))
+  | Some (BF (Bjumptable (arg, _), _)) -> [], [ arg ]
+  | Some (BF (Btailcall (_, func, args), _)) ->
+      [], (match func with
+       | Coq_inl a -> a :: args
+       | Coq_inr b -> args)
+  | Some (BF (Bcall (_, func, args, dest, _), _)) ->
+      [ dest ], (match func with
+       | Coq_inl a -> a :: args
+       | Coq_inr b -> args)
+  | Some (BF (Bbuiltin (_, args, dest, _), _)) ->
+      (params_of_builtin_res dest), (params_of_builtin_args args)
+  | _ -> [], []
