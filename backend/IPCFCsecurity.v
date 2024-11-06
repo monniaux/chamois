@@ -89,6 +89,7 @@ Proof.
   - (* init prot *)
     unfold transf_function_init_prot, transf_init_prot in *.
     destruct (harden_name id); simpl in *; inv TR.
+    destruct (check_params _ _) eqn:PARAMS; simpl in *; inv H0.
     remember (transf_replace_function _ _) as code'; simpl. symmetry in Heqcode'.
     eapply transf_replace_function_inv in Heqcode' as (?&ABORT&SPEC); eauto.
     2:{ repeat constructor. }
@@ -444,7 +445,6 @@ Proof.
     repeat esplit.
     + star_step 1.
       eapply step_fstep, exec_function_internal; eauto using surjective_pairing.
-      admit.
     + constructor.
     + assert (f' = f'0); subst.
       { destruct TRANSL.
@@ -459,11 +459,9 @@ Proof.
       star_step 2.
       * eapply exec_Icall; eauto.
       * simpl. eapply exec_function_internal; eauto using surjective_pairing.
-        admit.
   - (* different function *) left.
   star_step 6; simpl.
   + eapply step_fstep, exec_function_internal; eauto using surjective_pairing.
-    admit.
   + eapply step_fstep, exec_Iload; eauto; simpl.
     eapply has_loaded_normal; simpl.
     * rewrite PARAMS; simpl. now (rewrite Regmap.gss, Regmap.gso; try extlia).
@@ -478,7 +476,7 @@ Proof.
     intros EQ. eapply match_prog_sigs_inj in EQ; eauto.
   + eapply step_fstep, exec_Inop; eauto.
   + eapply exec_IbuiltinCatch; eauto.
-Admitted.
+Qed.
 
 Theorem transf_program_secure_wrong f id f':
   (forall id, In (id, Gfun (Internal f)) (prog_defs tprog) -> is_init_or_protected id) ->

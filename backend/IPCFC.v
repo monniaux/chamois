@@ -121,6 +121,11 @@ End transfer_instruction.
 (* Transform the init_prot function *)
 Section transfer_function_init_prot.
 
+Definition check_params params sig :=
+  if Nat.eqb (length params) (length (sig_args sig))
+  then check_params_norepet params
+  else Error (msg "Incorrect parameter length").
+
 Definition transf_init_prot f :=
   let maxr := max_reg_function f in
   let gsr := Pos.succ maxr in
@@ -131,6 +136,7 @@ Definition transf_init_prot f :=
   let tmp3 := Pos.succ tmp2 in
   let oret := match sig_res (fn_sig f) with Xvoid => None | _ => Some tmp3 end in
   do fid' <- harden_name fid;
+  do d <- check_params (fn_params f) (fn_sig f);
   OK (Ssinstr (Iop (Ointconst (hash_entry_sig fid)) [] gsrv);;
       Ssinstr (Istore Mint32 (Ainstack Ptrofs.zero) [] gsrv);;
       Ssinstr (Iop (Oaddrstack Ptrofs.zero) [] gsr);;

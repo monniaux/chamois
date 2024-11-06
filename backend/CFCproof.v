@@ -580,6 +580,7 @@ Proof.
     + (* internal *)
       assert (fn_stacksize x = fn_stacksize f0) as STACKSIZE by now repeat monadInv.
       assert (fn_params x = fn_params f0) as PARAMS by now repeat monadInv.
+      assert (fn_sig x = fn_sig f0) as SIG by now repeat monadInv.
 
       assert (forall r, (max_reg_function f0 < r)%positive -> (init_regs args (fn_params f0)) # r = Vundef) as UNDEF.
       { intros * Lt.
@@ -597,8 +598,8 @@ Proof.
     *{ eapply transf_function_entry in PROT as (?&?&?&ENTRY); eauto.
        eexists. split; [eapply plus_two|econstructor]; eauto using Events.Eapp_E0.
        - apply exec_function_internal; eauto.
-         admit.
-         rewrite STACKSIZE; eauto.
+         + now rewrite SIG.
+         + rewrite STACKSIZE; eauto.
       - eapply exec_Iop; eauto.
         simpl; eauto.
       - split; auto.
@@ -613,8 +614,8 @@ Proof.
          replace (fn_entrypoint f0) with (fn_entrypoint x).
          2:{ repeat monadInv. rewrite PROT in EQ0. inv EQ0. auto. }
          apply exec_function_internal; auto.
-         admit.
-         now rewrite STACKSIZE.
+         + now rewrite SIG.
+         + now rewrite STACKSIZE.
        - split; auto.
          + intros. now rewrite PARAMS.
          + intros; congruence. }
@@ -642,7 +643,7 @@ Proof.
       econstructor; eauto.
       apply match_regs_assign2; auto.
       split; [apply REGS|intros; congruence].
-Admitted.
+Qed.
 
 (** Correctness theorem *)
 

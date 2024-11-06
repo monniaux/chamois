@@ -57,6 +57,8 @@ Inductive fstep: fstate -> trace -> fstate -> Prop :=
     (fn_code f)!pc = Some(Icall sig (inr id) args res pc') ->
     (* Necessary for same-fun call case *)
     (exists fd, find_function ge (inr id) rs = Some fd /\ funsig fd = sig) ->
+    (* Necessary to complete the call... *)
+    Val.has_argtype_list rs##args (funsig fd).(sig_args) ->
     fstep (Valid (State s f sp pc rs m))
       [Event_fault (Fault_wrongcall f id fd)]
       (Valid (Callstate (Stackframe res f sp pc' rs :: s) fd rs##args m))

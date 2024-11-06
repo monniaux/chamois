@@ -83,6 +83,24 @@ Proof.
   destruct_conjs. eauto.
 Qed.
 
+(** *** Additional lemmas *)
+
+Lemma check_params_length: forall params sig tt,
+    check_params params sig = Errors.OK tt ->
+    length params = length (sig_args sig).
+Proof.
+  intros * EQ. unfold check_params in *.
+  cases_eq; inv EQ. now apply Nat.eqb_eq.
+Qed.
+
+Lemma check_params_norepet : forall params sig tt,
+    check_params params sig = Errors.OK tt ->
+    list_norepet params.
+Proof.
+  intros * EQ. unfold check_params, check_params_norepet in *.
+  cases; inv EQ; auto.
+Qed.
+
 (** *** Weaker match_prog
     This ones passes linking ! *)
 
@@ -1619,6 +1637,18 @@ Proof.
   exists (v1' :: vl'); split; constructor; auto.
 Qed.
 
+Lemma init_regs_gss : forall params args,
+    length args = length params ->
+    list_norepet params ->
+    (init_regs args params) ## params = args.
+Proof.
+  induction params; intros [] LEN NR; simpl in *; inv LEN; inv NR.
+  - reflexivity.
+  - f_equal; auto.
+    + now rewrite Regmap.gss.
+    + rewrite regs_gsso; auto.
+Qed.
+
 Lemma protected_entry_step_simulation :
   forall id id' f f' stk args rs' stk' m m1 arg1 arg2 args' m' inj bgsr vgsr,
     harden_name id = Errors.OK id' ->
@@ -1628,6 +1658,7 @@ Lemma protected_entry_step_simulation :
     Mem.inject inj m m' ->
     match_gsr arg1 rs' m m' inj bgsr vgsr ->
     rs'#arg2 = Vint (Int.xor vgsr (hash_entry_sig id')) ->
+    list_forall2 Val.has_argtype rs' ## args' (sig_args (fn_sig f)) ->
     Mem.alloc m 0 (fn_stacksize f) = (m1, Mem.nextblock m) ->
     exists s2' : RTL.state,
       plus step tge (Callstate stk' (Internal f') rs' ## (arg1 :: arg2 ::args') m') Events.E0 s2' /\
@@ -1635,7 +1666,7 @@ Lemma protected_entry_step_simulation :
           (State stk f (Vptr (Mem.nextblock m) Ptrofs.zero) (fn_entrypoint f) (init_regs args (fn_params f)) m1)
           s2'.
 Proof.
-  intros * HARDEN (prot&PROT&TR) REGS STACKS MINJ (GSR&GSRPERM&GSRL&GSROUT) ARG2 ALLOC; subst.
+  intros * HARDEN (prot&PROT&TR) REGS STACKS MINJ (GSR&GSRPERM&GSRL&GSROUT) ARG2 ARGTYS ALLOC; subst.
   exploit transf_prot_params; eauto. intros PARAMS.
   exploit Mem.alloc_parallel_inject; eauto. 1,2:apply Z.le_refl.
   intros (inj'&m1'&?&ALLOC'&MINJ1&INJINCR&NEXT&NNEXT).
@@ -1659,8 +1690,11 @@ Proof.
   do 2 esplit; [plus_step 4; try apply plus_one|].
   - (* callstate *)
     constructor.
-    admit.
-    erewrite transf_prot_stacksize; eauto.
+    + erewrite transf_prot_sig; [|eauto]; simpl.
+      repeat constructor; auto.
+      * now rewrite GSR.
+      * now rewrite ARG2.
+    + erewrite transf_prot_stacksize; eauto.
   - (* load gsr *)
     rewrite PARAMS.
     eapply exec_Iload; eauto. econstructor; simpl.
@@ -1707,7 +1741,7 @@ Proof.
            eauto using Mem.perm_cur_max, Mem.perm_implies, Mem.perm_alloc_4, perm_any_N.
     + rewrite Regmap.gss; auto.
     + simpl. rewrite 3 Regmap.gso, Regmap.gss; eauto. all:extlia.
-Admitted.
+Qed.
 
 Fact plus_match_trans : forall s2 s1',
     (exists s2', plus step tge s1' [] s2' /\ exists s3', plus step tge s2' [] s3' /\ match_states s2 s3') ->
@@ -2314,8 +2348,7 @@ Proof.
     + (* internal *)
       exploit Mem.alloc_parallel_inject; eauto using Z.le_refl.
       intros (j'&?&?&ALLOC'&INJ'&INCR&NEXT&NNEXT).
-      do 2 esplit; [apply plus_one; econstructor; eauto|].
-      admit.
+      do 2 esplit; [apply plus_one; econstructor; eauto using Val.has_argtype_list_inject|].
       econstructor; eauto.
       2,3:erewrite Mem.nextblock_alloc; eauto.
       * eapply match_stacks_alloc; eauto.
@@ -2355,8 +2388,8 @@ Proof.
     do 2 esplit; [plus_step 7; try apply STEPS|]; eauto.
     + (* callstate to unprotected function *)
       econstructor.
-      admit.
-      erewrite transf_init_prot_stacksize; eauto.
+      * erewrite transf_init_prot_sig; eauto using Val.has_argtype_list_inject.
+      * erewrite transf_init_prot_stacksize; eauto.
     + (* initialize GSR *)
       eapply exec_Iop; eauto. reflexivity.
     + (* store GSR *)
@@ -2419,6 +2452,15 @@ Proof.
       * apply Mem.load_store_same in MSTORE. eauto.
     + (* arg2 *)
       now rewrite Regmap.gss.
+    + (* argtypes *)
+      rewrite ? regs_gsso.
+      2-4:intros IN; eapply max_reg_function_params in IN; extlia.
+      erewrite transf_init_prot_params; eauto.
+      match goal with
+      | H: Val.has_argtype_list _ _ |- _ => eapply Val.has_argtype_list_inject in H; [|eauto]
+      end.
+      erewrite init_regs_gss; eauto using check_params_norepet.
+      erewrite check_params_length; eauto using list_forall2_length.
     + (* alloc *) auto.
 
   - (* Calling protected function *)
@@ -2427,6 +2469,8 @@ Proof.
     eapply protected_entry_step_simulation; eauto.
     + (* registers *)
       apply match_regs_init; auto.
+    + (* arg types *)
+      eapply Val.has_argtype_list_inject; eauto.
 
   - (* return from unprotected function *)
     inv STEP. inv STACKS.
@@ -2649,7 +2693,7 @@ Proof.
               left. extlia.
         -- rewrite ? Regmap.gso; eauto; extlia.
         -- rewrite ? Regmap.gso; eauto; extlia.
-Admitted.
+Qed.
 
 (** Correctness theorem *)
 
