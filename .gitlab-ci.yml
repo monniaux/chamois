@@ -291,6 +291,7 @@ test_macos:
   script:
     - opam init
     - opam install -y coq menhir
+    - eval $(opam env)
     - ./config_macos_aarch64.sh
     - *build_script
     - *common_test_simu
