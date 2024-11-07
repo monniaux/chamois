@@ -29,7 +29,7 @@ variables:
   # RISC-V 32 config
   RV32_DIR: "riscv32"
   # Base options for CompCert
-  OPTS0: "-fsecu-ip-cfc -ffunction-sections"
+  OPTS0: "-fsecu-ip-cfc -ffunction-sections -Wl,--gc-sections"
   # OPTS1 more ccomp options for the official CompCert tests
   # Currently it is used for the ARM mthumb option
   OPTS1: ""
@@ -290,6 +290,8 @@ test_macos:
     - macos
   stage: test
   extends: .common_64
+  variables:
+    OPTS0: "-fsecu-ip-cfc"
   script:
     - opam init
     - opam install -y coq menhir
