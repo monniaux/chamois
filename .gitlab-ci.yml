@@ -59,7 +59,7 @@ variables:
 
 .intel_sde_test: &intel_sde_test
   - echo "$SDE"
-  - make --debug=verbose -C test test EXECUTE="$SDE"
+  - make --debug=verbose -C test test EXECUTE="$SDE" VARARGS="NO"
 
 workflow:
   rules:
