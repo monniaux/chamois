@@ -290,7 +290,16 @@ build_macos:
   stage: build
   script:
     - opam init
-    - opam install coq menhir
+    - opam install -y coq menhir
+
+test_macos:
+  tags:
+    - macos
+  extends: .common_64
+  script:
+    - ./config_macos_aarch64.sh
+    - *build_script
+    - *common_test_simu
     
 include:
   - template: Jobs/SAST-IaC.gitlab-ci.yml
