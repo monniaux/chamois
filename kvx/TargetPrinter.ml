@@ -487,9 +487,9 @@ module Target (*: TARGET*) =
          fprintf oc "    make	%a = %a\n    ;;\n" ireg base_reg label lbl; 
          fprintf oc "    ld.xs	%a = %a[%a]\n    ;;\n" ireg base_reg ireg idx_reg ireg base_reg;
          fprintf oc "    igoto	%a\n    ;;\n" ireg base_reg;
-         section oc Section_jumptable;
+         (* section oc Section_jumptable; *)
          print_tbl oc (lbl, tbl);
-         section oc Section_text
+         (* section oc Section_text *)
 
       (* Load/Store instructions *)
       | Plb(trap, rd, ra, adr) ->
