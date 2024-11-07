@@ -285,3 +285,5 @@ pages:
 
 include:
   - template: Jobs/SAST-IaC.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  
