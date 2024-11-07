@@ -282,3 +282,6 @@ pages:
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
       when: always
+
+include:
+  - template: Jobs/SAST-IaC.gitlab-ci.yml
