@@ -294,7 +294,8 @@ test_macos:
     - eval $(opam env)
     - ./config_macos_aarch64.sh
     - *build_script
-    - *common_test_simu
+    - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS1" all test 
+    - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS1" EXECUTE="$SIMU"
     
 include:
   - template: Jobs/SAST-IaC.gitlab-ci.yml
