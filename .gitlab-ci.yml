@@ -283,6 +283,14 @@ pages:
     - if: '$CI_COMMIT_BRANCH == "master"'
       when: always
 
+build_macos:
+  image: docker-osx:sonoma
+  tags:
+    - macos
+  stage: build
+  script:
+    - brew install opam
+    
 include:
   - template: Jobs/SAST-IaC.gitlab-ci.yml
   - template: Jobs/Secret-Detection.gitlab-ci.yml
