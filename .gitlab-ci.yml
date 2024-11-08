@@ -298,7 +298,7 @@ test_macos:
     - eval $(opam env)
     - ./config_macos_aarch64.sh
     - *build_script
-    - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1" all test 
+    - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1" VARARGS="NO" all test 
     - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
     
 include:
