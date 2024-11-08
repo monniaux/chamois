@@ -721,8 +721,9 @@ module Target(System: SYSTEM): TARGET =
          | EF_profiling (id, coq_kind) ->
             print_profiling_logger oc id (Z.to_int coq_kind)
          | EF_cm_catch ->
-           fprintf oc "	mov x0, #21\n";
-           fprintf oc "	bl exit\n"
+           fprintf oc "	bl	%a\n" System.raw_symbol "abort"
+           (* fprintf oc "	mov x0, #21\n";
+           fprintf oc "	bl exit\n" *)
          | _ ->
              assert false
         end
