@@ -40,16 +40,16 @@ variables:
   - make -j "$NJOBS" clightgen
 
 .common_test_simu: &common_test_simu
-  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS1" all test 
-  - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS1" EXECUTE="$SIMU"
+  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1" all test 
+  - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
   - mv $WD/c-testsuite test/other_testsuites/c-testsuite/
-  - make -j "$NJOBS" -C test/other_testsuites/c-testsuite/ CCOMPOPTS="$OPTS1" EXECUTE="$SIMU"
+  - make -j "$NJOBS" -C test/other_testsuites/c-testsuite/ CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
-  - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="$OPTS1" EXECUTE="$SIMU" test
+  - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU" test
   # The below might helps to generate the platform.info file
   - (cd test/random/csmith && $CSMITH_BIN -v)
-  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
+  - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS0 $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
   - mv $YARPGEN_BIN test/random/yarpgen/
   - ulimit -s65536 && make -j "$NJOBS" -C test/random/yarpgen TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" $BITS
   - mkdir -p test/ccg/ccg && mv $CCG_BIN test/ccg/ccg/
@@ -282,3 +282,22 @@ pages:
   rules:
     - if: '$CI_COMMIT_BRANCH == "master"'
       when: always
+
+test_macos:
+  tags:
+    - macos
+  stage: test
+  extends: .common_64
+  script:
+    - opam init
+    - opam install -y coq menhir
+    - eval $(opam env)
+    - ./config_macos_aarch64.sh
+    - *build_script
+    - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1" all test 
+    - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
+    
+include:
+  - template: Jobs/SAST-IaC.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+  
