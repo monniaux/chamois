@@ -291,7 +291,7 @@ test_macos:
   stage: test
   extends: .common_64
   variables:
-    OPTS0: "-fsecu-ip-cfc"
+    OPTS0: '-fsecu-ip-cfc -Wl,-dead_strip'
   script:
     - opam init
     - opam install -y coq menhir
