@@ -44,6 +44,13 @@ RUN set -x \
   && curl -L -o $SDETXZ https://downloadmirror.intel.com/813591/$SDETXZ \
   && tar --strip-components=1 --xz -xf $SDETXZ
 
+# ------ c-testsuite ------
+ARG CTESTSUITECOMMIT="5c7275656d751de0e68b2d340a95b5681858ed07"
+
+RUN set -x \
+  && git clone https://github.com/c-testsuite/c-testsuite \
+  && cd c-testsuite && git checkout $CTESTSUITECOMMIT
+  
 # ------ Give permissions ------
 
 RUN chown -R coq $WD

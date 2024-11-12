@@ -99,6 +99,9 @@ Options:
   -mandir <dir>        Install man pages in <dir>
   -coqdevdir <dir>     Install Coq development (.vo files) in <dir>
   -toolprefix <pref>   Prefix names of tools ("gcc", etc) with <pref>
+  -ldtool <tool>       Specify which linker to use
+  -astool <tool>       Specify which assembler to use
+  -cpptool <tool>      Specify which preprocessor to use
   -ppx-landmarks       Instrument the whole code using ocaml-landmarks
   -ppx-bisect          Instrument the ocaml code (but not the extracted coq) using ocaml-bisect
   -use-external-Flocq  Use an already-installed Flocq library
@@ -137,6 +140,12 @@ while : ; do
         coqdevdir="$2"; install_coqdev=true; shift;;
     -toolprefix|--toolprefix)
         toolprefix="$2"; shift;;
+    -ldtool|--ldtool)
+        ldtool="$2"; shift;;
+    -astool|--astool)
+        astool="$2"; shift;;
+    -cpptool|--cpptool)
+        cpptool="$2"; shift;;
     -no-runtime-lib)
         has_runtime_lib=false;;
     -no-standard-headers)
@@ -476,6 +485,11 @@ if test "$arch" = "aarch64"; then
   esac
 fi
 
+# Overwrite tools if specified
+#
+if test -n "$ldtool"; then clinker="$ldtool"; fi
+if test -n "$astool"; then casm="$astool"; fi
+if test -n "$cpptool"; then cprepro="$cpptool"; fi
 
 #
 # Finalize Target Configuration
@@ -570,14 +584,14 @@ esac
 echo "Testing OCaml... " | tr -d '\n'
 ocaml_ver=`ocamlc -version 2>/dev/null | tr -d '\r'`
 case "$ocaml_ver" in
-  4.0[5-9].*|4.1?.*|5.0.*|5.1.*)
+  4.0[5-9].*|4.1?.*|5.0.*|5.1.*|5.2.*)
         echo "version $ocaml_ver -- good!";;
   ?.*)
         echo "version $ocaml_ver -- UNSUPPORTED"
         if $ignore_ocaml_version; then
             echo "Warning: this version of OCaml is unsupported, proceed at your own risks."
         else
-            echo "Error: make sure OCaml version 4.05 to 4.14 is installed."
+            echo "Error: make sure OCaml version 4.05 to 5.2 is installed."
             missingtools=true
         fi;;
   *)

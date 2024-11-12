@@ -15,6 +15,7 @@
 open Asmblock
 open OpWeightsAsm
 open InstructionScheduler
+open InstructionSchedulerTypes
 
 let debug = false
 
@@ -526,7 +527,7 @@ let build_problem bb =
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = Registers.Regset.empty; (* unused here *)
-    typing = (fun x -> AST.Tint);                (* unused here *)
+    typing = (fun x -> AST.Tint);
     reference_counting = None;
     instruction_usages = instruction_usages bb;
     latency_constraints = latency_constraints bb;
@@ -618,7 +619,7 @@ let do_schedule bb =
   let solution = scheduler_by_name !Clflags.option_fpostpass_sched problem in
   match solution with
   | None -> failwith "Could not find a valid schedule"
-  | Some sol ->
+  | Some (sol, _) ->
       if debug then print_schedule sol;
       build_solution bb sol
 

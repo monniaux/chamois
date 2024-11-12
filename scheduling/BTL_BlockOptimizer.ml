@@ -2,8 +2,8 @@
 (*                                                             *)
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
-(*           Léo Gourdin        VERIMAG, UGA                   *)
-(*           Alexandre Berard   VERIMAG, UGA                   *)
+(*           Léo Gourdin        UGA, VERIMAG                   *)
+(*           Alexandre Berard   UGA, VERIMAG                   *)
 (*           Benjamin Bonneau   ENS, PSL                       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
 (*                                                             *)
@@ -33,33 +33,49 @@ open LazyCodeOracle
 open BTL_SyntheticNodes
 module IM = Map.Make (Int)
 
-(*
-let compute_makespan_ibf ibf btl =
+let simple_schedule n btl typing va =
+  let ibf = get_some @@ PTree.get n btl in
   let bseq, olast = flatten_blk_basics ibf in
-  let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
-  compute_greedy_makespan seqa btl
- *)
-
-let simple_schedule n ibf btl typing va =
-  let bseq, olast = flatten_blk_basics ibf in
-  let seqa = Array.mapi (fun i inst -> (inst, get_liveins inst)) bseq in
-  let live_regs_entry = get_live_regs_entry seqa ibf btl in
-  let refcount = reference_counting seqa ibf.binfo.s_output_regs typing in
+  let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
+  let live_regs_entry = ibf.binfo.input_regs in
+  let live_regs_exit = ibf.binfo.s_output_regs in
+  let refcount = reference_counting seqa olast live_regs_exit typing in
   (*debug_flag := true;*)
-  debug "sched inst list:\n";
-  Array.iteri
-    (fun i inst ->
-      debug "%d: " i;
-      print_btl_inst stderr inst)
-    bseq;
+  debug "btl:\n";
+  print_btl_block stderr (get_some @@ (PTree.get n btl)) n;
+  debug "seqa:\n";
+  Array.iter (fun (i, l) ->
+    print_btl_inst stderr i;
+    debug "livein:";
+    List.iter (fun r -> debug " %d" (p2i r)) (Registers.Regset.elements l);
+    debug "\n") seqa;
   (*debug_flag := false;*)
   match
-    schedule_sequence seqa btl live_regs_entry typing va refcount Default
-  with
-  | Some (positions, s) ->
+    schedule_sequence seqa olast live_regs_entry typing va refcount Default with
+  | Some (positions, Some renaming) ->
+      let scheduled_ib = apply_schedule bseq olast positions in
+      let scheduled_ibf = mk_ibinfo scheduled_ib ibf.binfo in
+      let scheduled_btl = PTree.set n scheduled_ibf btl in
+      let btl' = apply_renaming_map n scheduled_btl renaming in
+      let btl' = restore_blocks n btl' renaming in
+      (*debug_flag := true;*)
+      debug "\nbefore schedule + renaming:\n";
+      print_btl_block stderr (get_some @@ (PTree.get n btl)) n;
+      debug "\nafter schedule + renaming:\n";
+      print_btl_block stderr (get_some @@ (PTree.get n btl')) n;
+      (*debug_flag := false;*)
+      Some btl'
+  | Some (positions, None) ->
       let new_ib = apply_schedule bseq olast positions in
       let new_ibf = mk_ibinfo new_ib ibf.binfo in
-      Some (PTree.set n new_ibf btl)
+      let btl' = PTree.set n new_ibf btl in
+      (*debug_flag := true;*)
+      debug "\nbefore schedule:\n";
+      print_btl_block stderr (get_some @@ (PTree.get n btl)) n;
+      debug "\nafter schedule:\n";
+      print_btl_block stderr (get_some @@ (PTree.get n btl')) n;
+      (*debug_flag := false;*)
+      Some btl'
   | None -> None
 
 let turn_all_loads_nontrap n ibf btl =
@@ -81,20 +97,18 @@ let turn_all_loads_nontrap n ibf btl =
     let ibf' = mk_ibinfo ib' ibf.binfo in
     PTree.set n ibf' btl
 
-let schedule_blk n ibf btl typing ren_map va =
+let schedule_blk n btl typing ren_map va =
   if !Clflags.option_if_lift
-  then if_lift n ibf btl typing va ren_map
+  then if_lift n btl typing va ren_map
   else if !Clflags.option_fprepass
-  then simple_schedule n ibf btl typing va
+  then simple_schedule n btl typing va
   else None
 
 let schedule_tf (va : bool) btl fi n ibf =
   compute_liveins n ibf btl;
   let code_nt = turn_all_loads_nontrap n ibf btl in
-  let ibf_nt = get_some @@ PTree.get n code_nt in
-  let code_freg, ren_map = get_freg n ibf_nt code_nt in
-  let ibf_freg = get_some @@ PTree.get n code_freg in
-  match schedule_blk n ibf_freg code_freg fi.typing ren_map va with
+  let code_freg, ren_map = get_freg n code_nt in
+  match schedule_blk n code_freg fi.typing ren_map va with
   | Some tbtl -> tbtl
   | None -> btl
 
