@@ -150,7 +150,7 @@ Inductive arith_op :=
   | OArithRRO0 (n: arith_rro) (i: int)
   | OArithRRO1 (n: arith_rro) (s: shift_val)
   | OArithAFFF (n: arith_afff)
-  | OArithARRRR (n: arith_arrrr)
+  | OArithRRRR (n: arith_rrrr)
   | OArithDRRRR1 (n: arith_drrrr)
   | OArithDRRRR2 (n: arith_drrrr)
   | OArithComparisonF_CN (n: arith_comparison_f)
@@ -384,7 +384,7 @@ Definition arith_op_eval (op: arith_op) (l: list value) :=
   | OArithRRO0 n i, [Val v1] => Some (Val (arith_eval_rro n v1 (Vint i)))
   | OArithRRO1 n s, [Val v1; Val v2] => Some (Val (arith_eval_rro n v1 (eval_shift_val s v2)))
   | OArithAFFF n, [Val v1; Val v2; Val v3] => Some (Val (arith_eval_afff n v1 v2 v3))
-  | OArithARRRR n, [Val v1; Val v2; Val v3] => Some (Val (arith_eval_arrrr n v1 v2 v3))
+  | OArithRRRR n, [Val v1; Val v2; Val v3] => Some (Val (arith_eval_rrrr n v1 v2 v3))
   | OArithDRRRR1 n, [Val v1; Val v2] => Some (Val (arith_eval_drrrr1 n v1 v2))
   | OArithDRRRR2 n, [Val v1; Val v2] => Some (Val (arith_eval_drrrr2 n v1 v2))
   | OArithComparisonF_CN n, [Val v1] => Some (Val ((arith_eval_comparison_f n v1).(_CN)))
@@ -570,7 +570,7 @@ Definition arith_op_eq (o1 o2: arith_op): ?? bool :=
   | OArithRRO0 n1 i1, OArithRRO0 n2 i2 => iandb (phys_eq n1 n2) (vz_eq (Vint i1) (Vint i2))
   | OArithRRO1 n1 s1, OArithRRO1 n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
   | OArithAFFF n1, OArithAFFF n2 => phys_eq n1 n2
-  | OArithARRRR n1, OArithARRRR n2 => phys_eq n1 n2
+  | OArithRRRR n1, OArithRRRR n2 => phys_eq n1 n2
   | OArithDRRRR1 n1, OArithDRRRR1 n2 => phys_eq n1 n2
   | OArithDRRRR2 n1, OArithDRRRR2 n2 => phys_eq n1 n2
   | OArithComparisonF_CN n1, OArithComparisonF_CN n2 => phys_eq n1 n2
@@ -589,7 +589,7 @@ Definition arith_op_eq (o1 o2: arith_op): ?? bool :=
   | OArithComparisonRO1_CZ n1 s1, OArithComparisonRO1_CZ n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
   | OArithComparisonRO1_CC n1 s1, OArithComparisonRO1_CC n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
   | OArithComparisonRO1_CV n1 s1, OArithComparisonRO1_CV n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
-  | Oflid f1, Oflid f2 => vz_eq (Vfloat f1) (Vfloat f2)
+  | Oflid f1, Oflid f2 => struct_eq f1 f2
   | Oftosizd, Oftosizd => RET true
   | Oftouizd, Oftouizd => RET true
   | Oftosizs, Oftosizs => RET true
@@ -936,7 +936,7 @@ Definition trans_arith (ai: ar_instruction) : inst :=
           (#rd, Op (Arith (OArithRRO1 n s)) (PReg (#r1) @ (PReg (#r2)) @ Enil))
       end :: ll
   | PArithAFFF n rd r1 r2 => [(#rd, Op (Arith (OArithAFFF n)) (PReg (#rd) @ PReg (#r1) @ PReg (#r2) @ Enil))]
-  | PArithARRRR n rd r1 r2 r3 => [(#rd, Op (Arith (OArithARRRR n)) (PReg (#r1) @ PReg (#r2) @ PReg (#r3) @ Enil))]
+  | PArithRRRR n rd r1 r2 r3 => [(#rd, Op (Arith (OArithRRRR n)) (PReg (#r1) @ PReg (#r2) @ PReg (#r3) @ Enil))]
   | PArithDRRRR n rd1 rd2 r1 r2 =>
       [(#rd1, Op (Arith (OArithDRRRR1 n)) (Old (PReg (#r1)) @ (Old (PReg (#r2)) @ Enil)));
        (#rd2, Op (Arith (OArithDRRRR2 n)) (Old (PReg (#r1)) @ (Old (PReg (#r2)) @ Enil)))]
@@ -1376,7 +1376,7 @@ Proof.
   - destruct i; simpl;
     rewrite !H0;
     apply general_same; auto.
-  (* PArithARRRR *)
+  (* PArithRRRR *)
   - destruct i; simpl;
     rewrite !H0;
     apply general_same; auto.
@@ -1995,7 +1995,7 @@ Definition string_of_name_ArithAFFF (n: arith_afff): pstring :=
   | Pfmlss => "Pfmlss"
   end.
 
-Definition string_of_name_ArithARRRR (n: arith_arrrr): pstring :=
+Definition string_of_name_ArithRRRR (n: arith_rrrr): pstring :=
   match n with
   | Pmla => "Pmla"
   | Pmls => "Pmls"
@@ -2135,7 +2135,7 @@ Definition string_of_arith (op: arith_op): pstring :=
   | OArithRRO0 n _ => string_of_name_ArithRRO0 n
   | OArithRRO1 n _ => string_of_name_ArithRRO1 n
   | OArithAFFF n => string_of_name_ArithAFFF n
-  | OArithARRRR n => string_of_name_ArithARRRR n
+  | OArithRRRR n => string_of_name_ArithRRRR n
   | OArithDRRRR1 n => string_of_name_ArithDRRRR1 n
   | OArithDRRRR2 n => string_of_name_ArithDRRRR2 n
   | OArithComparisonF_CN n => string_of_name_ArithComparisonF_CN n

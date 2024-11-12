@@ -87,8 +87,8 @@ Qed.
 
 Definition verified_schedule (bb : bblock) : res bblock :=
   let nhbb  := no_header bb in
-  let phbb := do_peephole nhbb in
-  do schbb <- do_schedule phbb;
+  (*let phbb := do_peephole nhbb in*)
+  do schbb <- do_schedule nhbb;
   let bb' := stick_header (header bb) schbb in
   do sizecheck <- verify_size bb bb';
   do schedcheck <- verify_schedule bb bb';

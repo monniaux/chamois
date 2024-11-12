@@ -656,18 +656,18 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
       match preg_of res with
       | IR r => 
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;
-         if ireg_eq r1 r2 then
-           OK (Pmov r (SOreg r1) ::bi k)
-         else
-           transl_cond cmp args
-             (Pmovite (cond_for_cond cmp) r (SOreg r1) (SOreg r2) ::bi k)
+          if ireg_eq r1 r2 then
+            OK (Pmov r (SOreg r1) ::bi k)
+          else
+            transl_cond cmp args
+              (Pmovite (cond_for_cond cmp) r (SOreg r1) (SOreg r2) ::bi k)
       | FR r =>
           do r1 <- freg_of a1; do r2 <- freg_of a2;
-         if freg_eq r1 r2 then
-           OK (Pfcpyd r r1 ::bi k)
-         else
-           transl_cond cmp args
-             (Pfmovite (cond_for_cond cmp) r r1 r2 ::bi k)
+          if freg_eq r1 r2 then
+            OK (Pfcpyd r r1 ::bi k)
+          else
+            transl_cond cmp args
+              (Pfmovite (cond_for_cond cmp) r r1 r2 ::bi k)
       | _ =>
           Error(msg "Asmgen.Osel")
       end

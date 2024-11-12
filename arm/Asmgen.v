@@ -354,9 +354,9 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfmlas rd rs1 rs2)
   | PArith (PArithAFFF Pfmlss rd rs1 rs2) =>
       OK (Asm.Pfmlss rd rs1 rs2)
-  | PArith (PArithARRRR Pmla rd rs1 rs2 rs3) => 
+  | PArith (PArithRRRR Pmla rd rs1 rs2 rs3) => 
       OK (Asm.Pmla rd rs1 rs2 rs3)
-  | PArith (PArithARRRR Pmls rd rs1 rs2 rs3) =>
+  | PArith (PArithRRRR Pmls rd rs1 rs2 rs3) =>
       OK (Asm.Pmls rd rs1 rs2 rs3)
   | PArith (PArithDRRRR Psmull rd rs1 rs2 rs3) =>
       OK (Asm.Psmull rd rs1 rs2 rs3)
@@ -523,4 +523,5 @@ End Asmblock_TRANSF.
 Definition transf_program (p: Mach.program) : res Asm.program :=
   let mbp := Machblockgen.transf_program p in
   do abp <- Asmblockgen.transf_program mbp;
-  Asmblock_TRANSF.transf_program abp.
+  do abp' <- (time "PostpassScheduling total oracle+verification" PostpassScheduling.transf_program) abp;
+  Asmblock_TRANSF.transf_program abp'.

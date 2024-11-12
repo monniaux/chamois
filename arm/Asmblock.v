@@ -120,7 +120,7 @@ Inductive sti: Type :=
   .
 
 Inductive coerce_sti: Type :=
-  | Pcsti (st: sti) (rd ra: ireg) (o: shift_op)
+  | Pcsti (st: sti) (rs ra: ireg) (o: shift_op)
   .
 
 Inductive stf: Type :=
@@ -220,7 +220,7 @@ Inductive arith_rro: Type :=
   | Porr                                          (**r bitwise or *)
   | Prsb                                          (**r integer reverse subtraction *)
   | Psub                                          (**r integer subtraction *)
-(* flags instructions are not used in the semantics of arm/asm
+(* those flag-affecting instructions are not used in the semantics of arm/asm
   | Padc                                          (**r add with carry *)
   | Prsc                                          (**r reverse subtract without carry. *)
   | Psbc                                          (**r add with carry *)
@@ -237,7 +237,7 @@ Inductive arith_afff: Type :=
   | Pfmlss          (**r float multiplication-subtract *)
   .
 
-Inductive arith_arrrr: Type :=
+Inductive arith_rrrr: Type :=
   | Pmla            (**r integer multiply-add *)
   | Pmls            (**r integer multiply-subtract *)
   .
@@ -262,6 +262,20 @@ Inductive arith_comparison_ro: Type :=
   | Pcmn            (**r integer comparison with opposite *)
   .
 
+(* TODO: changes needs to be made for PArithPP, rewrites to dest. a category for undef flags instructions could be added. *)
+(** ARM Asmblock arithmetic categories terminology
+ * PArithX: arithmetic instruction with 1 destination register
+ * PArithXX: arithmetic instruction with 1 destination and 1 source register
+ * PArithXXX: arithmetic instruction with 1 destination and 2 source registers
+ * PArithXXXX: arithmetic instruction with 1 destination and 3 source registers
+ * PArithAXXX: arithmetic instruction with 1 destination and 2 source registers using destination register as source too
+ * PArithDXXXX: arithmetic instruction with 2 destination and 2 source registers
+ * when
+ * - X=P: register is ireg or freg
+ * - X=R: register is ireg
+ * - X=F: register is freg
+ * - X=O: operand is shift_op
+ * - PArith=PArithComparison: flags are written *)
 Inductive ar_instruction: Type :=
   | PArithP (i: arith_p) (rd: dreg)
   | PArithPP (i: arith_pp) (rd: dreg) (rs: dreg)
@@ -269,13 +283,13 @@ Inductive ar_instruction: Type :=
   | PArithPPP (i: arith_ppp) (rd r1 r2: dreg)
   | PArithRRO (i: arith_rro) (rd rs: ireg) (o: shift_op)
   | PArithAFFF (i: arith_afff) (rd r1 r2: freg)
-  | PArithARRRR (i: arith_arrrr) (rd r1 r2 r3: ireg)
+  | PArithRRRR (i: arith_rrrr) (rd r1 r2 r3: ireg)
   | PArithDRRRR (i: arith_drrrr) (rd1 rd2 r1 r2: ireg)
   | PArithComparisonF (i: arith_comparison_f) (r1: freg)
   | PArithComparisonFF (i: arith_comparison_ff) (r1 r2: freg)
   | PArithComparisonRO (i: arith_comparison_ro) (r1: ireg) (o: shift_op)
   (* PArithDRRF *)
-(* Pfcpy_iif instruction is not used in the semantics of arm/asm
+(* not used in semantics
   | Pfcpy_iif (rd1 rd2: ireg) (rs: freg)                  (**r copy double fp-register to integer register pair *)
 *)
   (* Special instructions (affecting destination registers differently) *)
@@ -296,11 +310,11 @@ Inductive basic: Type :=
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                  (**r deallocate stack frame and restore previous frame *)
   | Ploadsymbol (rd: ireg) (id: qualident) (p: ptrofs)        (**r load the address of a symbol *)
   | Pnop (real: bool)                                     (**r nop instruction *)
-(* not in semantics
+(* not used in semantics
   | Pcfi_adjust (ofs: int)                                (**r .cfi_adjust debug directive *)
 *)
   | Pcfi_rel_offset (ofs: int)                            (**r .cfi_rel_offset debug directive *)
-  (* These arithmetic instructions may stuck *)
+  (* those arithmetic instructions may stuck *)
   | Psdiv (rd r1 r2: ireg)                                (**r signed division *)
   | Pudiv (rd r1 r2: ireg)                                (**r unsigned division *)
   .
@@ -314,7 +328,7 @@ Coercion PArithRO: arith_ro >-> Funclass.
 Coercion PArithPPP: arith_ppp >-> Funclass.
 Coercion PArithRRO: arith_rro >-> Funclass.
 Coercion PArithAFFF: arith_afff >-> Funclass.
-Coercion PArithARRRR: arith_arrrr >-> Funclass.
+Coercion PArithRRRR: arith_rrrr >-> Funclass.
 Coercion PArithDRRRR: arith_drrrr >-> Funclass.
 Coercion PArithComparisonF: arith_comparison_f >-> Funclass.
 Coercion PArithComparisonFF: arith_comparison_ff >-> Funclass.
@@ -549,7 +563,7 @@ Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) :=
       | Vint n =>
           match list_nth_z tbl (Int.unsigned n) with
           | None => Stuck
-          | Some lbl => goto_label f lbl (rs#IR14 <- Vundef) m
+          | Some lbl => goto_label f lbl (rs#RA <- Vundef) m
           end
       | _ => Stuck
       end
@@ -642,7 +656,7 @@ Definition arith_eval_afff i vd v1 v2 :=
   | Pfmlss => Val.subfs vd (Val.mulfs v1 v2)
   end.
 
-Definition arith_eval_arrrr i v1 v2 v3 :=
+Definition arith_eval_rrrr i v1 v2 v3 :=
   match i with
   | Pmla => Val.add (Val.mul v1 v2) v3
   | Pmls => Val.sub v3 (Val.mul v1 v2)
@@ -702,7 +716,7 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset) (m: mem): regset :
   | PArithPPP i d s1 s2 => (arith_uf_fn ai) rs#d <- (arith_eval_ppp i rs#s1 rs#s2)
   | PArithRRO i d s o => (arith_uf_fn ai) rs#d <- (arith_eval_rro i rs#s (eval_shift_op o rs))
   | PArithAFFF i d s1 s2 => rs#d <- (arith_eval_afff i rs#d rs#s1 rs#s2)
-  | PArithARRRR i d s1 s2 s3 => rs#d <- (arith_eval_arrrr i rs#s1 rs#s2 rs#s3)
+  | PArithRRRR i d s1 s2 s3 => rs#d <- (arith_eval_rrrr i rs#s1 rs#s2 rs#s3)
   | PArithDRRRR i d1 d2 s1 s2 => rs#d1 <- (arith_eval_drrrr1 i rs#s1 rs#s2)
                                    #d2 <- (arith_eval_drrrr2 i rs#s1 rs#s2)
   | PArithComparisonF i s =>
@@ -863,8 +877,7 @@ Inductive step: state -> trace -> state -> Prop :=
       external_call ef ge args m t res m' ->
       extcall_arguments rs m (ef_sig ef) args ->
       rs' = (set_pair (loc_external_result (ef_sig ef) ) res (undef_caller_save_regs rs))#PC <- (rs RA) ->
-      step (State rs m) t (State rs' m')
-  .
+      step (State rs m) t (State rs' m').
 
 End RELSEM.
 

@@ -246,20 +246,20 @@ module Cortex_R5=
   end;;
 
 let get_opweights () : opweights =
-  match !Clflags.option_mtune with
-  | "cortex-r5" | "" ->
-     {
-       pipelined_resource_bounds = Cortex_R5.resource_bounds;
-       nr_non_pipelined_units = Cortex_R5.nr_non_pipelined_units;
-       latency_of_op = Cortex_R5.latency_of_op;
-       resources_of_op = Cortex_R5.resources_of_op;
-       non_pipelined_resources_of_op = Cortex_R5.non_pipelined_resources_of_op;
-       latency_of_load = Cortex_R5.latency_of_load;
-       resources_of_load = Cortex_R5.resources_of_load;
-       resources_of_store = Cortex_R5.resources_of_store;
-       resources_of_cond = Cortex_R5.resources_of_cond;
-       latency_of_call = Cortex_R5.latency_of_call;
-       resources_of_call = Cortex_R5.resources_of_call;
-       resources_of_builtin = Cortex_R5.resources_of_builtin
-     }
-  | xxx -> failwith (Printf.sprintf "unknown -mtune: %s" xxx);;
+  (*match !Clflags.option_mtune with*)
+  (*| "cortex-r5" | "" ->*)
+  {
+    pipelined_resource_bounds = Cortex_R5.resource_bounds;
+    nr_non_pipelined_units = Cortex_R5.nr_non_pipelined_units;
+    latency_of_op = Cortex_R5.latency_of_op;
+    resources_of_op = Cortex_R5.resources_of_op;
+    non_pipelined_resources_of_op = Cortex_R5.non_pipelined_resources_of_op;
+    latency_of_load = Cortex_R5.latency_of_load;
+    resources_of_load = Cortex_R5.resources_of_load;
+    resources_of_store = Cortex_R5.resources_of_store;
+    resources_of_cond = Cortex_R5.resources_of_cond;
+    latency_of_call = Cortex_R5.latency_of_call;
+    resources_of_call = Cortex_R5.resources_of_call;
+    resources_of_builtin = Cortex_R5.resources_of_builtin
+  }
+  (*| xxx -> failwith (Printf.sprintf "unknown -mtune: %s" xxx)*);;
