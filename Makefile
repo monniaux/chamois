@@ -338,8 +338,8 @@ documentation: $(FILES)
 	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
 	coq2html -d doc/html/ -base compcert -short-names \
-	  $(patsubst %, %/*.glob, $(DIRS)) \
-          $(filter-out cparser/Parser.v, $^)
+	   $(shell ls $(patsubst %, %/*.glob, $(DIRS)) 2> /dev/null) \
+           $(filter-out cparser/Parser.v, $^)
 
 tools/ndfun: tools/ndfun.ml
 ifeq ($(OCAML_NATIVE_COMP),true)
