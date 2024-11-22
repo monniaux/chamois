@@ -1,9 +1,8 @@
-[![](http://www-verimag.imag.fr/~boulme/pub/chamois.png) ![](http://www-verimag.imag.fr/~boulme/pub/poster_OOPSLA23-thumb.jpg)](http://www-verimag.imag.fr/~boulme/pub/poster_OOPSLA23.pdf)
+![](http://www-verimag.imag.fr/~boulme/pub/chamois.png)
 
-# Chamois CompCert
+# Chamois Arsene
 
-Chamois CompCert is a fork of CompCert, the formally verified C compiler.
-For an up-to-date presentation, see [our OOPSLA'23 paper](https://hal.science/hal-04102940). 
+Chamois Arsene is a fork of CompCert, the formally verified C compiler.
 
 ## Overview
 The CompCert C verified compiler is a compiler for a large subset of the
@@ -20,10 +19,13 @@ features, installation instructions, using the compiler, etc), please
 refer to the [Web site](https://compcert.org/) and especially
 the [user's manual](https://compcert.org/man/).
 
-## Chamois version
+## Chamois Arsene version 
 
-Chamois CompCert is a version of CompCert with additions from [Verimag](https://www-verimag.imag.fr) and previously from [Kalray](https://www.kalrayinc.com/) (a chamois is a fast and agile caprine, very common in French Alps). 
-Main features:
+Chamois Arsene is an extension of [Chamois CompCert](https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/Chamois-CompCert) with security counter-measures [described here](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-Arsene).
+
+Chamois CompCert is a version of CompCert with additions from [Verimag](https://www-verimag.imag.fr) and previously from [Kalray](https://www.kalrayinc.com/) (a chamois is a fast and agile caprine, very common in French Alps).
+
+Main features of Chamois CompCert:
 
 * A companion benchmarking toolkit provided on [the Chamois-Benchs repository](https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-benchs).
 * A backend for the Coolidge VLIW KVX processor.
@@ -66,29 +68,10 @@ with contributions of:
 
 Please follow the instructions in [`INSTALL.md`](INSTALL.md)
 
-## Main papers and docs on Chamois CompCert
+## Docs on Chamois Arsene
 
-* [The documentation of the Chamois CompCert, generated from the Coq sources, for the KVX backend](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-CompCert).
-* [Formally Verifying Optimizations with Block Simulations](https://hal.science/hal-04102940) an OOPSLA'23 paper, by Gourdin, Bonneau, Boulmé, Monniaux and Bérard.
-* [Testing a Formally Verified Compiler](https://hal.science/hal-04096390/) a TAP'23 paper, by Monniaux, Gourdin, Boulmé and Lebeltel.
-* [The Trusted Computing Base of the CompCert Verified Compiler](https://hal.science/hal-03541595/), an ESOP'22 paper, by Monniaux and Boulmé.
-* [Lazy Code Transformations in a Formally Verified Compiler](https://hal.science/hal-04108775/), a ICOOOLPS'23 paper, by Gourdin.
-* [Formal Validation of Intra-Procedural Transformations by Defensive Symbolic Simulation](https://lgourd.in/defense.html), Phd Thesis of Léo Gourdin in 2023.
-* [A 5-minutes video](http://www-verimag.imag.fr/~boulme/videos/poster-oopsla20.mp4) by Cyril Six, presenting the postpass scheduling and the KVX backend
-(also on [YouTube if you need subtitles](https://www.youtube.com/watch?v=RAzMDS9OVSw)).
-* [Optimized and formally-verified compilation for a VLIW processor](https://hal.archives-ouvertes.fr/tel-03326923), Phd Thesis of Cyril Six in 2021.
-
-## More papers...
-
-* [Certified and Efficient Instruction Scheduling](https://hal.archives-ouvertes.fr/hal-02185883), an OOPSLA'20 paper, by Six, Boulmé and Monniaux.
-* [Formally Verified Defensive Programming (efficient Coq-verified computations from untrusted ML oracles) -- Chapters 1 to 3](https://hal.archives-ouvertes.fr/tel-03356701), Habilitation Thesis of Sylvain Boulmé in 2021.
-* [Simple, Light, Yet Formally Verified, Global Common Subexpression Elimination and Loop-Invariant Code Motion](https://hal.archives-ouvertes.fr/hal-03212087), a LCTES'21 paper, by Monniaux and Six.
-* [Formally Verified Superblock Scheduling](https://hal.archives-ouvertes.fr/hal-03200774), a CPP'22 paper, by Six, Gourdin, Boulmé, Monniaux, Fasse and Nardino.
-* [Code Transformations to Increase Prepass Scheduling Opportunities in CompCert](https://www-verimag.imag.fr/~boulme/CPP_2022/FASSE-Justus-MSc-Thesis_2021.pdf), MSc Thesis of Justus Fasse in 2021
-and the [report](https://www-verimag.imag.fr/~boulme/CompCert_reports/Berard_Alexandre_M1report_2022.pdf) by Alexandre Bérard (M1 MOSIG internship 2022) of its adaptation to BTL.
-* [Register-Pressure-Aware Prepass-Scheduling for CompCert](https://www-verimag.imag.fr/~boulme/CPP_2022/NARDINO-Nicolas-BSc-Thesis_2021.pdf), BSc Thesis of Nicolas Nardino in 2021.
-* [Formally verified postpass scheduling with peephole optimization for AArch64](https://www.lirmm.fr/afadl2021/papers/afadl2021_paper_9.pdf), a short AFADL'21 paper, by Gourdin.
-* The [BTL short documentation](scheduling/doc/BTLquickdoc.md).
+* [The documentation of the Chamois Arsene, generated from the Coq sources, for the RISCV-32 backend](https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-Arsene).
+* See other docs in [Chamois CompCert](https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/Chamois-CompCert).
 
 ## License
 CompCert is not free software.  This non-commercial release can only
