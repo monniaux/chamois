@@ -264,20 +264,19 @@ test_kvx:
     - *common_test_simu
 
 pages:
-  extends: .common_kvx
+  extends: .common_64
   variables:
-    BINRC: '/opt/kalray/accesscore/kalray.sh'
-  before_script:
-    - rm -rf flocq
+    SIMU: 'qemu-riscv32 -L $WD/$RV32_DIR/sysroot'
+    TCC: 'riscv32-unknown-linux-gnu-gcc'
+    BITS: 'BITS=32'
   script:
-    - source $BINRC
-    - ./config_kvx.sh --use-external-Flocq
+    - ./config_rv32.sh
     - *build_script
     - make documentation
     - mkdir public
     - cp -rf doc/* public/
-    - ./tools/fix_html_date.sh doc/index-chamois-kvx.html > public/index.html
-    - rm public/index-chamois-kvx.html
+    - ./tools/fix_html_date.sh doc/index-chamois-arsene.html > public/index.html
+    - rm public/index-chamois-arsene.html
   artifacts:
     paths:
     - public
@@ -304,4 +303,3 @@ test_macos:
 include:
   - template: Jobs/SAST-IaC.gitlab-ci.yml
   - template: Jobs/Secret-Detection.gitlab-ci.yml
-  
