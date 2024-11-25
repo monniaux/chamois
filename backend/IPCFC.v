@@ -286,8 +286,12 @@ Definition protected (p: RTL.program) :=
   QITree_Properties.of_list
     (map_filter (fun '(qi, gd) =>
                    match gd with
-                   | Gfun (Internal _) =>
-                       match (public!.qi) with Some _ => Some (qi, tt) | _ => None end
+                   | Gfun (Internal f) =>
+                       let cc := f.(fn_sig).(sig_cc) in
+                       match public!.qi, cc.(cc_vararg) with
+                       | Some _, None => Some (qi, tt)
+                       | _, _ => None
+                       end
                    | _ => None
                    end) (prog_defs p)).
 

@@ -2826,7 +2826,7 @@ Proof.
     1,3:(eapply map_filter_norepet_fst, QITree.elements_keys_norepet;
          intros; cases; inv_equalities; auto).
     1,2:do 2 esplit; [apply QITree.elements_correct, LINKINTERNAL; eauto|]; simpl.
-    all:rewrite FILTER; auto.
+    all:rewrite FILTER, EQ3; auto.
   }
 
   assert (forall id, (protected p1)!.id = None -> (protected p2)!.id = None -> (protected p)!.id = None) as NPROT.
@@ -2840,20 +2840,20 @@ Proof.
       simpl in *; cases_eq; inv_equalities.
     - edestruct EQ as (PUB1&PUB2&_); eauto.
       eapply in_prog_defmap in GET1.
-      eapply N1. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+      eapply N1. solve_In; simpl. 2:rewrite of_list_unit, EQ3; auto. auto.
     - apply in_app_iff in EQ2 as [|].
       + eapply in_prog_defmap in GET1.
-        eapply N1. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+        eapply N1. solve_In; simpl. 2:rewrite of_list_unit, EQ3; auto. auto.
       + eapply match_prog_public_in in H; eauto. simpl_In; simpl in *; subst.
         eapply prog_defmap_norepet in H; [congruence|]; eauto using match_prog_norepet1.
     - edestruct EQ as (PUB1&PUB2&_); eauto.
       eapply in_prog_defmap in GET2.
-      eapply N2. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+      eapply N2. solve_In; simpl. 2:rewrite of_list_unit, EQ3; auto. auto.
     - apply in_app_iff in EQ2 as [|].
       + eapply match_prog_public_in in H; eauto. simpl_In; simpl in *; subst.
         eapply prog_defmap_norepet in H; [congruence|]; eauto using match_prog_norepet1.
       + eapply in_prog_defmap in GET2.
-        eapply N2. solve_In; simpl. 2:rewrite of_list_unit; auto. auto.
+        eapply N2. solve_In; simpl. 2:rewrite of_list_unit, EQ3; auto. auto.
   }
 
   assert (forall id f f',
