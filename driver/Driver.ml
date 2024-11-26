@@ -211,7 +211,7 @@ let chamois_optims_opts =
                               decrease register pressure
     -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting
                            window instead of scheduling short paths first [off]
-    -fpostpass             Perform postpass scheduling on aarch64 and kvx [on] 
+    -fpostpass             Perform postpass scheduling on aarch64, arm and kvx [on]
     -fpostpass= <optim>    Perform postpass scheduling with the specified
                            optimization [list] (<optim>=list: list scheduling,
                            <optim>=bnb: branch and bound approach,
@@ -219,7 +219,7 @@ let chamois_optims_opts =
                            <optim>=greedy: just packing bundles)
     -fcoalesce-mem      Perform load pairing by peephole on aarch64 and kvx [on]
     -fexpanse-rtlcond   Expanse branches on riscv [on]
-    -fexpanse-others    Expanse operations on riscv [on]
+    -fexpanse-others    Expanse operations on riscv and arm [on]
     -flct               Run the Lazy Code Transformations oracle [on]
     -flct-trap          Support trapping operations in LCT [on]
     -flct-sr            Support strength-reduction in LCT for riscv [on]

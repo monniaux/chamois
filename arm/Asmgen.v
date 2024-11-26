@@ -189,6 +189,9 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PArith (PArithP (Pflis f) rd) =>
       do rd' <- freg_of_preg rd;
       OK (Asm.Pflis rd' f)
+  | PArith (PArithP (Pmovw i) rd) =>
+      do rd' <- ireg_of_preg rd;
+      OK (Asm.Pmovw rd' i)
   | PArith (PArithPP (Pubfx i1 i2) rd rs) =>
       do rd' <- ireg_of_preg rd;
       do rs' <- ireg_of_preg rs;
@@ -249,19 +252,6 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       do rd' <- ireg_of_preg rd;
       do rs' <- freg_of_preg rs;
       OK (Asm.Pbits_of_single rd' rs')
-  | PArith (PArithPP (Pmovw i) rd _) =>
-      do rd' <- ireg_of_preg rd;
-      OK (Asm.Pmovw rd' i)
-  | PArith (PArithPP (Pmovt i) rd rs) =>
-      if (Asm.preg_eq rd rs) then
-        do rd' <- ireg_of_preg rd;
-        OK (Asm.Pmovt rd' i)
-      else Error (msg "Asmgen.basic_to_instruction: Pmovt uses registers at both source and target")
-  | PArith (PArithPP (Pbfc i1 i2) rd rs) =>
-      if (Asm.preg_eq rd rs) then
-        do rd' <- ireg_of_preg rd;
-        OK (Asm.Pbfc rd' i1 i2)
-      else Error (msg "Asmgen.basic_to_instruction: Pbfc uses registers at both source and target")
   | PArith (PArithRO Pmov rd o) =>
       OK (Asm.Pmov rd o)
   | PArith (PArithRO Pmvn rd o) =>
@@ -271,6 +261,16 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       do rs1' <- ireg_of_preg rs1;
       do rs2' <- ireg_of_preg rs2;
       OK (Asm.Pasr rd' rs1' rs2')
+  | PArith (PArithAPP (Pbfc i1 i2) rd rs) =>
+      if (Asm.preg_eq rd rs) then
+        do rd' <- ireg_of_preg rd;
+        OK (Asm.Pbfc rd' i1 i2)
+      else Error (msg "Asmgen.basic_to_instruction: Pbfc uses registers at both source and target")
+  | PArith (PArithAPP (Pmovt i) rd rs) =>
+      if (Asm.preg_eq rd rs) then
+        do rd' <- ireg_of_preg rd;
+        OK (Asm.Pmovt rd' i)
+      else Error (msg "Asmgen.basic_to_instruction: Pmovt uses registers at both source and target")
   | PArith (PArithPPP Plsl rd rs1 rs2) =>
       do rd' <- ireg_of_preg rd;
       do rs1' <- ireg_of_preg rs1;
@@ -407,6 +407,22 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfldd_a rd ra i)
   | PLoad (Pcldf Pflds rd ra i) =>
       OK (Asm.Pflds rd ra i)
+  | PLoad (Pclddi Pldrd rd1 rd2 ra o) =>
+      match ls_double_next_reg rd1 with
+      | Some rd2' =>
+          if Asm.preg_eq rd2 rd2' then
+            OK (Asm.Pldrd rd1 ra o)
+          else Error (msg "Asmgen.basic_to_instruction: Pldrd has consecutive source register restrictions")
+      | None => Error (msg "Asmgen.basic_to_instruction: Pldrd's source register has restrictions")
+      end
+  | PLoad (Pclddi Pldrd_a rd1 rd2 ra o) =>
+      match ls_double_next_reg rd1 with
+      | Some rd2' =>
+          if Asm.preg_eq rd2 rd2' then
+            OK (Asm.Pldrd_a rd1 ra o)
+          else Error (msg "Asmgen.basic_to_instruction: Pldrd has consecutive source register restrictions")
+      | None => Error (msg "Asmgen.basic_to_instruction: Pldrd's source register has restrictions")
+      end
   (* Store instructions *)
   | PStore (Pcsti Pstr rd ra o) =>
       OK (Asm.Pstr rd ra o)
@@ -422,6 +438,22 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfstd_a rd ra i)
   | PStore (Pcstf Pfsts rd ra i) =>
       OK (Asm.Pfsts rd ra i)
+  | PStore (Pcstdi Pstrd rd1 rd2 ra o) =>
+      match ls_double_next_reg rd1 with
+      | Some rd2' =>
+          if Asm.preg_eq rd2 rd2' then
+            OK (Asm.Pstrd rd1 ra o)
+          else Error (msg "Asmgen.basic_to_instruction: Pstrd has consecutive source register restrictions")
+      | None => Error (msg "Asmgen.basic_to_instruction: Pstrd's source register has restrictions")
+      end
+  | PStore (Pcstdi Pstrd_a rd1 rd2 ra o) =>
+      match ls_double_next_reg rd1 with
+      | Some rd2' =>
+          if Asm.preg_eq rd2 rd2' then
+            OK (Asm.Pstrd_a rd1 ra o)
+          else Error (msg "Asmgen.basic_to_instruction: Pstrd has consecutive source register restrictions")
+      | None => Error (msg "Asmgen.basic_to_instruction: Pstrd's source register has restrictions")
+      end
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)

@@ -233,8 +233,8 @@ Definition iterate_op (op1 op2: shift_op -> basic) (l: list int) (k: bcode) :=
 Definition loadimm_word (r: ireg) (n: int) (k: bcode) :=
   let hi := Int.shru n (Int.repr 16) in
   if Int.eq hi Int.zero
-  then Pmovw n r r ::bi k
-  else Pmovw (Int.zero_ext 16 n) r r ::bi Pmovt hi r r ::bi k.
+  then Pmovw n r ::bi k
+  else Pmovw (Int.zero_ext 16 n) r ::bi Pmovt hi r r ::bi k.
 
 Definition loadimm (r: ireg) (n: int) (k: bcode) :=
   let d1 := decompose_int n in

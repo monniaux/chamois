@@ -41,7 +41,7 @@ let mnemonic_names = StringSet.of_list
       "Pubfx"; "Psbfx"; "Pbfc"; "Pbfi";
       "Psdiv"; "Psmull";
       "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
-      "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single" ]
+      "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single"; "Pldrd"; "Pstrd" ]
 
 type instruction_arg =
   | ALabel of positive
@@ -260,6 +260,7 @@ let pp_instructions pp ic =
     | Pisb -> instruction pp "Pisb" []
     | Plabel l -> instruction pp "Plabel" [ALabel l]
     | Pldr(r1, r2, so) | Pldr_a(r1, r2, so) -> instruction pp "Pldr" [Ireg r1; Ireg r2; Shift so]
+    | Pldrd(r1, r2, so) | Pldrd_a(r1, r2, so) -> instruction pp "Pldrd" [Ireg r1; Ireg r2; Shift so]
     | Pldr_p(r1, r2, so) -> instruction pp "Pldr_p" [Ireg r1; Ireg r2; Shift so]
     | Pldrb(r1, r2, so) -> instruction pp "Pldrb" [Ireg r1; Ireg r2; Shift so]
     | Pldrb_p(r1, r2, so) -> instruction pp "Pldrb_p" [Ireg r1; Ireg r2; Shift so]
@@ -296,6 +297,7 @@ let pp_instructions pp ic =
     | Psdiv (r1, r2, r3) -> instruction pp "Psdiv" [Ireg r1; Ireg r2; Ireg r3]
     | Psmull(r1, r2, r3, r4) -> instruction pp "Psmull" [Ireg r1; Ireg r2; Ireg r3; Ireg r4]
     | Pstr(r1, r2, so) | Pstr_a(r1, r2, so) -> instruction pp "Pstr" [Ireg r1; Ireg r2; Shift so]
+    | Pstrd(r1, r2, so) | Pstrd_a(r1, r2, so) -> instruction pp "Pstrd" [Ireg r1; Ireg r2; Shift so]
     | Pstr_p(r1, r2, so) -> instruction pp "Pstr_p" [Ireg r1; Ireg r2; Shift so]
     | Pstrb(r1, r2, so) -> instruction pp "Pstrb" [Ireg r1; Ireg r2; Shift so]
     | Pstrb_p(r1, r2, so) -> instruction pp "Pstrb_p" [Ireg r1; Ireg r2; Shift so]

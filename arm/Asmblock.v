@@ -87,8 +87,9 @@ Inductive ldi: Type :=
 *)
   .
 
-Inductive coerce_ldi: Type :=
-  | Pcldi (ld: ldi) (rd ra: ireg) (o: shift_op)
+Inductive lddi: Type :=
+  | Pldrd         (**r int32 load double *)
+  | Pldrd_a       (**r any32 load double to int register *)
   .
 
 Inductive ldf: Type :=
@@ -97,13 +98,10 @@ Inductive ldf: Type :=
   | Pflds         (**r float32 load *)
   .
 
-Inductive coerce_ldf: Type :=
-  | Pcldf (ld: ldf) (rd: freg) (ra: ireg) (i: int)
-  .
-
 Inductive ld_instruction: Type :=
-  | PLdi (ld: coerce_ldi)
-  | PLdf (ld: coerce_ldf)
+  | Pcldi (ld: ldi) (rd ra: ireg) (o: shift_op)
+  | Pclddi (ld: lddi) (rd1 rd2 ra: ireg) (o: shift_op)
+  | Pcldf (ld: ldf) (rd: freg) (ra: ireg) (i: int)
   .
 
 (* Stores *)
@@ -119,8 +117,9 @@ Inductive sti: Type :=
 *)
   .
 
-Inductive coerce_sti: Type :=
-  | Pcsti (st: sti) (rs ra: ireg) (o: shift_op)
+Inductive stdi: Type :=
+  | Pstrd         (**r int32 store double *)
+  | Pstrd_a       (**r any32 store double from int register *)
   .
 
 Inductive stf: Type :=
@@ -129,28 +128,17 @@ Inductive stf: Type :=
   | Pfsts         (**r float32 store *)
   .
 
-Inductive coerce_stf: Type :=
+Inductive st_instruction: Type :=
+  | Pcsti (st: sti) (rs ra: ireg) (o: shift_op)
+  | Pcstdi (st: stdi) (rs1 rs2 ra: ireg) (o: shift_op)
   | Pcstf (st: stf) (rs: freg) (ra: ireg) (i: int)
   .
-
-Inductive st_instruction: Type :=
-  | PSti (st: coerce_sti)
-  | PStf (st: coerce_stf)
-  .
-
-Coercion Pcldi: ldi >-> Funclass.
-Coercion Pcldf: ldf >-> Funclass.
-Coercion Pcsti: sti >-> Funclass.
-Coercion Pcstf: stf >-> Funclass.
-Coercion PLdi: coerce_ldi >-> ld_instruction.
-Coercion PLdf: coerce_ldf >-> ld_instruction.
-Coercion PSti: coerce_sti >-> st_instruction.
-Coercion PStf: coerce_stf >-> st_instruction.
 
 (* Arithmetics *)
 Inductive arith_p: Type :=
   | Pgetcanary
   | Pflis (f: float32)                        (**r load float constant *)
+  | Pmovw (i: int)                            (**r move 16-bit immediate *)
   .
 
 Inductive arith_pp: Type :=
@@ -184,15 +172,17 @@ Inductive arith_pp: Type :=
 *)
   | Psingle_of_bits
   | Pbits_of_single
-  (* those have to have the same register supplied both times *)
-  | Pmovw (i: int)                            (**r move 16-bit immediate *)
-  | Pmovt (i: int)                            (**r set high 16 bits *)
-  | Pbfc (i1 i2: int)                         (**r bitfield clear *)
   .
 
 Inductive arith_ro: Type :=
   | Pmov            (**r integer move *)
   | Pmvn            (**r integer complement *)
+  .
+
+Inductive arith_app: Type :=
+  (* those have to have the same register supplied both times *)
+  | Pmovt (i: int)                            (**r set high 16 bits *)
+  | Pbfc (i1 i2: int)                         (**r bitfield clear *)
   .
 
 Inductive arith_ppp: Type :=
@@ -262,10 +252,10 @@ Inductive arith_comparison_ro: Type :=
   | Pcmn            (**r integer comparison with opposite *)
   .
 
-(* TODO: changes needs to be made for PArithPP, rewrites to dest. a category for undef flags instructions could be added. *)
 (** ARM Asmblock arithmetic categories terminology
  * PArithX: arithmetic instruction with 1 destination register
  * PArithXX: arithmetic instruction with 1 destination and 1 source register
+ * PArithAXX: arithmetic instruction with 1 destination and 1 source register using destination register as a source too
  * PArithXXX: arithmetic instruction with 1 destination and 2 source registers
  * PArithXXXX: arithmetic instruction with 1 destination and 3 source registers
  * PArithAXXX: arithmetic instruction with 1 destination and 2 source registers using destination register as source too
@@ -280,6 +270,7 @@ Inductive ar_instruction: Type :=
   | PArithP (i: arith_p) (rd: dreg)
   | PArithPP (i: arith_pp) (rd: dreg) (rs: dreg)
   | PArithRO (i: arith_ro) (rd : ireg) (o: shift_op)
+  | PArithAPP (i: arith_app) (rd: dreg) (rs: dreg)
   | PArithPPP (i: arith_ppp) (rd r1 r2: dreg)
   | PArithRRO (i: arith_rro) (rd rs: ireg) (o: shift_op)
   | PArithAFFF (i: arith_afff) (rd r1 r2: freg)
@@ -320,11 +311,17 @@ Inductive basic: Type :=
   .
 
 Coercion PCtlFlow: cf_instruction >-> control.
+Coercion Pcldi: ldi >-> Funclass.
+Coercion Pclddi: lddi >-> Funclass.
+Coercion Pcldf: ldf >-> Funclass.
+Coercion Pcsti: sti >-> Funclass.
+Coercion Pcstf: stf >-> Funclass.
 Coercion PLoad: ld_instruction >-> basic.
 Coercion PStore: st_instruction >-> basic.
 Coercion PArithP: arith_p >-> Funclass.
 Coercion PArithPP: arith_pp >-> Funclass.
 Coercion PArithRO: arith_ro >-> Funclass.
+Coercion PArithAPP: arith_app >-> Funclass.
 Coercion PArithPPP: arith_ppp >-> Funclass.
 Coercion PArithRRO: arith_rro >-> Funclass.
 Coercion PArithAFFF: arith_afff >-> Funclass.
@@ -424,18 +421,38 @@ Section RELSEM.
 Variable ge: genv.
 
 (** execution of loads/stores *)
-Definition exec_load_aux (chunk: memory_chunk) (addr: val) (r: preg)
+Definition exec_load_aux (chunk: memory_chunk) (addr: val) (rd: preg)
                          (rs: regset) (m: mem) :=
   match Mem.loadv chunk m addr with
-  | Some v => Next (rs#r <- v) m
+  | Some v => Next (rs#rd <- v) m
   | None => Stuck
   end.
 
-Definition exec_store_aux (chunk: memory_chunk) (addr: val) (r: preg)
+Definition exec_load_double_aux (chunk: memory_chunk) (addr: val) (rd1 rd2: preg)
+                                (rs: regset) (m: mem) :=
+  let addr' := Val.offset_ptr addr Ptrofs.one in
+  match (Mem.loadv chunk m addr, Mem.loadv chunk m addr') with
+  | (Some v1, Some v2) => Next (rs#rd1 <- v1 #rd2 <- v2) m
+  | _ => Stuck
+  end.
+
+Definition exec_store_aux (chunk: memory_chunk) (addr: val) (rf: preg)
                           (rs: regset) (m: mem) :=
-  match Mem.storev chunk m addr (rs r) with
+  match Mem.storev chunk m addr (rs rf) with
   | Some m' => Next rs m'
   | None => Stuck
+  end.
+
+Definition exec_store_double_aux (chunk: memory_chunk) (addr: val) (rf1 rf2: preg)
+                                 (rs: regset) (m: mem) :=
+  let addr' := Val.offset_ptr addr Ptrofs.one in
+  match Mem.storev chunk m addr (rs rf1) with
+  | Some m' =>
+      match Mem.storev chunk m' addr' (rs rf2) with
+      | Some m'' => Next rs m''
+      | None => Stuck
+      end
+  | _ => Stuck
   end.
 
 Definition chunk_ldi (ld: ldi) :=
@@ -446,6 +463,12 @@ Definition chunk_ldi (ld: ldi) :=
   | Pldrh => Mint16unsigned
   | Pldrsb => Mint8signed
   | Pldrsh => Mint16signed
+  end.
+
+Definition chunk_lddi (ld: lddi) :=
+  match ld with
+  | Pldrd => Mint32
+  | Pldrd_a => Many32
   end.
 
 Definition chunk_ldf (ld: ldf) :=
@@ -463,6 +486,12 @@ Definition chunk_sti (st: sti) :=
   | Pstrh => Mint16unsigned
   end.
 
+Definition chunk_stdi (ld: stdi) :=
+  match ld with
+  | Pstrd => Mint32
+  | Pstrd_a => Many32
+  end.
+
 Definition chunk_stf (st: stf) :=
   match st with
   | Pfstd => Mfloat64
@@ -472,18 +501,22 @@ Definition chunk_stf (st: stf) :=
 
 Definition exec_load (ld: ld_instruction) (rs: regset) (m: mem) :=
   match ld with
-  | PLdi (Pcldi ldi r1 r2 o) =>
-      exec_load_aux (chunk_ldi ldi) (Val.add rs#r2 (eval_shift_op o rs)) r1 rs m
-  | PLdf (Pcldf ldf r1 r2 i) =>
-      exec_load_aux (chunk_ldf ldf) (Val.add rs#r2 (Vint i)) r1 rs m
+  | Pcldi ldi rd ra o =>
+      exec_load_aux (chunk_ldi ldi) (Val.add rs#ra (eval_shift_op o rs)) rd rs m
+  | Pclddi lddi rd1 rd2 ra o =>
+      exec_load_double_aux (chunk_lddi lddi) (Val.add rs#ra (eval_shift_op o rs)) rd1 rd2 rs m
+  | Pcldf ldf rd ra i =>
+      exec_load_aux (chunk_ldf ldf) (Val.add rs#ra (Vint i)) rd rs m
   end.
 
 Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   match st with
-  | PSti (Pcsti sti r1 r2 o) =>
-      exec_store_aux (chunk_sti sti) (Val.add rs#r2 (eval_shift_op o rs)) r1 rs m
-  | PStf (Pcstf stf r1 r2 i) =>
-      exec_store_aux (chunk_stf stf) (Val.add rs#r2 (Vint i)) r1 rs m
+  | Pcsti sti rf ra o =>
+      exec_store_aux (chunk_sti sti) (Val.add rs#ra (eval_shift_op o rs)) rf rs m
+  | Pcstdi stdi rf1 rf2 ra o =>
+      exec_store_double_aux (chunk_stdi stdi) (Val.add rs#ra (eval_shift_op o rs)) rf1 rf2 rs m
+  | Pcstf stf rf ra i =>
+      exec_store_aux (chunk_stf stf) (Val.add rs#ra (Vint i)) rf rs m
   end.
 
 (** TODO: redundant w.r.t Machblock ?? *)
@@ -589,6 +622,7 @@ Definition arith_eval_p i :=
   match i with
   | Pgetcanary => (canary_val tt)
   | Pflis f => (Vsingle f)
+  | Pmovw i => Vint i
   end.
 
 Definition arith_eval_pp i v :=
@@ -608,16 +642,19 @@ Definition arith_eval_pp i v :=
   | Pfuitos => Val.maketotal (Val.singleofintu v)
   | Psingle_of_bits => Val.single_of_bits v
   | Pbits_of_single => Val.bits_of_single v
-  | Pmovw i => Vint i
-  | Pmovt i => Val.or (Val.and v (Vint (Int.repr 65535)))
-                      (Vint (Int.shl i (Int.repr 16)))
-  | Pbfc lsb sz => ExtValues.clearf lsb sz v
   end.
 
 Definition arith_eval_ro i v :=
   match i with
   | Pmov => v
   | Pmvn => Val.notint v
+  end.
+
+Definition arith_eval_app i v :=
+  match i with
+  | Pmovt i => Val.or (Val.and v (Vint (Int.repr 65535)))
+      (Vint (Int.shl i (Int.repr 16)))
+  | Pbfc lsb sz => ExtValues.clearf lsb sz v
   end.
 
 Definition arith_eval_ppp i v1 v2 :=
@@ -713,6 +750,7 @@ Definition exec_arith_instr (ai: ar_instruction) (rs: regset) (m: mem): regset :
   | PArithP i d => rs#d <- (arith_eval_p i)
   | PArithPP i d s => rs#d <- (arith_eval_pp i rs#s)
   | PArithRO i d o => (arith_uf_fn ai) rs#d <- (arith_eval_ro i (eval_shift_op o rs))
+  | PArithAPP i d s => rs#d <- (arith_eval_app i rs#s)
   | PArithPPP i d s1 s2 => (arith_uf_fn ai) rs#d <- (arith_eval_ppp i rs#s1 rs#s2)
   | PArithRRO i d s o => (arith_uf_fn ai) rs#d <- (arith_eval_rro i rs#s (eval_shift_op o rs))
   | PArithAFFF i d s1 s2 => rs#d <- (arith_eval_afff i rs#d rs#s1 rs#s2)

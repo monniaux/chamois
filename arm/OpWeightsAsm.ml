@@ -30,7 +30,8 @@ module Cortex_R5 = struct
     | PBasic (PArith (PArithP (i', _))) ->
         (match i' with
          | Pgetcanary -> 4
-         | Pflis _ -> 1)
+         | Pflis _
+         | Pmovw _ -> 1)
     | PBasic (PArith (PArithPP (i', _, _))) ->
         (match i' with
          | Pubfx _ | Psbfx _ -> 1
@@ -40,11 +41,13 @@ module Cortex_R5 = struct
          | Pfsitod | Pfuitod -> 8
          | Pfsitos | Pfuitos -> 3
          | Psingle_of_bits
-         | Pbits_of_single -> 1
-         | Pmovt _ | Pmovw _ -> 1
-         | Pbfc _ -> 1)
+         | Pbits_of_single -> 1)
     | PBasic (PArith (PArithRO (i', _, _))) ->
         (match i' with Pmov | Pmvn -> 1)
+    | PBasic (PArith (PArithAPP (i', _, _))) ->
+        (match i' with
+         | Pmovt i -> 1
+         | Pbfc _ -> 1)
     | PBasic (PArith (PArithPPP (i', _, _, _))) ->
         (match i' with
          | Pasr | Plsl | Plsr -> 1
@@ -77,18 +80,22 @@ module Cortex_R5 = struct
     | PBasic (PArith (Pftouizs _)) -> 3
     | PBasic (PArith (Pmovite _)) -> 3
     | PBasic (PArith (Pfmovite _)) -> 3
-    | PBasic (PLoad (PLdi (Pcldi (i', _, _, _)))) ->
+    | PBasic (PLoad (Pcldi (i', _, _, _))) ->
         (match i' with Pldr | Pldr_a | Pldrb | Pldrh | Pldrsb | Pldrsh -> 1)
-    | PBasic (PLoad (PLdf (Pcldf (i', _, _, _)))) ->
+    | PBasic (PLoad (Pcldf (i', _, _, _))) ->
         (match i' with
          | Pfldd | Pfldd_a -> 1
          | Pflds -> 1)
-    | PBasic (PStore (PSti (Pcsti (i', _, _, _)))) ->
+    | PBasic (PLoad (Pclddi (i', _, _, _, _))) ->
+        (match i' with Pldrd | Pldrd_a -> 1)
+    | PBasic (PStore (Pcsti (i', _, _, _))) ->
         (match i' with Pstr | Pstr_a | Pstrb | Pstrh -> 1)
-    | PBasic (PStore (PStf (Pcstf (i', _, _, _)))) ->
+    | PBasic (PStore (Pcstf (i', _, _, _))) ->
         (match i' with 
          | Pfstd | Pfstd_a -> 1
          | Pfsts -> 1)
+    | PBasic (PStore (Pcstdi (i', _, _, _, _))) ->
+        (match i' with Pstrd | Pstrd_a -> 1)
     | PBasic (Pallocframe _) -> 2
     | PBasic (Pfreeframe _) -> 1
     | PBasic (Ploadsymbol _) -> 2
@@ -115,7 +122,8 @@ module Cortex_R5 = struct
     | PBasic (PArith (PArithP (i', _))) ->
         (match i' with
          | Pgetcanary -> res_all
-         | Pflis _ -> res_all)
+         | Pflis _ -> res_all
+         | Pmovw _ -> res_mov)
     | PBasic (PArith (PArithPP (i', _, _))) ->
         (match i' with
          | Pubfx _ | Psbfx _ -> res_alu
@@ -125,16 +133,17 @@ module Cortex_R5 = struct
          | Pfsitod | Pfuitod -> res_all
          | Pfsitos | Pfuitos -> res_all
          | Psingle_of_bits
-         | Pbits_of_single -> res_all
-         | Pmovt _ -> res_alu
-         | Pmovw _ -> res_mov
-         | Pbfc _ -> res_alu)
+         | Pbits_of_single -> res_all)
     | PBasic (PArith (PArithRO (i', _, o))) ->
         (match i' with Pmov | Pmvn ->
              (match o with
               | Asm.SOimm n -> if (Z.to_int n) < 4096 then res_mov else res_alu
               | Asm.SOreg _ -> res_mov
               | _ -> res_reg_shift_alu))
+    | PBasic (PArith (PArithAPP (i', _, _))) ->
+        (match i' with
+         | Pmovt _ -> res_alu
+         | Pbfc _ -> res_alu)
     | PBasic (PArith (PArithPPP (i', _, _, _))) ->
         (match i' with
          | Pasr | Plsl | Plsr -> res_alu
@@ -171,26 +180,38 @@ module Cortex_R5 = struct
     | PBasic (PArith (Pftouizs _)) -> res_all
     | PBasic (PArith (Pmovite _)) -> res_all
     | PBasic (PArith (Pfmovite _)) -> res_all
-    | PBasic (PLoad (PLdi (Pcldi (i', _, _, o)))) ->
+    | PBasic (PLoad (Pcldi (i', _, _, o))) ->
         (match i' with Pldr | Pldr_a | Pldrb | Pldrh | Pldrsb | Pldrsh ->
              (match o with
               | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
               | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
               | _ -> res_all))
-    | PBasic (PLoad (PLdf (Pcldf (i', _, _, _)))) ->
+    | PBasic (PLoad (Pclddi (i', _, _, _, o))) ->
+        (match i' with Pldrd | Pldrd_a ->
+             (match o with
+              | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
+              | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
+              | _ -> res_all))
+    | PBasic (PLoad (Pcldf (i', _, _, _))) ->
         (match i' with
          | Pfldd | Pfldd_a -> res_all
          | Pflds -> res_all)
-    | PBasic (PStore (PSti (Pcsti (i', _, _, o)))) ->
+    | PBasic (PStore (Pcsti (i', _, _, o))) ->
         (match i' with Pstr | Pstr_a | Pstrb | Pstrh ->
              (match o with
               | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
               | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
               | _ -> res_all))
-    | PBasic (PStore (PStf (Pcstf (i', _, _, _)))) ->
+    | PBasic (PStore (Pcstf (i', _, _, _))) ->
         (match i' with 
          | Pfstd | Pfstd_a -> res_all
          | Pfsts -> res_all)
+    | PBasic (PStore (Pcstdi (i', _, _, _, o))) ->
+        (match i' with Pstrd | Pstrd_a ->
+             (match o with
+              | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
+              | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
+              | _ -> res_all))
     | PBasic (Pallocframe _) -> res_all
     | PBasic (Pfreeframe _) -> res_all
     | PBasic (Ploadsymbol _) -> res_all

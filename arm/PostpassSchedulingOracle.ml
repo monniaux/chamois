@@ -78,17 +78,16 @@ let arith_p_rec i rd = {
   inst = i; write_locs = [ rd ]; read_locs = []; is_control = false; 
 }
 
-let get_arith_pp_rlocs i' rd =
-  match i' with
-  | Pmovt _ | Pbfc _ -> [ rd ]
-  | _ -> []
-
 let arith_pp_rec i i' rd r1 = {
-  inst = i; write_locs = [ rd ]; read_locs = r1 :: (get_arith_pp_rlocs i' rd); is_control = false
+  inst = i; write_locs = [ rd ]; read_locs = [ r1 ]; is_control = false
 }
 
 let arith_ro_rec i rd ro = {
   inst = i; write_locs = rd :: flags_wlocs; read_locs = (get_shift_op_rlocs ro); is_control = false
+}
+
+let arith_app_rec i i' rd r1 = {
+  inst = i; write_locs = [ rd ]; read_locs = [ rd; r1 ]; is_control = false
 }
 
 let get_arith_ppp_wlocs = function
@@ -159,6 +158,8 @@ let arith_rec i =
       arith_pp_rec (PBasic (PArith i)) i' (reg_of_dreg rd) (reg_of_dreg r1)
   | PArithRO (_, rd, ro) ->
       arith_ro_rec (PBasic (PArith i)) (reg_of_ireg rd) (reg_of_shift_op ro)
+  | PArithAPP (i', rd, r1) ->
+      arith_app_rec (PBasic (PArith i)) i' (reg_of_dreg rd) (reg_of_dreg r1)
   | PArithPPP (i', rd, r1, r2) ->
       arith_ppp_rec (PBasic (PArith i)) i' (reg_of_dreg rd) (reg_of_dreg r1) (reg_of_dreg r2)
   | PArithRRO (_, rd, r1, ro) ->
@@ -193,12 +194,18 @@ let load_ldf_rec ld rd ra = {
   inst = ld; write_locs = [ rd ]; read_locs = [ Mem; ra ]; is_control = false
 }
 
+let load_lddi_rec ld rd1 rd2 ra ro = {
+  inst = ld; write_locs = [ rd1; rd2 ]; read_locs = [ Mem; ra ] @ (get_shift_op_rlocs ro); is_control = false
+}
+
 let load_rec i =
   match i with
-  | PLdi Pcldi (_, rd, ra, ro) ->
+  | Pcldi (_, rd, ra, ro) ->
       load_ldi_rec (PBasic (PLoad i)) (reg_of_ireg rd) (reg_of_ireg ra) (reg_of_shift_op ro)
-  | PLdf Pcldf (_, rd, ra, _) ->
+  | Pcldf (_, rd, ra, _) ->
       load_ldf_rec (PBasic (PLoad i)) (reg_of_freg rd) (reg_of_ireg ra)
+  | Pclddi (_, rd1, rd2, ra, ro) ->
+      load_lddi_rec (PBasic (PLoad i)) (reg_of_ireg rd1) (reg_of_ireg rd2) (reg_of_ireg ra) (reg_of_shift_op ro)
 
 let store_sti_rec st rs ra ro = {
   inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs; ra ] @ (get_shift_op_rlocs ro); is_control = false
@@ -208,12 +215,18 @@ let store_stf_rec st rs ra = {
   inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs; ra ]; is_control = false
 }
 
+let store_stdi_rec st rs1 rs2 ra ro = {
+  inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs1; rs2; ra ] @ (get_shift_op_rlocs ro); is_control = false
+}
+
 let store_rec i =
   match i with
-  | PSti Pcsti (_, rs, ra, ro) ->
+  | Pcsti (_, rs, ra, ro) ->
       store_sti_rec (PBasic (PStore i)) (reg_of_ireg rs) (reg_of_ireg ra) (reg_of_shift_op ro)
-  | PStf Pcstf (_, rs, ra, _) ->
+  | Pcstf (_, rs, ra, _) ->
       store_stf_rec (PBasic (PStore i)) (reg_of_freg rs) (reg_of_ireg ra)
+  | Pcstdi (_, rs1, rs2, ra, ro) ->
+      store_stdi_rec (PBasic (PStore i)) (reg_of_ireg rs1) (reg_of_ireg rs2) (reg_of_ireg ra) (reg_of_shift_op ro)
 
 let allocframe_rec i = {
   inst = i; write_locs = [ Mem; reg_of_ireg Asm.IR12; reg_of_ireg Asm.IR13 ];
@@ -439,7 +452,7 @@ let build_problem bb =
     max_latency = -1;
     resource_bounds = opweights.pipelined_resource_bounds;
     live_regs_entry = Registers.Regset.empty; (* unused here *)
-    typing = (fun x -> AST.Tint);                (* unused here *)
+    typing = (fun x -> AST.Tint);             (* unused here *)
     reference_counting = None;
     instruction_usages = instruction_usages bb;
     latency_constraints = latency_constraints bb;
@@ -535,10 +548,6 @@ let do_schedule bb =
       if debug then print_schedule sol;
       build_solution bb sol
 
-(**
- * Dumb schedule if the above doesn't work
- *)
-
 (* Pack result *)
 let pack_result (bb : bblock) = (bb.body, bb.exit)
 
@@ -572,34 +581,10 @@ let bblock_schedule bb =
 
 (** Called schedule function from Coq *)
 
-(*let schedule_notime bb = let toto = bblock_schedule in toto*)
 let schedule bb =
   Timing.time_coq
     [
-      'P';
-      'o';
-      's';
-      't';
-      'p';
-      'a';
-      's';
-      's';
-      'S';
-      'c';
-      'h';
-      'e';
-      'd';
-      'u';
-      'l';
-      'i';
-      'n';
-      'g';
-      ' ';
-      'o';
-      'r';
-      'a';
-      'c';
-      'l';
-      'e';
+      'P'; 'o'; 's'; 't'; 'p'; 'a'; 's'; 's'; 'S'; 'c'; 'h'; 'e'; 'd'; 'u';
+      'l'; 'i'; 'n'; 'g'; ' '; 'o'; 'r'; 'a'; 'c'; 'l'; 'e';
     ]
     bblock_schedule bb
