@@ -324,9 +324,8 @@ Proof.
   fold (Val.sub (Vint i) a1). auto with va.
   apply of_optbool_sound. eapply eval_static_condition_sound; eauto.
   apply select_sound; auto. eapply eval_static_condition_sound; eauto.
-  fold (Val.sub (Vint i) a1). auto with va.
-  unfold notint. auto with va.
-  unfold notint. auto with va.
+  fold (Val.sub (Vint i) a1). 
+  all: repeat ((try unfold notint); auto with va).
 Qed.
 
 End SOUNDNESS.
