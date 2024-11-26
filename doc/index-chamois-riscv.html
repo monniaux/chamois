@@ -26,15 +26,16 @@ a:active {color : Red; text-decoration : underline; }
 <H2 align="center">Commented Coq development</H2>
 <H3 align="center">Version 3.14, 2024-04-02</H3>
 </font>
-<H3 align="center">Chamois fork for the RISCV backend (Sep. 2024)</H3>
+<H3 align="center">Chamois fork for the RISCV backend (Nov. 2024)</H3>
 
-<H2>The Chamois CompCert fork for the RISCV backend</H2>
+<H2>The Chamois Arsene fork for the RISCV backend</H2>
 <p>This web page is a patched version of the table of contents of the official CompCert sources documentation, as given on <A HREF="http://compcert.org/doc/index.html">the CompCert Web site</A>.
-  The unmodified parts of this table appear in <font color=gray>gray</font>.
+  The unmodified parts of this table appear in <font color=gray>GRAY</font>.
+  <br>
+  The <b>RTL hardening passes</b> specific to Arsene backend appear in <font color=red>RED</font>: see the <a href="https://certicompil.gricad-pages.univ-grenoble-alpes.fr/Chamois-Arsene/">dedicated documentation</a>.
   <br>
   <br>
-  A high-level view of this CompCert backend is provided by the following documents:
-
+  A high-level view of the Chamois CompCert backend is provided by the following documents:
   <ul>
     <li><a href="https://hal.science/hal-04102940">Formally Verifying Optimizations with Block Simulations</a> an OOPSLA'23 paper, by Gourdin, Bonneau, Boulm&eacute;, Monniaux and B&eacute;rard.
     <li><a href="https://hal.archives-ouvertes.fr/hal-02185883">Certified and Efficient Instruction Scheduling</a>, an OOPSLA'20 paper, by Six, Boulm&eacute; and Monniaux.</li>
@@ -277,6 +278,38 @@ Generic (or possibly adaptable) Intermediate Representations (IR):
   <TD><A HREF="html/compcert.backend.RTLgen.html">RTLgen</A></TD>
   <TD><A HREF="html/compcert.backend.RTLgenspec.html">RTLgenspec</A><BR>
       <A HREF="html/compcert.backend.RTLgenproof.html">RTLgenproof</A></TD>
+</TR>
+
+<TR valign="top" style="color:#FF0000">
+  <TD colspan="4"><b>Hardening Passes for Control-Flow-Checking</b></TD>
+</TR>
+
+<TR valign="top" style="color:#FF0000">
+  <TD>Intra-procedural SWIFT</TD>
+  <TD>RTL to RTL</TD>
+<TD><A HREF="html/compcert.backend.CFC.html">CFC</A></TD>
+<TD><A HREF="html/compcert.backend.CFCproof.html">CFCproof</A></TD>
+<TD><A HREF="html/compcert.backend.CFCsecurity.html">CFCsecurity</A></TD>
+</TR>
+
+<TR valign="top" style="color:#FF0000">
+  <TD>Inter-procedural SWIFT</TD>
+  <TD>RTL to RTL</TD>
+<TD><A HREF="html/compcert.backend.IPCFC.html">IPCFC</A></TD>
+<TD><A HREF="html/compcert.backend.IPCFCproof.html">IPCFCproof</A></TD>
+<TD><A HREF="html/compcert.backend.IPCFCsecurity.html">IPCFCsecurity</A></TD>
+</TR>
+
+<TR valign="top" style="color:#FF0000">
+  <TD>Expansion of <code>builtin_observe</code></TD>
+  <TD>RTL to RTL</TD>
+<TD><A HREF="html/compcert.backend.ExpandObserve.html">ExpandObserve</A></TD>
+<TD><A HREF="html/compcert.backend.ExpandObserveproof.html">ExpandObserveproof</A></TD>
+<TD>N/A</TD>
+</TR>
+
+<TR valign="top">
+  <TD colspan="4"><b>Tail call optimizations</b></TD>
 </TR>
 
 <TR valign="top">
