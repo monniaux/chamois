@@ -417,11 +417,14 @@ let dump_mnemonics destfile =
   exit 0
 
 let optimization_options = [
-    option_ftailcalls; option_fifconversion; option_fconstprop;
+    option_ftailcalls; option_fifconversion; option_fconstprop; option_fintervalprop;
     option_fcse; option_fcse3;
     option_fpredict; option_ftracelinearize;
     option_fpostpass;
     option_fredundancy; option_finline; option_finline_functions_called_once;
+    option_flct; option_fstore_motion;
+    option_fexpanse_rtlcond; option_fexpanse_others;
+    option_fprepass;
 ]
 
 let set_all opts () = List.iter (fun r -> r := true) opts

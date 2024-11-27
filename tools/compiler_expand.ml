@@ -59,6 +59,7 @@ let btl_passes =
   TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
   PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
   PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
+  TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre Duplicate Loads"), "Renumber";
   PARTIAL, (Option "dup_loads"), NoRequire, (Some "Duplicate Loads"), "BTL_SBsecupasses";
   TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
   PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
