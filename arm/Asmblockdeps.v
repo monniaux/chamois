@@ -183,19 +183,11 @@ Inductive arith_op :=
 
 Inductive load_op :=
   | Oload1 (chunk: memory_chunk) (i: int)
-  | Oload2 (chunk: memory_chunk) (s: shift_val)
-  | Oload1d1 (chunk: memory_chunk) (i: int)
-  | Oload1d2 (chunk: memory_chunk) (i: int)
-  | Oload2d1 (chunk: memory_chunk) (s: shift_val)
-  | Oload2d2 (chunk: memory_chunk) (s: shift_val).
+  | Oload2 (chunk: memory_chunk) (s: shift_val).
 
 Inductive store_op :=
   | Ostore1 (chunk: memory_chunk) (i: int)
-  | Ostore2 (chunk: memory_chunk) (s: shift_val)
-  | Ostore1d1 (chunk: memory_chunk) (i: int)
-  | Ostore1d2 (chunk: memory_chunk) (i: int)
-  | Ostore2d1 (chunk: memory_chunk) (s: shift_val)
-  | Ostore2d2 (chunk: memory_chunk) (s: shift_val).
+  | Ostore2 (chunk: memory_chunk) (s: shift_val).
 
 Inductive allocf_op :=
   | OAllocf_SP (sz: Z) (linkofs: ptrofs)
@@ -448,14 +440,6 @@ Definition load_op_eval (ld: load_op) (l: list value) :=
       call_ll_loadv chunk m (Val.add a (Vint i))
   | Oload2 chunk s, [Val a; Val r; Memstate m] =>
       call_ll_loadv chunk m (Val.add a (eval_shift_val s r))
-  | Oload1d1 chunk i, [Val a; Memstate m] =>
-      call_ll_loadv chunk m (Val.add a (Vint i))
-  | Oload1d2 chunk i, [Val a; Memstate m] =>
-      call_ll_loadv chunk m (Val.offset_ptr (Val.add a (Vint i)) Ptrofs.one)
-  | Oload2d1 chunk s, [Val a; Val r; Memstate m] =>
-      call_ll_loadv chunk m (Val.add a (eval_shift_val s r))
-  | Oload2d2 chunk s, [Val a; Val r; Memstate m] =>
-      call_ll_loadv chunk m (Val.offset_ptr (Val.add a (eval_shift_val s r)) Ptrofs.one)
   | _, _ => None
   end.
 
@@ -465,14 +449,6 @@ Definition store_op_eval (st: store_op) (l: list value) :=
       call_ll_storev chunk m (Val.add a (Vint i)) v
   | Ostore2 chunk s, [Val v; Val a; Val r; Memstate m] =>
       call_ll_storev chunk m (Val.add a (eval_shift_val s r)) v
-  | Ostore1d1 chunk i, [Val v; Val a; Memstate m] =>
-      call_ll_storev chunk m (Val.add a (Vint i)) v
-  | Ostore1d2 chunk i, [Val v; Val a; Memstate m] =>
-      call_ll_storev chunk m (Val.offset_ptr (Val.add a (Vint i)) Ptrofs.one) v
-  | Ostore2d1 chunk s, [Val v; Val a; Val r; Memstate m] =>
-      call_ll_storev chunk m (Val.add a (eval_shift_val s r)) v
-  | Ostore2d2 chunk s, [Val v; Val a; Val r; Memstate m] =>
-      call_ll_storev chunk m (Val.offset_ptr (Val.add a (eval_shift_val s r)) Ptrofs.one) v
   | _, _ => None
   end.
 
@@ -1026,11 +1002,9 @@ Definition trans_load (ld: ld_instruction) :=
   | Pclddi lddi rd1 rd2 ra o =>
       match shift_op_reg o with
       | inl i =>
-          [(#rd1, Op (Load (Oload1d1 (chunk_lddi lddi) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
-           (#rd2, Op (Load (Oload1d2 (chunk_lddi lddi) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
-      | inr (r, s) =>
-          [(#rd1, Op (Load (Oload2d1 (chunk_lddi lddi) s)) (Old (PReg (#ra)) @ Old (PReg (#r)) @ PReg (pmem) @ Enil));
-           (#rd2, Op (Load (Oload2d2 (chunk_lddi lddi) s)) (Old (PReg (#ra)) @ Old (PReg (#r)) @ PReg (pmem) @ Enil))]
+          [(#rd1, Op (Load (Oload1 (chunk_lddi lddi) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
+           (#rd2, Op (Load (Oload1 (chunk_lddi lddi) (Int.add i (Int.repr 4)))) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
+      | _ => [(#PC, (Op (OError)) Enil)]
       end
   | Pcldf ldf rd ra i =>
       [(#rd, Op (Load (Oload1 (chunk_ldf ldf) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
@@ -1048,11 +1022,9 @@ Definition trans_store (st: st_instruction) :=
   | Pcstdi stdi rs1 rs2 ra o =>
       match shift_op_reg o with
       | inl i =>
-          [(pmem, Op (Store (Ostore1d1 (chunk_stdi stdi) i)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
-           (pmem, Op (Store (Ostore1d2 (chunk_stdi stdi) i)) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
-      | inr (r, s) =>
-          [(pmem, Op (Store (Ostore2d1 (chunk_stdi stdi) s)) (PReg (#rs1) @ PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil));
-           (pmem, Op (Store (Ostore2d2 (chunk_stdi stdi) s)) (PReg (#rs2) @ PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
+          [(pmem, Op (Store (Ostore1 (chunk_stdi stdi) i)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
+           (pmem, Op (Store (Ostore1 (chunk_stdi stdi) (Int.add i (Int.repr 4)))) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
+      | _ => [(#PC, (Op (OError)) Enil)]
       end
   | Pcstf stf rs ra i =>
       [(pmem, Op (Store (Ostore1 (chunk_stf stf) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
@@ -1517,23 +1489,47 @@ Proof.
   (* Arith *)
   - eapply trans_arith_correct; eauto.
   (* Load *)
-  - repeat destruct ld;
+  - assert (forall a, Ptrofs.agree32 (Ptrofs.of_int a) a).
+    { Local Transparent Archi.ptr64. apply Ptrofs.agree32_of_int; reflexivity. }
+    assert (forall a i,
+            Val.add (Val.add a (Vint i)) (Vint (Int.repr 4)) =
+            Val.add a (Vint (Int.add i (Int.repr 4)))).
+    { Local Transparent Archi.ptr64.
+      intros; destruct a; simpl; auto.
+      - rewrite Int.add_assoc; auto.
+      - rewrite Ptrofs.add_assoc. repeat f_equal.
+        rewrite <- (Ptrofs.agree32_of_int_eq _ (Int.add i (Int.repr 4))); auto.
+        apply Ptrofs.agree32_add; auto. }
+    repeat destruct ld;
     try destruct o; simpl;
     unfold exec_load_aux, exec_load_double_aux, call_ll_loadv;
+    try (destruct Ge; reflexivity);
     rewrite !H0, H;
     destruct (Mem.loadv _ _ _); try reflexivity;
-    repeat rewrite assign_diff; try congruence; repeat rewrite H;
-    try (destruct (Mem.loadv _ _ _); try reflexivity);
+    repeat rewrite assign_diff; try congruence;
+    try (rewrite H2, H; destruct (Mem.loadv _ _ _); try reflexivity);
     apply general_same; try rewrite assign_diff; auto; try congruence;
     intros; apply sr_update_both; auto.
   (* Store *)
-  - repeat destruct st;
+  - assert (forall a, Ptrofs.agree32 (Ptrofs.of_int a) a).
+    { Local Transparent Archi.ptr64. apply Ptrofs.agree32_of_int; reflexivity. }
+    assert (forall a i,
+            Val.add (Val.add a (Vint i)) (Vint (Int.repr 4)) =
+            Val.add a (Vint (Int.add i (Int.repr 4)))).
+    { Local Transparent Archi.ptr64.
+      intros; destruct a; simpl; auto.
+      - rewrite Int.add_assoc; auto.
+      - rewrite Ptrofs.add_assoc. repeat f_equal.
+        rewrite <- (Ptrofs.agree32_of_int_eq _ (Int.add i (Int.repr 4))); auto.
+        apply Ptrofs.agree32_add; auto. }
+    repeat destruct st;
     try destruct o; simpl;
     unfold exec_store_aux, exec_store_double_aux, call_ll_storev;
+    try (destruct Ge; reflexivity);
     rewrite !H0, !H;
     destruct (Mem.storev _ _ _); simpl; auto;
     repeat rewrite assign_diff; try congruence; repeat rewrite H0;
-    try (destruct (Mem.storev _ _ _); try reflexivity).
+    try (rewrite H2; destruct (Mem.storev _ _ _); try reflexivity).
     all:
     eexists; split; [| split ]; eauto; intros;
     rewrite !assign_diff; auto; apply preg_not_pmem.
@@ -2268,18 +2264,6 @@ Definition string_of_load (op: load_op): ?? pstring :=
   | Oload2 c sv =>
       DO i' <~ string_of_shift_val sv;;
       RET ((Str "Oload2=>") +; (string_of_chunk_ld c) +; " " +; i')
-  | Oload1d1 c i =>
-      DO i' <~ string_of_int i;;
-      RET ((Str "Oload1d1=>") +; (string_of_chunk_ld c) +; " " +; i')
-  | Oload1d2 c i =>
-      DO i' <~ string_of_int i;;
-      RET ((Str "Oload1d2=>") +; (string_of_chunk_ld c) +; " " +; i')
-  | Oload2d1 c sv =>
-      DO i' <~ string_of_shift_val sv;;
-      RET ((Str "Oload2d1=>") +; (string_of_chunk_ld c) +; " " +; i')
-  | Oload2d2 c sv =>
-      DO i' <~ string_of_shift_val sv;;
-      RET ((Str "Oload2d2=>") +; (string_of_chunk_ld c) +; " " +; i')
   end.
 
 Definition string_of_chunk_st (c: memory_chunk): pstring :=
@@ -2302,18 +2286,6 @@ Definition string_of_store (op: store_op): ?? pstring :=
   | Ostore2 c sv =>
       DO i' <~ string_of_shift_val sv;;
       RET ((Str "Ostore2=>") +; (string_of_chunk_st c) +; " " +; i')
-  | Ostore1d1 c i =>
-      DO i' <~ string_of_int i;;
-      RET ((Str "Ostore1d1=>") +; (string_of_chunk_st c) +; " " +; i')
-  | Ostore1d2 c i =>
-      DO i' <~ string_of_int i;;
-      RET ((Str "Ostore1d2=>") +; (string_of_chunk_st c) +; " " +; i')
-  | Ostore2d1 c sv =>
-      DO i' <~ string_of_shift_val sv;;
-      RET ((Str "Ostore2d1=>") +; (string_of_chunk_st c) +; " " +; i')
-  | Ostore2d2 c sv =>
-      DO i' <~ string_of_shift_val sv;;
-      RET ((Str "Ostore2d2=>") +; (string_of_chunk_st c) +; " " +; i')
   end.
 
 Definition string_of_control (op: control_op) : pstring :=

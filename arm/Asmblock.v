@@ -430,7 +430,7 @@ Definition exec_load_aux (chunk: memory_chunk) (addr: val) (rd: preg)
 
 Definition exec_load_double_aux (chunk: memory_chunk) (addr: val) (rd1 rd2: preg)
                                 (rs: regset) (m: mem) :=
-  let addr' := Val.offset_ptr addr Ptrofs.one in
+  let addr' := Val.add addr (Vint (Int.repr 4)) in
   match (Mem.loadv chunk m addr, Mem.loadv chunk m addr') with
   | (Some v1, Some v2) => Next (rs#rd1 <- v1 #rd2 <- v2) m
   | _ => Stuck
@@ -445,7 +445,7 @@ Definition exec_store_aux (chunk: memory_chunk) (addr: val) (rf: preg)
 
 Definition exec_store_double_aux (chunk: memory_chunk) (addr: val) (rf1 rf2: preg)
                                  (rs: regset) (m: mem) :=
-  let addr' := Val.offset_ptr addr Ptrofs.one in
+  let addr' := Val.add addr (Vint (Int.repr 4)) in
   match Mem.storev chunk m addr (rs rf1) with
   | Some m' =>
       match Mem.storev chunk m' addr' (rs rf2) with
@@ -504,7 +504,9 @@ Definition exec_load (ld: ld_instruction) (rs: regset) (m: mem) :=
   | Pcldi ldi rd ra o =>
       exec_load_aux (chunk_ldi ldi) (Val.add rs#ra (eval_shift_op o rs)) rd rs m
   | Pclddi lddi rd1 rd2 ra o =>
-      exec_load_double_aux (chunk_lddi lddi) (Val.add rs#ra (eval_shift_op o rs)) rd1 rd2 rs m
+      if is_pair_addressing_mode_correct o then
+        exec_load_double_aux (chunk_lddi lddi) (Val.add rs#ra (eval_shift_op o rs)) rd1 rd2 rs m
+      else Stuck
   | Pcldf ldf rd ra i =>
       exec_load_aux (chunk_ldf ldf) (Val.add rs#ra (Vint i)) rd rs m
   end.
@@ -514,7 +516,9 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   | Pcsti sti rf ra o =>
       exec_store_aux (chunk_sti sti) (Val.add rs#ra (eval_shift_op o rs)) rf rs m
   | Pcstdi stdi rf1 rf2 ra o =>
-      exec_store_double_aux (chunk_stdi stdi) (Val.add rs#ra (eval_shift_op o rs)) rf1 rf2 rs m
+      if is_pair_addressing_mode_correct o then
+        exec_store_double_aux (chunk_stdi stdi) (Val.add rs#ra (eval_shift_op o rs)) rf1 rf2 rs m
+      else Stuck
   | Pcstf stf rf ra i =>
       exec_store_aux (chunk_stf stf) (Val.add rs#ra (Vint i)) rf rs m
   end.

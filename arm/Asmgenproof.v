@@ -1,4 +1,4 @@
-(**************************************************************)
+(***************************************************************)
 (*                                                             *)
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
@@ -740,11 +740,13 @@ Proof.
     destruct ld; destruct ld;
     unfold exec_load_aux, exec_load_double_aux in BASIC;
     repeat destruct (Mem.loadv _ _ _);
+    try destruct o;
     inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - unfold exec_store, exec_store_double in BASIC.
     destruct st; destruct st;
     unfold exec_store_aux, exec_store_double_aux in BASIC;
     repeat destruct (Mem.storev _ _ _);
+    try destruct o;
     inv BASIC; reflexivity.
   - destruct Mem.alloc, Mem.store. 2: { discriminate BASIC. }
     inv BASIC. repeat (rewrite Pregmap.gso; try discriminate). reflexivity.
@@ -1063,9 +1065,10 @@ Proof.
     monadInv TRANSBI;
     inversion BASIC; inversion MATCHI;
     subst; simpl;
+    try destruct o;
     try apply (load_aux_preserved n _ _ _ _ rs2 m2) in H0; auto;
     try apply (load_double_aux_preserved n _ _ _ _ rs2 m2) in H0; auto;
-    unfold eval_shift_op; try destruct o; simpl;
+    unfold eval_shift_op; simpl;
     find_rwrt_ag.
   (* PStore *)
   - repeat destruct st;
@@ -1073,9 +1076,10 @@ Proof.
     monadInv TRANSBI;
     inversion BASIC; inversion MATCHI;
     subst; simpl;
+    try destruct o;
     try apply (store_aux_preserved n _ _ _ _  rs2 m2) in H0; auto;
     try apply (store_double_aux_preserved n _ _ _ _  rs2 m2) in H0; auto;
-    unfold eval_shift_op; try destruct o; simpl;
+    unfold eval_shift_op; simpl;
     find_rwrt_ag.
   (* Pallocframe *)
   - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.

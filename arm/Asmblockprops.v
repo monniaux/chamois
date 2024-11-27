@@ -101,6 +101,7 @@ Proof.
   all: try (unfold exec_store_aux in H0; try destruct (Mem.storev _ _ _); inv H0; auto; Simpl).
   all: try (unfold exec_load_double_aux in H1; repeat destruct (Mem.loadv _ _ _); inv H1; Simpl).
   all: try (unfold exec_store_double_aux in H0; repeat destruct (Mem.storev _ _ _); inv H0; auto).
+  all: try (destruct o; simpl in *; inv H1; auto).
   (* alloc *)
   - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H1; auto; Simpl.
   (* free *)

@@ -85,12 +85,12 @@ let expand_annot_val kind txt targ args res =
 let memcpy_small_arg sz al arg tmp =
   let offset_in_range ofs =
     let n = camlint_of_coqint ofs in
-      if (al <= 1) ||
-         (al >= 4 && ((not !Clflags.option_ffpu && (sz mod 4) = 0) || sz <= 4))
-      then n <= 4095l && n >= -4095l (* only LDR/STR/LDRB/STRB will be used *)
-      else if (al >= 4 && !Clflags.option_ffpu && (sz mod 4) = 0)
-      then n <= 1020l && n >= -1020l (* only LDR/STR/FLDD/FSTD will be used *)
-      else n <= 255l && n >= -255l in
+    if (al <= 1) ||
+       (al >= 4 && ((not !Clflags.option_ffpu && (sz mod 4) = 0) || sz <= 4))
+    then n <= 4095l && n >= -4095l (* only LDR/STR/LDRB/STRB will be used *)
+    else if (al >= 4 && !Clflags.option_ffpu && (sz mod 4) = 0)
+    then n <= 1020l && n >= -1020l (* only LDR/STR/FLDD/FSTD will be used *)
+    else n <= 255l && n >= -255l in
   match arg with
   | BA (DR (IR r)) ->
       (r, _0)
