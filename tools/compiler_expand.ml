@@ -84,6 +84,7 @@ let add_printer_to_passes printer_string parray offset =
 let all_passes =
   Array.concat
     [add_printer_to_passes "RTL %d" rtl_passes 0;
+     add_printer_to_passes "RTL %d" btl_passes (Array.length rtl_passes);
      post_btl_passes];;
 
 let totality = function TOTAL -> "total" | PARTIAL -> "partial";;
@@ -200,7 +201,7 @@ let filename_in = Sys.argv.(1) and filename_out = Sys.argv.(2) in
            Printf.fprintf oc "    (Asm.semantics p%d)\n"
              ((Array.length all_passes) + 7)
         | "EXPAND_RTL_FORWARD_SIMULATIONS" ->
-           print_forward_simulations oc rtl_passes
+           print_forward_simulations oc (Array.append rtl_passes btl_passes)
         | line -> (output_string oc line;
                    output_char oc '\n')
       done
