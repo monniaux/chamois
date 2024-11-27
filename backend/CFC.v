@@ -115,6 +115,14 @@ Definition transf_cond pc c rs pc1 pc2 pred :=
   Ssinstr (Ibuiltin (EF_observe (type_of_condition c)) (List.map (@BA _) rs) BR_none);;
   Second c rs (add_test sig1) (add_test sig2) pred.
 
+Definition transf_return pc r :=
+  let sig := get_sig pc in
+  if (Compopts.intra_cfc_return tt) then
+    Ssinstr (Iassert (Ccompimm Ceq sig) [AA_reg gsr]);;
+    Ssmerge1 (Ccompimm Cne sig) [gsr] Secatch (Some false);;
+    Sereturn (Ireturn r)
+  else Sereturn (Ireturn r).
+
 Definition transf_nop pc pc1 :=
   transf_join pc pc1 Inop.
 Definition transf_op pc op rs r pc1 :=
@@ -146,7 +154,7 @@ Definition transf_function (f : function) :=
             (transf_load sigs joins gsr) (transf_store sigs joins gsr)
             (transf_call sigs joins gsr) transf_tailcall_default (transf_builtin sigs joins gsr)
             (transf_cond sigs gsr rts)
-            transf_jumptable_default transf_return_default
+            transf_jumptable_default (transf_return sigs gsr)
             f)
     else OK (fn_code f, fn_entrypoint f);
   OK (mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) (fst res) (snd res) (fn_attr f)).

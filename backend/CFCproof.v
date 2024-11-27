@@ -34,7 +34,8 @@ Global Hint Unfold
   transf_nop transf_op
   transf_load transf_store
   transf_call transf_builtin
-  transf_cond set_xor_gsr add_test : rtlcm.
+  transf_cond set_xor_gsr add_test
+  transf_return : rtlcm.
 
 Section compute_sigs.
 
@@ -162,7 +163,7 @@ Lemma transf_code_correct:
           (transf_load sigs joins (gsr f)) (transf_store sigs joins (gsr f))
           (transf_call sigs joins (gsr f)) transf_tailcall_default (transf_builtin sigs joins (gsr f))
           (transf_cond sigs (gsr f) (rts f))
-          transf_jumptable_default transf_return_default
+          transf_jumptable_default (transf_return sigs (gsr f))
           pc i = existT _ e (seq, cont)
       /\ spec_seq abort (fn_code tf) pc seq cont.
 Proof.
@@ -509,11 +510,22 @@ Proof.
       - (* Ijumptable *) inv SIGS.
 
       - (* Ireturn *)
-        eexists. split; [|econstructor; eauto].
-        + replace (regmap_optget or Vundef rs) with (regmap_optget or Vundef rs').
-          2:{ destruct or; simpl; auto.
-              destruct REGS as (REGS1&_). rewrite REGS1; auto.
-              eapply max_reg_function_use; eauto; simpl; auto. }
+        replace (regmap_optget or Vundef rs) with (regmap_optget or Vundef rs').
+         2:{ destruct or; simpl; auto.
+             destruct REGS as (REGS1&_). rewrite REGS1; auto.
+             eapply max_reg_function_use; eauto; simpl; auto. }
+        destruct Compopts.intra_cfc_return; inv_seq.
+        + destruct REGS as (_&(?&?&SIGS'&GSR)); auto.
+          rewrite EQ in SIGS'; inv SIGS'.
+          do 2 esplit; [eapply plus_three|econstructor; eauto].
+          * eapply exec_Iassert; eauto; simpl.
+            -- repeat constructor.
+            -- rewrite GSR. simpl. now rewrite Int.eq_true.
+          * eapply exec_Icond with (b:=false); eauto. simpl.
+            rewrite GSR. simpl. now rewrite Int.eq_true.
+          * eapply exec_Ireturn; eauto.
+          * reflexivity.
+        + do 2 esplit; [|econstructor; eauto].
           eapply plus_one, exec_Ireturn; auto.
 
       - (* Iassert *)

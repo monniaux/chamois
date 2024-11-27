@@ -68,14 +68,26 @@ Lemma transf_code_cond_inv f tf env : forall pc c rs pc1 pc2 pred,
         /\ spec_seq_inv (fun pc => pc <> fn_entrypoint tf) abort code
             pc (Icond c rs pc1 pc2 pred)
             pcf (transf_cond sigs (gsr f) (rts f) pcf c' rs' pc1' pc2' pred') (CTwoExits pc1' pc2')
-        /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)).
+        /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort))
+    \/ (exists sigs joins abort pcf r,
+          (fn_code f)!pcf = Some (Ireturn r)
+          /\ compute_sigs f = OK (sigs, joins)
+          /\ spec_seq_inv (fun pc => pc <> fn_entrypoint tf) abort code
+              pc (Icond c rs pc1 pc2 pred) pcf (transf_return sigs (gsr f) pcf r) CNoExit
+          /\ code!abort = Some (Ibuiltin EF_cm_catch [] BR_none abort)
+      ).
 Proof.
   intros * WT TR HARDEN ? FIND; subst code. repeat monadInv.
   rewrite HARDEN in EQ. repeat monadInv.
   destruct CounterMeasures.transf_function eqn:TR. eapply transf_function_inv in TR; eauto.
-  2-12:intros; autounfold with rtlcm; try destruct is_join; repeat constructor.
+  2-12:intros; autounfold with rtlcm; try destruct is_join; try destruct Compopts.intra_cfc_return; repeat constructor.
   destruct TR as (?&?&?). simpl in *. destruct_disjs; destruct_conjs; eauto 14.
-  all:inv_transf_function; destruct is_join; inv_transf_function.
+  all:(inv_transf_function;
+       repeat
+         match goal with
+         | H: context [is_join _ _] |- _ => destruct is_join
+         | H: context [Compopts.intra_cfc_return _] |- _ => destruct Compopts.intra_cfc_return
+         end; inv_transf_function).
 Qed.
 
 Lemma transf_function_protect : forall f tf,
@@ -207,6 +219,23 @@ Opaque transf_function.
 
 (** Actual security proof. First, handle the fault step *)
 
+Ltac inv_equalities :=
+  match goal with
+  | H1: ?x = Some _, H2: ?x = Some _ |- _ => rewrite H2 in H1; inv H1
+  | H1: ?x = OK _, H2: ?x = OK _ |- _ => rewrite H2 in H1; inv H1
+  end.
+
+Ltac inv_gsr :=
+  simpl in *;
+  repeat
+    match goal with
+    | H: eval_assert_args _ _ _ _ [_] _ |- _ =>
+        inversion H as [|???? ?EVAL ?NIL]; subst; clear H; inv NIL; inv EVAL
+    | H: Val.cmp_bool Ceq ?rs # (gsr ?f) _ = Some true |- _ =>
+        simpl in H; destruct (rs # (gsr f)) eqn:GSR; inversion H as [EQ];
+        apply Int.same_if_eq in EQ; subst; auto
+    end.
+
 Lemma fault_step: forall st0 t0 st1 (attacked: function) st2,
     do_protect attacked = true ->
     RTL.initial_state tprog st0 ->
@@ -230,106 +259,98 @@ Proof.
   assert (exists env, wt_function f env) as (env&WTF).
   { eapply find_function_inversion in FIND as (?&IN).
     eapply WT in IN. inv IN. eauto. }
-  eapply transf_code_cond_inv in H1 as COND; eauto. destruct_conjs.
   eapply transf_function_entry in HARDEN as ENTRY; eauto. destruct_conjs.
-  rewrite H5 in H0; inv H0.
   assert (gsr f <> rts f) by (unfold gsr, rts; lia).
 
-  destruct_conjs.
-  assert (forall r, In r x6 -> r <> rts f) as NORTS.
-  { intros.
-    eapply max_reg_function_use in H; eauto. extlia. }
+  eapply transf_code_cond_inv in H1 as [|]; eauto; destruct_conjs.
 
-  Ltac inv_equalities :=
-    match goal with
-    | H1: ?x = Some _, H2: ?x = Some _ |- _ => rewrite H2 in H1; inv H1
-    end.
+  - (* cond *)
+    inv_equalities.
 
-  Ltac inv_gsr :=
-    simpl in *;
-    repeat
-      match goal with
-      | H: eval_assert_args _ _ _ _ [_] _ |- _ =>
-          inversion H as [|???? ?EVAL ?NIL]; subst; clear H; inv NIL; inv EVAL
-      | H: Val.cmp_bool Ceq ?rs # (gsr ?f) _ = Some true |- _ =>
-          simpl in H; destruct (rs # (gsr f)) eqn:GSR; inversion H as [EQ];
-          apply Int.same_if_eq in EQ; subst; auto
-      end.
+    assert (forall r, In r x8 -> r <> rts f) as NORTS.
+    { intros.
+      eapply max_reg_function_use in H1; eauto. extlia. }
 
-  inv_transf_function; inv_equalities.
-  - (* the first test was attacked *)
-    assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
-    { do 1 step_back. inv_gsr. }
+    inv_transf_function.
+    + (* the first test was attacked *)
+      assert (rs # (gsr f) = Vint (get_sig x1 x6)) as GSR.
+      { do 1 step_back. inv_gsr. }
 
-    destruct (peq x7 x8); subst; [right|left].
-    + (* same dest *)
-      do 3 esplit; [|split].
-      * destruct b; star_step 6; repeat do_step; simpl; eauto using eval_builtin_args_BA.
-        1,3:repeat simplify_ctx; eauto; simpl; eauto.
-        1,2:repeat do_step.
-      * constructor.
-      * destruct b; star_step 7. 1-6,8-13:repeat do_step; simpl; eauto using eval_builtin_args_BA; repeat econstructor.
-        1,2:repeat simplify_ctx; eauto.
-        1,2:repeat do_step.
-    + (* different dest *)
-      eapply compute_sigs_robust in n; eauto.
-      destruct b; star_step 7; repeat do_step; simpl; eauto using eval_builtin_args_BA.
-      1,4:repeat simplify_ctx; eauto.
-      all:repeat do_step.
-  - (* the condition was inverted *)
-    assert (rs # (gsr f) = Vint (get_sig x1 x4)) as GSR.
-    { do 4 step_back; repeat simplify_ctx; inv_gsr. }
-    assert (rs # (rts f) = Vint (Int.xor (get_sig x1 x4) (if b then get_sig x1 x7 else get_sig x1 x8))) as RTS.
-    { do 4 step_back; simpl in *.
-      1,2:repeat simplify_ctx.
-      1,2:assert (b0 = b) by (now imply_condition); subst.
-      1,2:destruct b; simpl in *; auto; try congruence.
-    }
-
-    destruct (peq x7 x8); subst; [right|left].
-    + (* same dest *)
-      do 3 esplit; [|split].
-      * destruct b; star_step 3; repeat do_step; simpl.
-        1,3:repeat simplify_ctx; eauto; simpl; eauto.
-        all:try congruence; repeat do_step.
-      * constructor.
-      * destruct b; star_step 4. 1-3,5-7:repeat do_step; simpl.
-        1,2:repeat simplify_ctx; eauto.
+      destruct (peq x9 x10); subst; [right|left].
+      * (* same dest *)
+        do 3 esplit; [|split].
+        -- destruct b; star_step 6; repeat do_step; simpl; eauto using eval_builtin_args_BA.
+           1,3:repeat simplify_ctx; eauto; simpl; eauto.
+           1,2:repeat do_step.
+        -- constructor.
+        -- destruct b; star_step 7. 1-6,8-13:repeat do_step; simpl; eauto using eval_builtin_args_BA; repeat econstructor.
+           1,2:repeat simplify_ctx; eauto.
+           1,2:repeat do_step.
+      * (* different dest *)
+        eapply compute_sigs_robust in n; eauto.
+        destruct b; star_step 7; repeat do_step; simpl; eauto using eval_builtin_args_BA.
+        1,4:repeat simplify_ctx; eauto.
         all:repeat do_step.
-    + (* different dest *)
-      eapply compute_sigs_robust in n; eauto.
-      destruct b; star_step 4; repeat do_step; simpl.
-      1,4:repeat simplify_ctx; reflexivity.
-      all:repeat do_step.
-  - (* the check in the first branch was inverted *)
-    assert (b = false); subst.
+    + (* the condition was inverted *)
+      assert (rs # (gsr f) = Vint (get_sig x1 x6)) as GSR.
+      { do 4 step_back; repeat simplify_ctx; inv_gsr. }
+      assert (rs # (rts f) = Vint (Int.xor (get_sig x1 x6) (if b then get_sig x1 x9 else get_sig x1 x10))) as RTS.
+      { do 4 step_back; simpl in *.
+        1,2:repeat simplify_ctx.
+        1,2:assert (b0 = b) by (now imply_condition); subst.
+        1,2:destruct b; simpl in *; auto; try congruence.
+      }
+
+      destruct (peq x9 x10); subst; [right|left].
+      * (* same dest *)
+        do 3 esplit; [|split].
+        -- destruct b; star_step 3; repeat do_step; simpl.
+           1,3:repeat simplify_ctx; eauto; simpl; eauto.
+           all:try congruence; repeat do_step.
+        -- constructor.
+        -- destruct b; star_step 4. 1-3,5-7:repeat do_step; simpl.
+           1,2:repeat simplify_ctx; eauto.
+           all:repeat do_step.
+      * (* different dest *)
+        eapply compute_sigs_robust in n; eauto.
+        destruct b; star_step 4; repeat do_step; simpl.
+        1,4:repeat simplify_ctx; reflexivity.
+        all:repeat do_step.
+    + (* the check in the first branch was inverted *)
+      assert (b = false); subst.
     { do 6 step_back; inv_gsr.
       all:repeat simplify_ctx; try reflexivity.
-      all:destruct (peq x7 x8); subst; repeat simplify_ctx; auto.
+      all:destruct (peq x9 x10); subst; repeat simplify_ctx; auto.
       exfalso. eapply compute_sigs_robust in n; eauto.
       imply_condition.
       destruct b1; subst; try congruence.
-      assert (Int.xor (get_sig x1 x4) (get_sig x1 x7) <> Int.xor (get_sig x1 x4) (get_sig x1 x8)); [|congruence].
+      assert (Int.xor (get_sig x1 x6) (get_sig x1 x9) <> Int.xor (get_sig x1 x6) (get_sig x1 x10)); [|congruence].
       intros EQ; apply Int.xor_inj_r in EQ; congruence.
     }
 
     left.
     star_step 2; repeat do_step.
 
-  - (* the check in the second branch was inverted *)
-    assert (b = false); subst.
-    { do 6 step_back; inv_gsr.
-      all:repeat simplify_ctx; try reflexivity.
-      all:destruct (peq x7 x8); subst; repeat simplify_ctx; auto.
-      exfalso. eapply compute_sigs_robust in n; eauto.
-      imply_condition.
-      destruct b1; subst; try congruence.
-      assert (Int.xor (get_sig x1 x4) (get_sig x1 x7) <> Int.xor (get_sig x1 x4) (get_sig x1 x8)); [|congruence].
-      intros EQ; apply Int.xor_inj_r in EQ; congruence.
-    }
+    + (* the check in the second branch was inverted *)
+      assert (b = false); subst.
+      { do 6 step_back; inv_gsr.
+        all:repeat simplify_ctx; try reflexivity.
+        all:destruct (peq x9 x10); subst; repeat simplify_ctx; auto.
+        exfalso. eapply compute_sigs_robust in n; eauto.
+        imply_condition.
+        destruct b1; subst; try congruence.
+        assert (Int.xor (get_sig x1 x6) (get_sig x1 x9) <> Int.xor (get_sig x1 x6) (get_sig x1 x10)); [|congruence].
+        intros EQ; apply Int.xor_inj_r in EQ; congruence.
+      }
 
-    left.
-    star_step 2; repeat do_step.
+      left.
+      star_step 2; repeat do_step.
+
+  - (* return, it will get caught ! *)
+    inv_transf_function; destruct Compopts.intra_cfc_return; inv_transf_function.
+    do 1 step_back. inv_gsr. simpl in *. rewrite Int.eq_true in H2; inv H2.
+
+    left. star_step 2; repeat do_step.
 Qed.
 
 Theorem transf_program_secure: forall (attacked: function),
