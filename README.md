@@ -49,6 +49,7 @@ The people responsible for this version are
 * Sylvain Boulmé (Grenoble-INP, Verimag)
 * David Monniaux (CNRS, Verimag)
 * Léo Gourdin (UGA, Verimag)
+* Basile Pesin (UGA, Verimag)
 * Benjamin Bonneau (ENS-PSL, UGA, Verimag)
 * Alexandre Bérard (Framatome, UGA, Verimag).
 
