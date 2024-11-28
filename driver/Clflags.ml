@@ -26,6 +26,7 @@ let option_ffloatconstprop = ref 2
 let option_ftailcalls = ref true
 let option_ftailrec = ref true
 let option_fconstprop = ref true
+let option_fconstprop2 = ref true
 let option_fintervalprop = ref true
 let option_fcse = ref true
 let option_fcse2 = ref false
