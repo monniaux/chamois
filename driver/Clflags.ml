@@ -49,7 +49,7 @@ let option_ftailduplicate = ref 0 (* perform tail duplication for blocks of size
 let option_ftracelinearize = ref true (* uses branch prediction information to improve the linearization *)
 let option_funrollsingle = ref 0 (* unroll a single iteration of innermost loops of size n *)
 let option_funrollbody = ref 0 (* unroll the body of innermost loops of size n *)
-let option_flooprotate = ref 0 (* rotate the innermost loops to have the condition inside the loop body *)
+let option_flooprotate = ref 4 (* rotate the innermost loops to have the condition inside the loop body *)
 
 (* Instruction selection *)
 let option_mcpu = ref "cortex-a53"
