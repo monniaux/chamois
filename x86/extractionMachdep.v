@@ -31,5 +31,4 @@ Extract Constant SelectOp.symbol_is_external =>
   "match Configuration.system with
     | ""macos"" -> C2C.atom_is_external
     | ""cygwin"" when Archi.ptr64 -> C2C.atom_is_external
-    | _ ->  | ""cygwin"" when Archi.ptr64 -> C2C.atom_is_extern
     | _ -> C2C.atom_is_thread_local".
