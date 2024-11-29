@@ -58,22 +58,30 @@ endif
 # unused-pattern-matching-variable:
 #    warning introduced in 8.13
 #    the code rewrite that avoids the warning is not desirable
-# deprecated-ident-entry:
-#    warning introduced in 8.13
-#    suggested change (use `name` instead of `ident`) supported since 8.13
+# undeclared-scope:
+#    warning introduced in 8.12, addressed in the main CompCert files
+#    triggered by MenhirLib, to be solved upstream
 # deprecated-instance-without-locality:
 #    warning introduced in 8.14
 #    triggered by Menhir-generated files, to be solved upstream in Menhir
-# opaque-let:
-#    warning introduced in 8.18, addressed in the main CompCert files,
-#    still triggered by Flocq, to be solved upstream
+# deprecated-since-8.19
+# deprecated-since-8.20
+#    renamings performed in Coq's standard library;
+#    using the new names would break compatibility with earlier Coq versions.
 
 COQCOPTS ?= \
   -w -unused-pattern-matching-variable \
-  -w -deprecated-ident-entry
+  -w -deprecated-since-8.19 \
+  -w -deprecated-since-8.20
 
 cparser/Parser.vo: COQCOPTS += -w -deprecated-instance-without-locality
-flocq/IEEE754/Bits.vo: COQCOPTS += -w -opaque-let
+MenhirLib/Interpreter.vo: COQCOPTS += -w -undeclared-scope
+
+# Flocq and Menhirlib run into other renaming issues.
+# These warnings can only be addressed upstream.
+
+flocq/%.vo: COQCOPTS+=-w -deprecated-syntactic-definition
+MenhirLib/%.vo: COQCOPTS+=-w -deprecated-syntactic-definition
 
 ifneq ($(INSTALL_COQDEV),true)
 # Disable costly generation of .cmx files, which are not used locally
@@ -264,12 +272,6 @@ ifeq ($(INSTALL_COQDEV),true)
 endif
 
 proof: $(FILES:.v=.vo)
-
-# Turn off some warnings for Flocq and Menhirlib
-# These warnings can only be addressed upstream
-
-flocq/%.vo: COQCOPTS+=-w -deprecated-syntactic-definition
-MenhirLib/%.vo: COQCOPTS+=-w -deprecated-syntactic-definition
 
 extraction: extraction/STAMP
 
