@@ -113,6 +113,8 @@ All formalized definitions in the paper correspond to a Coq definition or proof,
   <li>Figure 8. Semantic rule for <code>assert</code>:
     <a href="html/compcert.backend.RTL.html#exec_Iassert">exec_Iassert</a>
   </li>
+  <li>Section 4.5. Return protection against ROP:  <a href="html/compcert.backend.CFC.html#transf_return">transf_return</a>
+  </li>
   <li>Figure 10. Attacker models for inter-procedural SWIFT:
     <a href="html/compcert.backend.RTLfault.html#exec_Icall_skip">exec_Icall_skip</a>
     and <a href="html/compcert.backend.RTLfault.html#exec_Icall_wrong">exec_Icall_wrong</a>
@@ -125,7 +127,7 @@ All formalized definitions in the paper correspond to a Coq definition or proof,
 <H3>Installation</H3>
 
 <p>
-  This fork of CompCert has been tested with Coq v8.14.1 and v8.19.1
+  This fork of CompCert 3.15 has been tested with Coq v8.14.1 and v8.19.1
   It should work with all versions in between.
   Its dependencies may be installed by typing
   <pre>opam install coq.8.19.1 menhir</pre>
@@ -159,13 +161,15 @@ qemu-riscv32 verify_pin.exe
 <H3>Compiler options</H3>
 
 <p>
-  The application of countermeasures is controlled by the following compiler
+  The application of countermeasures is mainly controlled by the following compiler
   options:
   <ul>
-    <li><code>-fsecu-cfc<code> intra-procedural control-flow checking [on]</li>
-    <li><code>-fsecu-ip-cfc<code> inter-procedural control-flow checking [off]</li>
-    <li><code>-fsecu-dup-loads<code> load duplication [on]</li>
+    <li><code>-fsecu-cfc</code> intra-procedural control-flow checking [on]</li>
+    <li><code>-fsecu-cfc-return</code> intra-procedural control-flow checks before returns [off]</li>
+    <li><code>-fsecu-ip-cfc</code> inter-procedural control-flow checking [off]</li>
+    <li><code>-fsecu-dup-loads</code> load duplication [on]</li>
   </ul>
+  For the full details, search for the <code>-fsecu-*</code> options in <a href=html/index-chamois-opts.html>the full list of options</a>.
 </p>
 
 <H3>Countermeasure annotations</H3>
@@ -197,6 +201,10 @@ int f(int *x) {
 }
 </pre>
 </p>
+
+<H2>Replaying<a href=https://gricad-gitlab.univ-grenoble-alpes.fr/securitytools/lazart><img src="https://gricad-gitlab.univ-grenoble-alpes.fr/securitytools/lazart/-/wikis/uploads/133cfd5d596bd2a8af8437780a243811/lazart-logo-red.png" alt=" Lazart " height="60" style="position:relative;top:15"></a>experiments</H2>
+
+<p align=justify>This require to install the <strong>experimental (unverified)</strong> branch <tt>btl2llvm</tt> of Chamois-Arsene exporting its BTL representation to LLVM-IR backend. This version rather targets RISC-V 64, for technical reasons. Everything is explained on the <a href=https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-test/-/tree/btl2llvm/tollvm>dedicated <tt>btl2llvm</tt> branch of chamois-tests</a>.</p>
 
 <H2>New files and major changes</H2>
 
