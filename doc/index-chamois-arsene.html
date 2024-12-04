@@ -62,8 +62,8 @@ Load duplication protects data loaded from memory from mutation.
 <H2>Paper cross-references</H2>
 
 <p>
-The paper <a href="TODO">Formally verified hardening of C programs against
-  hardware fault injection</a> by Boulm&eacute;, Monniaux, Pesin and Potet gives a
+The paper <a href="https://hal.science/hal-04818801">Formally verified hardening of C programs against
+  hardware fault injection</a> (@CPP'25) by Pesin, Boulm&eacute;, Monniaux, and Potet gives a
   high-level overview of our work.
 All formalized definitions in the paper correspond to a Coq definition or proof,
   as referenced below.
@@ -169,7 +169,7 @@ qemu-riscv32 verify_pin.exe
     <li><code>-fsecu-ip-cfc</code> inter-procedural control-flow checking [off]</li>
     <li><code>-fsecu-dup-loads</code> load duplication [on]</li>
   </ul>
-  For the full details, search for the <code>-fsecu-*</code> options in <a href=html/index-chamois-opts.html>the full list of options</a>.
+  For more details, search for the <code>-fsecu-*</code> options in <a href=html/index-chamois-opts.html>the full list of options</a>.
 </p>
 
 <H3>Countermeasure annotations</H3>
@@ -204,7 +204,7 @@ int f(int *x) {
 
 <H2>Replaying<a href=https://gricad-gitlab.univ-grenoble-alpes.fr/securitytools/lazart><img src="https://gricad-gitlab.univ-grenoble-alpes.fr/securitytools/lazart/-/wikis/uploads/133cfd5d596bd2a8af8437780a243811/lazart-logo-red.png" alt=" Lazart " height="60" style="position:relative;top:15"></a>experiments</H2>
 
-<p align=justify>This require to install the <strong>experimental (unverified)</strong> branch <tt>btl2llvm</tt> of Chamois-Arsene exporting its BTL representation to LLVM-IR backend. This version rather targets RISC-V 64, for technical reasons. Everything is explained on the <a href=https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-test/-/tree/btl2llvm/tollvm>dedicated <tt>btl2llvm</tt> branch of chamois-tests</a>.</p>
+<p align=justify>This require to install the <strong>experimental (unverified)</strong> branch <tt>btl2llvm</tt> of Chamois-Arsene exporting its BTL representation to LLVM-IR backend. This version rather targets RISC-V 64, for technical reasons. Everything is explained on the <a href=https://gricad-gitlab.univ-grenoble-alpes.fr/certicompil/chamois-test/-/tree/btl2llvm/tollvm>dedicated <tt>btl2llvm</tt> branch of chamois-test</a>.</p>
 
 <H2>New files and major changes</H2>
 
