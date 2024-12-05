@@ -999,11 +999,11 @@ Definition trans_load (ld: ld_instruction) :=
       | inr (r, s) =>
           [(#rd, Op (Load (Oload2 (chunk_ldi ldi) s)) (PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
-  | Pclddi lddi rd1 rd2 ra o =>
+  | Pclddi rd1 rd2 ra chk1 chk2 o =>
       match shift_op_reg o with
       | inl i =>
-          [(#rd1, Op (Load (Oload1 (chunk_lddi lddi) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
-           (#rd2, Op (Load (Oload1 (chunk_lddi lddi) (Int.add i (Int.repr 4)))) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
+          [(#rd1, Op (Load (Oload1 chk1 i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
+           (#rd2, Op (Load (Oload1 chk2 (Int.add i (Int.repr 4)))) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
       | _ => [(#PC, (Op (OError)) Enil)]
       end
   | Pcldf ldf rd ra i =>
@@ -1019,11 +1019,11 @@ Definition trans_store (st: st_instruction) :=
       | inr (r, s) =>
           [(pmem, Op (Store (Ostore2 (chunk_sti sti) s)) (PReg (#rs) @ PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
-  | Pcstdi stdi rs1 rs2 ra o =>
+  | Pcstdi rs1 rs2 ra chk1 chk2 o =>
       match shift_op_reg o with
       | inl i =>
-          [(pmem, Op (Store (Ostore1 (chunk_stdi stdi) i)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
-           (pmem, Op (Store (Ostore1 (chunk_stdi stdi) (Int.add i (Int.repr 4)))) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
+          [(pmem, Op (Store (Ostore1 chk1 i)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
+           (pmem, Op (Store (Ostore1 chk2 (Int.add i (Int.repr 4)))) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
       | _ => [(#PC, (Op (OError)) Enil)]
       end
   | Pcstf stf rs ra i =>

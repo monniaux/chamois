@@ -292,7 +292,7 @@ struct
       fprintf oc "	isb\n"
     | Pldr(r1, r2, sa) | Pldr_a(r1, r2, sa) ->
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pldrd(r1, r2, sa) | Pldrd_a(r1, r2, sa) ->
+    | Pldrd(r1, r2, _, _, sa) ->
       fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
@@ -355,7 +355,7 @@ struct
     | Pnop real -> if real then output_string oc "	nop\n"
     | Pstr(r1, r2, sa) | Pstr_a(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pstrd(r1, r2, sa) | Pstrd_a(r1, r2, sa) ->
+    | Pstrd(r1, r2, _, _, sa) ->
       fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrb(r1, r2, sa) ->
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa

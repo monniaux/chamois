@@ -204,7 +204,7 @@ let load_rec i =
       load_ldi_rec (PBasic (PLoad i)) (reg_of_ireg rd) (reg_of_ireg ra) (reg_of_shift_op ro)
   | Pcldf (_, rd, ra, _) ->
       load_ldf_rec (PBasic (PLoad i)) (reg_of_freg rd) (reg_of_ireg ra)
-  | Pclddi (_, rd1, rd2, ra, ro) ->
+  | Pclddi (rd1, rd2, ra, _, _, ro) ->
       load_lddi_rec (PBasic (PLoad i)) (reg_of_ireg rd1) (reg_of_ireg rd2) (reg_of_ireg ra) (reg_of_shift_op ro)
 
 let store_sti_rec st rs ra ro = {
@@ -225,7 +225,7 @@ let store_rec i =
       store_sti_rec (PBasic (PStore i)) (reg_of_ireg rs) (reg_of_ireg ra) (reg_of_shift_op ro)
   | Pcstf (_, rs, ra, _) ->
       store_stf_rec (PBasic (PStore i)) (reg_of_freg rs) (reg_of_ireg ra)
-  | Pcstdi (_, rs1, rs2, ra, ro) ->
+  | Pcstdi (rs1, rs2, ra, _, _, ro) ->
       store_stdi_rec (PBasic (PStore i)) (reg_of_ireg rs1) (reg_of_ireg rs2) (reg_of_ireg ra) (reg_of_shift_op ro)
 
 let allocframe_rec i = {

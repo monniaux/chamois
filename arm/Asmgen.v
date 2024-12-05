@@ -407,19 +407,11 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfldd_a rd ra i)
   | PLoad (Pcldf Pflds rd ra i) =>
       OK (Asm.Pflds rd ra i)
-  | PLoad (Pclddi Pldrd rd1 rd2 ra o) =>
+  | PLoad (Pclddi rd1 rd2 ra chk1 chk2 o) =>
       match ls_double_next_reg rd1 with
       | Some rd2' =>
           if Asm.preg_eq rd2 rd2' then
-            OK (Asm.Pldrd rd1 ra o)
-          else Error (msg "Asmgen.basic_to_instruction: Pldrd has consecutive source register restrictions")
-      | None => Error (msg "Asmgen.basic_to_instruction: Pldrd's source register has restrictions")
-      end
-  | PLoad (Pclddi Pldrd_a rd1 rd2 ra o) =>
-      match ls_double_next_reg rd1 with
-      | Some rd2' =>
-          if Asm.preg_eq rd2 rd2' then
-            OK (Asm.Pldrd_a rd1 ra o)
+            OK (Asm.Pldrd rd1 ra chk1 chk2 o)
           else Error (msg "Asmgen.basic_to_instruction: Pldrd has consecutive source register restrictions")
       | None => Error (msg "Asmgen.basic_to_instruction: Pldrd's source register has restrictions")
       end
@@ -438,19 +430,11 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfstd_a rd ra i)
   | PStore (Pcstf Pfsts rd ra i) =>
       OK (Asm.Pfsts rd ra i)
-  | PStore (Pcstdi Pstrd rd1 rd2 ra o) =>
+  | PStore (Pcstdi rd1 rd2 ra chk1 chk2 o) =>
       match ls_double_next_reg rd1 with
       | Some rd2' =>
           if Asm.preg_eq rd2 rd2' then
-            OK (Asm.Pstrd rd1 ra o)
-          else Error (msg "Asmgen.basic_to_instruction: Pstrd has consecutive source register restrictions")
-      | None => Error (msg "Asmgen.basic_to_instruction: Pstrd's source register has restrictions")
-      end
-  | PStore (Pcstdi Pstrd_a rd1 rd2 ra o) =>
-      match ls_double_next_reg rd1 with
-      | Some rd2' =>
-          if Asm.preg_eq rd2 rd2' then
-            OK (Asm.Pstrd_a rd1 ra o)
+            OK (Asm.Pstrd rd1 ra chk1 chk2 o)
           else Error (msg "Asmgen.basic_to_instruction: Pstrd has consecutive source register restrictions")
       | None => Error (msg "Asmgen.basic_to_instruction: Pstrd's source register has restrictions")
       end

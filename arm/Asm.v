@@ -166,8 +166,7 @@ Inductive instruction : Type :=
   | Peor: ireg -> ireg -> shift_op -> instruction (**r bitwise exclusive or *)
   | Pldr: ireg -> ireg -> shift_op -> instruction (**r int32 load *)
   | Pldr_a: ireg -> ireg -> shift_op -> instruction (**r any32 load to int register *)
-  | Pldrd: ireg -> ireg -> shift_op -> instruction (**r int32 load double *)
-  | Pldrd_a: ireg -> ireg -> shift_op -> instruction (**r any32 load double to int register *)
+  | Pldrd: ireg -> ireg -> memory_chunk -> memory_chunk -> shift_op -> instruction (**r load double *)
   | Pldrb: ireg -> ireg -> shift_op -> instruction (**r unsigned int8 load *)
   | Pldrh: ireg -> ireg -> shift_op -> instruction (**r unsigned int16 load *)
   | Pldrsb: ireg -> ireg -> shift_op -> instruction (**r signed int8 load *)
@@ -192,8 +191,7 @@ Inductive instruction : Type :=
                                          
   | Pstr: ireg -> ireg -> shift_op -> instruction (**r int32 store *)
   | Pstr_a: ireg -> ireg -> shift_op -> instruction (**r any32 store from int register *)
-  | Pstrd: ireg -> ireg -> shift_op -> instruction (**r int32 store double *)
-  | Pstrd_a: ireg -> ireg -> shift_op -> instruction (**r any32 store double from int register *)
+  | Pstrd: ireg -> ireg -> memory_chunk -> memory_chunk -> shift_op -> instruction (**r store double *)
   | Pstrb: ireg -> ireg -> shift_op -> instruction (**r int8 store *)
   | Pstrh: ireg -> ireg -> shift_op -> instruction (**r int16 store *)
   | Psdiv: ireg -> ireg -> ireg -> instruction     (**r signed division *)
@@ -495,11 +493,11 @@ Definition is_pair_addressing_mode_correct (o: shift_op) :=
   | _ => false
   end.
 
-Definition exec_load_double (chunk: memory_chunk) (addr: val) (r: preg)
+Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
                             (rs:regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
   let opt_r' := ls_double_next_reg r in
-  match (Mem.loadv chunk m addr, Mem.loadv chunk m addr', opt_r') with
+  match (Mem.loadv chk1 m addr, Mem.loadv chk2 m addr', opt_r') with
   | (Some v1, Some v2, Some r') => Next (nextinstr (rs#r <- v1 #r' <- v2)) m
   | _ => Stuck
   end.
@@ -511,13 +509,13 @@ Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
   | Some m' => Next (nextinstr rs) m'
   end.
 
-Definition exec_store_double (chunk: memory_chunk) (addr: val) (r: preg)
+Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
                         (rs: regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
   let opt_r' := ls_double_next_reg r in
-  match (Mem.storev chunk m addr (rs r), opt_r') with
+  match (Mem.storev chk1 m addr (rs r), opt_r') with
   | (Some m', Some r') =>
-      match Mem.storev chunk m' addr' (rs r') with
+      match Mem.storev chk2 m' addr' (rs r') with
       | Some m'' => Next (nextinstr rs) m''
       | None => Stuck
       end
@@ -688,13 +686,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_load Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldr_a r1 r2 sa =>
       exec_load Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-  | Pldrd r1 r2 sa =>
+  | Pldrd r1 r2 chk1 chk2 sa =>
       if is_pair_addressing_mode_correct sa then
-        exec_load_double Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-      else Stuck
-  | Pldrd_a r1 r2 sa =>
-      if is_pair_addressing_mode_correct sa then
-        exec_load_double Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
+        exec_load_double chk1 chk2 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
       else Stuck
   | Pldrb r1 r2 sa =>
       exec_load Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
@@ -731,13 +725,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pstr_a r1 r2 sa =>
       exec_store Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-  | Pstrd r1 r2 sa =>
+  | Pstrd r1 r2 chk1 chk2 sa =>
       if is_pair_addressing_mode_correct sa then
-        exec_store_double Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-      else Stuck
-  | Pstrd_a r1 r2 sa =>
-      if is_pair_addressing_mode_correct sa then
-        exec_store_double Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
+        exec_store_double chk1 chk2 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
       else Stuck
   | Pstrb r1 r2 sa =>
       exec_store Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m

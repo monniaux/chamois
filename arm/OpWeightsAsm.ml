@@ -86,16 +86,14 @@ module Cortex_R5 = struct
         (match i' with
          | Pfldd | Pfldd_a -> 1
          | Pflds -> 1)
-    | PBasic (PLoad (Pclddi (i', _, _, _, _))) ->
-        (match i' with Pldrd | Pldrd_a -> 1)
+    | PBasic (PLoad (Pclddi _)) -> 1
     | PBasic (PStore (Pcsti (i', _, _, _))) ->
         (match i' with Pstr | Pstr_a | Pstrb | Pstrh -> 1)
     | PBasic (PStore (Pcstf (i', _, _, _))) ->
         (match i' with 
          | Pfstd | Pfstd_a -> 1
          | Pfsts -> 1)
-    | PBasic (PStore (Pcstdi (i', _, _, _, _))) ->
-        (match i' with Pstrd | Pstrd_a -> 1)
+    | PBasic (PStore (Pcstdi _)) -> 1
     | PBasic (Pallocframe _) -> 2
     | PBasic (Pfreeframe _) -> 1
     | PBasic (Ploadsymbol _) -> 2
@@ -186,12 +184,11 @@ module Cortex_R5 = struct
               | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
               | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
               | _ -> res_all))
-    | PBasic (PLoad (Pclddi (i', _, _, _, o))) ->
-        (match i' with Pldrd | Pldrd_a ->
-             (match o with
-              | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
-              | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
-              | _ -> res_all))
+    | PBasic (PLoad (Pclddi (_, _, _, _, _, o))) ->
+        (match o with
+         | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
+         | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
+         | _ -> res_all)
     | PBasic (PLoad (Pcldf (i', _, _, _))) ->
         (match i' with
          | Pfldd | Pfldd_a -> res_all
@@ -206,12 +203,11 @@ module Cortex_R5 = struct
         (match i' with 
          | Pfstd | Pfstd_a -> res_all
          | Pfsts -> res_all)
-    | PBasic (PStore (Pcstdi (i', _, _, _, o))) ->
-        (match i' with Pstrd | Pstrd_a ->
-             (match o with
-              | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
-              | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
-              | _ -> res_all))
+    | PBasic (PStore (Pcstdi (_, _, _, _, _, o))) ->
+        (match o with
+         | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
+         | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
+         | _ -> res_all)
     | PBasic (Pallocframe _) -> res_all
     | PBasic (Pfreeframe _) -> res_all
     | PBasic (Ploadsymbol _) -> res_all

@@ -87,11 +87,6 @@ Inductive ldi: Type :=
 *)
   .
 
-Inductive lddi: Type :=
-  | Pldrd         (**r int32 load double *)
-  | Pldrd_a       (**r any32 load double to int register *)
-  .
-
 Inductive ldf: Type :=
   | Pfldd         (**r float64 load *)
   | Pfldd_a       (**r any64 load to FP reg *)
@@ -100,8 +95,8 @@ Inductive ldf: Type :=
 
 Inductive ld_instruction: Type :=
   | Pcldi (ld: ldi) (rd ra: ireg) (o: shift_op)
-  | Pclddi (ld: lddi) (rd1 rd2 ra: ireg) (o: shift_op)
   | Pcldf (ld: ldf) (rd: freg) (ra: ireg) (i: int)
+  | Pclddi (rd1 rd2 ra: ireg) (chk1 chk2: memory_chunk) (o: shift_op) (**r load double *)
   .
 
 (* Stores *)
@@ -117,11 +112,6 @@ Inductive sti: Type :=
 *)
   .
 
-Inductive stdi: Type :=
-  | Pstrd         (**r int32 store double *)
-  | Pstrd_a       (**r any32 store double from int register *)
-  .
-
 Inductive stf: Type :=
   | Pfstd         (**r float64 store *)
   | Pfstd_a       (**r any64 store from FP reg *)
@@ -130,7 +120,7 @@ Inductive stf: Type :=
 
 Inductive st_instruction: Type :=
   | Pcsti (st: sti) (rs ra: ireg) (o: shift_op)
-  | Pcstdi (st: stdi) (rs1 rs2 ra: ireg) (o: shift_op)
+  | Pcstdi (rs1 rs2 ra: ireg) (chk1 chk2: memory_chunk) (o: shift_op)
   | Pcstf (st: stf) (rs: freg) (ra: ireg) (i: int)
   .
 
@@ -312,7 +302,6 @@ Inductive basic: Type :=
 
 Coercion PCtlFlow: cf_instruction >-> control.
 Coercion Pcldi: ldi >-> Funclass.
-Coercion Pclddi: lddi >-> Funclass.
 Coercion Pcldf: ldf >-> Funclass.
 Coercion Pcsti: sti >-> Funclass.
 Coercion Pcstf: stf >-> Funclass.
@@ -428,10 +417,10 @@ Definition exec_load_aux (chunk: memory_chunk) (addr: val) (rd: preg)
   | None => Stuck
   end.
 
-Definition exec_load_double_aux (chunk: memory_chunk) (addr: val) (rd1 rd2: preg)
+Definition exec_load_double_aux (chk1 chk2: memory_chunk) (addr: val) (rd1 rd2: preg)
                                 (rs: regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
-  match (Mem.loadv chunk m addr, Mem.loadv chunk m addr') with
+  match (Mem.loadv chk1 m addr, Mem.loadv chk2 m addr') with
   | (Some v1, Some v2) => Next (rs#rd1 <- v1 #rd2 <- v2) m
   | _ => Stuck
   end.
@@ -443,12 +432,12 @@ Definition exec_store_aux (chunk: memory_chunk) (addr: val) (rf: preg)
   | None => Stuck
   end.
 
-Definition exec_store_double_aux (chunk: memory_chunk) (addr: val) (rf1 rf2: preg)
+Definition exec_store_double_aux (chk1 chk2: memory_chunk) (addr: val) (rf1 rf2: preg)
                                  (rs: regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
-  match Mem.storev chunk m addr (rs rf1) with
+  match Mem.storev chk1 m addr (rs rf1) with
   | Some m' =>
-      match Mem.storev chunk m' addr' (rs rf2) with
+      match Mem.storev chk2 m' addr' (rs rf2) with
       | Some m'' => Next rs m''
       | None => Stuck
       end
@@ -463,12 +452,6 @@ Definition chunk_ldi (ld: ldi) :=
   | Pldrh => Mint16unsigned
   | Pldrsb => Mint8signed
   | Pldrsh => Mint16signed
-  end.
-
-Definition chunk_lddi (ld: lddi) :=
-  match ld with
-  | Pldrd => Mint32
-  | Pldrd_a => Many32
   end.
 
 Definition chunk_ldf (ld: ldf) :=
@@ -486,12 +469,6 @@ Definition chunk_sti (st: sti) :=
   | Pstrh => Mint16unsigned
   end.
 
-Definition chunk_stdi (ld: stdi) :=
-  match ld with
-  | Pstrd => Mint32
-  | Pstrd_a => Many32
-  end.
-
 Definition chunk_stf (st: stf) :=
   match st with
   | Pfstd => Mfloat64
@@ -503,9 +480,9 @@ Definition exec_load (ld: ld_instruction) (rs: regset) (m: mem) :=
   match ld with
   | Pcldi ldi rd ra o =>
       exec_load_aux (chunk_ldi ldi) (Val.add rs#ra (eval_shift_op o rs)) rd rs m
-  | Pclddi lddi rd1 rd2 ra o =>
+  | Pclddi rd1 rd2 ra chk1 chk2 o =>
       if is_pair_addressing_mode_correct o then
-        exec_load_double_aux (chunk_lddi lddi) (Val.add rs#ra (eval_shift_op o rs)) rd1 rd2 rs m
+        exec_load_double_aux chk1 chk2 (Val.add rs#ra (eval_shift_op o rs)) rd1 rd2 rs m
       else Stuck
   | Pcldf ldf rd ra i =>
       exec_load_aux (chunk_ldf ldf) (Val.add rs#ra (Vint i)) rd rs m
@@ -515,9 +492,9 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   match st with
   | Pcsti sti rf ra o =>
       exec_store_aux (chunk_sti sti) (Val.add rs#ra (eval_shift_op o rs)) rf rs m
-  | Pcstdi stdi rf1 rf2 ra o =>
+  | Pcstdi rf1 rf2 ra chk1 chk2 o =>
       if is_pair_addressing_mode_correct o then
-        exec_store_double_aux (chunk_stdi stdi) (Val.add rs#ra (eval_shift_op o rs)) rf1 rf2 rs m
+        exec_store_double_aux chk1 chk2 (Val.add rs#ra (eval_shift_op o rs)) rf1 rf2 rs m
       else Stuck
   | Pcstf stf rf ra i =>
       exec_store_aux (chunk_stf stf) (Val.add rs#ra (Vint i)) rf rs m

@@ -737,13 +737,13 @@ Proof.
   destruct bi; simpl; intros.
   - inv BASIC. exploit exec_arith_instr_dont_move_PC; eauto.
   - unfold exec_load, exec_load_double_aux in BASIC.
-    destruct ld; destruct ld;
+    destruct ld; try destruct ld;
     unfold exec_load_aux, exec_load_double_aux in BASIC;
     repeat destruct (Mem.loadv _ _ _);
     try destruct o;
     inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - unfold exec_store, exec_store_double in BASIC.
-    destruct st; destruct st;
+    destruct st; try destruct st;
     unfold exec_store_aux, exec_store_double_aux in BASIC;
     repeat destruct (Mem.storev _ _ _);
     try destruct o;
@@ -938,12 +938,12 @@ Proof.
     destruct rd; auto.
 Qed.
 
-Lemma load_double_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (rd1 rd2: ireg) chk a: forall
+Lemma load_double_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (rd1 rd2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HLOAD: exec_load_double_aux chk a rd1 rd2 rs1 m1 = Next rs1' m1')
+  (HLOAD: exec_load_double_aux chk1 chk2 a rd1 rd2 rs1 m1 = Next rs1' m1')
   (DREG: ls_double_next_reg rd1 = Some rd2),
-  exists (rs2' : regset) (m2' : mem), Asm.exec_load_double chk a rd1 rs2 m2 = Next rs2' m2'
+  exists (rs2' : regset) (m2' : mem), Asm.exec_load_double chk1 chk2 a rd1 rs2 m2 = Next rs2' m2'
   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
 Proof.
   intros.
@@ -978,12 +978,12 @@ Proof.
   - apply ptrofs_nextinstr_agree; subst; auto.
 Qed.
 
-Lemma store_double_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (v1 v2: ireg) chk a: forall
+Lemma store_double_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (v1 v2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HSTORE: exec_store_double_aux chk a v1 v2 rs1 m1 = Next rs1' m1')
+  (HSTORE: exec_store_double_aux chk1 chk2 a v1 v2 rs1 m1 = Next rs1' m1')
   (DREG: ls_double_next_reg v1 = Some v2),
-  exists (rs2' : regset) (m2' : mem), Asm.exec_store_double chk a v1 rs2 m2 = Next rs2' m2'
+  exists (rs2' : regset) (m2' : mem), Asm.exec_store_double chk1 chk2 a v1 rs2 m2 = Next rs2' m2'
   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
 Proof.
   intros.
