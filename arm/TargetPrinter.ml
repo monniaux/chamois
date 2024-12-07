@@ -108,7 +108,7 @@ struct
   let symbol = elf_symbol
 
   let symbol_paren oc symb =
-    let s = extern_atom symb in
+    let s = PrintAST.name_of_qualident symb in
     if String.length s > 0 && s.[0] = '$'
     then fprintf oc "(%s)" s
     else fprintf oc "%s" s
