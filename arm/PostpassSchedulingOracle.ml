@@ -194,8 +194,8 @@ let load_ldf_rec ld rd ra = {
   inst = ld; write_locs = [ rd ]; read_locs = [ Mem; ra ]; is_control = false
 }
 
-let load_lddi_rec ld rd1 rd2 ra ro = {
-  inst = ld; write_locs = [ rd1; rd2 ]; read_locs = [ Mem; ra ] @ (get_shift_op_rlocs ro); is_control = false
+let load_lddi_rec ld rd1 rd2 ra = {
+  inst = ld; write_locs = [ rd1; rd2 ]; read_locs = [ Mem; ra ]; is_control = false
 }
 
 let load_rec i =
@@ -204,8 +204,8 @@ let load_rec i =
       load_ldi_rec (PBasic (PLoad i)) (reg_of_ireg rd) (reg_of_ireg ra) (reg_of_shift_op ro)
   | Pcldf (_, rd, ra, _) ->
       load_ldf_rec (PBasic (PLoad i)) (reg_of_freg rd) (reg_of_ireg ra)
-  | Pclddi (rd1, rd2, ra, _, _, ro) ->
-      load_lddi_rec (PBasic (PLoad i)) (reg_of_ireg rd1) (reg_of_ireg rd2) (reg_of_ireg ra) (reg_of_shift_op ro)
+  | Pclddi (rd1, rd2, ra, _, _, _, _) ->
+      load_lddi_rec (PBasic (PLoad i)) (reg_of_ireg rd1) (reg_of_ireg rd2) (reg_of_ireg ra)
 
 let store_sti_rec st rs ra ro = {
   inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs; ra ] @ (get_shift_op_rlocs ro); is_control = false
@@ -215,8 +215,8 @@ let store_stf_rec st rs ra = {
   inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs; ra ]; is_control = false
 }
 
-let store_stdi_rec st rs1 rs2 ra ro = {
-  inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs1; rs2; ra ] @ (get_shift_op_rlocs ro); is_control = false
+let store_stdi_rec st rs1 rs2 ra = {
+  inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs1; rs2; ra ]; is_control = false
 }
 
 let store_rec i =
@@ -225,8 +225,8 @@ let store_rec i =
       store_sti_rec (PBasic (PStore i)) (reg_of_ireg rs) (reg_of_ireg ra) (reg_of_shift_op ro)
   | Pcstf (_, rs, ra, _) ->
       store_stf_rec (PBasic (PStore i)) (reg_of_freg rs) (reg_of_ireg ra)
-  | Pcstdi (rs1, rs2, ra, _, _, ro) ->
-      store_stdi_rec (PBasic (PStore i)) (reg_of_ireg rs1) (reg_of_ireg rs2) (reg_of_ireg ra) (reg_of_shift_op ro)
+  | Pcstdi (rs1, rs2, ra, _, _, _, _) ->
+      store_stdi_rec (PBasic (PStore i)) (reg_of_ireg rs1) (reg_of_ireg rs2) (reg_of_ireg ra)
 
 let allocframe_rec i = {
   inst = i; write_locs = [ Mem; reg_of_ireg Asm.IR12; reg_of_ireg Asm.IR13 ];

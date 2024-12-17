@@ -292,8 +292,8 @@ struct
       fprintf oc "	isb\n"
     | Pldr(r1, r2, sa) | Pldr_a(r1, r2, sa) ->
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pldrd(r1, r2, _, _, sa) ->
-      fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldrd(r1, r2, _, _, n) | Pldrd_rev(r1, r2, _, _, n) ->
+      fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r2 coqint n
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrh(r1, r2, sa) ->
@@ -355,8 +355,8 @@ struct
     | Pnop real -> if real then output_string oc "	nop\n"
     | Pstr(r1, r2, sa) | Pstr_a(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pstrd(r1, r2, _, _, sa) ->
-      fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pstrd(r1, r2, _, _, n) | Pstrd_rev(r1, r2, _, _, n) ->
+      fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r2 coqint n
     | Pstrb(r1, r2, sa) ->
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrh(r1, r2, sa) ->

@@ -166,7 +166,8 @@ Inductive instruction : Type :=
   | Peor: ireg -> ireg -> shift_op -> instruction (**r bitwise exclusive or *)
   | Pldr: ireg -> ireg -> shift_op -> instruction (**r int32 load *)
   | Pldr_a: ireg -> ireg -> shift_op -> instruction (**r any32 load to int register *)
-  | Pldrd: ireg -> ireg -> memory_chunk -> memory_chunk -> shift_op -> instruction (**r load double *)
+  | Pldrd: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double *)
+  | Pldrd_rev: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double (in the other direction) *)
   | Pldrb: ireg -> ireg -> shift_op -> instruction (**r unsigned int8 load *)
   | Pldrh: ireg -> ireg -> shift_op -> instruction (**r unsigned int16 load *)
   | Pldrsb: ireg -> ireg -> shift_op -> instruction (**r signed int8 load *)
@@ -191,7 +192,8 @@ Inductive instruction : Type :=
                                          
   | Pstr: ireg -> ireg -> shift_op -> instruction (**r int32 store *)
   | Pstr_a: ireg -> ireg -> shift_op -> instruction (**r any32 store from int register *)
-  | Pstrd: ireg -> ireg -> memory_chunk -> memory_chunk -> shift_op -> instruction (**r store double *)
+  | Pstrd: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r store double *)
+  | Pstrd_rev: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r store double (in the other direction) *)
   | Pstrb: ireg -> ireg -> shift_op -> instruction (**r int8 store *)
   | Pstrh: ireg -> ireg -> shift_op -> instruction (**r int16 store *)
   | Psdiv: ireg -> ireg -> ireg -> instruction     (**r signed division *)
@@ -487,11 +489,18 @@ Definition ls_double_next_reg (r: preg) :=
   | IR8 => Some IR9 | IR10 => Some IR11 | IR12 => Some IR13 | _ => None
   end.
 
-Definition is_pair_addressing_mode_correct (o: shift_op) :=
-  match o with
-  | SOimm _ => true
-  | _ => false
+Definition ls_double_prev_reg (r: preg) :=
+  match r with
+  | IR1 => Some IR0 | IR3  => Some IR2  | IR5  => Some IR4  | IR7 => Some IR6
+  | IR9 => Some IR8 | IR11 => Some IR10 | IR13 => Some IR12 | _ => None
   end.
+
+Lemma ls_double_reg_inv (r1: ireg) (r2: ireg):
+  ls_double_next_reg r1 = Some r2 <-> ls_double_prev_reg r2 = Some r1.
+Proof.
+  unfold ls_double_next_reg, ls_double_prev_reg.
+  split; destruct r1, r2; congruence.
+Qed.
 
 Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
                             (rs:regset) (m: mem) :=
@@ -499,6 +508,15 @@ Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
   let opt_r' := ls_double_next_reg r in
   match (Mem.loadv chk1 m addr, Mem.loadv chk2 m addr', opt_r') with
   | (Some v1, Some v2, Some r') => Next (nextinstr (rs#r <- v1 #r' <- v2)) m
+  | _ => Stuck
+  end.
+
+Definition exec_load_double_reverse (chk1 chk2: memory_chunk) (addr: val) (r: preg)
+                                    (rs:regset) (m: mem) :=
+  let addr' := Val.add addr (Vint (Int.repr 4)) in
+  let opt_r' := ls_double_next_reg r in
+  match (Mem.loadv chk1 m addr, Mem.loadv chk2 m addr', opt_r') with
+  | (Some v1, Some v2, Some r') => Next (nextinstr (rs#r' <- v2 #r <- v1)) m
   | _ => Stuck
   end.
 
@@ -512,12 +530,27 @@ Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
 Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
                         (rs: regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
-  let opt_r' := ls_double_next_reg r in
-  match (Mem.storev chk1 m addr (rs r), opt_r') with
+  match (Mem.storev chk1 m addr (rs r), ls_double_next_reg r) with
   | (Some m', Some r') =>
       match Mem.storev chk2 m' addr' (rs r') with
       | Some m'' => Next (nextinstr rs) m''
       | None => Stuck
+      end
+  | _ => Stuck
+  end.
+
+Definition exec_store_double_reverse (chk1 chk2: memory_chunk) (addr: val) (r: preg)
+                                     (rs: regset) (m: mem) :=
+  let addr' := Val.add addr (Vint (Int.repr 4)) in
+  match ls_double_next_reg r with
+  | Some r' =>
+      match Mem.storev chk2 m addr' (rs r') with
+      | Some m' =>
+          match Mem.storev chk1 m' addr (rs r) with
+          | Some m'' => Next (nextinstr rs) m''
+          | None => Stuck
+          end
+      | _ => Stuck
       end
   | _ => Stuck
   end.
@@ -686,10 +719,10 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_load Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldr_a r1 r2 sa =>
       exec_load Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-  | Pldrd r1 r2 chk1 chk2 sa =>
-      if is_pair_addressing_mode_correct sa then
-        exec_load_double chk1 chk2 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-      else Stuck
+  | Pldrd r1 r2 chk1 chk2 i =>
+      exec_load_double chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
+  | Pldrd_rev r1 r2 chk1 chk2 i =>
+      exec_load_double_reverse chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
   | Pldrb r1 r2 sa =>
       exec_load Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldrh r1 r2 sa =>
@@ -725,10 +758,10 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pstr_a r1 r2 sa =>
       exec_store Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-  | Pstrd r1 r2 chk1 chk2 sa =>
-      if is_pair_addressing_mode_correct sa then
-        exec_store_double chk1 chk2 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-      else Stuck
+  | Pstrd r1 r2 chk1 chk2 i =>
+      exec_store_double chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
+  | Pstrd_rev r1 r2 chk1 chk2 i =>
+      exec_store_double_reverse chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
   | Pstrb r1 r2 sa =>
       exec_store Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pstrh r1 r2 sa =>

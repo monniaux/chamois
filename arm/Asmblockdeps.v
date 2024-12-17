@@ -999,13 +999,9 @@ Definition trans_load (ld: ld_instruction) :=
       | inr (r, s) =>
           [(#rd, Op (Load (Oload2 (chunk_ldi ldi) s)) (PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
-  | Pclddi rd1 rd2 ra chk1 chk2 o =>
-      match shift_op_reg o with
-      | inl i =>
-          [(#rd1, Op (Load (Oload1 chk1 i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
-           (#rd2, Op (Load (Oload1 chk2 (Int.add i (Int.repr 4)))) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
-      | _ => [(#PC, (Op (OError)) Enil)]
-      end
+  | Pclddi rd1 rd2 ra chk1 chk2 i1 i2 =>
+      [(#rd1, Op (Load (Oload1 chk1 i1)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
+       (#rd2, Op (Load (Oload1 chk2 i2)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
   | Pcldf ldf rd ra i =>
       [(#rd, Op (Load (Oload1 (chunk_ldf ldf) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
   end.
@@ -1019,13 +1015,9 @@ Definition trans_store (st: st_instruction) :=
       | inr (r, s) =>
           [(pmem, Op (Store (Ostore2 (chunk_sti sti) s)) (PReg (#rs) @ PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
-  | Pcstdi rs1 rs2 ra chk1 chk2 o =>
-      match shift_op_reg o with
-      | inl i =>
-          [(pmem, Op (Store (Ostore1 chk1 i)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
-           (pmem, Op (Store (Ostore1 chk2 (Int.add i (Int.repr 4)))) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
-      | _ => [(#PC, (Op (OError)) Enil)]
-      end
+  | Pcstdi rs1 rs2 ra chk1 chk2 i1 i2 =>
+      [(pmem, Op (Store (Ostore1 chk1 i1)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
+       (pmem, Op (Store (Ostore1 chk2 i2)) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
   | Pcstf stf rs ra i =>
       [(pmem, Op (Store (Ostore1 (chunk_stf stf) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
   end.
@@ -1489,47 +1481,23 @@ Proof.
   (* Arith *)
   - eapply trans_arith_correct; eauto.
   (* Load *)
-  - assert (forall a, Ptrofs.agree32 (Ptrofs.of_int a) a).
-    { Local Transparent Archi.ptr64. apply Ptrofs.agree32_of_int; reflexivity. }
-    assert (forall a i,
-            Val.add (Val.add a (Vint i)) (Vint (Int.repr 4)) =
-            Val.add a (Vint (Int.add i (Int.repr 4)))).
-    { Local Transparent Archi.ptr64.
-      intros; destruct a; simpl; auto.
-      - rewrite Int.add_assoc; auto.
-      - rewrite Ptrofs.add_assoc. repeat f_equal.
-        rewrite <- (Ptrofs.agree32_of_int_eq _ (Int.add i (Int.repr 4))); auto.
-        apply Ptrofs.agree32_add; auto. }
-    repeat destruct ld;
+  - repeat destruct ld;
     try destruct o; simpl;
-    unfold exec_load_aux, exec_load_double_aux, call_ll_loadv;
-    try (destruct Ge; reflexivity);
+    unfold exec_load_aux, call_ll_loadv;
     rewrite !H0, H;
     destruct (Mem.loadv _ _ _); try reflexivity;
     repeat rewrite assign_diff; try congruence;
-    try (rewrite H2, H; destruct (Mem.loadv _ _ _); try reflexivity);
+    try (rewrite H; destruct (Mem.loadv _ _ _); try reflexivity);
     apply general_same; try rewrite assign_diff; auto; try congruence;
     intros; apply sr_update_both; auto.
   (* Store *)
-  - assert (forall a, Ptrofs.agree32 (Ptrofs.of_int a) a).
-    { Local Transparent Archi.ptr64. apply Ptrofs.agree32_of_int; reflexivity. }
-    assert (forall a i,
-            Val.add (Val.add a (Vint i)) (Vint (Int.repr 4)) =
-            Val.add a (Vint (Int.add i (Int.repr 4)))).
-    { Local Transparent Archi.ptr64.
-      intros; destruct a; simpl; auto.
-      - rewrite Int.add_assoc; auto.
-      - rewrite Ptrofs.add_assoc. repeat f_equal.
-        rewrite <- (Ptrofs.agree32_of_int_eq _ (Int.add i (Int.repr 4))); auto.
-        apply Ptrofs.agree32_add; auto. }
-    repeat destruct st;
+  - repeat destruct st;
     try destruct o; simpl;
-    unfold exec_store_aux, exec_store_double_aux, call_ll_storev;
-    try (destruct Ge; reflexivity);
+    unfold exec_store_aux, call_ll_storev;
     rewrite !H0, !H;
     destruct (Mem.storev _ _ _); simpl; auto;
     repeat rewrite assign_diff; try congruence; repeat rewrite H0;
-    try (rewrite H2; destruct (Mem.storev _ _ _); try reflexivity).
+    try (destruct (Mem.storev _ _ _); simpl; auto).
     all:
     eexists; split; [| split ]; eauto; intros;
     rewrite !assign_diff; auto; apply preg_not_pmem.
