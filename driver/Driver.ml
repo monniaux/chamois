@@ -412,7 +412,7 @@ let dump_mnemonics destfile =
   exit 0
 
 let optimization_options = [
-    option_ftailcalls; option_fifconversion; option_fconstprop;
+    option_ftailcalls; option_fifconversion; option_fconstprop; option_fconstprop2;
     option_fcse; option_fcse3;
     option_fpredict; option_ftracelinearize;
     option_fpostpass;
@@ -548,6 +548,7 @@ let cmdline_actions =
   @ f_opt "tailrec" option_ftailrec
   @ f_opt "if-conversion" option_fifconversion
   @ f_opt "const-prop" option_fconstprop
+  @ f_opt "const-prop2" option_fconstprop2
   @ f_opt "interval-prop" option_fintervalprop
   @ f_opt "cse" option_fcse
   @ f_opt "cse2" option_fcse2
