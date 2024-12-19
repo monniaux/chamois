@@ -1,4 +1,4 @@
-# Release 3.15
+# Release 3.15, 2024-12-13
 
 C language support:
 - Minimal syntactic support for `_Float16` type (half-precision FP numbers).  Function declarations using `_Float16` are correctly parsed, but any actual use of `_Float16` is rejected later during compilation. (#525)
@@ -20,19 +20,21 @@ Code generation and optimization:
 Bug fixes:
 - More robust determination of symbols that may be defined in a shared object. (#538)
 - Escape `$NNN` identifiers in generated x86 and ARM assembly code (#541).
+- Wrong parameter scoping in function definitions such as `int (*f(int y))(int x) { ... }` (a function returning a pointer to a prototyped function).
 
 Usability:
 - Mark stack as non-executable in binaries produced by `ccomp`.
 - Check that preprocessed sources (`.i` files) do not contain backslash-newline sequences.
+- `./configure arm-linux` now selects the hard-FP ABI, since Linux distributions no longer use the soft-FP ABI.
 
 Supporting libraries:
 - ARM library for 64-bit integer arithmetic: faster division, cleaned-up code.
 
 Coq development:
 - Support Coq 8.20.
-- Install `.glob` and `.v` files along `.vo` files.
 - Build: support TIMING and PROFILING like `coq_makefile`. (#512)
 - Make dependency on `Extraction` explicit. (#515)
+- Install `.glob` and `.v` files along `.vo` files. (#527)
 
 
 # Release 3.14, 2024-05-02
