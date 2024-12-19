@@ -1,1 +1,1 @@
-exec ./config_simple.sh armv6-linux --toolprefix arm-linux-gnueabi- "$@"
+exec ./config_simple.sh armv6-eabi --toolprefix arm-linux-gnueabi- "$@"
