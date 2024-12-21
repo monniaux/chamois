@@ -29,7 +29,7 @@ variables:
   # RISC-V 32 config
   RV32_DIR: "riscv32"
   # Base options for CompCert
-  OPTS0: "-fsecu-cfc-all"
+  OPTS0: "-fsecu-cfc-return"
   # OPTS0: "-fsecu-cfc-return -fsecu-ip-cfc -ffunction-sections -Wl,--gc-sections"
   # OPTS1 more ccomp options for the official CompCert tests
   # Currently it is used for the ARM mthumb option
@@ -49,7 +49,7 @@ variables:
   - make -j "$NJOBS" -C test/other_testsuites/c-testsuite/ CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
   - mv $WD/compile test/other_testsuites/gcc/
   - mv $WD/execute test/other_testsuites/gcc/
-  - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU" test
+  - make -j "$NJOBS" -C test/other_testsuites/gcc CCOMPOPTS="$OPTS0 $OPTS1" SECU_CFC=YES EXECUTE="$SIMU" test
   # The below might helps to generate the platform.info file
   - (cd test/random/csmith && $CSMITH_BIN -v)
   - ulimit -s65536 && make -j "$NJOBS" -C test/random/csmith TARGET_CC="$TCC" EXECUTE="timeout $TIMEOUT $SIMU" CCOMPOPTS="-static $OPTS0 $OPTS2" TARGET_CFLAGS="-static" CSMITH_INCLUDES="$CSMITH_INC" CSMITH="$CSMITH_BIN"
