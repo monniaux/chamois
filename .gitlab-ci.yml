@@ -43,7 +43,7 @@ variables:
   - make -j "$NJOBS" clightgen
 
 .common_test_simu: &common_test_simu
-  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1" all test 
+  - make -j 1 -C test SIMU="$SIMU" EXECUTE="$SIMU" CCOMPOPTS="$OPTS0 $OPTS1"" SECU_CFC=YES all test 
   - make -j "$NJOBS" -C test/other_testsuites/paranoia test CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
   - mv $WD/c-testsuite test/other_testsuites/c-testsuite/
   - make -j "$NJOBS" -C test/other_testsuites/c-testsuite/ CCOMPOPTS="$OPTS0 $OPTS1" EXECUTE="$SIMU"
