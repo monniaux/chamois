@@ -489,7 +489,7 @@ clean:
 	rm -f driver/Version.ml driver/Compiler.v
 	rm -f compcert.ini compcert.config
 	rm -f extraction/STAMP extraction/*.ml extraction/*.mli .depend.extr extraction/extraction.v
-	rm -f tools/ndfun tools/modorder tools/compiler_expand tools/*.cm? tools/*.o
+	rm -f tools/ndfun tools/modorder tools/compiler_expand tools/gappa tools/*.cm? tools/*.o
 	rm -f $(GENERATED) .depend
 	rm -f .lia.cache
 	$(MAKE) -f Makefile.extr clean

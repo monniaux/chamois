@@ -190,13 +190,14 @@ let chamois_optims_opts =
                         optimization [regpres] (<optim>=list: list scheduling,
                         <optim>=revlist: reverse list scheduling,
                         <optim>=regpres: list scheduling aware of register
-                        pressure,
+                                         pressure,
                         <optim>=regpres_old: old variant of regpres,
                         <optim>=bnb: branch and bound approach,
                         <optim>=mris: list scheduling with minimum register
-                        instruction sequence,
+                                      instruction sequence,
                         <optim>=mris_lazy: lazy version of the mris scheduler,
-                        <optim>=mris_ren: like mris, but virtual registers are renamed,
+                        <optim>=mris_ren: like mris, but virtual registers are
+                                          renamed,
                         <optim>=zigzag: zigzag scheduling,
                         <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
     -fprepass-alias-rel    Use alias analysis for relative addressing during
@@ -210,14 +211,15 @@ let chamois_optims_opts =
                               decrease register pressure
     -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting
                            window instead of scheduling short paths first [off]
-    -fpostpass             Perform postpass scheduling on aarch64 and kvx [on] 
+    -fpostpass             Perform postpass scheduling on aarch64, arm and kvx [on]
     -fpostpass= <optim>    Perform postpass scheduling with the specified
                            optimization [list] (<optim>=list: list scheduling,
+                           <optim>=bnb: branch and bound approach,
                            <optim>=ilp: ILP,
                            <optim>=greedy: just packing bundles)
     -fcoalesce-mem      Perform load pairing by peephole on aarch64 and kvx [on]
     -fexpanse-rtlcond   Expanse branches on riscv [on]
-    -fexpanse-others    Expanse operations on riscv [on]
+    -fexpanse-others    Expanse operations on riscv and arm [on]
     -flct               Run the Lazy Code Transformations oracle [on]
     -flct-trap          Support trapping operations in LCT [on]
     -flct-sr            Support strength-reduction in LCT for riscv [on]

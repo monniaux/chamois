@@ -160,7 +160,7 @@ Inductive operation : Type :=
   | Obits_of_single
   (* | Obits_of_float TODO *)
   | Osingle_of_bits
-      (* | Ofloat_of_bits TODO *)
+  (* | Ofloat_of_bits TODO *)
   | Ogetcanary
   (* Expansed instructions *)
   | OEaddimm: int -> operation          (**r [rd = r1 + n] *)
@@ -171,7 +171,8 @@ Inductive operation : Type :=
   | OEorrimm: int -> operation          (**r [rd = r1 | n] *)
   | OEeorimm: int -> operation          (**r [rd = r1 ^ n] *)
   | OEmovimm: int -> operation          (**r [rd = r1] *)
-  | OEmvnimm: int -> operation.         (**r [rd = ~r1] *)
+  | OEmvnimm: int -> operation          (**r [rd = ~r1] *)
+  .
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)

@@ -30,7 +30,7 @@ Local Open Scope error_monad_scope.
     returns a scheduled basic block *)
 Axiom schedule: bblock -> (list basic) * option control.
 
-Axiom peephole_opt: (list basic) -> list basic.
+Axiom peephole_opt: bblock -> list basic.
 
 Extract Constant schedule => "PostpassSchedulingOracle.schedule".
 
@@ -74,19 +74,19 @@ Definition do_schedule (bb: bblock) : res bblock :=
   else match (schedule bb) with (lb, oc) => schedule_to_bblock lb oc end.
 
 Program Definition do_peephole (bb : bblock) :=
-  let optimized := peephole_opt (body bb) in
+  let optimized := peephole_opt bb in
   let wf_ok := non_empty_bblockb optimized (exit bb) in
   {| header := header bb;
      body := if wf_ok then optimized else (body bb);
      exit := exit bb |}.
 Next Obligation.
-  destruct (non_empty_bblockb (peephole_opt (body bb))) eqn:Rwf.
+  destruct (non_empty_bblockb (peephole_opt bb)) eqn:Rwf.
   - rewrite Rwf. cbn. trivial.
   - exact (correct bb).
 Qed.
 
 Definition verified_schedule (bb : bblock) : res bblock :=
-  let nhbb  := no_header bb in
+  let nhbb := no_header bb in
   let phbb := do_peephole nhbb in
   do schbb <- do_schedule phbb;
   let bb' := stick_header (header bb) schbb in

@@ -189,6 +189,9 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PArith (PArithP (Pflis f) rd) =>
       do rd' <- freg_of_preg rd;
       OK (Asm.Pflis rd' f)
+  | PArith (PArithP (Pmovw i) rd) =>
+      do rd' <- ireg_of_preg rd;
+      OK (Asm.Pmovw rd' i)
   | PArith (PArithPP (Pubfx i1 i2) rd rs) =>
       do rd' <- ireg_of_preg rd;
       do rs' <- ireg_of_preg rs;
@@ -249,19 +252,6 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       do rd' <- ireg_of_preg rd;
       do rs' <- freg_of_preg rs;
       OK (Asm.Pbits_of_single rd' rs')
-  | PArith (PArithPP (Pmovw i) rd _) =>
-      do rd' <- ireg_of_preg rd;
-      OK (Asm.Pmovw rd' i)
-  | PArith (PArithPP (Pmovt i) rd rs) =>
-      if (Asm.preg_eq rd rs) then
-        do rd' <- ireg_of_preg rd;
-        OK (Asm.Pmovt rd' i)
-      else Error (msg "Asmgen.basic_to_instruction: Pmovt uses registers at both source and target")
-  | PArith (PArithPP (Pbfc i1 i2) rd rs) =>
-      if (Asm.preg_eq rd rs) then
-        do rd' <- ireg_of_preg rd;
-        OK (Asm.Pbfc rd' i1 i2)
-      else Error (msg "Asmgen.basic_to_instruction: Pbfc uses registers at both source and target")
   | PArith (PArithRO Pmov rd o) =>
       OK (Asm.Pmov rd o)
   | PArith (PArithRO Pmvn rd o) =>
@@ -271,6 +261,16 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       do rs1' <- ireg_of_preg rs1;
       do rs2' <- ireg_of_preg rs2;
       OK (Asm.Pasr rd' rs1' rs2')
+  | PArith (PArithAPP (Pbfc i1 i2) rd rs) =>
+      if (Asm.preg_eq rd rs) then
+        do rd' <- ireg_of_preg rd;
+        OK (Asm.Pbfc rd' i1 i2)
+      else Error (msg "Asmgen.basic_to_instruction: Pbfc uses registers at both source and target")
+  | PArith (PArithAPP (Pmovt i) rd rs) =>
+      if (Asm.preg_eq rd rs) then
+        do rd' <- ireg_of_preg rd;
+        OK (Asm.Pmovt rd' i)
+      else Error (msg "Asmgen.basic_to_instruction: Pmovt uses registers at both source and target")
   | PArith (PArithPPP Plsl rd rs1 rs2) =>
       do rd' <- ireg_of_preg rd;
       do rs1' <- ireg_of_preg rs1;
@@ -354,9 +354,9 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfmlas rd rs1 rs2)
   | PArith (PArithAFFF Pfmlss rd rs1 rs2) =>
       OK (Asm.Pfmlss rd rs1 rs2)
-  | PArith (PArithARRRR Pmla rd rs1 rs2 rs3) => 
+  | PArith (PArithRRRR Pmla rd rs1 rs2 rs3) => 
       OK (Asm.Pmla rd rs1 rs2 rs3)
-  | PArith (PArithARRRR Pmls rd rs1 rs2 rs3) =>
+  | PArith (PArithRRRR Pmls rd rs1 rs2 rs3) =>
       OK (Asm.Pmls rd rs1 rs2 rs3)
   | PArith (PArithDRRRR Psmull rd rs1 rs2 rs3) =>
       OK (Asm.Psmull rd rs1 rs2 rs3)
@@ -407,6 +407,20 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfldd_a rd ra i)
   | PLoad (Pcldf Pflds rd ra i) =>
       OK (Asm.Pflds rd ra i)
+  | PLoad (Pclddi rd1 rd2 ra chk1 chk2 i1 i2) =>
+      match ls_double_next_reg rd1, ls_double_prev_reg rd1 with
+      | Some rd2', _ =>
+          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i1 (Int.repr 4)) i2)
+          then
+            OK (Asm.Pldrd rd1 ra chk1 chk2 i1)
+          else Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
+      | _, Some rd2' =>
+          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i2 (Int.repr 4)) i1)
+          then
+            OK (Asm.Pldrd_rev rd2 ra chk2 chk1 i2)
+          else Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
+      | _, _ => Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
+      end
   (* Store instructions *)
   | PStore (Pcsti Pstr rd ra o) =>
       OK (Asm.Pstr rd ra o)
@@ -422,6 +436,20 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfstd_a rd ra i)
   | PStore (Pcstf Pfsts rd ra i) =>
       OK (Asm.Pfsts rd ra i)
+  | PStore (Pcstdi rd1 rd2 ra chk1 chk2 i1 i2) =>
+      match ls_double_next_reg rd1, ls_double_prev_reg rd1 with
+      | Some rd2', _ =>
+          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i1 (Int.repr 4)) i2)
+          then
+            OK (Asm.Pstrd rd1 ra chk1 chk2 i1)
+          else Error (msg "Asmgen.basic_to_instruction: Pstrd construction is wrong")
+      | _, Some rd2' =>
+          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i2 (Int.repr 4)) i1)
+          then
+            OK (Asm.Pstrd_rev rd2 ra chk2 chk1 i2)
+          else Error (msg "Asmgen.basic_to_instruction: Pstrd construction is wrong")
+      | _, _ => Error (msg "Asmgen.basic_to_instruction: Pstrd construction is wrong")
+      end
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)
@@ -523,4 +551,5 @@ End Asmblock_TRANSF.
 Definition transf_program (p: Mach.program) : res Asm.program :=
   let mbp := Machblockgen.transf_program p in
   do abp <- Asmblockgen.transf_program mbp;
-  Asmblock_TRANSF.transf_program abp.
+  do abp' <- (time "PostpassScheduling total oracle+verification" PostpassScheduling.transf_program) abp;
+  Asmblock_TRANSF.transf_program abp'.

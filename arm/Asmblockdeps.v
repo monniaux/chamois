@@ -146,11 +146,12 @@ Inductive arith_op :=
   | OArithPP (n: arith_pp)
   | OArithRO0 (n: arith_ro) (i: int)
   | OArithRO1 (n: arith_ro) (s: shift_val)
+  | OArithAPP (n: arith_app)
   | OArithPPP (n: arith_ppp)
   | OArithRRO0 (n: arith_rro) (i: int)
   | OArithRRO1 (n: arith_rro) (s: shift_val)
   | OArithAFFF (n: arith_afff)
-  | OArithARRRR (n: arith_arrrr)
+  | OArithRRRR (n: arith_rrrr)
   | OArithDRRRR1 (n: arith_drrrr)
   | OArithDRRRR2 (n: arith_drrrr)
   | OArithComparisonF_CN (n: arith_comparison_f)
@@ -380,11 +381,12 @@ Definition arith_op_eval (op: arith_op) (l: list value) :=
   | OArithPP n, [Val v] => Some (Val (arith_eval_pp n v))
   | OArithRO0 n i, [] => Some (Val (arith_eval_ro n (Vint i)))
   | OArithRO1 n s, [Val v] => Some (Val (arith_eval_ro n (eval_shift_val s v)))
+  | OArithAPP n, [Val v] => Some (Val (arith_eval_app n v))
   | OArithPPP n, [Val v1; Val v2] => Some (Val (arith_eval_ppp n v1 v2))
   | OArithRRO0 n i, [Val v1] => Some (Val (arith_eval_rro n v1 (Vint i)))
   | OArithRRO1 n s, [Val v1; Val v2] => Some (Val (arith_eval_rro n v1 (eval_shift_val s v2)))
   | OArithAFFF n, [Val v1; Val v2; Val v3] => Some (Val (arith_eval_afff n v1 v2 v3))
-  | OArithARRRR n, [Val v1; Val v2; Val v3] => Some (Val (arith_eval_arrrr n v1 v2 v3))
+  | OArithRRRR n, [Val v1; Val v2; Val v3] => Some (Val (arith_eval_rrrr n v1 v2 v3))
   | OArithDRRRR1 n, [Val v1; Val v2] => Some (Val (arith_eval_drrrr1 n v1 v2))
   | OArithDRRRR2 n, [Val v1; Val v2] => Some (Val (arith_eval_drrrr2 n v1 v2))
   | OArithComparisonF_CN n, [Val v1] => Some (Val ((arith_eval_comparison_f n v1).(_CN)))
@@ -424,13 +426,13 @@ Definition arith_op_eval (op: arith_op) (l: list value) :=
   | _, _ => None
   end.
 
-Definition call_ll_storev (chunk: memory_chunk) (m: mem) (addr: val) (v: val) :=
-  SOME m' <- Mem.storev chunk m addr v IN
-  Some (Memstate m').
-
 Definition call_ll_loadv (chunk: memory_chunk) (m: mem) (addr: val) :=
   SOME v' <- Mem.loadv chunk m addr IN
   Some (Val v').
+
+Definition call_ll_storev (chunk: memory_chunk) (m: mem) (addr: val) (v: val) :=
+  SOME m' <- Mem.storev chunk m addr v IN
+  Some (Memstate m').
 
 Definition load_op_eval (ld: load_op) (l: list value) :=
   match ld, l with
@@ -566,11 +568,12 @@ Definition arith_op_eq (o1 o2: arith_op): ?? bool :=
   | OArithPP n1, OArithPP n2 => phys_eq n1 n2
   | OArithRO0 n1 i1, OArithRO0 n2 i2 => iandb (phys_eq n1 n2) (vz_eq (Vint i1) (Vint i2))
   | OArithRO1 n1 s1, OArithRO1 n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
+  | OArithAPP n1, OArithAPP n2 => phys_eq n1 n2
   | OArithPPP n1, OArithPPP n2 => phys_eq n1 n2
   | OArithRRO0 n1 i1, OArithRRO0 n2 i2 => iandb (phys_eq n1 n2) (vz_eq (Vint i1) (Vint i2))
   | OArithRRO1 n1 s1, OArithRRO1 n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
   | OArithAFFF n1, OArithAFFF n2 => phys_eq n1 n2
-  | OArithARRRR n1, OArithARRRR n2 => phys_eq n1 n2
+  | OArithRRRR n1, OArithRRRR n2 => phys_eq n1 n2
   | OArithDRRRR1 n1, OArithDRRRR1 n2 => phys_eq n1 n2
   | OArithDRRRR2 n1, OArithDRRRR2 n2 => phys_eq n1 n2
   | OArithComparisonF_CN n1, OArithComparisonF_CN n2 => phys_eq n1 n2
@@ -589,7 +592,7 @@ Definition arith_op_eq (o1 o2: arith_op): ?? bool :=
   | OArithComparisonRO1_CZ n1 s1, OArithComparisonRO1_CZ n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
   | OArithComparisonRO1_CC n1 s1, OArithComparisonRO1_CC n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
   | OArithComparisonRO1_CV n1 s1, OArithComparisonRO1_CV n2 s2 => iandb (phys_eq n1 n2) (svz_eq s1 s2)
-  | Oflid f1, Oflid f2 => vz_eq (Vfloat f1) (Vfloat f2)
+  | Oflid f1, Oflid f2 => struct_eq f1 f2
   | Oftosizd, Oftosizd => RET true
   | Oftouizd, Oftouizd => RET true
   | Oftosizs, Oftosizs => RET true
@@ -924,6 +927,7 @@ Definition trans_arith (ai: ar_instruction) : inst :=
       | inl i => (#rd, Op (Arith (OArithRO0 n i)) Enil)
       | inr (r, s) => (#rd, Op (Arith (OArithRO1 n s)) (PReg (#r) @ Enil))
       end :: ll
+  | PArithAPP n rd r1 => [(#rd, Op (Arith (OArithAPP n)) (PReg (#r1) @ Enil))]
   | PArithPPP n rd r1 r2 =>
       let ll := undef_flags_llist ai in
       (#rd, Op (Arith (OArithPPP n)) (PReg (#r1) @ PReg (#r2) @ Enil)) :: ll
@@ -936,7 +940,7 @@ Definition trans_arith (ai: ar_instruction) : inst :=
           (#rd, Op (Arith (OArithRRO1 n s)) (PReg (#r1) @ (PReg (#r2)) @ Enil))
       end :: ll
   | PArithAFFF n rd r1 r2 => [(#rd, Op (Arith (OArithAFFF n)) (PReg (#rd) @ PReg (#r1) @ PReg (#r2) @ Enil))]
-  | PArithARRRR n rd r1 r2 r3 => [(#rd, Op (Arith (OArithARRRR n)) (PReg (#r1) @ PReg (#r2) @ PReg (#r3) @ Enil))]
+  | PArithRRRR n rd r1 r2 r3 => [(#rd, Op (Arith (OArithRRRR n)) (PReg (#r1) @ PReg (#r2) @ PReg (#r3) @ Enil))]
   | PArithDRRRR n rd1 rd2 r1 r2 =>
       [(#rd1, Op (Arith (OArithDRRRR1 n)) (Old (PReg (#r1)) @ (Old (PReg (#r2)) @ Enil)));
        (#rd2, Op (Arith (OArithDRRRR2 n)) (Old (PReg (#r1)) @ (Old (PReg (#r2)) @ Enil)))]
@@ -988,27 +992,33 @@ Definition trans_arith (ai: ar_instruction) : inst :=
 
 Definition trans_load (ld: ld_instruction) :=
   match ld with
-  | PLdi (Pcldi ldi rd ra o) =>
+  | Pcldi ldi rd ra o =>
       match shift_op_reg o with
       | inl i =>
           [(#rd, Op (Load (Oload1 (chunk_ldi ldi) i)) (PReg (#ra) @ PReg (pmem) @ Enil))]
       | inr (r, s) =>
           [(#rd, Op (Load (Oload2 (chunk_ldi ldi) s)) (PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
-  | PLdf (Pcldf ldf rd ra i) =>
-      [(#rd, Op (Load (Oload1 (chunk_ldf ldf) i)) (PReg (#ra) @ PReg (pmem) @ Enil))]
+  | Pclddi rd1 rd2 ra chk1 chk2 i1 i2 =>
+      [(#rd1, Op (Load (Oload1 chk1 i1)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
+       (#rd2, Op (Load (Oload1 chk2 i2)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
+  | Pcldf ldf rd ra i =>
+      [(#rd, Op (Load (Oload1 (chunk_ldf ldf) i)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
   end.
 
 Definition trans_store (st: st_instruction) :=
   match st with
-  | PSti (Pcsti sti rs ra o) =>
+  | Pcsti sti rs ra o =>
       match shift_op_reg o with
       | inl i =>
           [(pmem, Op (Store (Ostore1 (chunk_sti sti) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
       | inr (r, s) =>
           [(pmem, Op (Store (Ostore2 (chunk_sti sti) s)) (PReg (#rs) @ PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
-  | PStf (Pcstf stf rs ra i) =>
+  | Pcstdi rs1 rs2 ra chk1 chk2 i1 i2 =>
+      [(pmem, Op (Store (Ostore1 chk1 i1)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
+       (pmem, Op (Store (Ostore1 chk2 i2)) (PReg (#rs2) @ PReg (#ra) @ PReg (pmem) @ Enil))]
+  | Pcstf stf rs ra i =>
       [(pmem, Op (Store (Ostore1 (chunk_stf stf) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
   end.
 
@@ -1080,8 +1090,6 @@ Definition trans_state (s: Asm.state): state :=
            | Some r => Val (rs r)
            | None => Val Vundef
            end.
-
-(* TODO: sweep all of those lemmas and ltacs *)
 
 Lemma not_eq_IR:
   forall r r', r <> r' -> IR r <> IR r'.
@@ -1362,6 +1370,10 @@ Proof.
   - destruct i; destruct o; unfold arith_uf_fn; simpl;
     try rewrite H0;
     apply undef_flags_same; auto.
+  (* PArithAPP *)
+  - destruct i; destruct rs; destruct rd; simpl;
+    rewrite H0;
+    apply general_same; auto.
   (* PArithPPP *)
   - destruct i; destruct r1; destruct r2; destruct rd; unfold arith_uf_fn; simpl;
     try rewrite !ireg_pos_ppos; try rewrite !freg_pos_ppos;
@@ -1376,7 +1388,7 @@ Proof.
   - destruct i; simpl;
     rewrite !H0;
     apply general_same; auto.
-  (* PArithARRRR *)
+  (* PArithRRRR *)
   - destruct i; simpl;
     rewrite !H0;
     apply general_same; auto.
@@ -1470,20 +1482,25 @@ Proof.
   - eapply trans_arith_correct; eauto.
   (* Load *)
   - repeat destruct ld;
-    try destruct o; simpl; unfold exec_load_aux, call_ll_loadv;
+    try destruct o; simpl;
+    unfold exec_load_aux, call_ll_loadv;
     rewrite !H0, H;
-    destruct (Mem.loadv _ _ _); simpl; auto;
-    try rewrite ireg_pos_ppos;
-    try rewrite freg_pos_ppos;
-    apply general_same; auto.
+    destruct (Mem.loadv _ _ _); try reflexivity;
+    repeat rewrite assign_diff; try congruence;
+    try (rewrite H; destruct (Mem.loadv _ _ _); try reflexivity);
+    apply general_same; try rewrite assign_diff; auto; try congruence;
+    intros; apply sr_update_both; auto.
   (* Store *)
   - repeat destruct st;
-    try destruct o; simpl; unfold exec_store_aux, call_ll_storev;
+    try destruct o; simpl;
+    unfold exec_store_aux, call_ll_storev;
     rewrite !H0, !H;
-    destruct (Mem.storev _ _ _); simpl; auto.
+    destruct (Mem.storev _ _ _); simpl; auto;
+    repeat rewrite assign_diff; try congruence; repeat rewrite H0;
+    try (destruct (Mem.storev _ _ _); simpl; auto).
     all:
     eexists; split; [| split ]; eauto; intros;
-    rewrite assign_diff; auto; apply preg_not_pmem.
+    rewrite !assign_diff; auto; apply preg_not_pmem.
   (* Alloc *)
   - destruct Mem.alloc eqn:MEMAL. destruct Mem.store eqn:MEMS.
     + eexists; repeat split.
@@ -1912,6 +1929,7 @@ Definition string_of_name_ArithP (n: arith_p): pstring :=
   match n with
   | Pgetcanary => "Pgetcanary"
   | Pflis _ => "Pflis"
+  | Pmovw _ => "Pmovw"
   end.
 
 Definition string_of_name_ArithPP (n: arith_pp): pstring :=
@@ -1931,7 +1949,10 @@ Definition string_of_name_ArithPP (n: arith_pp): pstring :=
   | Pfuitos => "Pfuitos"
   | Psingle_of_bits => "Psingle_of_bits"
   | Pbits_of_single => "Pbits_of_single"
-  | Pmovw _ => "Pmovw"
+  end.
+
+Definition string_of_name_ArithAPP (n: arith_app): pstring :=
+  match n with
   | Pmovt _ => "Pmovt"
   | Pbfc _ _ => "Pbfc"
   end.
@@ -1995,7 +2016,7 @@ Definition string_of_name_ArithAFFF (n: arith_afff): pstring :=
   | Pfmlss => "Pfmlss"
   end.
 
-Definition string_of_name_ArithARRRR (n: arith_arrrr): pstring :=
+Definition string_of_name_ArithRRRR (n: arith_rrrr): pstring :=
   match n with
   | Pmla => "Pmla"
   | Pmls => "Pmls"
@@ -2131,11 +2152,12 @@ Definition string_of_arith (op: arith_op): pstring :=
   | OArithPP n => string_of_name_ArithPP n
   | OArithRO0 n _ => string_of_name_ArithRO0 n
   | OArithRO1 n _ => string_of_name_ArithRO1 n
+  | OArithAPP n => string_of_name_ArithAPP n
   | OArithPPP n => string_of_name_ArithPPP n
   | OArithRRO0 n _ => string_of_name_ArithRRO0 n
   | OArithRRO1 n _ => string_of_name_ArithRRO1 n
   | OArithAFFF n => string_of_name_ArithAFFF n
-  | OArithARRRR n => string_of_name_ArithARRRR n
+  | OArithRRRR n => string_of_name_ArithRRRR n
   | OArithDRRRR1 n => string_of_name_ArithDRRRR1 n
   | OArithDRRRR2 n => string_of_name_ArithDRRRR2 n
   | OArithComparisonF_CN n => string_of_name_ArithComparisonF_CN n

@@ -233,8 +233,8 @@ Definition iterate_op (op1 op2: shift_op -> basic) (l: list int) (k: bcode) :=
 Definition loadimm_word (r: ireg) (n: int) (k: bcode) :=
   let hi := Int.shru n (Int.repr 16) in
   if Int.eq hi Int.zero
-  then Pmovw n r r ::bi k
-  else Pmovw (Int.zero_ext 16 n) r r ::bi Pmovt hi r r ::bi k.
+  then Pmovw n r ::bi k
+  else Pmovw (Int.zero_ext 16 n) r ::bi Pmovt hi r r ::bi k.
 
 Definition loadimm (r: ireg) (n: int) (k: bcode) :=
   let d1 := decompose_int n in
@@ -656,18 +656,18 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
       match preg_of res with
       | IR r => 
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;
-         if ireg_eq r1 r2 then
-           OK (Pmov r (SOreg r1) ::bi k)
-         else
-           transl_cond cmp args
-             (Pmovite (cond_for_cond cmp) r (SOreg r1) (SOreg r2) ::bi k)
+          if ireg_eq r1 r2 then
+            OK (Pmov r (SOreg r1) ::bi k)
+          else
+            transl_cond cmp args
+              (Pmovite (cond_for_cond cmp) r (SOreg r1) (SOreg r2) ::bi k)
       | FR r =>
           do r1 <- freg_of a1; do r2 <- freg_of a2;
-         if freg_eq r1 r2 then
-           OK (Pfcpyd r r1 ::bi k)
-         else
-           transl_cond cmp args
-             (Pfmovite (cond_for_cond cmp) r r1 r2 ::bi k)
+          if freg_eq r1 r2 then
+            OK (Pfcpyd r r1 ::bi k)
+          else
+            transl_cond cmp args
+              (Pfmovite (cond_for_cond cmp) r r1 r2 ::bi k)
       | _ =>
           Error(msg "Asmgen.Osel")
       end

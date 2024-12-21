@@ -97,8 +97,10 @@ Proof.
   intros. destruct b; try destruct i; try destruct i; try destruct ld; try destruct ld;
   try destruct st; try destruct st; try destruct a.
   all: try (inv H; simpl in *; auto; Simpl).
-  all: try (try unfold exec_load_aux in H1; try destruct (Mem.loadv _ _ _); inv H1; Simpl).
-  all: try (try unfold exec_store_aux in H0; try destruct (Mem.storev _ _ _); inv H0; auto; Simpl).
+  all: (unfold exec_load_aux in H1; try destruct (Mem.loadv _ _ _); inv H1; Simpl).
+  all: try (destruct (Mem.loadv _ _ _); inv H0; Simpl).
+  all: try (unfold exec_store_aux in H0; try destruct (Mem.storev _ _ _); inv H0; auto; Simpl).
+  all: try (destruct (Mem.storev _ _ _); inv H1; auto).
   (* alloc *)
   - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H1; auto; Simpl.
   (* free *)
