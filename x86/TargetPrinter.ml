@@ -106,6 +106,7 @@ module type SYSTEM =
       val comment: string
       val raw_symbol: out_channel -> string -> unit
       val symbol: out_channel -> qualident -> unit
+      val symbol_paren: out_channel -> qualident -> unit
       val label: out_channel -> int -> unit
       val name_of_section: section_name -> string
       val stack_alignment: int
@@ -129,6 +130,12 @@ module ELF_System : SYSTEM =
       fprintf oc "%s" s
 
     let symbol = elf_symbol
+
+    let symbol_paren oc symb =
+      let s = PrintAST.name_of_qualident symb in
+      if String.length s > 0 && s.[0] = '$'
+      then fprintf oc "(%s)" s
+      else fprintf oc "%s" s
 
     let label = elf_label
 
@@ -178,7 +185,7 @@ module ELF_System : SYSTEM =
           then
             fprintf oc "	movq    %%fs:0, %a\n	addq	$%a@tpoff, %a\n" ireg64 rd symbol id ireg64 rd       
           else
-            fprintf oc "	movq    %a@GOTPCREL(%%rip), %a\n" symbol id ireg64 rd
+            fprintf oc "	movq    %a@GOTPCREL(%%rip), %a\n" symbol_paren id ireg64 rd
         end
       else
         begin
@@ -186,7 +193,7 @@ module ELF_System : SYSTEM =
           then 
             fprintf oc "	movl    %%gs:0, %a\n	addl	$%a@ntpoff, %a\n" ireg rd symbol id ireg rd       
           else
-            fprintf oc "	movl	$%a, %a\n" symbol id ireg32 rd
+            fprintf oc "	movl	$%a, %a\n" symbol_paren id ireg32 rd
           end
 
     let print_fun_info = elf_print_fun_info
@@ -254,6 +261,9 @@ module MacOS_System : SYSTEM =
 
     let symbol oc symb =
       raw_symbol oc (PrintAST.name_of_qualident symb)
+
+    let symbol_paren = symbol
+        (* the leading '_' protects the leading '$' *)
 
     let label oc lbl =
       fprintf oc "L%d" lbl
@@ -325,6 +335,12 @@ module Cygwin_System : SYSTEM =
 
     let symbol oc symb =
       raw_symbol oc (PrintAST.name_of_qualident symb)
+
+    let symbol_paren oc symb =
+      let s = PrintAST.name_of_qualident symb in
+      if String.length s > 0 && s.[0] = '$'
+      then fprintf oc "(%a)" raw_symbol s
+      else raw_symbol oc s
 
     let label oc lbl =
        fprintf oc "L%d" lbl
@@ -409,21 +425,15 @@ module Target(System: SYSTEM):TARGET =
          if Archi.ptr64 then
            begin
             (* RIP-relative addressing *)
-             let ofs' = Z.to_int64 ofs in
-             if C2C.atom_is_thread_local id
-             then
-               failwith "can't generate addressing mode to thread-local storage"
-             else
-               begin
-                 if ofs' = 0L
-                 then fprintf oc "%a(%%rip)" symbol id
-                 else fprintf oc "(%a + %Ld)(%%rip)" symbol id ofs'
-               end
+            let ofs' = Z.to_int64 ofs in
+            if ofs' = 0L
+            then fprintf oc "%a(%%rip)" symbol_paren id
+            else fprintf oc "(%a + %Ld)(%%rip)" symbol id ofs'
           end else begin
             (* Absolute addressing *)
             let ofs' = Z.to_int32 ofs in
             if ofs' = 0l
-            then fprintf oc "%a" symbol id
+            then fprintf oc "%a" symbol_paren id
             else fprintf oc "(%a + %ld)" symbol id ofs'
           end
       end;
@@ -808,7 +818,7 @@ module Target(System: SYSTEM):TARGET =
       | Pjmp_l(l) ->
           fprintf oc "	jmp	%a\n" label (transl_label l)
       | Pjmp_s(f, sg) ->
-          fprintf oc "	jmp	%a\n" symbol f
+          fprintf oc "	jmp	%a\n" symbol_paren f
       | Pjmp_r(r, sg) ->
           fprintf oc "	jmp	*%a\n" ireg r
       | Pjcc(c, l) ->
@@ -834,7 +844,7 @@ module Target(System: SYSTEM):TARGET =
             fprintf oc "	%sjmp	*%a(, %a, 4)\n" (notrack()) label l ireg r
           end
       | Pcall_s(f, sg) ->
-          fprintf oc "	call	%a\n" symbol f;
+          fprintf oc "	call	%a\n" symbol_paren f;
           if (not Archi.ptr64) && sg.sig_cc.cc_structret then
             fprintf oc "	pushl	%%eax\n"
       | Pcall_r(r, sg) ->

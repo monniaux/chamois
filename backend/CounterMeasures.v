@@ -90,7 +90,7 @@ Definition bind {A B: Type} (x: mon A) (f: A -> mon B): mon B :=
               end
             end.
 
-Notation "'do' X <- A ; B" := (bind A (fun X => B))
+Notation "'doM' X <- A ; B" := (bind A (fun X => B))
    (at level 200, X ident, A at level 100, B at level 200).
 
 Lemma bind_inversion {A B: Type} : forall (x: mon A) (f: A -> mon B) v st st' sincr,
@@ -494,10 +494,10 @@ Section conc_seq.
     | Second c rs seq1 seq2 pred =>
         fun k => match k with
               | CTwoExits next1 next2 =>
-                  do pc1 <- fresh_pc;
-                  do pc2 <- fresh_pc;
-                  do cseq1 <- concretize_seq pc1 seq1 (COneExit next1);
-                  do cseq2 <- concretize_seq pc2 seq2 (COneExit next2);
+                  doM pc1 <- fresh_pc;
+                  doM pc2 <- fresh_pc;
+                  doM cseq1 <- concretize_seq pc1 seq1 (COneExit next1);
+                  doM cseq2 <- concretize_seq pc2 seq2 (COneExit next2);
                   ret (Cseq pc (Cecond c rs cseq1 cseq2 pred) pc)
               end
     | Sejumptable r =>
@@ -505,25 +505,25 @@ Section conc_seq.
     | Secatch => fun k => ret (Cseq pc Cecatch pc)
     | Ssinstr i seq1 =>
         fun k =>
-          do pc1 <- fresh_pc;
-          do cseq1 <- concretize_seq pc1 seq1 k;
+          doM pc1 <- fresh_pc;
+          doM cseq1 <- concretize_seq pc1 seq1 k;
           ret (Cseq pc (Csinstr (i pc1) cseq1) (cseq_last cseq1))
     | Ssmerge2 c rs seq1 seq2 pred seq3 =>
         fun k =>
-          do pc1 <- fresh_pc;
-          do pc2 <- fresh_pc;
-          do pc3 <- fresh_pc;
-          do cseq1 <- concretize_seq pc1 seq1 (COneExit pc3);
-          do cseq2 <- concretize_seq pc2 seq2 (COneExit pc3);
-          do cseq3 <- concretize_seq pc3 seq3 k;
+          doM pc1 <- fresh_pc;
+          doM pc2 <- fresh_pc;
+          doM pc3 <- fresh_pc;
+          doM cseq1 <- concretize_seq pc1 seq1 (COneExit pc3);
+          doM cseq2 <- concretize_seq pc2 seq2 (COneExit pc3);
+          doM cseq3 <- concretize_seq pc3 seq3 k;
           ret (Cseq pc (Csmerge2 c rs cseq1 cseq2 pred cseq3) (cseq_last cseq3))
     | Ssmerge1 c rs seq1 pred seq3 =>
         fun k =>
-          do pc1 <- fresh_pc;
-          do pc2 <- fresh_pc;
-          do pc3 <- fresh_pc;
-          do cseq1 <- concretize_seq pc1 seq1 CNoExit;
-          do cseq3 <- concretize_seq pc3 seq3 k;
+          doM pc1 <- fresh_pc;
+          doM pc2 <- fresh_pc;
+          doM pc3 <- fresh_pc;
+          doM cseq1 <- concretize_seq pc1 seq1 CNoExit;
+          doM cseq3 <- concretize_seq pc3 seq3 k;
           ret (Cseq pc (Csmerge1 c rs cseq1 pred cseq3) (cseq_last cseq3))
     end.
 
@@ -732,24 +732,24 @@ Section add_seq.
     | Cseq pc (Ceinstr i) _ => set_instr pc i
     | Cseq pc (Cereturn i) _ => set_instr pc i
     | Cseq pc (Cecond c rs seq1 seq2 pred) _ =>
-        do tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred);
-        do tt <- add_seq seq1;
-        do tt <- add_seq seq2;
+        doM tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred);
+        doM tt <- add_seq seq1;
+        doM tt <- add_seq seq2;
         ret tt
     | Cseq pc (Cejumptable r pcs) _ =>
         set_instr pc (Ijumptable r pcs)
     | Cseq pc Cecatch _ => set_instr pc (Inop abort)
     | Cseq pc (Csinstr i seq) _ =>
-        do tt <- set_instr pc i;
+        doM tt <- set_instr pc i;
         add_seq seq
     | Cseq pc (Csmerge2 c rs seq1 seq2 pred seq) _ =>
-        do tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred);
-        do tt <- add_seq seq1;
-        do tt <- add_seq seq2;
+        doM tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq2) pred);
+        doM tt <- add_seq seq1;
+        doM tt <- add_seq seq2;
         add_seq seq
     | Cseq pc (Csmerge1 c rs seq1 pred seq) _ =>
-        do tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq) pred);
-        do tt <- add_seq seq1;
+        doM tt <- set_instr pc (Icond c rs (cseq_pc seq1) (cseq_pc seq) pred);
+        doM tt <- add_seq seq1;
         add_seq seq
     end.
 
@@ -1209,14 +1209,14 @@ Definition spec_seq_inv {e} Pnode abort code pc i pcf (seq : seqinstr e) (k : co
 (** ** Full node transformation *)
 
 Definition add_abort_blk :=
-  do pc <- fresh_pc;
-  do di <- set_instr pc (Ibuiltin EF_cm_catch [] BR_none pc);
+  doM pc <- fresh_pc;
+  doM di <- set_instr pc (Ibuiltin EF_cm_catch [] BR_none pc);
   ret pc.
 
 Definition add_prologue abort (s : seqinstr OneExit) entry :=
-  do pc <- fresh_pc;
-  do cs <- concretize_seq pc s (COneExit entry);
-  do tt <- add_seq abort cs;
+  doM pc <- fresh_pc;
+  doM cs <- concretize_seq pc s (COneExit entry);
+  doM tt <- add_seq abort cs;
   ret pc.
 
 (** ** Total transformation *)
@@ -1284,13 +1284,13 @@ Section total.
     ptree_mfold
       (fun pc i =>
          let '(existT _ _ (seq, cont)) := transf_instr pc i in
-         do cs <- concretize_seq pc seq cont;
+         doM cs <- concretize_seq pc seq cont;
          add_seq abort cs).
 
   Definition transf_function (f : function) :=
     let initstate := mkstate (Pos.succ (max_pc_function f)) (PTree.empty _) in
-    let res := (do abort <- add_abort_blk;
-                do dummy <- transf_code abort (fn_code f);
+    let res := (doM abort <- add_abort_blk;
+                doM dummy <- transf_code abort (fn_code f);
                 add_prologue abort prologue (fn_entrypoint f)) initstate in
     ((proj_st res).(st_code), proj_val res).
 
@@ -1698,8 +1698,8 @@ Section replace.
 
   Definition transf_replace_function (f : function) :=
     let initstate := mkstate (Pos.succ (fn_entrypoint f)) (PTree.empty _) in
-    let res := (do abort <- add_abort_blk;
-                do cs <- concretize_seq (fn_entrypoint f) body CNoExit;
+    let res := (doM abort <- add_abort_blk;
+                doM cs <- concretize_seq (fn_entrypoint f) body CNoExit;
                 add_seq abort cs) initstate in
     (proj_st res).(st_code).
 

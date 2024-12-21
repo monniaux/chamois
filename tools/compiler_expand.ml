@@ -64,6 +64,7 @@ let btl_passes =
   TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
   PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
   TOTAL, (Option "optim_forward_moves"), Require, (Some "Forwarding moves post scheduling"), "ForwardMoves";
+  TOTAL, (Option "optim_constprop2"), NoRequire, (Some "Post-BTL constant propagation"), "Constprop"
 |];;
 
 let post_btl_passes =
