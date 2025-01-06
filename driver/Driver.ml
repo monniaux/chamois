@@ -217,7 +217,8 @@ let chamois_optims_opts =
                            <optim>=bnb: branch and bound approach,
                            <optim>=ilp: ILP,
                            <optim>=greedy: just packing bundles)
-    -fcoalesce-mem      Perform load pairing by peephole on aarch64 and kvx [on]
+    -fcoalesce-mem      Perform load pairing by peephole on aarch64, arm and
+                        kvx [on]
     -fexpanse-rtlcond   Expanse branches on riscv [on]
     -fexpanse-others    Expanse operations on riscv and arm [on]
     -flct               Run the Lazy Code Transformations oracle [on]
