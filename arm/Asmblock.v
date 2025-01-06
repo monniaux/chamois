@@ -417,6 +417,12 @@ Definition exec_load_aux (chunk: memory_chunk) (addr: val) (rd: preg)
   | None => Stuck
   end.
 
+Definition exec_load_double_aux (chk1 chk2: memory_chunk) (addr1 addr2: val) (rd1 rd2: preg) (rs: regset) (m: mem) :=
+  match Mem.loadv chk1 m addr1, Mem.loadv chk2 m addr2 with
+  | Some v1, Some v2 => Next (rs#rd1 <- v1 #rd2 <- v2) m
+  | _, _ => Stuck
+  end.
+
 Definition exec_store_aux (chunk: memory_chunk) (addr: val) (rf: preg)
                           (rs: regset) (m: mem) :=
   match Mem.storev chunk m addr (rs rf) with
@@ -461,11 +467,7 @@ Definition exec_load (ld: ld_instruction) (rs: regset) (m: mem) :=
   | Pcldi ldi rd ra o =>
       exec_load_aux (chunk_ldi ldi) (Val.add rs#ra (eval_shift_op o rs)) rd rs m
   | Pclddi rd1 rd2 ra chk1 chk2 i1 i2 =>
-      match exec_load_aux chk1 (Val.add rs#ra (Vint i1)) rd1 rs m with
-      | Next rs' m' =>
-          exec_load_aux chk2 (Val.add rs#ra (Vint i2)) rd2 rs' m'
-      | Stuck => Stuck
-      end
+      exec_load_double_aux chk1 chk2 (Val.add rs#ra (Vint i1)) (Val.add rs#ra (Vint i2)) rd1 rd2 rs m
   | Pcldf ldf rd ra i =>
       exec_load_aux (chunk_ldf ldf) (Val.add rs#ra (Vint i)) rd rs m
   end.

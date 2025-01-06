@@ -738,7 +738,7 @@ Proof.
   - inv BASIC. exploit exec_arith_instr_dont_move_PC; eauto.
   - unfold exec_load in BASIC.
     destruct ld; try destruct ld;
-    unfold exec_load_aux in BASIC;
+    unfold exec_load_aux, exec_load_double_aux in BASIC;
     repeat destruct (Mem.loadv _ _ _);
     try destruct o;
     inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
@@ -941,17 +941,13 @@ Qed.
 Lemma load_double_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (rd1 rd2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HLOAD: match exec_load_aux chk1 a rd1 rs1 m1 with
-          | Next rs' m' =>
-            exec_load_aux chk2 (Val.add a (Vint (Int.repr 4))) rd2 rs' m'
-          | Stuck => Stuck
-          end = Next rs1' m1')
+  (HLOAD: exec_load_double_aux chk1 chk2 a (Val.add a (Vint (Int.repr 4))) rd1 rd2 rs1 m1 = Next rs1' m1')
   (DREG: ls_double_next_reg rd1 = Some rd2),
   exists (rs2' : regset) (m2' : mem), Asm.exec_load_double chk1 chk2 a rd1 rs2 m2 = Next rs2' m2'
   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
 Proof.
   intros.
-  unfold exec_load_double, exec_load_aux in *;
+  unfold exec_load_double, exec_load_double_aux in *.
   inversion MATCHI; subst.
   repeat destruct (Mem.loadv _ _ _); try congruence.
   inv HLOAD. rewrite DREG.
@@ -965,29 +961,28 @@ Proof.
     destruct rd1; auto.
 Qed.
 
-Lemma load_double_reverse_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (rd1 rd2: ireg) chk1 chk2 a: forall
+Lemma load_double_aux_preserved_reverse n rs1 m1 rs1' m1' rs2 m2 (rd1 rd2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HLOAD: match exec_load_aux chk2 (Val.add a (Vint (Int.repr 4))) rd2 rs1 m1 with
-          | Next rs' m' =>
-            exec_load_aux chk1 a rd1 rs' m'
-          | Stuck => Stuck
-          end = Next rs1' m1')
+  (HLOAD: exec_load_double_aux chk2 chk1 (Val.add a (Vint (Int.repr 4))) a rd2 rd1 rs1 m1 = Next rs1' m1')
   (DREG: ls_double_next_reg rd1 = Some rd2),
-  exists (rs2' : regset) (m2' : mem), Asm.exec_load_double_reverse chk1 chk2 a rd1 rs2 m2 = Next rs2' m2'
+  exists (rs2' : regset) (m2' : mem), Asm.exec_load_double chk1 chk2 a rd1 rs2 m2 = Next rs2' m2'
   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
 Proof.
   intros.
-  unfold exec_load_double_reverse, exec_load_aux in *.
+  assert (rd1 <> rd2).
+  { destruct rd1, rd2; unfold ls_double_next_reg in DREG; try congruence. }
+  unfold exec_load_double, exec_load_double_aux in *.
   inversion MATCHI; subst.
   repeat destruct (Mem.loadv _ _ _); try congruence.
   inv HLOAD. rewrite DREG.
   repeat econstructor.
   - apply nextinstr_agree_but_pc. intros.
-    destruct (PregEq.eq r rd1); subst; repeat rewrite Pregmap.gss; auto.
-    rewrite Pregmap.gso; auto; symmetry; rewrite Pregmap.gso; auto.
     destruct (PregEq.eq r rd2); subst; repeat rewrite Pregmap.gss; auto.
-    rewrite Pregmap.gso; auto; symmetry; rewrite Pregmap.gso; auto.
+    rewrite Pregmap.gso; try congruence; auto; rewrite Pregmap.gss; auto.
+    destruct (PregEq.eq r rd1); subst; repeat rewrite Pregmap.gss; auto;
+    rewrite Pregmap.gso; try congruence; auto; try rewrite Pregmap.gss; auto.
+    repeat rewrite Pregmap.gso; try congruence; auto.
   - apply ptrofs_nextinstr_agree. auto.
     destruct rd1; auto.
 Qed.
@@ -1145,7 +1140,7 @@ Proof.
     try apply (load_aux_preserved n _ _ _ _ rs2 m2) in H0; auto;
     try (rewrite <- Hadd in H0;
          try apply (load_double_aux_preserved n _ _ _ _ rs2 m2) in H0;
-         try apply (load_double_reverse_aux_preserved n _ _ _ _ rs2 m2) in H0;
+         try apply (load_double_aux_preserved_reverse n _ _ _ _ rs2 m2) in H0;
          auto);
     unfold eval_shift_op; simpl;
     find_rwrt_ag.

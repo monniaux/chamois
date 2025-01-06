@@ -97,18 +97,19 @@ Proof.
   intros. destruct b; try destruct i; try destruct i; try destruct ld; try destruct ld;
   try destruct st; try destruct st; try destruct a.
   all: try (inv H; simpl in *; auto; Simpl).
-  all: (unfold exec_load_aux in H1; try destruct (Mem.loadv _ _ _); inv H1; Simpl).
+  all: try (unfold exec_load_aux in H1; try destruct (Mem.loadv _ _ _); inv H1; Simpl).
+  all: try (unfold exec_load_double_aux in H0; repeat destruct (Mem.loadv _ _ _); inv H0; Simpl).
   all: try (destruct (Mem.loadv _ _ _); inv H0; Simpl).
-  all: try (unfold exec_store_aux in H0; try destruct (Mem.storev _ _ _); inv H0; auto; Simpl).
-  all: try (destruct (Mem.storev _ _ _); inv H1; auto).
+  all: try (unfold exec_store_aux in H1; try destruct (Mem.storev _ _ _); inv H1; auto; Simpl).
+  all: try (destruct (Mem.storev _ _ _); inv H0; auto).
   (* alloc *)
-  - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H1; auto; Simpl.
+  - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H0; auto; Simpl.
   (* free *)
-  - destruct (rs1 SP); try discriminate; destruct (Mem.free _ _ _ _); inv H1; Simpl.
+  - destruct (rs1 SP); try discriminate; destruct (Mem.free _ _ _ _); inv H0; Simpl.
   (* divs *)
   - destruct (Archi.hardware_idiv tt); destruct (Val.divs (rs1 r1) (rs1 r2));
-    inv H1; Simpl.
+    inv H0; Simpl.
   (* divu *)
   - destruct (Archi.hardware_idiv tt); destruct (Val.divu (rs1 r1) (rs1 r2));
-    inv H1; Simpl.
+    inv H0; Simpl.
 Qed.

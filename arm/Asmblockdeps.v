@@ -1483,7 +1483,7 @@ Proof.
   (* Load *)
   - repeat destruct ld;
     try destruct o; simpl;
-    unfold exec_load_aux, call_ll_loadv;
+    unfold exec_load_aux, exec_load_double_aux, call_ll_loadv;
     rewrite !H0, H;
     destruct (Mem.loadv _ _ _); try reflexivity;
     repeat rewrite assign_diff; try congruence;

@@ -417,7 +417,7 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       | _, Some rd2' =>
           if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i2 (Int.repr 4)) i1)
           then
-            OK (Asm.Pldrd_rev rd2 ra chk2 chk1 i2)
+            OK (Asm.Pldrd rd2 ra chk2 chk1 i2)
           else Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
       | _, _ => Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
       end

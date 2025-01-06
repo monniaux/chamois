@@ -167,7 +167,6 @@ Inductive instruction : Type :=
   | Pldr: ireg -> ireg -> shift_op -> instruction (**r int32 load *)
   | Pldr_a: ireg -> ireg -> shift_op -> instruction (**r any32 load to int register *)
   | Pldrd: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double *)
-  | Pldrd_rev: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double (in the other direction) *)
   | Pldrb: ireg -> ireg -> shift_op -> instruction (**r unsigned int8 load *)
   | Pldrh: ireg -> ireg -> shift_op -> instruction (**r unsigned int16 load *)
   | Pldrsb: ireg -> ireg -> shift_op -> instruction (**r signed int8 load *)
@@ -511,15 +510,6 @@ Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
   | _ => Stuck
   end.
 
-Definition exec_load_double_reverse (chk1 chk2: memory_chunk) (addr: val) (r: preg)
-                                    (rs:regset) (m: mem) :=
-  let addr' := Val.add addr (Vint (Int.repr 4)) in
-  let opt_r' := ls_double_next_reg r in
-  match (Mem.loadv chk1 m addr, Mem.loadv chk2 m addr', opt_r') with
-  | (Some v1, Some v2, Some r') => Next (nextinstr (rs#r' <- v2 #r <- v1)) m
-  | _ => Stuck
-  end.
-
 Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
                       (rs: regset) (m: mem) :=
   match Mem.storev chunk m addr (rs r) with
@@ -530,11 +520,15 @@ Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
 Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
                         (rs: regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
-  match (Mem.storev chk1 m addr (rs r), ls_double_next_reg r) with
-  | (Some m', Some r') =>
-      match Mem.storev chk2 m' addr' (rs r') with
-      | Some m'' => Next (nextinstr rs) m''
-      | None => Stuck
+  match ls_double_next_reg r with
+  | Some r' =>
+      match Mem.storev chk1 m addr (rs r) with
+      | Some m' =>
+          match Mem.storev chk2 m' addr' (rs r') with
+          | Some m'' => Next (nextinstr rs) m''
+          | None => Stuck
+          end
+      | _ => Stuck
       end
   | _ => Stuck
   end.
@@ -721,8 +715,6 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_load Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldrd r1 r2 chk1 chk2 i =>
       exec_load_double chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
-  | Pldrd_rev r1 r2 chk1 chk2 i =>
-      exec_load_double_reverse chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
   | Pldrb r1 r2 sa =>
       exec_load Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldrh r1 r2 sa =>

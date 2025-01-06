@@ -303,7 +303,7 @@ struct
       fprintf oc "	isb\n"
     | Pldr(r1, r2, sa) | Pldr_a(r1, r2, sa) ->
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pldrd(r1, r2, _, _, n) | Pldrd_rev(r1, r2, _, _, n) ->
+    | Pldrd(r1, r2, _, _, n) ->
       fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r2 coqint n
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
