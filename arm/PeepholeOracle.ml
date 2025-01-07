@@ -103,6 +103,9 @@ let transform_ldr ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
           && is_valid_ldi ldi2
           && ireg_eq ra1 ra2
           && is_valid_write rd1 rd2 ra1 in
+  if !Clflags.option_mthumb
+  then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
+  else
   match c, Asm.ls_double_next_reg (DR (IR rd1)), ls_double_prev_reg (DR (IR rd1)) with
   | true, Some rd2', _ when rd2' = rd2 && (z2 = z1 + 4) && is_valid_immofs_f z1 -> (* forward change *)
       Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))

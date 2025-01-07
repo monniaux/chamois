@@ -180,6 +180,17 @@ Definition freg_of_preg (p : Asm.preg) : res freg :=
   | _ => Error (msg "Asmgen.freg_of_preg")
   end.
 
+Definition gen_load_double (rd1 rd2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 i2: int) :=
+  if thumb tt
+  then if negb (Asm.preg_eq rd1 rd2) && Int.eq (Int.add i1 (Int.repr 4)) i2
+       then OK (Asm.Pldrd_thumb rd1 rd2 ra chk1 chk2 i1)
+       else Error (msg "Asmgen.gen_load_double: Pldrd_thumb construction is wrong")
+  else
+    match load_store_double_constraints rd1 rd2 chk1 chk2 i1 i2 with
+    | Some (rd, chk1, chk2, i) => OK (Asm.Pldrd rd ra chk1 chk2 i)
+    | _ => Error (msg "Asmgen.gen_load_double: Pldrd construction is wrong")
+    end.
+
 Definition basic_to_instruction (b: basic): res Asm.instruction :=
   match b with
   (* Arithmetic instrucitons *)
@@ -408,19 +419,7 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PLoad (Pcldf Pflds rd ra i) =>
       OK (Asm.Pflds rd ra i)
   | PLoad (Pclddi rd1 rd2 ra chk1 chk2 i1 i2) =>
-      match ls_double_next_reg rd1, ls_double_prev_reg rd1 with
-      | Some rd2', _ =>
-          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i1 (Int.repr 4)) i2)
-          then
-            OK (Asm.Pldrd rd1 ra chk1 chk2 i1)
-          else Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
-      | _, Some rd2' =>
-          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i2 (Int.repr 4)) i1)
-          then
-            OK (Asm.Pldrd rd2 ra chk2 chk1 i2)
-          else Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
-      | _, _ => Error (msg "Asmgen.basic_to_instruction: Pldrd construction is wrong")
-      end
+      gen_load_double rd1 rd2 ra chk1 chk2 i1 i2
   (* Store instructions *)
   | PStore (Pcsti Pstr rd ra o) =>
       OK (Asm.Pstr rd ra o)

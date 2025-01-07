@@ -305,6 +305,8 @@ struct
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrd(r1, r2, _, _, n) ->
       fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r2 coqint n
+    | Pldrd_thumb(r1, r2, r3, _, _, n) ->
+      fprintf oc "	ldrd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrh(r1, r2, sa) ->

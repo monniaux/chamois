@@ -167,6 +167,7 @@ Inductive instruction : Type :=
   | Pldr: ireg -> ireg -> shift_op -> instruction (**r int32 load *)
   | Pldr_a: ireg -> ireg -> shift_op -> instruction (**r any32 load to int register *)
   | Pldrd: ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double *)
+  | Pldrd_thumb: ireg -> ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double *)
   | Pldrb: ireg -> ireg -> shift_op -> instruction (**r unsigned int8 load *)
   | Pldrh: ireg -> ireg -> shift_op -> instruction (**r unsigned int16 load *)
   | Pldrsb: ireg -> ireg -> shift_op -> instruction (**r signed int8 load *)
@@ -494,20 +495,39 @@ Definition ls_double_prev_reg (r: preg) :=
   | IR9 => Some IR8 | IR11 => Some IR10 | IR13 => Some IR12 | _ => None
   end.
 
-Lemma ls_double_reg_inv (r1: ireg) (r2: ireg):
-  ls_double_next_reg r1 = Some r2 <-> ls_double_prev_reg r2 = Some r1.
-Proof.
-  unfold ls_double_next_reg, ls_double_prev_reg.
-  split; destruct r1, r2; congruence.
-Qed.
+Definition load_store_double_constraints (rd1 rd2: preg) (chk1 chk2: memory_chunk) (i1 i2: int) :=
+  if Int.eq (Int.add i1 (Int.repr 4)) i2
+  then
+    match rd1 with
+    | IR0 => if Asm.preg_eq rd2 IR1 then Some (IR0, chk1, chk2, i1) else None
+    | IR2 => if Asm.preg_eq rd2 IR3 then Some (IR2, chk1, chk2, i1) else None
+    | IR4 => if Asm.preg_eq rd2 IR5 then Some (IR4, chk1, chk2, i1) else None
+    | IR6 => if Asm.preg_eq rd2 IR7 then Some (IR6, chk1, chk2, i1) else None
+    | IR8 => if Asm.preg_eq rd2 IR9 then Some (IR8, chk1, chk2, i1) else None
+    | IR10 => if Asm.preg_eq rd2 IR11 then Some (IR10, chk1, chk2, i1) else None
+    | IR12 => if Asm.preg_eq rd2 IR13 then Some (IR12, chk1, chk2, i1) else None
+    | _ => None
+    end
+  else if Int.eq (Int.add i2 (Int.repr 4)) i1
+  then
+    match rd1 with
+    | IR1 => if Asm.preg_eq rd2 IR0 then Some (IR0, chk2, chk1, i2) else None
+    | IR3 => if Asm.preg_eq rd2 IR2 then Some (IR2, chk2, chk1, i2) else None
+    | IR5 => if Asm.preg_eq rd2 IR4 then Some (IR4, chk2, chk1, i2) else None
+    | IR7 => if Asm.preg_eq rd2 IR6 then Some (IR6, chk2, chk1, i2) else None
+    | IR9 => if Asm.preg_eq rd2 IR8 then Some (IR8, chk2, chk1, i2) else None
+    | IR11 => if Asm.preg_eq rd2 IR10 then Some (IR10, chk2, chk1, i2) else None
+    | IR13 => if Asm.preg_eq rd2 IR12 then Some (IR12, chk2, chk1, i2) else None
+    | _ => None
+    end
+  else None.
 
-Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r: preg)
+Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
                             (rs:regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
-  let opt_r' := ls_double_next_reg r in
-  match (Mem.loadv chk1 m addr, Mem.loadv chk2 m addr', opt_r') with
-  | (Some v1, Some v2, Some r') => Next (nextinstr (rs#r <- v1 #r' <- v2)) m
-  | _ => Stuck
+  match Mem.loadv chk1 m addr, Mem.loadv chk2 m addr' with
+  | Some v1, Some v2 => Next (nextinstr (rs#r1 <- v1 #r2 <- v2)) m
+  | _, _ => Stuck
   end.
 
 Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
@@ -713,8 +733,13 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_load Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldr_a r1 r2 sa =>
       exec_load Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
-  | Pldrd r1 r2 chk1 chk2 i =>
-      exec_load_double chk1 chk2 (Val.add rs#r2 (Vint i)) r1 rs m
+  | Pldrd r1 ra chk1 chk2 i =>
+      match ls_double_next_reg r1 with
+      | Some r2 => exec_load_double chk1 chk2 (Val.add rs#ra (Vint i)) r1 r2 rs m
+      | None => Stuck
+      end
+  | Pldrd_thumb r1 r2 ra chk1 chk2 i =>
+      exec_load_double chk1 chk2 (Val.add rs#ra (Vint i)) r1 r2 rs m
   | Pldrb r1 r2 sa =>
       exec_load Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldrh r1 r2 sa =>
