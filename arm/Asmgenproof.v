@@ -744,7 +744,7 @@ Proof.
     inv BASIC; rewrite Pregmap.gso; try discriminate; auto.
   - unfold exec_store in BASIC.
     destruct st; try destruct st;
-    unfold exec_store_aux in BASIC;
+    unfold exec_store_aux, exec_store_double_aux in BASIC;
     repeat destruct (Mem.storev _ _ _);
     try destruct o;
     inv BASIC; reflexivity.
@@ -1004,19 +1004,13 @@ Qed.
 Lemma store_double_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (v1 v2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HSTORE: match exec_store_aux chk1 a v1 rs1 m1 with
-           | Next rs' m' =>
-             exec_store_aux chk2 (Val.add a (Vint (Int.repr 4))) v2 rs' m'
-           | Stuck => Stuck
-           end = Next rs1' m1')
-  (DREG: ls_double_next_reg v1 = Some v2),
-  exists (rs2' : regset) (m2' : mem), Asm.exec_store_double chk1 chk2 a v1 rs2 m2 = Next rs2' m2'
+  (HSTORE: exec_store_double_aux chk1 chk2 a (Val.add a (Vint (Int.repr 4))) v1 v2 rs1 m1 = Next rs1' m1'),
+  exists (rs2' : regset) (m2' : mem), Asm.exec_store_double chk1 chk2 a v1 v2 rs2 m2 = Next rs2' m2'
   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
 Proof.
   intros.
-  unfold exec_store_aux, exec_store_double in *.
+  unfold exec_store_double_aux, exec_store_double in *.
   inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
-  rewrite DREG.
   rewrite <- !EQR; try discriminate.
   repeat destruct (Mem.storev _ _ _ _); try congruence.
   inversion HSTORE; auto; repeat (econstructor; eauto).
@@ -1024,23 +1018,97 @@ Proof.
   - apply ptrofs_nextinstr_agree; subst; auto.
 Qed.
 
+Lemma conseq_addr32_other i:
+  forall
+  (Halign: (4 | Ptrofs.unsigned i)),
+  Ptrofs.unsigned i + 4 <=
+  Ptrofs.unsigned (Ptrofs.add i (Ptrofs.of_int (Int.repr 4))) \/
+  Ptrofs.unsigned (Ptrofs.add i (Ptrofs.of_int (Int.repr 4))) + 4 <=
+  Ptrofs.unsigned i.
+Proof.
+  Local Transparent Archi.ptr64.
+  destruct (Ptrofs.eq_dec i (Ptrofs.repr 4294967292)).
+  + subst. right. vm_compute. discriminate.
+  + left.
+    assert (Ptrofs.unsigned i + 4 =
+            Ptrofs.unsigned (Ptrofs.add i (Ptrofs.of_int (Int.repr 4)))).
+    { rewrite Ptrofs.add_unsigned.
+      replace (Ptrofs.unsigned (Ptrofs.of_int (Int.repr 4)))
+         with (Int.unsigned (Int.repr 4))
+           by (symmetry; apply Ptrofs.agree32_of_int; auto).
+      change (Int.unsigned (Int.repr 4)) with 4.
+      symmetry. apply Ptrofs.unsigned_repr.
+      exploit (Zdivide_interval (Ptrofs.unsigned i) Ptrofs.modulus 4);
+      unfold Ptrofs.modulus, Ptrofs.wordsize, Ptrofs.max_unsigned;
+      unfold Wordsize_Ptrofs.wordsize, two_power_nat.
+      lia. apply Ptrofs.unsigned_range. auto.
+      exists (two_p (Ptrofs.zwordsize - 2)). reflexivity.
+      assert (Ptrofs.unsigned i <> 4294967292).
+      { intro x. apply n. symmetry. rewrite <- Ptrofs.repr_unsigned. congruence. }
+      simpl. lia. }
+    lia.
+  Local Opaque Archi.ptr64.
+Qed.
+
+Lemma conseq_storev_storev_other chk1 chk2 a v1 v2 m m1 m2:
+  forall
+  (DCHK: ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2 = true),
+  Mem.storev chk1 m a v1 = Some m1 ->
+  Mem.storev chk2 m (Val.add a (Vint (Int.repr 4))) v2 = Some m2 ->
+  Mem.storev chk1 m2 a v1 = Mem.storev chk2 m1 (Val.add a (Vint (Int.repr 4))) v2.
+Proof.
+  Local Transparent Archi.ptr64.
+  intros. unfold ls_double_valid_chunk in *.
+  destruct a; simpl in *; try congruence.
+  exploit Mem.store_valid_access_3. eexact H. intros [_ Halign].
+  destruct chk1, chk2; simpl in *; try congruence; clear DCHK;
+  erewrite Mem.store_store_other; eauto; simpl;
+  right; apply conseq_addr32_other; auto.
+  Local Opaque Archi.ptr64.
+Qed.
+
+Lemma conseq_storev_storev_other' chk1 chk2 a v1 v2 m m1 m':
+  forall
+  (DCHK: ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2 = true),
+  Mem.storev chk2 m (Val.add a (Vint (Int.repr 4))) v2 = Some m1 /\
+  Mem.storev chk1 m1 a v1 = Some m' ->
+  exists m2,
+  Mem.storev chk1 m a v1 = Some m2 /\
+  Mem.storev chk2 m2 (Val.add a (Vint (Int.repr 4))) v2 = Some m'.
+Proof.
+  Local Transparent Archi.ptr64.
+  intros. destruct H as [S1 S2].
+  destruct (Mem.storev chk1 m a v1) eqn:S3.
+  - exploit conseq_storev_storev_other; eauto.
+    intros. rewrite H in S2.
+    exists m0. split; auto.
+  - destruct a; simpl in *; try congruence.
+    remember S1 as A1. clear HeqA1.
+    apply Mem.store_valid_access_3 in A1.
+    remember S2 as A2. clear HeqA2.
+    apply Mem.store_valid_access_3 in A2.
+    eapply Mem.store_valid_access_2 in A2; try apply S1.
+    destruct (Mem.valid_access_store m chk1 b (Ptrofs.unsigned i) v1); congruence.
+Qed.
+
 Lemma store_double_reverse_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (v1 v2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HSTORE: match exec_store_aux chk2 (Val.add a (Vint (Int.repr 4))) v2 rs1 m1 with
-           | Next rs' m' =>
-             exec_store_aux chk1 a v1 rs' m'
-           | Stuck => Stuck
-           end = Next rs1' m1')
-  (DREG: ls_double_next_reg v1 = Some v2),
-  exists (rs2' : regset) (m2' : mem), Asm.exec_store_double_reverse chk1 chk2 a v1 rs2 m2 = Next rs2' m2'
+  (HSTORE: exec_store_double_aux chk2 chk1 (Val.add a (Vint (Int.repr 4))) a v2 v1 rs1 m1 = Next rs1' m1')
+  (DCHK: ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2 = true),
+  exists (rs2' : regset) (m2' : mem), Asm.exec_store_double chk1 chk2 a v1 v2 rs2 m2 = Next rs2' m2'
   /\ match_internal (n + 1) (State rs1' m1') (State rs2' m2').
 Proof.
   intros.
-  unfold exec_store_aux, exec_store_double_reverse in *.
+  unfold exec_store_double_aux, exec_store_double in *.
   inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
-  rewrite DREG.
   rewrite <- !EQR; try discriminate.
+  destruct (Mem.storev _ _ _ _) eqn:S1; try discriminate.
+  generalize S1. clear S1. intros.
+  destruct (Mem.storev _ _ _ _) eqn:S2; try discriminate.
+  generalize S2. clear S2. intros.
+  exploit conseq_storev_storev_other'; try split; eauto.
+  intros. do 2 (destruct H). rewrite H. rewrite H0.
   repeat destruct (Mem.storev _ _ _ _); try congruence.
   inversion HSTORE; auto; repeat (econstructor; eauto).
   - apply nextinstr_agree_but_pc. subst. auto.
@@ -1137,32 +1205,33 @@ Proof.
       unfold eval_shift_op; simpl;
       find_rwrt_ag.
     simpl in TRANSBI. unfold gen_load_double in TRANSBI.
-    desifH TRANSBI; clear Heqb.
+    desifH TRANSBI; try congruence.
+    desifH TRANSBI.
     (* thumb mode *)
     + desifH TRANSBI; try congruence.
-      apply andb_prop in Heqb. destruct Heqb as [_ Heqb].
-      apply Int.same_if_eq in Heqb.
+      apply andb_prop in Heqb1. destruct Heqb1 as [_ Heqb1].
+      apply Int.same_if_eq in Heqb1.
       monadInv TRANSBI.
       inversion BASIC. inversion MATCHI.
       subst. simpl.
       rewrite <- Hadd in H0.
-      apply (load_double_aux_preserved n _ _ _ _ rs2 m2) in H0; auto.
+      eapply load_double_aux_preserved in H0; eauto.
       find_rwrt_ag.
     (* arm mode *)
-    + unfold load_store_double_constraints in TRANSBI.
+    + unfold load_store_double_constraints, ls_pair_reg in TRANSBI.
       destruct rd1, rd2;
-      repeat (desifH TRANSBI; try apply Int.same_if_eq in Heqb; subst;
-              try clear Heqb);
+      repeat (desifH TRANSBI; try apply Int.same_if_eq in Heqb1; subst;
+              try clear Heqb1; try congruence);
       simpl in TRANSBI; try congruence;
       monadInv TRANSBI;
       inversion BASIC; inversion MATCHI;
       subst; simpl;
       rewrite <- Hadd in H0;
-      try apply (load_double_aux_preserved n _ _ _ _ rs2 m2) in H0;
-      try apply (load_double_reverse_aux_preserved n _ _ _ _ rs2 m2) in H0;
-      try congruence; auto;
+      try eapply load_double_aux_preserved in H0;
+      try eapply load_double_reverse_aux_preserved in H0;
+      try congruence; eauto;
       find_rwrt_ag.
-  (* PStore *)
+ (* PStore *)
   - assert (forall a, Ptrofs.agree32 (Ptrofs.of_int a) a) as Hptr.
     { apply Ptrofs.agree32_of_int; reflexivity. }
     assert (forall a i,
@@ -1173,21 +1242,44 @@ Proof.
       - rewrite Ptrofs.add_assoc. repeat f_equal.
         rewrite <- (Ptrofs.agree32_of_int_eq _ (Int.add i (Int.repr 4))). reflexivity.
         apply Ptrofs.agree32_add; auto. }
-    repeat destruct st;
-    try (destruct rs0, rs3; simpl in TRANSBI; try discriminate);
-    try (desifH TRANSBI; try congruence; apply Int.same_if_eq in Heqb; subst);
-    monadInv TRANSBI;
-    inversion BASIC; inversion MATCHI;
-    subst; simpl;
-    try destruct o;
-    try apply (store_aux_preserved n _ _ _ _  rs2 m2) in H0; auto;
-    try (rewrite <- Hadd in H0;
-         try apply (store_double_aux_preserved n _ _ _ _  rs2 m2) in H0;
-         try apply (store_double_reverse_aux_preserved n _ _ _ _  rs2 m2) in H0;
-         auto);
-    unfold eval_shift_op; simpl;
-    find_rwrt_ag.
-    Local Opaque Archi.ptr64.
+    repeat destruct st.
+    1-7:
+      monadInv TRANSBI;
+      inversion BASIC; inversion MATCHI;
+      subst; simpl;
+      try destruct o;
+      eapply store_aux_preserved in H0; eauto;
+      unfold eval_shift_op; simpl;
+      find_rwrt_ag.
+    simpl in TRANSBI. unfold gen_store_double in TRANSBI.
+    desifH TRANSBI; try congruence.
+    desifH TRANSBI.
+    (* thumb mode *)
+    + desifH TRANSBI; try congruence.
+      apply andb_prop in Heqb1. destruct Heqb1 as [_ Heqb1].
+      apply Int.same_if_eq in Heqb1.
+      monadInv TRANSBI.
+      inversion BASIC. inversion MATCHI.
+      subst. simpl.
+      rewrite <- Hadd in H0.
+      eapply store_double_aux_preserved in H0; eauto.
+      find_rwrt_ag.
+    (* arm mode *)
+    + unfold load_store_double_constraints, ls_pair_reg in TRANSBI.
+      destruct rs0, rs3; try congruence;
+      repeat (desifH TRANSBI; try apply Int.same_if_eq in Heqb1; subst;
+              try clear Heqb1; try congruence);
+      simpl in TRANSBI; try congruence;
+      monadInv TRANSBI;
+      inversion BASIC; inversion MATCHI;
+      subst; simpl;
+      rewrite <- Hadd in H0;
+      try eapply store_double_aux_preserved in H0;
+      try eapply store_double_reverse_aux_preserved in H0;
+      try congruence; eauto;
+      find_rwrt_ag;
+      destruct chk1, chk2; simpl; simpl in *;
+      try congruence; reflexivity.
   (* Pallocframe *)
   - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     destruct sz eqn:EQSZ;
@@ -1478,8 +1570,8 @@ Proof.
   try (destruct sumbool_rec; try congruence);
   repeat destruct ld; repeat destruct st;
   simpl in *;
-  unfold gen_load_double, load_store_double_constraints in H;
-  try (destruct rs1, rs2; simpl in H; try discriminate);
+  unfold gen_load_double, gen_store_double, load_store_double_constraints in H;
+  try (destruct rs1, rs2; repeat desifH H; simpl in H; try discriminate);
   try (destruct rd1, rd2; repeat desifH H; simpl in H; try discriminate);
   try monadInv H;
   try hdmatchinv;
@@ -1769,8 +1861,11 @@ Lemma eval_builtin_arg_match: forall rs1 rs2 m a1 b1
   (EVAL: eval_builtin_arg tge (fun r: dreg => rs1 r) (rs1 SP) m a1 b1),
   eval_builtin_arg tge rs2 (rs2 SP) m (map_builtin_arg DR a1) b1.
 Proof.
-  intros; induction EVAL; simpl in *; try rewrite AG; try rewrite AG in EVAL; try discriminate; try congruence; eauto with barg.
-  econstructor. rewrite <- AG; try discriminate; auto.
+  intros; induction EVAL; simpl in *;
+  try rewrite AG; try rewrite AG in EVAL; try discriminate; try congruence; eauto with barg;
+  econstructor;
+  rewrite <- AG; try discriminate; auto;
+  rewrite AG; try discriminate; auto.
 Qed.
 
 Lemma eval_builtin_args_match: forall bb rs1 m1 rs2 m2 args vargs

@@ -99,17 +99,16 @@ Proof.
   all: try (inv H; simpl in *; auto; Simpl).
   all: try (unfold exec_load_aux in H1; try destruct (Mem.loadv _ _ _); inv H1; Simpl).
   all: try (unfold exec_load_double_aux in H0; repeat destruct (Mem.loadv _ _ _); inv H0; Simpl).
-  all: try (destruct (Mem.loadv _ _ _); inv H0; Simpl).
   all: try (unfold exec_store_aux in H1; try destruct (Mem.storev _ _ _); inv H1; auto; Simpl).
-  all: try (destruct (Mem.storev _ _ _); inv H0; auto).
+  all: try (unfold exec_store_double_aux in H0; repeat destruct (Mem.storev _ _ _); inv H0; auto; Simpl).
   (* alloc *)
-  - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H0; auto; Simpl.
+  - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H1; auto; Simpl.
   (* free *)
-  - destruct (rs1 SP); try discriminate; destruct (Mem.free _ _ _ _); inv H0; Simpl.
+  - destruct (rs1 SP); try discriminate; destruct (Mem.free _ _ _ _); inv H1; Simpl.
   (* divs *)
   - destruct (Archi.hardware_idiv tt); destruct (Val.divs (rs1 r1) (rs1 r2));
-    inv H0; Simpl.
+    inv H1; Simpl.
   (* divu *)
   - destruct (Archi.hardware_idiv tt); destruct (Val.divu (rs1 r1) (rs1 r2));
-    inv H0; Simpl.
+    inv H1; Simpl.
 Qed.

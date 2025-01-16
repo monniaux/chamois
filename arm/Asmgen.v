@@ -180,16 +180,37 @@ Definition freg_of_preg (p : Asm.preg) : res freg :=
   | _ => Error (msg "Asmgen.freg_of_preg")
   end.
 
+Definition ls_double_valid_chunk (chk: memory_chunk) :=
+  match chk with
+  | Mint32 | Many32 => true
+  | _ => false
+  end.
+
 Definition gen_load_double (rd1 rd2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 i2: int) :=
-  if thumb tt
-  then if negb (Asm.preg_eq rd1 rd2) && Int.eq (Int.add i1 (Int.repr 4)) i2
-       then OK (Asm.Pldrd_thumb rd1 rd2 ra chk1 chk2 i1)
-       else Error (msg "Asmgen.gen_load_double: Pldrd_thumb construction is wrong")
-  else
-    match load_store_double_constraints rd1 rd2 chk1 chk2 i1 i2 with
-    | Some (rd, chk1, chk2, i) => OK (Asm.Pldrd rd ra chk1 chk2 i)
-    | _ => Error (msg "Asmgen.gen_load_double: Pldrd construction is wrong")
-    end.
+  if ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2
+  then
+    if thumb tt
+    then if negb (Asm.preg_eq rd1 rd2) && Int.eq (Int.add i1 (Int.repr 4)) i2
+         then OK (Asm.Pldrd_thumb rd1 rd2 ra chk1 chk2 i1)
+         else Error (msg "Asmgen.gen_load_double: Pldrd_thumb construction is wrong")
+    else match load_store_double_constraints rd1 rd2 chk1 chk2 i1 i2 with
+         | Some (rd, chk1, chk2, i) => OK (Asm.Pldrd rd ra chk1 chk2 i)
+         | _ => Error (msg "Asmgen.gen_load_double: Pldrd construction is wrong")
+         end
+  else Error (msg "Asmgen.gen_store_double: Pstrd chunks are wrong").
+
+Definition gen_store_double (rf1 rf2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 i2: int) :=
+  if ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2
+  then
+    if thumb tt
+    then if negb (Asm.preg_eq rf1 rf2) && Int.eq (Int.add i1 (Int.repr 4)) i2
+         then OK (Asm.Pstrd_thumb rf1 rf2 ra chk1 chk2 i1)
+         else Error (msg "Asmgen.gen_store_double: Pstrd_thumb construction is wrong")
+    else match load_store_double_constraints rf1 rf2 chk1 chk2 i1 i2 with
+         | Some (rf, chk1, chk2, i) => OK (Asm.Pstrd rf ra chk1 chk2 i)
+         | _ => Error (msg "Asmgen.gen_store_double: Pstrd construction is wrong")
+         end
+  else Error (msg "Asmgen.gen_store_double: Pstrd chunks are wrong").
 
 Definition basic_to_instruction (b: basic): res Asm.instruction :=
   match b with
@@ -436,19 +457,7 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PStore (Pcstf Pfsts rd ra i) =>
       OK (Asm.Pfsts rd ra i)
   | PStore (Pcstdi rd1 rd2 ra chk1 chk2 i1 i2) =>
-      match ls_double_next_reg rd1, ls_double_prev_reg rd1 with
-      | Some rd2', _ =>
-          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i1 (Int.repr 4)) i2)
-          then
-            OK (Asm.Pstrd rd1 ra chk1 chk2 i1)
-          else Error (msg "Asmgen.basic_to_instruction: Pstrd construction is wrong")
-      | _, Some rd2' =>
-          if Asm.preg_eq rd2 rd2' && (Int.eq (Int.add i2 (Int.repr 4)) i1)
-          then
-            OK (Asm.Pstrd_rev rd2 ra chk2 chk1 i2)
-          else Error (msg "Asmgen.basic_to_instruction: Pstrd construction is wrong")
-      | _, _ => Error (msg "Asmgen.basic_to_instruction: Pstrd construction is wrong")
-      end
+      gen_store_double rd1 rd2 ra chk1 chk2 i1 i2
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)

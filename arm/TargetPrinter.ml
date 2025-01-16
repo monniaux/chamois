@@ -368,8 +368,10 @@ struct
     | Pnop real -> if real then output_string oc "	nop\n"
     | Pstr(r1, r2, sa) | Pstr_a(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pstrd(r1, r2, _, _, n) | Pstrd_rev(r1, r2, _, _, n) ->
+    | Pstrd(r1, r2, _, _, n) ->
       fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r2 coqint n
+    | Pstrd_thumb(r1, r2, r3, _, _, n) ->
+      fprintf oc "	strd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
     | Pstrb(r1, r2, sa) ->
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrh(r1, r2, sa) ->

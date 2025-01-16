@@ -120,8 +120,8 @@ Inductive stf: Type :=
 
 Inductive st_instruction: Type :=
   | Pcsti (st: sti) (rs ra: ireg) (o: shift_op)
-  | Pcstdi (rs1 rs2 ra: ireg) (chk1 chk2: memory_chunk) (i1 i2: int)
   | Pcstf (st: stf) (rs: freg) (ra: ireg) (i: int)
+  | Pcstdi (rs1 rs2 ra: ireg) (chk1 chk2: memory_chunk) (i1 i2: int)
   .
 
 (* Arithmetics *)
@@ -430,6 +430,16 @@ Definition exec_store_aux (chunk: memory_chunk) (addr: val) (rf: preg)
   | None => Stuck
   end.
 
+Definition exec_store_double_aux (chk1 chk2: memory_chunk) (addr1 addr2: val) (rf1 rf2: preg) (rs: regset) (m: mem) :=
+  match Mem.storev chk1 m addr1 (rs rf1) with
+  | Some m' =>
+      match Mem.storev chk2 m' addr2 (rs rf2) with
+      | Some m'' => Next rs m''
+      | None => Stuck
+      end
+  | None => Stuck
+  end.
+
 Definition chunk_ldi (ld: ldi) :=
   match ld with
   | Pldr => Mint32
@@ -477,11 +487,7 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   | Pcsti sti rf ra o =>
       exec_store_aux (chunk_sti sti) (Val.add rs#ra (eval_shift_op o rs)) rf rs m
   | Pcstdi rf1 rf2 ra chk1 chk2 i1 i2 =>
-      match exec_store_aux chk1 (Val.add rs#ra (Vint i1)) rf1 rs m with
-      | Next rs' m' =>
-          exec_store_aux chk2 (Val.add rs#ra (Vint i2)) rf2 rs' m'
-      | Stuck => Stuck
-      end
+      exec_store_double_aux chk1 chk2 (Val.add rs#ra (Vint i1)) (Val.add rs#ra (Vint i2)) rf1 rf2 rs m
   | Pcstf stf rf ra i =>
       exec_store_aux (chunk_stf stf) (Val.add rs#ra (Vint i)) rf rs m
   end.

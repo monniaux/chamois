@@ -1493,7 +1493,7 @@ Proof.
   (* Store *)
   - repeat destruct st;
     try destruct o; simpl;
-    unfold exec_store_aux, call_ll_storev;
+    unfold exec_store_aux, exec_store_double_aux, call_ll_storev;
     rewrite !H0, !H;
     destruct (Mem.storev _ _ _); simpl; auto;
     repeat rewrite assign_diff; try congruence; repeat rewrite H0;

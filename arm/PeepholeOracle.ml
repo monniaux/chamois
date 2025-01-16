@@ -61,7 +61,23 @@ let is_valid_sti = function
   | Asmblock.Pstr | Asmblock.Pstr_a -> true
   | _ -> false
 
-let is_valid_write rd1 rd2 ra = rd1 <> ra && rd2 <> ra
+let is_valid_regs rd1 rd2 ra = rd1 <> rd2 && rd1 <> ra && rd2 <> ra
+
+let ls_double_next_reg = function
+  | DR d ->
+    (match d with
+     | IR i ->
+       (match i with
+        | IR0 -> Some IR1
+        | IR2 -> Some IR3
+        | IR4 -> Some IR5
+        | IR6 -> Some IR7
+        | IR8 -> Some IR9
+        | IR10 -> Some IR11
+        | IR12 -> Some IR13
+        | _ -> None)
+     | FR _ -> None)
+  | _ -> None
 
 let ls_double_prev_reg = function
   | DR d ->
@@ -102,11 +118,13 @@ let transform_ldr ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
   let c = is_valid_ldi ldi1
           && is_valid_ldi ldi2
           && ireg_eq ra1 ra2
-          && is_valid_write rd1 rd2 ra1 in
+          && is_valid_regs rd1 rd2 ra1 in
   if !Clflags.option_mthumb
-  then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
+  then if c && (z1 + 4 = z2) && is_valid_immofs_f z1
+       then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
+       else None
   else
-  match c, Asm.ls_double_next_reg (DR (IR rd1)), ls_double_prev_reg (DR (IR rd1)) with
+  match c, ls_double_next_reg (DR (IR rd1)), ls_double_prev_reg (DR (IR rd1)) with
   | true, Some rd2', _ when rd2' = rd2 && (z2 = z1 + 4) && is_valid_immofs_f z1 -> (* forward change *)
       Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
   | true, _, Some rd2' when rd2' = rd2 && (z2 + 4 = z1) && is_valid_immofs_b z1 -> (* backward change *)
@@ -118,8 +136,14 @@ let transform_str sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
   and z2 = to_int @@ camlint_of_coqint i2 in
   let c = is_valid_sti sti1
           && is_valid_sti sti2
-          && ireg_eq ra1 ra2 in
-  match c, Asm.ls_double_next_reg (DR (IR rs1)), ls_double_prev_reg (DR (IR rs1)) with
+          && ireg_eq ra1 ra2
+          && is_valid_regs rs1 rs2 ra1 in
+  if !Clflags.option_mthumb
+  then if c && (z1 + 4 = z2) && is_valid_immofs_f z1
+       then Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
+       else None
+  else
+  match c, ls_double_next_reg (DR (IR rs1)), ls_double_prev_reg (DR (IR rs1)) with
   | true, Some rs2', _ when rs2' = rs2 && (z2 = z1 + 4) && is_valid_immofs_f z1 -> (* forward change *)
       Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
   | true, _, Some rs2' when rs2' = rs2 && (z2 + 4 = z1) && is_valid_immofs_b z1 -> (* backward change *)
@@ -136,7 +160,6 @@ let perform_peephole (bb: bblock) =
   let ready = snd @@ Array.fold_left (fun (i, s) preds ->
     (i + 1, if preds = [] then IS.add i s else s)) (0, IS.empty) predecessors in
 
-  (* TODO: find a way to print instructions *)
   (* returns an integer option, index of candidate, and proposed transformation *)
   let rec find_peephole_cand (c1, i) is =
     match IS.choose_opt is with
@@ -179,21 +202,16 @@ let perform_peephole (bb: bblock) =
         (* consume current instruction *)
         let ready = IS.remove i ready in
         let c1 = insta.(i) in
-
-        (* scheduling i makes other instructions ready *)
-        let ready = recompute_ready i ready in
-
-        let ready = begin match find_peephole_cand (c1, i) ready with
-        | Some (j, cp) ->
-            (* replace instructions with found candidate *)
-            insta.(i) <- cp;
-            insta.(j) <- Pnop false;
-
-            (* j is scheduled: recompute ready instructions *)
-            recompute_ready j ready
-        | None -> ready
-        end in
-
+        let ready =
+          begin match find_peephole_cand (c1, i) (recompute_ready i ready) with
+          | Some (j, cp) ->
+              (* replace instructions with transformed candidate *)
+              insta.(i) <- cp;
+              insta.(j) <- Pnop false;
+              (* j is scheduled: recompute ready instructions *)
+              recompute_ready j ready
+          | None -> ready
+          end in
         loop ready
     | _ -> () in
 
@@ -207,7 +225,7 @@ let perform_peephole (bb: bblock) =
 
   Array.to_list insta
 
-(* peephole will use scheduling structures to know inter-instrcution dependencies *)
+(* peephole will use scheduling structures for data dependency purposes *)
 let optimize_bb (bb: bblock) =
   if !Clflags.option_fcoalesce_mem then perform_peephole bb
   else bb.body
