@@ -27,6 +27,7 @@ Require Import Memory.
 Require Import Globalenvs.
 Require Import Builtins.
 Require Import Lia.
+Require Import OptionMonad.
 Local Open Scope asttyp_scope.
 
 (** Backwards compatibility for Hint Rewrite locality attributes. *)
@@ -1727,18 +1728,73 @@ Inductive eval_builtin_arg: builtin_arg A -> val -> Prop :=
 Definition eval_builtin_args (al: list (builtin_arg A)) (vl: list val) : Prop :=
   list_forall2 eval_builtin_arg al vl.
 
+Definition val_addptr v1 v2: val := if Archi.ptr64 then Val.addl v1 v2 else Val.add v1 v2.
+
+Local Open Scope option_monad_scope.
+
+Fixpoint evalopt_builtin_arg (arg: builtin_arg A): option val :=
+  match arg with
+  | BA x => Some (e x)
+  | BA_int n => Some (Vint n)
+  | BA_long n => Some (Vlong n)
+  | BA_float n => Some (Vfloat n)
+  | BA_single n => Some (Vsingle n)
+  | BA_loadstack chunk ofs => Mem.loadv chunk m (Val.offset_ptr sp ofs)
+  | BA_addrstack ofs => Some (Val.offset_ptr sp ofs)
+  | BA_loadglobal chunk id ofs => Mem.loadv chunk m (Senv.symbol_address ge id ofs)
+  | BA_addrglobal id ofs => Some (Senv.symbol_address ge id ofs)
+  | BA_splitlong hi lo =>
+      SOME vhi <- evalopt_builtin_arg hi IN
+      SOME vlo <- evalopt_builtin_arg lo IN
+      Some (Val.longofwords vhi vlo)
+  | BA_addptr a1 a2 =>
+      SOME v1 <- evalopt_builtin_arg a1 IN
+      SOME v2 <- evalopt_builtin_arg a2 IN
+      Some (val_addptr v1 v2)
+  end.
+
+Lemma evalopt_builtin_arg_spec a v:
+  evalopt_builtin_arg a = Some v <-> eval_builtin_arg a v.
+Proof.
+  split.
+  - intros H. assert (X: Some v = evalopt_builtin_arg a) by auto.
+    clear H; revert v X.
+    induction a; cbn; repeat autodestruct; simplify_option; try (econstructor; eauto; fail).
+  - induction 1; simplify_option.
+Qed.
+
+Fixpoint evalopt_builtin_args (args: list (builtin_arg A)): option (list val) :=
+  match args with
+  | nil => Some nil
+  | a::la =>
+    SOME v <- evalopt_builtin_arg a IN
+    SOME lv <- evalopt_builtin_args la IN
+    Some (v::lv)
+    end.
+
+Lemma evalopt_builtin_args_spec la lv:
+  evalopt_builtin_args la = Some lv <-> eval_builtin_args la lv.
+Proof.
+  unfold eval_builtin_args; split.
+  - intros H. assert (X: Some lv = evalopt_builtin_args la) by auto.
+    clear H; revert lv X.
+    induction la; cbn; repeat autodestruct; simplify_option; try (econstructor; eauto).
+    apply evalopt_builtin_arg_spec; auto.
+  - induction 1; try_simplify_someHyps.
+    intros; rewrite <- evalopt_builtin_arg_spec in *.
+    try_simplify_someHyps.
+Qed.
+
 Lemma eval_builtin_arg_determ:
   forall a v, eval_builtin_arg a v -> forall v', eval_builtin_arg a v' -> v' = v.
 Proof.
-  induction 1; intros v' EV; inv EV; try congruence.
-  f_equal; eauto.
-  apply IHeval_builtin_arg1 in H3. apply IHeval_builtin_arg2 in H5. subst; auto. 
+  intros; rewrite <- ! evalopt_builtin_arg_spec in *. try_simplify_someHyps.
 Qed.
 
 Lemma eval_builtin_args_determ:
   forall al vl, eval_builtin_args al vl -> forall vl', eval_builtin_args al vl' -> vl' = vl.
 Proof.
-  induction 1; intros v' EV; inv EV; f_equal; eauto using eval_builtin_arg_determ.
+  intros; rewrite <- ! evalopt_builtin_args_spec in *. try_simplify_someHyps.
 Qed.
 
 End EVAL_BUILTIN_ARG.
@@ -1759,18 +1815,31 @@ Variable m: mem.
 Hypothesis symbols_preserved:
   forall id, Genv.find_symbol ge2 id = Genv.find_symbol ge1 id.
 
-Lemma eval_builtin_arg_preserved:
-  forall a v, eval_builtin_arg ge1 e sp m a v -> eval_builtin_arg ge2 e sp m a v.
+Lemma evalopt_builtin_arg_preserved:
+  forall a, evalopt_builtin_arg ge1 e sp m a = evalopt_builtin_arg ge2 e sp m a.
 Proof.
   assert (EQ: forall id ofs, Senv.symbol_address ge2 id ofs = Senv.symbol_address ge1 id ofs).
   { unfold Senv.symbol_address; simpl; intros. rewrite symbols_preserved; auto. }
-  induction 1; eauto with barg. rewrite <- EQ in H; eauto with barg. rewrite <- EQ; eauto with barg.
+  induction a; cbn; try congruence; simplify_option.
+Qed.
+
+Lemma eval_builtin_arg_preserved:
+  forall a v, eval_builtin_arg ge1 e sp m a v -> eval_builtin_arg ge2 e sp m a v.
+Proof.
+  intros a v; rewrite <- ! evalopt_builtin_arg_spec, evalopt_builtin_arg_preserved.
+  auto.
 Qed.
 
 Lemma eval_builtin_args_preserved:
   forall al vl, eval_builtin_args ge1 e sp m al vl -> eval_builtin_args ge2 e sp m al vl.
 Proof.
   induction 1; constructor; auto; eapply eval_builtin_arg_preserved; eauto.
+Qed.
+
+Lemma evalopt_builtin_args_preserved:
+  forall al, evalopt_builtin_args ge1 e sp m al = evalopt_builtin_args ge2 e sp m al.
+Proof.
+  induction al; cbn; auto. rewrite evalopt_builtin_arg_preserved; simplify_option.
 Qed.
 
 End EVAL_BUILTIN_ARG_PRESERVED.
