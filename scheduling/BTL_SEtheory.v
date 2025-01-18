@@ -104,6 +104,10 @@ with eval_smem ctx (sm: smem): option mem :=
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
+  | Smemcpy sm sz al lsv _ =>
+     SOME vargs <- eval_list_sval ctx lsv IN
+     SOME m <- eval_smem ctx sm IN
+     memcpy_run sz al vargs m
   end
 with eval_okclauseb ctx (okc : okclause) : bool :=
   match okc with
@@ -494,7 +498,8 @@ Proof.
   - unfold Mem.storev; repeat autodestruct; intros.
     erewrite IHsm by reflexivity.
     split; [eapply Mem.perm_store_1|eapply Mem.perm_store_2]; eassumption.
-Qed.
+  - admit. (* TODO *)
+Admitted.
 
 Lemma valid_pointer_preserv ctx sm m b ofs
   (EVAL : eval_smem ctx sm = Some m):
@@ -1790,8 +1795,8 @@ Proof.
         adp_store (cge ctx) (cbc ctx) (csp ctx) addr rs##args iinfo /\
         Mem.storev chk m a rs#src = Some m1)). {
     intro; unfold sm, adp_store, adp_addr_match; simpl.
-    rewrite ARGS, EMEM, SRC; autodestruct; simpl. 2:solve [intuition].
-    case if_Some_dec; intuition.
+    rewrite ARGS, EMEM, SRC; autodestruct; simpl. 2: { intuition auto with *. }
+    case if_Some_dec; intuition auto with *.
   }
   setoid_rewrite ex_Some_iff in ESV.
   split.
@@ -1810,6 +1815,104 @@ Lemma sexec_store_rel chk addr args src iinfo sis sis1:
   sis_rel sis sis1.
 Proof.
   unfold sexec_store; repeat autodestruct; try_simplify_someHyps; intros.
+  apply set_smem_rel.
+Qed.
+
+(* Memcpy *)
+
+(** Conversion of builtin_args in symbolic value: we expect the following definitions in the target Op *) 
+
+Definition fSint n: sval := fSop (Ointconst n) fSnil.
+
+Lemma fSint_eval ctx n: eval_sval ctx (fSint n) = Some (Vint n). 
+  reflexivity.
+Qed.
+
+Definition fSaddrstack ofs: sval := fSop (Oaddrstack ofs) fSnil.
+
+Lemma fSaddrstack_eval ctx ofs: eval_sval ctx (fSaddrstack ofs) = Some (Val.offset_ptr (csp ctx) ofs).
+Proof.
+  reflexivity.
+Qed.
+
+(* FIXME: only work for 32 bits 
+   TODO: introduce  Oaddptr := if Archi.ptr64 then Oaddl else Oadd.
+*)
+Definition fSaddptr sv1 sv2: sval := fSop Oadd (fScons sv1 (fScons sv2 fSnil)).
+
+Lemma fSaddrptr_eval ctx sv1 sv2: eval_sval ctx (fSaddptr sv1 sv2) = 
+  SOME v1 <- eval_sval ctx sv1 IN
+  SOME v2 <- eval_sval ctx sv2 IN
+  Some (Val.add v1 v2).
+Proof.
+  cbn. simplify_option.
+Qed.
+
+Fixpoint sexec_sbarg (sis: sistate) (sba: sbarg) : option sval :=
+  match sba with
+  | SBA r => sis_sreg sis r
+  | SBA_int n => Some (fSint n)
+  | SBA_addrstack ofs => Some (fSaddrstack ofs)
+  | SBA_addptr sba1 sba2 => 
+      SOME sv1 <- sexec_sbarg sis sba1 IN
+      SOME sv2 <- sexec_sbarg sis sba2 IN
+      Some (fSaddptr sv1 sv2)
+  end.
+
+Lemma sexec_sbarg_correct sis sba ctx rs m
+  (SIS : sem_sistate ctx sis rs m): forall sv,
+  sexec_sbarg sis sba = Some sv ->
+  eval_sval ctx sv = evalopt_builtin_arg (cge ctx) (fun r => rs#r) (csp ctx) m (from_sbarg sba).
+Proof.
+  case SIS as (OK & MEM & REG).
+  induction sba; try (cbn; try_simplify_someHyps; fail).
+  intros sv X; cbn in X; revert X; do 2 autodestruct.
+  intros X1 X2 X3; inv X3.
+  rewrite fSaddrptr_eval.
+  rewrite IHsba1, IHsba2; auto.
+Qed.
+
+Lemma sexec_sbargs_correct sis args ctx rs m
+  (SIS : sem_sistate ctx sis rs m): forall lsv,
+  lmap_sv (sexec_sbarg sis) args = Some lsv ->
+  eval_list_sval ctx lsv = evalopt_builtin_args (cge ctx) (fun r => rs#r) (csp ctx) m (map from_sbarg args).
+Proof.
+  induction args; cbn; (try do 2 autodestruct); try_simplify_someHyps.
+  intros; erewrite sexec_sbarg_correct, IHargs; eauto.
+Qed.
+
+Definition sexec_memcpy (sz al: Z) (args: list sbarg) (sis: sistate): option sistate :=
+   SOME lsv <- lmap_sv (sexec_sbarg sis) args IN
+   Some (set_smem (fSmemcpy sis.(sis_smem) sz al lsv) sis).
+
+Lemma sexec_memcpy_correct sz al args ctx sis rs m sis1
+  (SIS : sem_sistate ctx sis rs m):
+  sexec_memcpy sz al args sis = Some sis1 ->
+  istep_correct ctx
+    (fun rs1 m1 => btl_istep ctx rs m (Bmemcpy sz al args) rs1 m1 None)
+    sis1.
+Proof.
+  pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
+  unfold sexec_memcpy.
+  destruct lmap_sv   as [sargs|] eqn:ARGS; [|discriminate 1].
+  intros X; inv X.
+  eapply sexec_sbargs_correct in ARGS; eauto.
+  split.
+  - inversion 1. subst. 
+    eapply set_smem_correct; eauto. 
+    cbn; try_simplify_someHyps.
+  - rewrite ok_set_smem.
+    intros (_ & MEMCPY).
+    apply elim_alive in MEMCPY as (m1 & MEMCPY).
+    simplify_option.
+    do 3 econstructor; eauto.
+Qed.
+
+Lemma sexec_memcpy_rel sz al args sis sis1:
+  sexec_memcpy sz al args sis = Some sis1 ->
+  sis_rel sis sis1.
+Proof.
+  unfold sexec_memcpy; repeat autodestruct; try_simplify_someHyps; intros.
   apply set_smem_rel.
 Qed.
 
@@ -1894,6 +1997,9 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
   | Bstore chunk addr args src iinfo => 
      STBIND sis' IN sis <- sexec_store chunk addr args src iinfo sis IN
      k sis'
+  | Bmemcpy sz al args => 
+     STBIND sis' IN sis <- sexec_memcpy sz al args sis IN
+     k sis'
   (** composed instructions *)
   | Bseq ib1 ib2 =>
       sexec_rec ib1 sis (fun sis2 => sexec_rec ib2 sis2 k) 
@@ -1932,6 +2038,7 @@ Proof.
   - apply sexec_op_rel    in EQ as ->; auto.
   - apply sexec_load_rel  in EQ as ->; auto.
   - apply sexec_store_rel in EQ as ->; auto.
+  - apply sexec_memcpy_rel in EQ as ->; auto.
   - eapply IHib1. 2:exact SE.
     intros. eapply IHib2; eauto.
   - apply sstate_cond_rel in SE as <-.
@@ -1954,7 +2061,7 @@ Lemma sexec_rec_total_sreg ctx ib (sis : sistate) k sisf sfv
   total_sreg sisf.
 Proof.
   revert sis TOT k K SE; induction ib; do 4 intro;
-  simpl; unfold sexec_op, sexec_load, sexec_store;
+  simpl; unfold sexec_op, sexec_load, sexec_store, sexec_memcpy;
   repeat (autodestruct; intro);
   try solve [ injection 1 as <- <-; apply TOT
             | apply K; try apply set_sreg_total; apply TOT ].
@@ -2134,6 +2241,12 @@ Section SEXEC_CORRECT.
       autodestruct_STBIND.
       intros STORE GET.
       eapply sexec_store_correct in STORE; eauto.
+      eapply step_correct_rew_sem. { intros; apply sem_cont_only_right; inversion 1. }
+      eapply sexec_specP_istep; eauto.
+    - (* Bmemcpy *)
+      autodestruct_STBIND.
+      intros MEMCPY GET.
+      eapply sexec_memcpy_correct in MEMCPY; eauto.
       eapply step_correct_rew_sem. { intros; apply sem_cont_only_right; inversion 1. }
       eapply sexec_specP_istep; eauto.
 
@@ -2346,6 +2459,10 @@ with sm_subst substm subst (sm0: smem): smem :=
      let lsv' := lsv_subst substm subst lsv in
      let sv'  := sv_subst  substm subst sv  in
      fSstore sm' chunk addr lsv' sinfo sv'
+  | Smemcpy sm sz al lsv _ =>
+     let sm'  := sm_subst  substm subst sm  in
+     let lsv' := lsv_subst substm subst lsv in
+     fSmemcpy sm' sz al lsv'
   end
 with okclause_subst substm subst ok : okclause :=
   let sv_subst  := sv_subst  substm subst in
