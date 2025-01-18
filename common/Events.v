@@ -27,6 +27,7 @@ Require Import Memory.
 Require Import Globalenvs.
 Require Import Builtins.
 Require Import Lia.
+Require Import Decidableplus.
 Require Import OptionMonad.
 Local Open Scope asttyp_scope.
 
@@ -1286,6 +1287,54 @@ Proof.
 - (* determ *)
   intros; inv H; inv H0. split. constructor. intros; split; congruence.
 Qed.
+
+Section MEMCPY_RUN.
+
+Local Open Scope list_scope.
+Local Open Scope option_monad_scope.
+
+Definition memcpy_args_ok
+  (sz al: Z) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
+      (al = 1 \/ al = 2 \/ al = 4 \/ al = 8)
+   /\ sz >= 0 /\ (al | sz)
+   /\ (sz > 0 -> (al | osrc))
+   /\ (sz > 0 -> (al | odst))
+   /\ (bsrc <> bdst \/ osrc = odst \/ osrc + sz <= odst \/ odst + sz <= osrc).
+
+Definition memcpy_run (sz al: Z) (args: list val) (m: mem) : option mem :=
+  match args with
+  | Vptr bdst odst::Vptr bsrc osrc::nil =>
+      if decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
+        SOME bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz IN
+        SOME m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes IN
+        Some m'
+      else None
+  | _ => None
+  end.
+
+Lemma memcpy_run_sound sz al args m m':
+  memcpy_run sz al args m = Some m' -> forall ge, extcall_memcpy_sem sz al ge args m E0 Vundef m'.
+Proof.
+  unfold memcpy_run. do 5 autodestruct.
+  set (P:=memcpy_args_ok _ _ _ _ _ _).
+  destruct (decide P) eqn: DEC; [ exploit (Decidable_sound P); eauto | try_simplify_someHyps ].
+  unfold P, memcpy_args_ok; clear DEC P; simplify_option.
+  econstructor; intuition eauto.
+Qed.
+
+Lemma memcpy_run_complete sz al ge vargs m t v m':
+  extcall_memcpy_sem sz al ge vargs m t v m' ->
+  memcpy_run sz al vargs m = Some m'.
+Proof.
+  unfold memcpy_run.
+  destruct 1.
+  set (P:=memcpy_args_ok _ _ _ _ _ _).
+  rewrite (Decidable_complete P).
+  + simplify_option.
+  + unfold P, memcpy_args_ok. split; auto.
+Qed.
+
+End MEMCPY_RUN.
 
 (** ** Semantics of annotations. *)
 
