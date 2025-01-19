@@ -147,7 +147,7 @@ Definition list_sval_get_hid (lsv: list_sval): hashcode :=
 
 Definition smem_get_hid (sm: smem): hashcode :=
   match sm with
-  | Sinit hid | Sstore _ _ _ _ _ _ hid => hid
+  | Sinit hid | Sstore _ _ _ _ _ _ hid | Smemcpy _ _ _ _ hid => hid
   end.
 
 Definition okclause_get_hid (okc : okclause) : hashcode :=
@@ -176,6 +176,7 @@ Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
   match sm with
   | Sinit _ => Sinit hid
   | Sstore sm chunk addr lsv sinfo srce _ => Sstore sm chunk addr lsv sinfo srce hid
+  | Smemcpy sm sz al lsv _ =>  Smemcpy sm sz al lsv hid
   end.
 
 Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
