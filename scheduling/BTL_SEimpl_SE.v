@@ -163,6 +163,40 @@ Proof.
 Qed.
 Global Opaque hrexec_store.
 
+(** ** Copy of memory *)
+
+Definition hrexec_memcpy m sz al args hrs: ?? ristate :=
+  DO hargs <~ @hrs_lba_get HCF hrs args;;
+  @hrs_set_memcpy HCF HC m (ris_smem hrs) sz al hargs hrs.
+
+Lemma hrexec_memcpy_spec ctx sis m sz al args hrs
+  (RR: ris_refines_ok ctx hrs sis):
+  WHEN hrexec_memcpy m sz al args hrs ~> hrs' THEN
+  exists sis',
+    sexec_memcpy sz al args sis = Some sis' /\
+    ris_refines m ctx hrs' sis'.
+Proof.
+  unfold hrexec_memcpy, sexec_memcpy; wlp_seq.
+  intros hargs GARGS hsrc MEMCPY.
+  eapply hrs_lba_get_spec   in GARGS as (sargs & -> & EQA); eauto.
+  eexists; split. reflexivity.
+  eapply hrs_set_memcpy_spec in MEMCPY; eauto using ris_refines_ok_rmem.
+  refine (ris_refines_morph _ MEMCPY).
+  apply set_smem_morph. reflexivity.
+  simpl; rewrite EQA; apply MEM_EQ in RR as ->; reflexivity.
+  Unshelve. auto. (* FIXME ?? *)
+Qed.
+
+Lemma hrexec_memcpy_rel m sz al args hrs:
+  WHEN hrexec_memcpy m sz al args hrs ~> rst THEN
+  ris_rel m hrs rst.
+Proof.
+  unfold hrexec_memcpy; wlp_seq; intros.
+  apply hrs_set_memcpy_rel.
+Qed.
+Global Opaque hrexec_memcpy.
+
+
 (** ** Evaluation of builtins *)
 
 Fixpoint hbuiltin_arg (hrs: ristate) (arg : builtin_arg reg): ?? builtin_arg sval := 
@@ -321,6 +355,9 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bstore chunk addr args src iinfo =>
       DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
       k next
+  | Bmemcpy sz al args =>
+      DO next <~ hrexec_memcpy m sz al args hrs;;
+      k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
       hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
@@ -363,6 +400,8 @@ Proof.
     exploit @hrs_rsv_set_rel; eauto using RRL_OK.
   - (* Bstore *)
     exploit hrexec_store_rel; eauto using RRL_OK.
+  - (* Bmemcpy *)
+    exploit hrexec_memcpy_rel; eauto using RRL_OK.
   - (* Bcond *)
     apply hrs_add_okset_rel in Hexta1, Hexta3.
     destruct eval_scondition as [[|]|] in ROUT;
@@ -446,6 +485,10 @@ Proof.
   - (* Bstore *)
     intros next STORE rst K.
     eapply hrexec_store_spec in STORE as (sis1 & -> & RR1); eauto.
+    eapply CONT; eauto.
+  - (* Bmemcpy *)
+    intros next MEMCPY rst K.
+    eapply hrexec_memcpy_spec in MEMCPY as (sis1 & -> & RR1); eauto.
     eapply CONT; eauto.
   - (* Bseq *)
     eapply IHib1; eauto.

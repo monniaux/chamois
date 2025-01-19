@@ -139,6 +139,9 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
       | Vptr b ofs => Mem.valid_access_dec (cm1 ctx) chk b (Ptrofs.unsigned ofs) perm
       | _ => right (fun f => f)
       end))
+  | OKvalidMemcpy sz al lsv _ =>
+     ex_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
+     alive_dec (memcpy_run sz al vargs (cm1 ctx)))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -216,6 +219,9 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
       ex_Some (eval_list_sval ctx lsv) (fun args =>
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
       mem_valid_accessv (cm1 ctx) chk a perm))
+  | OKvalidMemcpy sz al lsv _ =>
+      ex_Some (eval_list_sval ctx lsv) (fun args =>
+      alive (memcpy_run sz al args (cm1 ctx)))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -2485,6 +2491,9 @@ with okclause_subst substm subst ok : okclause :=
   | OKvalidAccess perm chk addr lsv hid =>
       let lsv' := lsv_subst lsv in
       OKvalidAccess perm chk addr lsv' hid
+  | OKvalidMemcpy sz al lsv hid =>
+      let lsv' := lsv_subst lsv in
+      OKvalidMemcpy sz al lsv' hid
   end.
 
 Lemma lsv_subst_eq sm sv lsv:
@@ -2531,7 +2540,9 @@ Proof.
   - apply rew_proj_sumbool_dec.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
     eapply mem_valid_accessv_preserv; eauto.
-Qed.
+  - (* memcpy_alive_preserv: TODO! *)
+    unfold ex_Some_dec; autodestruct.
+Admitted.
 
 Lemma sv_subst_correct sv:
   eval_sval ctx (sv_subst substm subst sv) = eval_sval (subst_ctx rs0 rs1 m ctx) sv.

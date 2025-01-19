@@ -72,6 +72,7 @@ with okclause :=
   | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval) (hid : hashcode)
   | OKvalidAccess (perm : Memtype.permission) (chunk : memory_chunk)
       (addr : addressing) (lsv : list_sval) (hid : hashcode)
+  | OKvalidMemcpy (sz al: Z) (lsv : list_sval) (hid : hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -476,7 +477,7 @@ with okclausedep (okc : okclause) trg r: Prop :=
   | OKfalse _ => False
   | OKalive sv _ => svdep sv trg r
   | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvdep sargs trg r
-  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ => lsvdep sargs trg r
+  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ | OKvalidMemcpy _ _ sargs _  => lsvdep sargs trg r
   end.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)
@@ -512,7 +513,7 @@ with okclausefreem (okc : okclause): Prop :=
   | OKfalse _ => True
   | OKalive sv _ => svfreem sv
   | OKpromotableOp _ _ _ _ | OKpromotableCond _ _ _ _ => False
-  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ => False
+  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ | OKvalidMemcpy _ _ _ _ => False
   end.
 
 (* [sv_trg_free] holds when [sv] does not depend on the regset of the target *)

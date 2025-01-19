@@ -154,7 +154,7 @@ Definition okclause_get_hid (okc : okclause) : hashcode :=
   match okc with
   | OKfalse hid | OKalive _ hid
   | OKpromotableOp _ _ _ hid | OKpromotableCond _ _ _ hid
-  | OKaddrMatch _ _ _ hid | OKvalidAccess _ _ _ _ hid => hid
+  | OKaddrMatch _ _ _ hid | OKvalidAccess _ _ _ _ hid | OKvalidMemcpy _ _ _ hid => hid
   end.
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
@@ -187,6 +187,7 @@ Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
   | OKpromotableCond cond prom args _ => OKpromotableCond cond prom args hid
   | OKaddrMatch addr args aa _ => OKaddrMatch addr args aa hid
   | OKvalidAccess perm chk addr args _ => OKvalidAccess perm chk addr args hid
+  | OKvalidMemcpy sz al args _ => OKvalidMemcpy sz al args hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:
