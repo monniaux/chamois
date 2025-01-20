@@ -61,6 +61,8 @@ Module Type AADomain (IR : IRspec).
                                  astate -> VA.t.
   Parameter transfer_store     : prog_info -> memory_chunk -> addressing -> list reg -> reg ->
                                  astate -> VA.t.
+  Parameter transfer_memcpy    : prog_info -> Z -> Z -> list (builtin_arg reg) ->
+                                 astate -> VA.t.
   Parameter transfer_condition : prog_info -> condition -> list reg ->
                                  astate -> VA.t * VA.t.
   Parameter transfer_call      : prog_info -> list reg -> reg ->
@@ -162,6 +164,15 @@ Module Type AADomain (IR : IRspec).
     (STORE : Mem.storev chunk m a rs # src = Some m'),
     exists s1,
       transfer_store pi chunk addr args src s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
+
+  Axiom transfer_memcpy_correct: forall pi ge gh sp rs m s0 sz al args m' vargs
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
+    (MEMCPY : memcpy_run sz al vargs m = Some m'),
+    exists s1,
+      transfer_memcpy pi sz al args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\
       succ_state pi ge sp gh m gh m'.
 

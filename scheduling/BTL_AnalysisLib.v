@@ -164,7 +164,7 @@ Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :
   | Bstore chunk addr args src _ =>
       binary_tree_leaf (transfer_store pi chunk addr args src s, None)
   | Bmemcpy sz sl args _ =>
-      binary_tree_leaf (transfer_builtin pi (EF_memcpy sz sl) (map from_sbarg args) BR_none s, None)
+      binary_tree_leaf (transfer_memcpy pi sz sl (map from_sbarg args) s, None)
   | Bseq b1 b2 =>
       apply_on_outcomes (transfer_iblock pi b2)
                         (transfer_iblock pi b1 s)
@@ -415,13 +415,7 @@ Proof.
   - inv UDP.
     eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
-  - rewrite evalopt_builtin_args_spec in ARGS.
-    eapply memcpy_run_sound in MEMCPY.
-    ecase transfer_builtin_correct as (aa2 & gh' & TR & MATCH2 & SUCC); eauto.
-    * instantiate (4 := (EF_memcpy sz al)). cbn; eauto.
-    * rewrite TR. cbn in *.
-      assert (TODO: gh' = gh). { admit. } (* FIXME *)
-      subst; slv.
+  - eapply transfer_memcpy_correct in MEMCPY as (s1 & -> & ?); eauto. slv.
   - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
     apply match_apply_on_outcomes1.
     apply IH; auto.
@@ -438,7 +432,7 @@ Proof.
     split. 2:exact SUCC.
     destruct transfer_condition as (sso, snot).
     destruct b; rewrite TR, Astate_filter; case filter_astate as [?|] in |-*; cbn; tauto.
-Admitted.
+Qed.
 
 End ISTEP.
 
@@ -775,7 +769,7 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
        transfer_store pi chunk addr args src aa)
   | Bmemcpy sz al args _ =>
       (ib, (* FIXME *)
-       transfer_builtin pi (EF_memcpy sz al) (map from_sbarg args) BR_none aa)
+       transfer_memcpy pi sz al (map from_sbarg args) aa)
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock pi b1 (Astate aa) in
       let (b2', s2) := transf_iblock pi b2 s1          in
@@ -874,7 +868,11 @@ Proof.
      apply if_Some_iff; intros ? ?.
      eapply get_addr_aval_correct; eauto.
  - (* exec_memcpy *)
-   admit. (* TODO *)
+   pose proof (ARGS1 := ARGS).
+   erewrite evalopt_builtin_args_preserved with (ge2 := ge1) in ARGS1 by auto.
+   split.
+   + ecase transfer_memcpy_correct as (aa1 & ? & ? & _); eauto.
+   + econstructor; simpl; eauto.
  - (* exec_seq_stop *)
    specialize (IHSTEP aa).
    destruct (transf_iblock _ b1) as [b1' s1];
@@ -919,7 +917,7 @@ Proof.
     (split;
      [intro; case MATCH2 as (aa2 & ? & ?); auto; eapply GOAL1; eauto
      |econstructor; eauto using AssertTrue]).
-Admitted.
+Qed.
 
 End ISTEP.
 
