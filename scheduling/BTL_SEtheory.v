@@ -1891,11 +1891,11 @@ Definition sexec_memcpy (sz al: Z) (args: list sbarg) (sis: sistate): option sis
    SOME lsv <- lmap_sv (sexec_sbarg sis) args IN
    Some (set_smem (fSmemcpy sis.(sis_smem) sz al lsv) sis).
 
-Lemma sexec_memcpy_correct sz al args ctx sis rs m sis1
+Lemma sexec_memcpy_correct sz al args iinfo ctx sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
   sexec_memcpy sz al args sis = Some sis1 ->
   istep_correct ctx
-    (fun rs1 m1 => btl_istep ctx rs m (Bmemcpy sz al args) rs1 m1 None)
+    (fun rs1 m1 => btl_istep ctx rs m (Bmemcpy sz al args iinfo) rs1 m1 None)
     sis1.
 Proof.
   pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
@@ -2003,7 +2003,7 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
   | Bstore chunk addr args src iinfo => 
      STBIND sis' IN sis <- sexec_store chunk addr args src iinfo sis IN
      k sis'
-  | Bmemcpy sz al args => 
+  | Bmemcpy sz al args _ => 
      STBIND sis' IN sis <- sexec_memcpy sz al args sis IN
      k sis'
   (** composed instructions *)

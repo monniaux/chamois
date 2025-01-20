@@ -44,7 +44,9 @@ let recompute_inumbs btl entry =
       | Bnop (Some iinfo)
       | Bop (_, _, _, iinfo)
       | Bload (_, _, _, _, _, iinfo)
-      | Bstore (_, _, _, _, iinfo) ->
+      | Bstore (_, _, _, _, iinfo)
+      | Bmemcpy (_, _, _, iinfo)
+        ->
           continue ();
           iinfo.iinfo_shadow.inumb <- ipos ()
       | Bcond (_, _, ib1, Bnop None, iinfo) ->

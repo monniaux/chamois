@@ -355,7 +355,7 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bstore chunk addr args src iinfo =>
       DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
       k next
-  | Bmemcpy sz al args =>
+  | Bmemcpy sz al args _ =>
       DO next <~ hrexec_memcpy m sz al args hrs;;
       k next
  (* composed instructions *)

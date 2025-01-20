@@ -152,7 +152,7 @@ Definition apply_on_outcomes (f : astate -> outcomes):=
          end
      end).
 
-(* TODO: non-linear building of the binary tree ? This could be avoided by CPS ? *)
+(* TODO: quadratic building of the binary tree !? This could be avoided by CPS! *)
 Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :=
   match ib with
   | BF fi _ => binary_tree_leaf (Astate s, Some fi)
@@ -163,7 +163,7 @@ Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :
       binary_tree_leaf (transfer_load pi trap chunk addr args dst s, None)
   | Bstore chunk addr args src _ =>
       binary_tree_leaf (transfer_store pi chunk addr args src s, None)
-  | Bmemcpy sz sl args =>
+  | Bmemcpy sz sl args _ =>
       binary_tree_leaf (transfer_builtin pi (EF_memcpy sz sl) (map from_sbarg args) BR_none s, None)
   | Bseq b1 b2 =>
       apply_on_outcomes (transfer_iblock pi b2)
@@ -745,7 +745,8 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bload trap chunk addr args dst (set_addr_aval unreachable_addr_aval iinfo)
   | Bstore chunk addr args src iinfo =>
       Bstore chunk addr args src (set_addr_aval unreachable_addr_aval iinfo)
-  | Bmemcpy _ _ _ => ib (* FIXME ! *)
+  | Bmemcpy sz al args iinfo =>
+      Bmemcpy sz al args iinfo (* FIXME *)
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
@@ -772,7 +773,7 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   | Bstore chunk addr args src iinfo =>
       (Bstore chunk addr args src (set_addr_aval (get_addr_aval pi aa addr args) iinfo),
        transfer_store pi chunk addr args src aa)
-  | Bmemcpy sz al args =>
+  | Bmemcpy sz al args _ =>
       (ib, (* FIXME *)
        transfer_builtin pi (EF_memcpy sz al) (map from_sbarg args) BR_none aa)
   | Bseq b1 b2 =>

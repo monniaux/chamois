@@ -104,9 +104,9 @@ Inductive match_iblock (dupmap: PTree.t node) (cfg: BTL.code) (cfg': RTL.code) (
   | mib_store isfst pc pc' m a lr r iinfo:
       cfg'!pc = Some (Istore m a lr r pc') ->
       match_iblock dupmap cfg cfg' indirect isfst pc (Bstore m a lr r iinfo) (Some pc')
-  | mib_memcpy isfst pc pc' sz al sba:
+  | mib_memcpy isfst pc pc' sz al sba iinfo:
       cfg'!pc = Some (Ibuiltin (EF_memcpy sz al) (map from_sbarg sba) BR_none pc') ->
-      match_iblock dupmap cfg cfg' indirect isfst pc (Bmemcpy sz al sba) (Some pc')
+      match_iblock dupmap cfg cfg' indirect isfst pc (Bmemcpy sz al sba iinfo) (Some pc')
   | mib_exit pc pc' iinfo: 
       match_nodes dupmap cfg indirect pc pc' ->
       match_iblock dupmap cfg cfg' indirect false pc' (BF (Bgoto pc) iinfo) None
@@ -321,7 +321,7 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           else Error (msg "BTL.verify_block: different chunk in Bstore")
       | _ => Error (msg "BTL.verify_block: incorrect cfg Bstore")
       end
-  | Bmemcpy sz al sba =>
+  | Bmemcpy sz al sba _ =>
       match cfg'!pc with
       | Some (Ibuiltin (EF_memcpy sz' al') args BR_none pc') =>
           if Z.eq_dec sz sz' then

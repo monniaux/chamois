@@ -172,7 +172,7 @@ Fixpoint to_sbarg (ba: builtin_arg reg): option sbarg :=
   end
   .
 
-Lemma retract_sbarg sba: to_sbarg (from_sbarg sba) = Some sba.
+Lemma from_sbarg_injection sba: to_sbarg (from_sbarg sba) = Some sba.
 Proof.
   induction sba; simplify_option.
 Qed.
@@ -194,7 +194,7 @@ Inductive iblock: Type :=
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
-  | Bmemcpy (sz: Z) (al: Z) (args: list sbarg)
+  | Bmemcpy (sz: Z) (al: Z) (args: list sbarg) (iinfo: inst_info)
      (** similar to [Bbuiltin (EF_memcpy sz al) args BR_none] but in the middle of a block *)
 (* composed instructions *)
   | Bseq (b1 b2: iblock)
@@ -699,10 +699,10 @@ Inductive iblock_istep sp (bc : block_classification):
      (ADP : assert_prop (adp_store bc sp addr rs##args iinfo) annot)
      (STORE: Mem.storev chunk m a rs#src = Some m')
      : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
-  | exec_memcpy rs m sz al (args: list sbarg) vargs m'
+  | exec_memcpy rs m sz al (args: list sbarg) vargs m' (iinfo : inst_info)
      (ARGS: evalopt_builtin_args ge (fun r => rs#r) sp m (map from_sbarg args) = Some vargs)
      (MEMCPY: memcpy_run sz al vargs m = Some m')
-     : iblock_istep sp bc rs m (Bmemcpy sz al args) rs m' None
+     : iblock_istep sp bc rs m (Bmemcpy sz al args iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
@@ -832,7 +832,7 @@ Fixpoint iblock_istep_run (ge : genv) sp ib rs m: option outcome :=
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
-  | Bmemcpy sz al args =>
+  | Bmemcpy sz al args _ =>
       SOME vargs <- evalopt_builtin_args ge (fun r => rs#r) sp m (map from_sbarg args) IN
       SOME m' <- memcpy_run sz al vargs m IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
