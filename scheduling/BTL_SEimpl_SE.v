@@ -184,7 +184,6 @@ Proof.
   refine (ris_refines_morph _ MEMCPY).
   apply set_smem_morph. reflexivity.
   simpl; rewrite EQA; apply MEM_EQ in RR as ->; reflexivity.
-  Unshelve. auto. (* FIXME ?? *)
 Qed.
 
 Lemma hrexec_memcpy_rel m sz al args hrs:

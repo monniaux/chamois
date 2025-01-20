@@ -12,7 +12,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-Require Import Coqlib AST Registers Maps.
+Require Import Coqlib AST Registers Maps Events.
 Require Import Op OptionMonad.
 Require Import BTL BTL_SEtheory BTL_SEsimuref.
 Require Import BTL_SEsimplify BTL_SEsimplifyproof.
@@ -1200,8 +1200,9 @@ Proof.
   simpl.
   apply elim_alive in MALIVE as (vm   & EMEM); rewrite EMEM.
   autodestruct; cbn. 2: try (intuition congruence).
-  (* TODO memcpy_alive_preserv *)
-Admitted.
+  intros; apply memcpy_perm_preserv_valid_equiv.
+  intros; eapply mem_perm_preserv; eauto.
+Qed.
 
 (* STUB a completer *)
 Definition hrewrite_memcpy (sm: smem) (sz al: Z) (lsv: list_sval)

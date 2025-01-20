@@ -1049,13 +1049,19 @@ Module Undef_to_Lax.
       slv.
     - eapply eval_addressing_lessdef in EVAL as (a' & ? & ?); eauto using regs_lessdef_regs.
       eapply Mem.storev_extends in STORE as (m1' & ? & ?); eauto. slv.
-    - admit. (* TODO *)
+    - rewrite evalopt_builtin_args_spec in ARGS.
+      eapply eval_builtin_args_lessdef with (e2:=fun r : positive => rs0' # r) in ARGS as (a' & ? & ?); eauto using regs_lessdef_regs.
+      eapply memcpy_extends in MEMCPY as (m1' & ? & ?); eauto.
+      do 2 eexists; split.
+      + econstructor; eauto.
+        rewrite evalopt_builtin_args_spec; eauto.
+      + split; eauto.
     - ecase IHSTEP as (rs1' & m1' & ? & ? & ?); eauto. slv.
     - ecase IHSTEP1 as (rs1' & m1' & ? & ? & ?); eauto.
       ecase IHSTEP2 as (rs2' & m2' & ? & ? & ?); eauto. slv.
     - eapply eval_condition_lessdef in EVAL; eauto using regs_lessdef_regs.
       ecase IHSTEP as (rs1' & m1' & ? & ? & ?); eauto. slv.
-  Admitted.
+  Qed.
 
   Inductive match_stackframe: stackframe -> stackframe -> Prop :=
     | match_stackframe_intro 

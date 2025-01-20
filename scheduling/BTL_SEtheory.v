@@ -504,8 +504,10 @@ Proof.
   - unfold Mem.storev; repeat autodestruct; intros.
     erewrite IHsm by reflexivity.
     split; [eapply Mem.perm_store_1|eapply Mem.perm_store_2]; eassumption.
-  - admit. (* TODO *)
-Admitted.
+  - repeat autodestruct; intros.
+    erewrite IHsm by reflexivity.
+    eapply memcpy_perm_preserv; eauto.
+Qed.
 
 Lemma valid_pointer_preserv ctx sm m b ofs
   (EVAL : eval_smem ctx sm = Some m):
@@ -1849,7 +1851,7 @@ Definition fSaddptr sv1 sv2: sval := fSop Oadd (fScons sv1 (fScons sv2 fSnil)).
 Lemma fSaddrptr_eval ctx sv1 sv2: eval_sval ctx (fSaddptr sv1 sv2) = 
   SOME v1 <- eval_sval ctx sv1 IN
   SOME v2 <- eval_sval ctx sv2 IN
-  Some (Val.add v1 v2).
+  Some (val_addptr v1 v2).
 Proof.
   cbn. simplify_option.
 Qed.
@@ -2540,9 +2542,14 @@ Proof.
   - apply rew_proj_sumbool_dec.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
     eapply mem_valid_accessv_preserv; eauto.
-  - (* memcpy_alive_preserv: TODO! *)
-    unfold ex_Some_dec; autodestruct.
-Admitted.
+  - unfold ex_Some_dec; autodestruct.
+    exploit (memcpy_perm_preserv_valid_equiv sz al l (cm1 ctx) m).
+    { intros; eapply mem_perm_preserv; eauto. }
+    intros X; destruct (alive_dec _) as [H1|H1]; destruct (alive_dec _) as [H2|H2]; 
+    try reflexivity.
+    + destruct H2; intuition.
+    + destruct H1; intuition.
+Qed.
 
 Lemma sv_subst_correct sv:
   eval_sval ctx (sv_subst substm subst sv) = eval_sval (subst_ctx rs0 rs1 m ctx) sv.

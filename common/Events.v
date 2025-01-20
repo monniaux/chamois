@@ -1334,6 +1334,82 @@ Proof.
   + unfold P, memcpy_args_ok. split; auto.
 Qed.
 
+
+Definition dummy_ge: Senv.t.
+Proof.
+  eapply Genv.to_senv, Genv.empty_genv.
+  eapply nil.
+  Unshelve.
+  all: exact nat.
+Qed.
+
+Local Hint Resolve memcpy_run_complete: core.
+
+Lemma memcpy_extends sz al vargs m1 m2 m1' vargs'
+  (MEMCPY: memcpy_run sz al vargs m1 = Some m2)
+  (MEMEXT: Mem.extends m1 m1')
+  (ARGLESS: Val.lessdef_list vargs vargs'):
+  exists (m2' : mem),
+    memcpy_run sz al vargs' m1' = Some m2' /\
+    Mem.extends m2 m2'. (* /\ Mem.unchanged_on (loc_out_of_bounds m1) m1' m2' *)
+Proof.
+  eapply memcpy_run_sound with (ge:=dummy_ge) in MEMCPY.
+  feapply (ec_mem_extends (extcall_memcpy_ok sz al)).
+Qed.
+
+Lemma memcpy_perm_preserv sz al vargs m1 m2
+  (MEMCPY: memcpy_run sz al vargs m1 = Some m2)
+  b ofs k p:
+  Mem.perm m1 b ofs k p <-> Mem.perm m2 b ofs k p.
+Proof.
+  eapply memcpy_run_sound with (ge:=dummy_ge) in MEMCPY.
+  inv MEMCPY.
+  split.
+  - eapply Mem.perm_storebytes_1; eauto.
+  - eapply Mem.perm_storebytes_2; eauto.
+Qed.
+
+Lemma memcpy_perm_preserv_valid sz al vargs m1 m2
+  (MEMCPY: memcpy_run sz al vargs m2 = None)
+  (PERM_PRESERV: forall b ofs k p, Mem.perm m1 b ofs k p -> Mem.perm m2 b ofs k p):
+  memcpy_run sz al vargs m1 = None.
+Proof.
+  revert MEMCPY.
+  unfold memcpy_run. do 5 autodestruct.
+  set (P:=memcpy_args_ok _ _ _ _ _ _).
+  autodestruct.
+  intros DEC; exploit (Decidable_sound P); eauto.
+  unfold P, memcpy_args_ok; clear DEC P.
+  intros H. decompose [and] H; clear H.
+  intros; subst.
+  autodestruct.
+  intros EQ1. exploit Mem.range_perm_loadbytes.
+  2: {
+   intros [bytes EQ2]; rewrite EQ2 in MEMCPY.
+   autodestruct.
+   intros EQ1'.
+   destruct (Mem.range_perm_storebytes m2 b (Ptrofs.unsigned i) bytes) as [m2' EQ2'].
+   2: { rewrite EQ2' in MEMCPY. congruence. }
+   unfold Mem.range_perm; intros; eapply PERM_PRESERV.
+   exploit Mem.storebytes_range_perm; eauto.
+   erewrite !Mem.loadbytes_length in *; eauto.
+  }
+  unfold Mem.range_perm; intros; eapply PERM_PRESERV.
+  exploit Mem.loadbytes_range_perm; eauto.
+Qed.
+
+Lemma memcpy_perm_preserv_valid_equiv sz al vargs m1 m2
+  (PERM_PRESERV: forall b ofs k p, Mem.perm m1 b ofs k p <-> Mem.perm m2 b ofs k p):
+  memcpy_run sz al vargs m1 <> None <-> memcpy_run sz al vargs m2 <> None.
+Proof.
+  destruct (memcpy_run sz al vargs m1) eqn: H1.
+  + destruct (memcpy_run sz al vargs m2) eqn: H2; intuition try congruence.
+    erewrite memcpy_perm_preserv_valid in H1; eauto.
+    eapply PERM_PRESERV.
+  + erewrite memcpy_perm_preserv_valid; eauto; intuition try congruence.
+    eapply PERM_PRESERV; auto.
+Qed.
+
 End MEMCPY_RUN.
 
 (** ** Semantics of annotations. *)
