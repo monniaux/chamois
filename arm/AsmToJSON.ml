@@ -42,7 +42,7 @@ let mnemonic_names = StringSet.of_list
       "Psdiv"; "Psmull";
       "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
       "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single";
-      "Pldrd"; "Pldrd_thumb"; "Pstrd"; "Pstrd_thumb"]
+      "Pldrd"; "Pldrd_thumb"; "Pstrd"; "Pstrd_thumb" ]
 
 type instruction_arg =
   | ALabel of positive
@@ -201,6 +201,13 @@ let pp_instructions pp ic =
     | Pflis(r1, f) -> assert false
     | Pflid(r1, f) -> assert false
     | Ploadsymbol(r1, id, ofs) -> assert false
+    (* Mem. copies should be eliminated in expand constants *)
+    | Pmemcpy8 _ -> assert false
+    | Pmemcpy16 _ -> assert false
+    | Pmemcpy32 _ -> assert false
+    | Pmemcpy64 _ -> assert false
+    | Pmemcpyf64 _ -> assert false
+    | Pmemcpyt64 _ -> assert false
     (* ARM instructions *)
     | Padc(r1, r2, so) -> instruction pp "Padc" [Ireg r1; Ireg r2; Shift so]
     | Padd(r1, r2, so) -> instruction pp "Padd" [Ireg r1; Ireg r2; Shift so]

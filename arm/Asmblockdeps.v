@@ -202,6 +202,7 @@ Inductive op_wrap :=
   | Arith (op: arith_op)
   | Load (ld: load_op)
   | Store (st: store_op)
+  | Memcpy (ns nd: int) (sz al: Z)
   | Allocframe (al: allocf_op)
   | Freeframe (fr: freef_op)
   | Loadsymbol (lbl: qualident) (ofs: ptrofs)
@@ -452,6 +453,20 @@ Definition store_op_eval (st: store_op) (l: list value) :=
   | _, _ => None
   end.
 
+Definition memcpy_eval (ns nd: int) (sz al: Z) (l: list value) :=
+  match l with
+  | [Val v1; Val v2; Memstate m] =>
+      match Val.add v1 (Vint ns), Val.add v2 (Vint nd) with
+      | Vptr b1 ofs1, Vptr b2 ofs2 =>
+          if negb (valid_addr_ofs al ofs1 && valid_addr_ofs al ofs2) then None else
+          SOME bytes <- Mem.loadbytes m b1 (Ptrofs.unsigned ofs1) sz IN
+          SOME m' <- Mem.storebytes m b2 (Ptrofs.unsigned ofs2) bytes IN
+          Some (Memstate m')
+      | _, _ => None
+      end
+  | _ => None
+  end.
+
 Definition goto_label_deps (f: function) (lbl: label) (vpc: val) :=
   SOME pos <- label_pos lbl 0 (fn_blocks f) IN
   match vpc with
@@ -520,6 +535,7 @@ Definition op_eval (op: op) (l:list value) :=
   | Arith ai, l => arith_op_eval ai l
   | Load ld, l => load_op_eval ld l
   | Store st, l => store_op_eval st l
+  | Memcpy ns nd sz al, l => memcpy_eval ns nd sz al l
   | Allocframe al, l => eval_allocf al l
   | Freeframe o, l => eval_freef o l
   | Loadsymbol lbl pos, [] => Some (Val (Genv.symbol_address Ge.(_genv) lbl pos))
@@ -726,6 +742,8 @@ Definition op_eq (o1 o2: op): ?? bool :=
   | Control c1, Control c2 => control_op_eq c1 c2
   | Load ld1, Load ld2 => load_op_eq ld1 ld2
   | Store st1, Store st2 => store_op_eq st1 st2
+  | Memcpy ns1 nd1 sz1 al1, Memcpy ns2 nd2 sz2 al2 =>
+      iandb (iandb (iandb (phys_eq ns1 ns2) (phys_eq nd1 nd2)) (phys_eq sz1 sz2)) (phys_eq al1 al2)
   | Allocframe a1, Allocframe a2 => allocf_op_eq a1 a2
   | Freeframe f1, Freeframe f2 => freef_op_eq f1 f2
   | Loadsymbol lbl1 ofs1, Loadsymbol lbl2 ofs2 => iandb (phys_eq lbl1 lbl2) (RET (Ptrofs.eq ofs1 ofs2))
@@ -1022,11 +1040,47 @@ Definition trans_store (st: st_instruction) :=
       [(pmem, Op (Store (Ostore1 (chunk_stf stf) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
   end.
 
+Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int) (al: Z) :=
+  match cp with
+  | Pmemcpy8 tr =>
+      if negb (valid_memcpy_align_size al 1) then [(#PC, Op OError Enil)] else
+      [(pmem, Op (Memcpy ns nd 1 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
+       (#tr, Op (Constant Vundef) Enil)]
+  | Pmemcpy16 tr =>
+      if negb (valid_memcpy_align_size al 2) then [(#PC, Op OError Enil)] else
+      [(pmem, Op (Memcpy ns nd 2 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
+       (#tr, Op (Constant Vundef) Enil)]
+  | Pmemcpy32 tr =>
+      if negb (valid_memcpy_align_size al 4) then [(#PC, Op OError Enil)] else
+      [(pmem, Op (Memcpy ns nd 4 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
+       (#tr, Op (Constant Vundef) Enil)]
+  | Pmemcpy64 tr =>
+      if negb (valid_memcpy_align_size al 8) then [(#PC, Op OError Enil)] else
+      match ls_double_next_reg tr with
+      | Some tr2 =>
+          [(pmem, Op (Memcpy ns nd 8 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
+           (#tr, Op (Constant Vundef) Enil);
+           (#tr2, Op (Constant Vundef) Enil)]
+      | None =>
+          [(#PC, Op OError Enil)]
+      end
+  | Pmemcpyf64 tr =>
+      if negb (valid_memcpy_align_size al 8) then [(#PC, Op OError Enil)] else
+      [(pmem, Op (Memcpy ns nd 8 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
+       (#tr, Op (Constant Vundef) Enil)]
+  | Pmemcpyt64 tr1 tr2 =>
+      if negb (valid_memcpy_align_size al 8) then [(#PC, Op OError Enil)] else
+      [(pmem, Op (Memcpy ns nd 8 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
+       (#tr1, Op (Constant Vundef) Enil);
+       (#tr2, Op (Constant Vundef) Enil)]
+  end.
+
 Definition trans_basic (b: basic): inst :=
   match b with
   | PArith ai => trans_arith ai
   | PLoad ld => trans_load ld
   | PStore st => trans_store st
+  | PMemcpy cp ras rad ns nd al => trans_memcpy cp ras rad ns nd al
   | Pallocframe sz pos =>
       [(#IR12, PReg (#SP));
        (#SP, Op (Allocframe (OAllocf_SP sz pos)) (PReg (#SP) @ PReg pmem @ Enil));
@@ -1501,6 +1555,16 @@ Proof.
     all:
     eexists; split; [| split ]; eauto; intros;
     rewrite !assign_diff; auto; apply preg_not_pmem.
+  (* Memcpy *)
+  - destruct cp; simpl; unfold exec_memcpy_aux; desif;
+    try destruct tr; simpl;
+    unfold control_eval; destruct Ge; try reflexivity;
+    try rewrite !H0, H;
+    Simpl; simpl; auto;
+    eexists; split; eauto; split; eauto;
+    repeat (intros; apply sr_update_both);
+    intros;
+    repeat (rewrite assign_diff; auto; try congruence).
   (* Alloc *)
   - destruct Mem.alloc eqn:MEMAL. destruct Mem.store eqn:MEMS.
     + eexists; repeat split.
@@ -2256,6 +2320,11 @@ Definition string_of_store (op: store_op): ?? pstring :=
       RET ((Str "Ostore2=>") +; (string_of_chunk_st c) +; " " +; i')
   end.
 
+Definition string_of_memcpy (ns nd: int) (sz al: Z): ?? pstring :=
+  DO ns' <~ string_of_int ns;;
+  DO nd' <~ string_of_int nd;;
+  RET ((Str "Memcpy(") +; ns' +; ", " +; nd' +; ")").
+
 Definition string_of_control (op: control_op) : pstring :=
   match op with
   | Ob _ => "Ob"
@@ -2284,6 +2353,7 @@ Definition string_of_op (op: P.op): ?? pstring :=
   | Arith op => RET (string_of_arith op)
   | Load op => string_of_load op
   | Store op => string_of_store op
+  | Memcpy ns nd sz al => string_of_memcpy ns nd sz al
   | Allocframe op => RET (string_of_allocf op)
   | Freeframe op => RET (string_of_freef op)
   | Loadsymbol _ _ => RET (Str "Loadsymbol")

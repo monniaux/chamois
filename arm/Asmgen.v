@@ -458,6 +458,19 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfsts rd ra i)
   | PStore (Pcstdi rd1 rd2 ra chk1 chk2 i1 i2) =>
       gen_store_double rd1 rd2 ra chk1 chk2 i1 i2
+  (* Memcpy *)
+  | PMemcpy (Pmemcpy8 tr) ras rad ns nd al =>
+      OK (Asm.Pmemcpy8 ras ns rad nd tr al)
+  | PMemcpy (Pmemcpy16 tr) ras rad ns nd al =>
+      OK (Asm.Pmemcpy16 ras ns rad nd tr al)
+  | PMemcpy (Pmemcpy32 tr) ras rad ns nd al =>
+      OK (Asm.Pmemcpy32 ras ns rad nd tr al)
+  | PMemcpy (Pmemcpy64 tr) ras rad ns nd al =>
+      OK (Asm.Pmemcpy64 ras ns rad nd tr al)
+  | PMemcpy (Pmemcpyf64 tr) ras rad ns nd al =>
+      OK (Asm.Pmemcpyf64 ras ns rad nd tr al)
+  | PMemcpy (Pmemcpyt64 tr1 tr2) ras rad ns nd al =>
+      OK (Asm.Pmemcpyt64 ras ns rad nd tr1 tr2 al)
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)

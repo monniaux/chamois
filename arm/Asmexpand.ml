@@ -670,8 +670,26 @@ let expand_instruction instr =
       fixup_arguments Outgoing sg;
       emit instr;
       fixup_result Incoming sg
+  | Pmemcpy8 (r1, n1, r2, n2, tr, _) ->
+      emit (Pldrb (tr, r1, SOimm n1));
+      emit (Pstrb (tr, r2, SOimm n2))
+  | Pmemcpy16 (r1, n1, r2, n2, tr, _) ->
+      emit (Pldrh (tr, r1, SOimm n1));
+      emit (Pstrh (tr, r2, SOimm n2))
+  | Pmemcpy32 (r1, n1, r2, n2, tr, _) ->
+      emit (Pldr (tr, r1, SOimm n1));
+      emit (Pstr (tr, r2, SOimm n2))
+  | Pmemcpy64 (r1, n1, r2, n2, tr, _) ->
+      emit (Pldrd (tr, r1, Many32, Many32, n1));
+      emit (Pstrd (tr, r2, Many32, Many32, n2))
+  | Pmemcpyt64 (r1, n1, r2, n2, tr1, tr2, _) ->
+      emit (Pldrd_thumb (tr1, tr2, r1, Many32, Many32, n1));
+      emit (Pstrd_thumb (tr1, tr2, r2, Many32, Many32, n2))
+  | Pmemcpyf64 (r1, n1, r2, n2, tr, _) ->
+      emit (Pfldd (tr, r1, n1));
+      emit (Pfstd (tr, r2, n2))
   | _ ->
-     emit instr
+      emit instr
 
 let int_reg_to_dwarf = function
    | IR0 -> 0  | IR1 -> 1  | IR2 -> 2  | IR3 -> 3

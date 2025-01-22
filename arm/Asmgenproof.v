@@ -748,6 +748,16 @@ Proof.
     repeat destruct (Mem.storev _ _ _);
     try destruct o;
     inv BASIC; reflexivity.
+  - unfold exec_memcpy in BASIC; destruct cp;
+    unfold exec_memcpy_aux in BASIC;
+    destruct (negb (valid_memcpy_align_size al _)); try congruence;
+    destruct (Val.add (rs ras) (Vint ns)); try congruence;
+    destruct (Val.add (rs rad) (Vint nd)); try congruence;
+    try (destruct (ls_double_next_reg tr)); try congruence;
+    destruct (negb (valid_addr_ofs al i && valid_addr_ofs al i0)); try congruence;
+    destruct (Mem.loadbytes m b (Ptrofs.unsigned i) _); try congruence;
+    destruct (Mem.storebytes m b0 (Ptrofs.unsigned i0) l); try congruence;
+    inv BASIC; auto.
   - destruct Mem.alloc, Mem.store. 2: { discriminate BASIC. }
     inv BASIC. repeat (rewrite Pregmap.gso; try discriminate). reflexivity.
   - destruct Mem.loadv. 2: { discriminate BASIC. }
@@ -1280,6 +1290,22 @@ Proof.
       find_rwrt_ag;
       destruct chk1, chk2; simpl; simpl in *;
       try congruence; reflexivity.
+  (* PMemcpy *)
+  - destruct cp; simpl in BASIC;
+    monadInv TRANSBI; simpl;
+    unfold exec_memcpy_aux in BASIC; simpl in BASIC;
+    inversion MATCHI; subst;
+    unfold Asm.exec_memcpy;
+    desif;
+    try destruct tr; try congruence;
+    repeat (rewrite <- AG; try congruence; desmatch; try congruence);
+    repeat (try desif; try desmatch; try congruence);
+    eexists; eexists; split; auto;
+    inversion BASIC;
+    econstructor; auto; simpl;
+    try (eapply ptrofs_nextinstr_agree; eauto);
+    apply nextinstr_agree_but_pc;
+    intros; repeat assign_once.
   (* Pallocframe *)
   - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     destruct sz eqn:EQSZ;

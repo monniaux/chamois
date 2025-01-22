@@ -94,21 +94,14 @@ Theorem exec_basic_instr_pc:
   exec_basic ge b rs1 m1 = Next rs2 m2 ->
   rs2 PC = rs1 PC.
 Proof.
-  intros. destruct b; try destruct i; try destruct i; try destruct ld; try destruct ld;
-  try destruct st; try destruct st; try destruct a.
-  all: try (inv H; simpl in *; auto; Simpl).
-  all: try (unfold exec_load_aux in H1; try destruct (Mem.loadv _ _ _); inv H1; Simpl).
-  all: try (unfold exec_load_double_aux in H0; repeat destruct (Mem.loadv _ _ _); inv H0; Simpl).
-  all: try (unfold exec_store_aux in H1; try destruct (Mem.storev _ _ _); inv H1; auto; Simpl).
-  all: try (unfold exec_store_double_aux in H0; repeat destruct (Mem.storev _ _ _); inv H0; auto; Simpl).
-  (* alloc *)
-  - destruct (Mem.alloc _ _ _); destruct (Mem.store _ _ _); inv H1; auto; Simpl.
-  (* free *)
-  - destruct (rs1 SP); try discriminate; destruct (Mem.free _ _ _ _); inv H1; Simpl.
-  (* divs *)
-  - destruct (Archi.hardware_idiv tt); destruct (Val.divs (rs1 r1) (rs1 r2));
-    inv H1; Simpl.
-  (* divu *)
-  - destruct (Archi.hardware_idiv tt); destruct (Val.divu (rs1 r1) (rs1 r2));
-    inv H1; Simpl.
+  intros.
+  destruct b;
+  repeat destruct i;
+  repeat destruct ld;
+  repeat destruct st;
+  try destruct cp; try destruct tr;
+  generalize H; simpl;
+  unfold exec_load_aux, exec_load_double_aux;
+  unfold exec_store_aux, exec_store_double_aux, exec_memcpy_aux;
+  Simpl; intros H'; inv H'; Simpl; reflexivity.
 Qed.

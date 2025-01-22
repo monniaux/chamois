@@ -124,6 +124,16 @@ Inductive st_instruction: Type :=
   | Pcstdi (rs1 rs2 ra: ireg) (chk1 chk2: memory_chunk) (i1 i2: int)
   .
 
+(* Memcpys *)
+Inductive memcpy_instruction: Type :=
+  | Pmemcpy8 (tr: ireg)
+  | Pmemcpy16 (tr: ireg)
+  | Pmemcpy32 (tr: ireg)
+  | Pmemcpy64 (tr: ireg)
+  | Pmemcpyt64 (tr1 tr2: ireg)
+  | Pmemcpyf64 (tr: freg)
+  .
+
 (* Arithmetics *)
 Inductive arith_p: Type :=
   | Pgetcanary
@@ -287,6 +297,7 @@ Inductive basic: Type :=
   | PArith (i: ar_instruction)
   | PLoad (ld: ld_instruction)
   | PStore (st: st_instruction)
+  | PMemcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int) (al: Z)
   | Pallocframe (sz: Z) (linkofs: ptrofs)                 (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                  (**r deallocate stack frame and restore previous frame *)
   | Ploadsymbol (rd: ireg) (id: qualident) (p: ptrofs)        (**r load the address of a symbol *)
@@ -409,6 +420,87 @@ Section RELSEM.
 
 Variable ge: genv.
 
+(** TODO: redundant w.r.t Machblock ?? *)
+Lemma in_dec (lbl: label) (l: list label):  { List.In lbl l } + { ~(List.In lbl l) }.
+Proof.
+  apply List.in_dec.
+  apply Pos.eq_dec.
+Qed.
+
+Definition is_label (lbl: label) (bb: bblock) : bool :=
+  if in_dec lbl (header bb) then true else false.
+
+Lemma is_label_correct_true lbl bb:
+  List.In lbl (header bb) <-> is_label lbl bb = true.
+Proof.
+  unfold is_label; destruct (in_dec lbl (header bb)); simpl; intuition.
+Qed.
+
+Lemma is_label_correct_false lbl bb:
+  ~(List.In lbl (header bb)) <-> is_label lbl bb = false.
+Proof.
+  unfold is_label; destruct (in_dec lbl (header bb)); simpl; intuition.
+Qed.
+
+Fixpoint label_pos (lbl: label) (pos: Z) (lb: bblocks) {struct lb} : option Z :=
+  match lb with
+  | nil => None
+  | b :: lb' =>
+      if is_label lbl b then Some pos else label_pos lbl (pos + (size b)) lb'
+  end.
+
+Definition goto_label (f: function) (lbl: label) (rs: regset) (m: mem) :=
+  match label_pos lbl 0 (fn_blocks f) with
+  | None => Stuck
+  | Some pos =>
+      match rs#PC with
+      | Vptr b ofs => Next (rs#PC <- (Vptr b (Ptrofs.repr pos))) m
+      | _ => Stuck
+    end
+  end.
+
+(** evaluation of a branch
+
+Warning: PC is assumed to be already pointing on the next instruction !
+*)
+
+Definition eval_branch (f: function) (lbl: label) (rs: regset) (m: mem) (ores: option bool) :=
+  match ores with
+  | None => Stuck
+  | Some res => if res then goto_label f lbl rs m else Next rs m
+  end.
+
+Definition  eval_neg_branch (f: function) (lbl: label) (rs: regset) (m: mem) (ores: option bool) :=
+  match ores with
+  | None => Stuck
+  | Some res => if res then Next rs m else goto_label f lbl rs m
+  end.
+
+Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) :=
+  match cfi with
+  | Pb lbl =>
+      goto_label f lbl rs m
+  | Pbc c lbl =>
+      eval_branch f lbl rs m (eval_testcond c rs)
+  | Pbsymb id sg =>
+      Next (rs#PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
+  | Pblsymb id sg =>
+      Next (rs#RA <- (rs#PC) #PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
+  | Pbreg r sg =>
+      Next (rs#PC <- (rs#r)) m
+  | Pblreg r sg =>
+      Next (rs#RA <- (rs#PC) #PC <- (rs#r)) m
+  | Pbtbl r tbl =>
+      match rs#r with
+      | Vint n =>
+          match list_nth_z tbl (Int.unsigned n) with
+          | None => Stuck
+          | Some lbl => goto_label f lbl (rs#RA <- Vundef) m
+          end
+      | _ => Stuck
+      end
+  end.
+
 (** execution of loads/stores *)
 Definition exec_load_aux (chunk: memory_chunk) (addr: val) (rd: preg)
                          (rs: regset) (m: mem) :=
@@ -492,89 +584,58 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
       exec_store_aux (chunk_stf stf) (Val.add rs#ra (Vint i)) rf rs m
   end.
 
-(** TODO: redundant w.r.t Machblock ?? *)
-Lemma in_dec (lbl: label) (l: list label):  { List.In lbl l } + { ~(List.In lbl l) }.
-Proof.
-  apply List.in_dec.
-  apply Pos.eq_dec.
-Qed.
-
-(** Note: copy-paste from Machblock *)
-Definition is_label (lbl: label) (bb: bblock) : bool :=
-  if in_dec lbl (header bb) then true else false.
-
-Lemma is_label_correct_true lbl bb:
-  List.In lbl (header bb) <-> is_label lbl bb = true.
-Proof.
-  unfold is_label; destruct (in_dec lbl (header bb)); simpl; intuition.
-Qed.
-
-Lemma is_label_correct_false lbl bb:
-  ~(List.In lbl (header bb)) <-> is_label lbl bb = false.
-Proof.
-  unfold is_label; destruct (in_dec lbl (header bb)); simpl; intuition.
-Qed.
-
-Fixpoint label_pos (lbl: label) (pos: Z) (lb: bblocks) {struct lb} : option Z :=
-  match lb with
-  | nil => None
-  | b :: lb' =>
-      if is_label lbl b then Some pos else label_pos lbl (pos + (size b)) lb'
-  end.
-
-Definition goto_label (f: function) (lbl: label) (rs: regset) (m: mem) :=
-  match label_pos lbl 0 (fn_blocks f) with
-  | None => Stuck
-  | Some pos =>
-      match rs#PC with
-      | Vptr b ofs => Next (rs#PC <- (Vptr b (Ptrofs.repr pos))) m
-      | _ => Stuck
-    end
-  end.
-
-(** Evaluating a branch
-
-Warning: PC is assumed to be already pointing on the next instruction !
-
-*)
-
-Definition eval_branch (f: function) (lbl: label) (rs: regset) (m: mem) (ores: option bool) :=
-  match ores with
-  | None => Stuck
-  | Some res => if res then goto_label f lbl rs m else Next rs m
-  end.
-
-Definition  eval_neg_branch (f: function) (lbl: label) (rs: regset) (m: mem) (ores: option bool) :=
-  match ores with
-  | None => Stuck
-  | Some res => if res then Next rs m else goto_label f lbl rs m
-  end.
-
-Definition exec_cfi (f: function) (cfi: cf_instruction) (rs: regset) (m: mem) :=
-  match cfi with
-  | Pb lbl =>
-      goto_label f lbl rs m
-  | Pbc c lbl =>
-      eval_branch f lbl rs m (eval_testcond c rs)
-  | Pbsymb id sg =>
-      Next (rs#PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
-  | Pblsymb id sg =>
-      Next (rs#RA <- (rs#PC) #PC <- (Genv.symbol_address ge id Ptrofs.zero)) m
-  | Pbreg r sg =>
-      Next (rs#PC <- (rs#r)) m
-  | Pblreg r sg =>
-      Next (rs#RA <- (rs#PC) #PC <- (rs#r)) m
-  | Pbtbl r tbl =>
-      match rs#r with
-      | Vint n =>
-          match list_nth_z tbl (Int.unsigned n) with
+(** execution of memcpys *)
+Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (al: Z) (sz: Z)
+                           (rs: regset) (m: mem) :=
+  if negb (valid_memcpy_align_size al sz) then Stuck else
+  match addr1, addr2 with
+  | Vptr b1 o1, Vptr b2 o2 =>
+      if negb (valid_addr_ofs al o1 && valid_addr_ofs al o2) then Stuck else
+      match Mem.loadbytes m b1 (Ptrofs.unsigned o1) sz with
+      | Some bytes =>
+          match Mem.storebytes m b2 (Ptrofs.unsigned o2) bytes with
+          | Some m' => Next (undef_regs (map DR tr) rs) m'
           | None => Stuck
-          | Some lbl => goto_label f lbl (rs#RA <- Vundef) m
           end
-      | _ => Stuck
+      | None => Stuck
       end
+  | _, _ => Stuck
   end.
 
+Definition exec_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int)
+                       (al: Z) (rs: regset) (m: mem) :=
+  match cp with
+  | Pmemcpy8 tr =>
+      let v1 := Val.add rs#ras (Vint ns) in
+      let v2 := Val.add rs#rad (Vint nd) in
+      exec_memcpy_aux v1 v2 (IR tr :: nil) al 1 rs m
+  | Pmemcpy16 tr =>
+      let v1 := Val.add rs#ras (Vint ns) in
+      let v2 := Val.add rs#rad (Vint nd) in
+      exec_memcpy_aux v1 v2 (IR tr :: nil) al 2 rs m
+  | Pmemcpy32 tr =>
+      let v1 := Val.add rs#ras (Vint ns) in
+      let v2 := Val.add rs#rad (Vint nd) in
+      exec_memcpy_aux v1 v2 (IR tr :: nil) al 4 rs m
+  | Pmemcpy64 tr =>
+      let v1 := Val.add rs#ras (Vint ns) in
+      let v2 := Val.add rs#rad (Vint nd) in
+      match ls_double_next_reg tr with
+      | Some tr2 =>
+          exec_memcpy_aux v1 v2 (IR tr :: IR tr2 :: nil) al 8 rs m
+      | None => Stuck
+      end
+  | Pmemcpyt64 tr1 tr2 =>
+      let v1 := Val.add rs#ras (Vint ns) in
+      let v2 := Val.add rs#rad (Vint nd) in
+      exec_memcpy_aux v1 v2 (IR tr1 :: IR tr2 :: nil) al 8 rs m
+  | Pmemcpyf64 tr =>
+      let v1 := Val.add rs#ras (Vint ns) in
+      let v2 := Val.add rs#rad (Vint nd) in
+      exec_memcpy_aux v1 v2 (FR tr :: nil) al 8 rs m
+  end.
+
+(** execution of arithmetics *)
 Definition arith_undef_flags ai :=
   match ai with
   | PArithRO Pmov _ _  | PArithRO Pmvn _ _
@@ -764,6 +825,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
   | PArith ai => Next (exec_arith_instr ai rs m) m
   | PLoad ldi => exec_load ldi rs m
   | PStore sti => exec_store sti rs m
+  | PMemcpy cp ras rad ns nd al => exec_memcpy cp ras rad ns nd al rs m
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := (Vptr stk Ptrofs.zero) in

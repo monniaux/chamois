@@ -675,6 +675,13 @@ struct
            fprintf oc "0:	ldr	%a, [%a]\n" ireg rd ireg rd
          end
     | Pstack_chk_fail -> fprintf oc "	bl	__stack_chk_fail\n"
+    (* Mem. copies should be eliminated in expand constants *)
+    | Pmemcpy8 _ -> assert false
+    | Pmemcpy16 _ -> assert false
+    | Pmemcpy32 _ -> assert false
+    | Pmemcpy64 _ -> assert false
+    | Pmemcpyt64 _ -> assert false
+    | Pmemcpyf64 _ -> assert false
       end;
       match insn with
       | Plabel lbl ->

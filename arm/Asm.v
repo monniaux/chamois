@@ -295,7 +295,15 @@ Inductive instruction : Type :=
   | Pbits_of_single : ireg -> freg -> instruction
   | Psingle_of_bits : freg -> ireg -> instruction
   | Pgetcanary (rd: ireg)
-  | Pstack_chk_fail.
+  | Pstack_chk_fail
+
+  (* Instructions for __builtin_memcpy substitution *)
+  | Pmemcpy8: ireg -> int -> ireg -> int -> ireg -> Z -> instruction           (**r byte memory copy *)
+  | Pmemcpy16: ireg -> int -> ireg -> int -> ireg -> Z -> instruction          (**r halfword memory copy *)
+  | Pmemcpy32: ireg -> int -> ireg -> int -> ireg -> Z -> instruction          (**r word memory copy *)
+  | Pmemcpy64: ireg -> int -> ireg -> int -> ireg -> Z -> instruction          (**r doubleword memory copy *)
+  | Pmemcpyt64: ireg -> int -> ireg -> int -> ireg -> ireg -> Z -> instruction (**r doubleword memory copy *)
+  | Pmemcpyf64: ireg -> int -> ireg -> int -> freg -> Z -> instruction.        (**r doubleword memory copy *)
 
 (** The pseudo-instructions are the following:
 
@@ -476,13 +484,6 @@ Definition eval_shift_op (so: shift_op) (rs: regset) :=
 
 (** Auxiliaries for memory accesses *)
 
-Definition exec_load (chunk: memory_chunk) (addr: val) (r: preg)
-                     (rs: regset) (m: mem) :=
-  match Mem.loadv chunk m addr with
-  | None => Stuck
-  | Some v => Next (nextinstr (rs#r <- v)) m
-  end.
-
 Definition ls_double_next_reg (r: preg) :=
   match r with
   | IR0 => Some IR1 | IR2  => Some IR3  | IR4  => Some IR5  | IR6 => Some IR7
@@ -515,6 +516,13 @@ Definition load_store_double_constraints (rd1 rd2: ireg) (chk1 chk2: memory_chun
   | _, _, _ => None
   end.
 
+Definition exec_load (chunk: memory_chunk) (addr: val) (r: preg)
+                     (rs: regset) (m: mem) :=
+  match Mem.loadv chunk m addr with
+  | None => Stuck
+  | Some v => Next (nextinstr (rs#r <- v)) m
+  end.
+
 Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
                             (rs:regset) (m: mem) :=
   let addr' := Val.add addr (Vint (Int.repr 4)) in
@@ -540,6 +548,33 @@ Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
       | None => Stuck
       end
   | _ => Stuck
+  end.
+
+(** Memcpy *)
+(* FIXME: if size > 8 is needed, then overlapping constraints will be needed *)
+Definition valid_memcpy_align_size (al sz: Z) :=
+  ((al =? 1) || (al =? 2) || (al =? 4) || (al =? 8))
+  &&
+  (sz >? 0) && (sz <=? 8) && (sz mod al =? 0).
+
+Definition valid_addr_ofs (al: Z) (ofs: ptrofs) :=
+  (Ptrofs.unsigned ofs mod al) =? 0.
+
+Definition exec_memcpy (addr1 addr2: val) (tr: list dreg) (al: Z) (sz: Z)
+                       (rs: regset) (m: mem) :=
+  if negb (valid_memcpy_align_size al sz) then Stuck else
+  match addr1, addr2 with
+  | Vptr b1 o1, Vptr b2 o2 =>
+      if negb (valid_addr_ofs al o1 && valid_addr_ofs al o2) then Stuck else
+      match Mem.loadbytes m b1 (Ptrofs.unsigned o1) sz with
+      | Some bytes =>
+          match Mem.storebytes m b2 (Ptrofs.unsigned o2) bytes with
+          | Some m' => Next (nextinstr (undef_regs (map DR tr) rs)) m'
+          | None => Stuck
+          end
+      | None => Stuck
+      end
+  | _, _ => Stuck
   end.
 
 (** Comparisons. *)
@@ -938,6 +973,34 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr rs) m
   | Pnop _ => Next (nextinstr rs) m
   | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
+  | Pmemcpy8 r1 n1 r2 n2 tr al =>
+      let v1 := Val.add rs#r1 (Vint n1) in
+      let v2 := Val.add rs#r2 (Vint n2) in
+      exec_memcpy v1 v2 (IR tr :: nil) al 1 rs m
+  | Pmemcpy16 r1 n1 r2 n2 tr al =>
+      let v1 := Val.add rs#r1 (Vint n1) in
+      let v2 := Val.add rs#r2 (Vint n2) in
+      exec_memcpy v1 v2 (IR tr :: nil) al 2 rs m
+  | Pmemcpy32 r1 n1 r2 n2 tr al =>
+      let v1 := Val.add rs#r1 (Vint n1) in
+      let v2 := Val.add rs#r2 (Vint n2) in
+      exec_memcpy v1 v2 (IR tr :: nil) al 4 rs m
+  | Pmemcpy64 r1 n1 r2 n2 tr al =>
+      let v1 := Val.add rs#r1 (Vint n1) in
+      let v2 := Val.add rs#r2 (Vint n2) in
+      match ls_double_next_reg tr with
+      | Some tr2 =>
+          exec_memcpy v1 v2 (IR tr :: IR tr2 :: nil) al 8 rs m
+      | None => Stuck
+      end
+  | Pmemcpyt64 r1 n1 r2 n2 tr1 tr2 al =>
+      let v1 := Val.add rs#r1 (Vint n1) in
+      let v2 := Val.add rs#r2 (Vint n2) in
+      exec_memcpy v1 v2 (IR tr1 :: IR tr2 :: nil) al 8 rs m
+  | Pmemcpyf64 r1 n1 r2 n2 tr al =>
+      let v1 := Val.add rs#r1 (Vint n1) in
+      let v2 := Val.add rs#r2 (Vint n2) in
+      exec_memcpy v1 v2 (FR tr :: nil) al 8 rs m
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)
