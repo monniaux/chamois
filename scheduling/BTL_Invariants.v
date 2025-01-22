@@ -62,6 +62,7 @@ with smem :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
+  | Smemcpy (sm: smem) (sz al: Z) (lsv:list_sval) (hid: hashcode)
 (** symbolic clauses used to represent boolean conditions *)
 with okclause :=
   | OKfalse (hid : hashcode)
@@ -71,6 +72,7 @@ with okclause :=
   | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval) (hid : hashcode)
   | OKvalidAccess (perm : Memtype.permission) (chunk : memory_chunk)
       (addr : addressing) (lsv : list_sval) (hid : hashcode)
+  | OKvalidMemcpy (sz al: Z) (lsv : list_sval) (hid : hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -100,6 +102,8 @@ Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
 Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (sinfo:store_info) (srce: sval)
   := Sstore sm chunk addr lsv sinfo srce unknown_hid.
+Definition fSmemcpy (sm: smem) (sz al: Z) (lsv:list_sval) := Smemcpy sm sz al lsv unknown_hid.
+
 
 Definition fOKfalse
   := OKfalse unknown_hid.
@@ -465,13 +469,15 @@ with smdep (sm: smem) trg r: Prop :=
   | Sinit _ => False
   | Sstore sm _ _ lsv _ srce _ =>
      smdep sm trg r \/ lsvdep lsv trg r \/ svdep srce trg r
+  | Smemcpy sm _ _ lsv _ =>
+     smdep sm trg r \/ lsvdep lsv trg r
   end
 with okclausedep (okc : okclause) trg r: Prop :=
   match okc with
   | OKfalse _ => False
   | OKalive sv _ => svdep sv trg r
   | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvdep sargs trg r
-  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ => lsvdep sargs trg r
+  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ | OKvalidMemcpy _ _ sargs _  => lsvdep sargs trg r
   end.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)
@@ -507,7 +513,7 @@ with okclausefreem (okc : okclause): Prop :=
   | OKfalse _ => True
   | OKalive sv _ => svfreem sv
   | OKpromotableOp _ _ _ _ | OKpromotableCond _ _ _ _ => False
-  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ => False
+  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ | OKvalidMemcpy _ _ _ _ => False
   end.
 
 (* [sv_trg_free] holds when [sv] does not depend on the regset of the target *)

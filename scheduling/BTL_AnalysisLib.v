@@ -152,6 +152,7 @@ Definition apply_on_outcomes (f : astate -> outcomes):=
          end
      end).
 
+(* TODO: quadratic building of the binary tree !? This could be avoided by CPS! *)
 Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :=
   match ib with
   | BF fi _ => binary_tree_leaf (Astate s, Some fi)
@@ -162,6 +163,8 @@ Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :
       binary_tree_leaf (transfer_load pi trap chunk addr args dst s, None)
   | Bstore chunk addr args src _ =>
       binary_tree_leaf (transfer_store pi chunk addr args src s, None)
+  | Bmemcpy sz sl args _ =>
+      binary_tree_leaf (transfer_memcpy pi sz sl (map from_sbarg args) s, None)
   | Bseq b1 b2 =>
       apply_on_outcomes (transfer_iblock pi b2)
                         (transfer_iblock pi b1 s)
@@ -412,6 +415,7 @@ Proof.
   - inv UDP.
     eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
+  - eapply transfer_memcpy_correct in MEMCPY as (s1 & -> & ?); eauto. slv.
   - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
     apply match_apply_on_outcomes1.
     apply IH; auto.
@@ -735,6 +739,8 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bload trap chunk addr args dst (set_addr_aval unreachable_addr_aval iinfo)
   | Bstore chunk addr args src iinfo =>
       Bstore chunk addr args src (set_addr_aval unreachable_addr_aval iinfo)
+  | Bmemcpy sz al args iinfo =>
+      Bmemcpy sz al args iinfo (* FIXME *)
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
@@ -761,6 +767,9 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   | Bstore chunk addr args src iinfo =>
       (Bstore chunk addr args src (set_addr_aval (get_addr_aval pi aa addr args) iinfo),
        transfer_store pi chunk addr args src aa)
+  | Bmemcpy sz al args _ =>
+      (ib, (* FIXME *)
+       transfer_memcpy pi sz al (map from_sbarg args) aa)
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock pi b1 (Astate aa) in
       let (b2', s2) := transf_iblock pi b2 s1          in
@@ -858,6 +867,12 @@ Proof.
      unfold adp_store, adp_addr_match; rewrite EVAL1; simpl.
      apply if_Some_iff; intros ? ?.
      eapply get_addr_aval_correct; eauto.
+ - (* exec_memcpy *)
+   pose proof (ARGS1 := ARGS).
+   erewrite evalopt_builtin_args_preserved with (ge2 := ge1) in ARGS1 by auto.
+   split.
+   + ecase transfer_memcpy_correct as (aa1 & ? & ? & _); eauto.
+   + econstructor; simpl; eauto.
  - (* exec_seq_stop *)
    specialize (IHSTEP aa).
    destruct (transf_iblock _ b1) as [b1' s1];

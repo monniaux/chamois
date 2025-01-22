@@ -123,7 +123,59 @@ Global Arguments Btailcall [_].
 Global Arguments Bbuiltin [_].
 Global Arguments Bjumptable [_].
 
+Local Open Scope option_monad_scope.
+
 Definition final := finalA reg.
+
+(** Translation of builtin_args toward symbolic values 
+    that are currently supported by BTL [See BTL_theory.v].
+
+    This probably could be generalized/removed with a bit more effort...
+*)
+Inductive sbarg: Type :=
+  | SBA (r: reg) 
+  | SBA_int (n: int)
+  (* | BA_long (n: int64)
+  | BA_float (f: float)
+  | BA_single (f: float32)
+  | BA_loadstack (chunk: memory_chunk) (ofs: ptrofs)
+  *)
+  | SBA_addrstack (ofs: ptrofs)
+  (*
+  | BA_loadglobal (chunk: memory_chunk) (id: qualident) (ofs: ptrofs)
+  | BA_addrglobal (id: qualident) (ofs: ptrofs)
+  | BA_splitlong (hi lo: builtin_arg A)
+  *)
+  | SBA_addptr (sba1 sba2: sbarg).
+
+Fixpoint from_sbarg (sba: sbarg): builtin_arg reg :=
+  match sba with
+  | SBA r => BA r
+  | SBA_int n => BA_int n
+  | SBA_addrstack ofs => BA_addrstack ofs
+  | SBA_addptr sba1 sba2 => BA_addptr (from_sbarg sba1) (from_sbarg sba2)
+  end
+  .
+
+Coercion from_sbarg: sbarg >-> builtin_arg.
+
+Fixpoint to_sbarg (ba: builtin_arg reg): option sbarg :=
+  match ba with
+  | BA r => Some (SBA r)
+  | BA_int n => Some (SBA_int n)
+  | BA_addrstack ofs => Some (SBA_addrstack ofs)
+  | BA_addptr ba1 ba2 => 
+    SOME sba1 <- to_sbarg ba1 IN
+    SOME sba2 <- to_sbarg ba2 IN
+    Some (SBA_addptr sba1 sba2)
+  | _ => None
+  end
+  .
+
+Lemma from_sbarg_injection sba: to_sbarg (from_sbarg sba) = Some sba.
+Proof.
+  induction sba; simplify_option.
+Qed.
 
 (* instruction block *)
 Inductive iblock: Type :=
@@ -142,6 +194,8 @@ Inductive iblock: Type :=
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
+  | Bmemcpy (sz: Z) (al: Z) (args: list sbarg) (iinfo: inst_info)
+     (** similar to [Bbuiltin (EF_memcpy sz al) args BR_none] but in the middle of a block *)
 (* composed instructions *)
   | Bseq (b1 b2: iblock)
       (** starts by running [b1] and stops here if execution of [b1] has reached a final instruction or aborted
@@ -645,6 +699,10 @@ Inductive iblock_istep sp (bc : block_classification):
      (ADP : assert_prop (adp_store bc sp addr rs##args iinfo) annot)
      (STORE: Mem.storev chunk m a rs#src = Some m')
      : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
+  | exec_memcpy rs m sz al (args: list sbarg) vargs m' (iinfo : inst_info)
+     (ARGS: evalopt_builtin_args ge (fun r => rs#r) sp m (map from_sbarg args) = Some vargs)
+     (MEMCPY: memcpy_run sz al vargs m = Some m')
+     : iblock_istep sp bc rs m (Bmemcpy sz al args iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
@@ -736,7 +794,6 @@ Section RUNSEM.
 Lemma [iblock_istep_run_equiv] below provides a proof that "relation" [iblock_istep] is a "partial function".
 *)
 
-Local Open Scope option_monad_scope.
 Local Hint Constructors iblock_istep: core.
 Local Hint Resolve AssertLax MayUndefLax: core.
 
@@ -774,6 +831,10 @@ Fixpoint iblock_istep_run (ge : genv) sp ib rs m: option outcome :=
   | Bstore chunk addr args src iinfo =>
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME m' <- Mem.storev chunk m a rs#src IN
+      Some {| _rs := rs; _m:= m'; _fin := None |}
+  | Bmemcpy sz al args _ =>
+      SOME vargs <- evalopt_builtin_args ge (fun r => rs#r) sp m (map from_sbarg args) IN
+      SOME m' <- memcpy_run sz al vargs m IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
   | Bseq b1 b2 =>
@@ -988,6 +1049,13 @@ Module Undef_to_Lax.
       slv.
     - eapply eval_addressing_lessdef in EVAL as (a' & ? & ?); eauto using regs_lessdef_regs.
       eapply Mem.storev_extends in STORE as (m1' & ? & ?); eauto. slv.
+    - rewrite evalopt_builtin_args_spec in ARGS.
+      eapply eval_builtin_args_lessdef with (e2:=fun r : positive => rs0' # r) in ARGS as (a' & ? & ?); eauto using regs_lessdef_regs.
+      eapply memcpy_extends in MEMCPY as (m1' & ? & ?); eauto.
+      do 2 eexists; split.
+      + econstructor; eauto.
+        rewrite evalopt_builtin_args_spec; eauto.
+      + split; eauto.
     - ecase IHSTEP as (rs1' & m1' & ? & ? & ?); eauto. slv.
     - ecase IHSTEP1 as (rs1' & m1' & ? & ? & ?); eauto.
       ecase IHSTEP2 as (rs2' & m2' & ? & ? & ?); eauto. slv.

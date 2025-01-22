@@ -137,6 +137,10 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
                             (src : reg) (ae : astate): VA.t :=
     Some ae.
 
+  Definition transfer_memcpy (_ : prog_info) (sz al : Z) (args : list (builtin_arg reg))
+                            (ae : astate): VA.t :=
+    Some ae.
+
   Definition filter_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
     ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
 
@@ -434,6 +438,18 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     (STORE : Mem.storev chunk m a rs # src = Some m'):
     exists s1,
       transfer_store pi chunk addr args src s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
+  Proof.
+    eexists; repeat split. assumption.
+  Qed.
+
+  Lemma transfer_memcpy_correct sz al args m' vargs
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
+    (MEMCPY : memcpy_run sz al vargs m = Some m'):
+    exists s1,
+      transfer_memcpy pi sz al args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\
       succ_state pi ge sp gh m gh m'.
   Proof.

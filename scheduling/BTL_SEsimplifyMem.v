@@ -1025,6 +1025,11 @@ Program Fixpoint rewrite_stores_under_store (sm: smem) (a0 : address) {struct sm
       else
         let sm1' := rewrite_stores_under_store sm1 a0 in
         fSstore sm1' chk1 addr1 sargs1 sinfo1 sv1
+  | Smemcpy sm1 sz al args _ =>
+        (* FIXME ??  
+           let sm1' := rewrite_stores_under_store sm1 a0 in
+           fSmemcpy sm1' sz al args *)
+         sm
   | Sinit _ => sm
   end.
 Next Obligation.
@@ -1035,6 +1040,9 @@ Next Obligation.
   symmetry; apply (proj2_sig sm1').
   revert MALIVE; simpl; repeat autodestruct.
 Defined.
+Next Obligation.
+  apply smem_equiv_on_refl; auto.
+Qed.
 Next Obligation.
   apply smem_equiv_on_refl; auto.
 Qed.

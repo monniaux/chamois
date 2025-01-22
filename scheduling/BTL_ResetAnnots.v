@@ -37,6 +37,8 @@ Fixpoint transf_iblock (ib : iblock) (n : positive) {struct ib}: iblock * positi
   | Bstore chk addr args src ii =>
       (Bstore chk addr args src (reset_iinfo n ii),
        Pos.succ n)
+  | Bmemcpy sz al args ii =>
+      (Bmemcpy sz al args (reset_iinfo n ii), n)
   | Bseq ib1 ib2 =>
       let (ib1', n1) := transf_iblock ib1 n  in
       let (ib2', n2) := transf_iblock ib2 n1 in
@@ -127,6 +129,8 @@ Proof.
   - econstructor. 3:eauto.
     + erewrite Op.eval_addressing_preserved; eauto.
     + eapply AssertTrue; constructor.
+  - econstructor; eauto.
+    erewrite Events.evalopt_builtin_args_preserved; eauto.
   - specialize (IHISTEP n).
     do 2 autodestruct; simpl in *; intros.
     apply exec_seq_stop; assumption.
