@@ -1,0 +1,58 @@
+# Formally Verified Optimizations of Memcopy
+
+## Objectifs 
+
+1. Réduire la TCB sur le builtin memcopy (suite à des bugs malencontreux): faire une partie des expansions dans le code prouvé plutôt que dans la TCB.
+Au niveau de l'assembleur formalisé: au lieu du builtin, spécifier un jeu de macro-instructions memcopy "élémentaires", spécialisées sur les alignements supportés réalisable par la target.
+Ces instructions seront expansés dans l'assembleur cible par du code de la TCB qui doit rester extrèmement simple - sans disjonction de cas complexe.
+Un autre aspect pour réduire la TCB: ces macros-instructions Asm/Asmblockgen prendront explicitement en paramètre les registres scratch auxiliaires dont elles ont besoin (plutôt qu'implicitement comme actuellement). Ça minimisera les risques d'incohérences entre la spécification en Coq et l'implémentation dans Asmexpand/TargetPrinter. Par exemple, si on veut changer de registre scratch: on sera obligé de le faire au niveau Coq pour que ça change l'implem. On ne pourra pas juste changer de registre scratch dans l'implem sans modifier le Coq.
+
+2. Optimiser pour réduire la taille du code généré et ses temps d'exécution. En amont de l'assembleur (avant l'allocation de registre), le backend du compiler se chargera de découper les "gros" memcopy en "petits" via des boucles.
+Avant cette opération **d'éclatement** des "gros" memcopy, il est bien de **fusionner** ces memcopy autant que possible pour réduire la taille du code, et minimiser en particulier le nombre de ces boucles.
+La fusion de plusieurs memcopy de faible alignement en un seul de plus gros alignement réduira aussi la taille du code, et améliorera les performance.
+
+## Difficultés de l'optimisation
+
+- Avant de **fusionner**, il est intéressant de **regrouper** les memcopy par du réordonnancement d'instructions. C'est une tâche assez complexe à priori: il serait commode d'avoir une analyse d'alias qui permettent d'échanger (si possible) les memcopy avec les load/store.
+
+- En fusionnant des memcopy, on peut se retrouver dans une situation où la tranche d'adresse à écrire recouvre la tranche d'adresse à lire. Si on reste avec le memcopy actuel, c'est tout simplement interdit: un undefined behavior, conformément à la spec de `memcpy` en C. Alors que moralement, on peut effectuer la copie par un parcours selon les adresses croissantes ou décroissantes en fonction de la position respectives des deux tranches d'adresses. C'est ce que fait l'implémentation du `memmove` de la bibliothèque C.
+
+Par exemple, on peut donc avoir la situation suivante représentée en 2 dimensions, où l'axe de gauche à droite représente les adresses croissantes et l'axe de haut en bas représente l'ordre d'exécution séquentiel du programme.
+
+    memcpy1:
+        src1:     ]---[
+        dst1:           ]---[
+
+    memcpy2:
+        src2: ]----[
+        dst2:       ]----[
+
+Ici, la "fusion par ordre croissant d'adresse" (= de gauche à droite) ne serait pas correcte: ça revient à inverser l'ordre des copies qui crée un écrasement d'une partie la fin valeurs des src1 avec le début de celle de src2. Ici, memmove choisirait de faire la copie par ordre décroissant d'adresse de façon à préserver les valeurs de src avant leur copie dans dst.
+
+    memmove:
+        src: ]-------[
+        dst:       ]------[
+
+Donc, memcpy+memcpy=memmove ! 
+
+## Question ouverte: besoin du memmove ???
+
+On pourrait généraliser le builtin `EF_memcpy sz al` en `EF_memcpy trap sz al` où `trap` serait un booléen indiquant qui impose la précondition "les tranches à lire/écrire sont disjointes".
+Autrement dit, le memcpy actuel correspondrait à `EF_memcpy true sz al`. Et `EF_memcpy false sz al` correspondrait à `memmove`. Remarquons que `EF_memcpy true 1 al` est équivalent à `EF_memcpy false 1 al` (si `sz=1`, la condition de disjonction est de toute façon vraie). 
+
+En fait, avec l'architecture envisagée du compilo ci-dessous qui fait la **fusion/éclatement** en une seule passe, il n'est pas clair si on a vraiment besoin d'introduire cette généralisation. 
+La notion de memmove sera très utile au niveau sémantique, mais son utilité au niveau syntaxique est moins claire. Ce ne sera le cas que si on a des macros-instructions qu'on voudrait générer à partir de ̀`EF_memcpy sz al` avec `sz > 1` (cf remarque ci-dessus). C'est un point à clarifier. 
+
+## Architecture envisagée du compilo
+
+
+1. La passe de **regroupement** aurait lieu en BTL, par validation symbolique, dans la passe de scheduling (ou dans une passe analogue réutilisant une partie de l'infrastructure). On introduit pour cela une instruction basique Bmemcpy en BTL. La conversion de builtins RTL en instruction basique BTL se fait au moment de la sélection des blocs (faut voir si on fait ça sur des superblocs ou autre). Dans l'exécution symbolique on introduit une valeur symbolique Smemcpy très similaire à un Sstore. Il y a aussi une clause symbolique pour représenter l'échec des memcopy (cette condition ne dépend sémantiquement que de la mémoire d'entrée du bloc et pas de la valeur courante - point cruciale pour échanger les memcpy avec les store). Il faut adapter le système d'annotations prévus pour les store, avec l'analyse d'alias, et écrire un oracle de réordonnancement des memcpy.
+
+2. On peut faire une seule passe de **fusion/éclatement** en RTL->BTL->BTL->RTL, avec pour simplifier une sorte de traduction BTL -> BTL défensive adhoc, la translation validation RTL<->BTL étant faite avec le vérificateur existant. L'idée est de mettre l'oracle dans la passe RTL->BTL au moment de la constitution de basic-blocs. Cet oracle produirait deux types de basic-blocs, celui sans memcpy, et celui avec une séquence de memcpy à fusionner tous ensemble. 
+Autrement dit ce dernier type correspondra in fine potentiellement à une boucle de memcpy élémentaire. L'oracle pour ajouter des infos (e.g. copie par adresses croissantes/décroissantes, label de boucle à générer, etc) pour faciliter les preuves et la validation. Le traducteur vérifé commencerait par valider le choix de l'oracle: les memcpy regroupés dans un même bloc sont bien fusionnable suivant l'option choisie. Ensuite, il remplacerait ce bloc BTL par deux blocs BTL: une initialisation de la boucle, puis la boucle en suivant la prescription de l'oracle.
+
+3. La traduction des builtins memcpy élémentaires dans les macros-instructions se fera dans une séquence de passe: Mach -> Machblock -> Asmblock. Comme en BTL, on introduit en Machblock une instruction basique effectuant le memcpy. La sélection de cette instruction est faite dans la passe Mach -> Machblock qui sélectionne les blocs basiques. Ensuite l'instruction memcopy en traduite en pseudo-instruction Asmblock dans la passe Machblock -> Asmblock.
+
+
+
+

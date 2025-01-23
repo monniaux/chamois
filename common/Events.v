@@ -1578,6 +1578,12 @@ Definition memmove_run (sz al: Z) (args: list val) (m: mem) : option mem :=
 Definition memcpy_disjoint_ok (sz: Z) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
   (bsrc <> bdst \/ osrc = odst \/ osrc + sz <= odst \/ odst + sz <= osrc).
 
+Lemma memcpy_disjoint_ok_trivial bdst odst bsrc osrc: memcpy_disjoint_ok 1 bdst odst bsrc osrc.
+Proof.
+  unfold memcpy_disjoint_ok; destruct (Z.compare osrc odst) eqn: CMP;
+  intuition (try lia).
+Qed.
+
 Definition memcpy_args_ok
   (sz al: Z) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
       (al = 1 \/ al = 2 \/ al = 4 \/ al = 8)
