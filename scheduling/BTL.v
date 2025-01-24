@@ -701,7 +701,7 @@ Inductive iblock_istep sp (bc : block_classification):
      : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
   | exec_memcpy rs m sz al (args: list sbarg) vargs m' (iinfo : inst_info)
      (ARGS: evalopt_builtin_args ge (fun r => rs#r) sp m (map from_sbarg args) = Some vargs)
-     (MEMCPY: memcpy_run sz al vargs m = Some m')
+     (MEMCPY: memcpy_run true sz al vargs m = Some m')
      : iblock_istep sp bc rs m (Bmemcpy sz al args iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
@@ -834,7 +834,7 @@ Fixpoint iblock_istep_run (ge : genv) sp ib rs m: option outcome :=
       Some {| _rs := rs; _m:= m'; _fin := None |}
   | Bmemcpy sz al args _ =>
       SOME vargs <- evalopt_builtin_args ge (fun r => rs#r) sp m (map from_sbarg args) IN
-      SOME m' <- memcpy_run sz al vargs m IN
+      SOME m' <- memcpy_run true sz al vargs m IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
   | Bseq b1 b2 =>

@@ -526,7 +526,7 @@ Definition do_ef_memcpy (sz al: Z)
        (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
   match vargs with
   | Vptr bdst odst :: Vptr bsrc osrc :: nil =>
-      if decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
+      if decide (memcpy_args_ok true sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
         do bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz;
         do m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes;
         Some(w, E0, Vundef, m')
@@ -632,8 +632,10 @@ Proof with try congruence.
 - (* EF_memcpy *)
   unfold do_ef_memcpy. destruct vargs... destruct v... destruct vargs...
   destruct v... destruct vargs... mydestr. 
-  apply Decidable_sound in Heqb1. red in Heqb1.
-  split. econstructor; eauto; tauto. constructor.
+  apply Decidable_sound in Heqb1.
+  feapply memcpy_args_ok_true_disjoint.
+  unfold memcpy_disjoint_ok. red in Heqb1. decompose [and] Heqb1.
+  split; econstructor; eauto.
 - (* EF_annot *)
   unfold do_ef_annot. mydestr.
   split. constructor. apply list_eventval_of_val_sound; auto.
@@ -691,7 +693,7 @@ Proof.
 - (* EF_memcpy *)
   inv H; unfold do_ef_memcpy.
   inv H0. rewrite Decidable_complete. rewrite H7; rewrite H8; auto.
-  red. tauto.
+  red. unfold memcpy_disjoint_ok. repeat (split; auto).
 - (* EF_annot *)
   inv H; unfold do_ef_annot. inv H0. inv H6. inv H4.
   rewrite (list_eventval_of_val_complete _ _ _ H1). auto.
