@@ -19,6 +19,7 @@ La fusion de plusieurs memcopy de faible alignement en un seul de plus gros alig
 
 Par exemple, on peut donc avoir la situation suivante représentée en 2 dimensions, où l'axe de gauche à droite représente les adresses croissantes et l'axe de haut en bas représente l'ordre d'exécution séquentiel du programme.
 
+```
     memcpy1:
         src1:     ]---[
         dst1:           ]---[
@@ -26,25 +27,41 @@ Par exemple, on peut donc avoir la situation suivante représentée en 2 dimensi
     memcpy2:
         src2: ]----[
         dst2:       ]----[
+```
 
 Ici, la "fusion par ordre croissant d'adresse" (= de gauche à droite) ne serait pas correcte: ça revient à inverser l'ordre des copies qui crée un écrasement d'une partie la fin valeurs des src1 avec le début de celle de src2. Ici, memmove choisirait de faire la copie par ordre décroissant d'adresse de façon à préserver les valeurs de src avant leur copie dans dst.
 
+```
     memmove:
         src: ]-------[
         dst:       ]------[
+```
 
 Donc, memcpy+memcpy=memmove ! 
 
 ## Question ouverte: besoin du memmove ???
 
 On pourrait généraliser le builtin `EF_memcpy sz al` en `EF_memcpy trap sz al` où `trap` serait un booléen indiquant qui impose la précondition "les tranches à lire/écrire sont disjointes".
-Autrement dit, le memcpy actuel correspondrait à `EF_memcpy true sz al`. Et `EF_memcpy false sz al` correspondrait à `memmove`. Remarquons que `EF_memcpy true 1 al` est équivalent à `EF_memcpy false 1 al` (si `sz=1`, la condition de disjonction est de toute façon vraie). 
+Autrement dit, le memcpy actuel correspondrait à `EF_memcpy true sz al`. Et `EF_memcpy false sz al` correspondrait à `memmove`. Remarquons que `EF_memcpy true al al` est équivalent à `EF_memcpy false al al` (si `sz=al`, la condition de disjonction est de toute façon vraie). 
 
-En fait, avec l'architecture envisagée du compilo ci-dessous qui fait la **fusion/éclatement** en une seule passe, il n'est pas clair si on a vraiment besoin d'introduire cette généralisation. 
-La notion de memmove sera très utile au niveau sémantique, mais son utilité au niveau syntaxique est moins claire. Ce ne sera le cas que si on a des macros-instructions qu'on voudrait générer à partir de ̀`EF_memcpy sz al` avec `sz > 1` (cf remarque ci-dessus). C'est un point à clarifier. 
+En fait, avec l'architecture envisagée du compilo expliquée ci-après qui fait la **fusion/éclatement** en une seule passe, il n'est pas clair si on a vraiment besoin d'introduire cette généralisation. 
+La notion de memmove sera très utile au niveau sémantique, mais son utilité au niveau syntaxique est moins claire. Ce ne sera le cas que si on a des macros-instructions qu'on voudrait générer à partir de ̀`EF_memcpy sz al` avec `sz > al` (cf remarque ci-dessus). C'est un point à clarifier. 
+
+### Cas de l'architecture ARMv7 et Cortex-R5
+
+Dans le cas de l'architecture ARM, il est possible niveau ISA de faire des opérations mémoire non-alignées sans fault pour certaines instructions, comme `LDR/STR`, `LDRH/STRH`...
+On remarque, en particulier pour le Cortex-R5, que faire des accès de manière non-alignées prennent plus de cycles que les accès alignés.
+
+Références:
+- "ARM Architecture Reference Manual ARMv7-A and ARMv7-R edition" partie A3.2.1, lien: https://github.com/kn-gloryo/armv8a/blob/master/docs/ARM%20Architecture%20Reference%20Manual%20ARMv7-A%20and%20ARMv7-R%20edition.pdf
+- "Cortex-R5 Technical Reference Manual r1p2" partie "Load and Store Double instructions", lien: https://developer.arm.com/documentation/ddi0460/d/Cycle-Timings-and-Interlock-Behavior/Load-and-Store-Double-instructions?lang=en)
+
+Néanmoins, il y a une petite particularité pour les instructions `LDRD/STRD` pour lesquelle le support a été rajouté dernièrement (depuis une autre branche, commit 99d33b4f), qui font des accès mémoire de 8 octets mais qui ne requièrent un alignement que de 4 (et ça ne rentre pas dans la case "perte de performance pour accès non-aligné").
+Il en va de même pour `PUSH/POP` où même la taille peut être plus grande que 8, mais elles ne sont pas encore supportées dans CompCert.
+
+Pour l'instant, on peut laisser la sémantique dire que les `LDRD/STRD` requierent un alignement de 8, mais il *faudrait à terme évaluer en admettant des preuves si la selection d'instruction est assez avantageuse en fonction de la contrainte d'alignement posée sur `LDRD/STRD`*.
 
 ## Architecture envisagée du compilo
-
 
 1. La passe de **regroupement** aurait lieu en BTL, par validation symbolique, dans la passe de scheduling (ou dans une passe analogue réutilisant une partie de l'infrastructure). On introduit pour cela une instruction basique Bmemcpy en BTL. La conversion de builtins RTL en instruction basique BTL se fait au moment de la sélection des blocs (faut voir si on fait ça sur des superblocs ou autre). Dans l'exécution symbolique on introduit une valeur symbolique Smemcpy très similaire à un Sstore. Il y a aussi une clause symbolique pour représenter l'échec des memcopy (cette condition ne dépend sémantiquement que de la mémoire d'entrée du bloc et pas de la valeur courante - point cruciale pour échanger les memcpy avec les store). Il faut adapter le système d'annotations prévus pour les store, avec l'analyse d'alias, et écrire un oracle de réordonnancement des memcpy.
 
@@ -52,7 +69,3 @@ La notion de memmove sera très utile au niveau sémantique, mais son utilité a
 Autrement dit ce dernier type correspondra in fine potentiellement à une boucle de memcpy élémentaire. L'oracle pour ajouter des infos (e.g. copie par adresses croissantes/décroissantes, label de boucle à générer, etc) pour faciliter les preuves et la validation. Le traducteur vérifé commencerait par valider le choix de l'oracle: les memcpy regroupés dans un même bloc sont bien fusionnable suivant l'option choisie. Ensuite, il remplacerait ce bloc BTL par deux blocs BTL: une initialisation de la boucle, puis la boucle en suivant la prescription de l'oracle.
 
 3. La traduction des builtins memcpy élémentaires dans les macros-instructions se fera dans une séquence de passe: Mach -> Machblock -> Asmblock. Comme en BTL, on introduit en Machblock une instruction basique effectuant le memcpy. La sélection de cette instruction est faite dans la passe Mach -> Machblock qui sélectionne les blocs basiques. Ensuite l'instruction memcopy en traduite en pseudo-instruction Asmblock dans la passe Machblock -> Asmblock.
-
-
-
-
