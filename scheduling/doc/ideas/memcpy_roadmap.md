@@ -47,7 +47,10 @@ Autrement dit, le memcpy actuel correspondrait à `EF_memcpy true sz al`. Et `EF
 En fait, avec l'architecture envisagée du compilo expliquée ci-après qui fait la **fusion/éclatement** en une seule passe, il n'est pas clair si on a vraiment besoin d'introduire cette généralisation. 
 La notion de memmove sera très utile au niveau sémantique, mais son utilité au niveau syntaxique est moins claire. Ce ne sera le cas que si on a des macros-instructions qu'on voudrait générer à partir de ̀`EF_memcpy sz al` avec `sz > al` (cf remarque ci-dessus). C'est un point à clarifier. 
 
-### Cas de l'architecture ARMv7 et Cortex-R5
+### analyse statique
+Via une analyse d'alias, on peut se rendre compte que des plages ne se chevauchent pas: par analyse absolue (e.g. "ce sont deux variables différentes") ou par analyse relative (copies à des offsets par rapport au même pointeur de base).
+
+## Cas de l'architecture ARMv7 et Cortex-R5
 
 Dans le cas de l'architecture ARM, il est possible niveau ISA de faire des opérations mémoire non-alignées sans fault pour certaines instructions, comme `LDR/STR`, `LDRH/STRH`...
 On remarque, en particulier pour le Cortex-R5, que faire des accès de manière non-alignées prennent plus de cycles que les accès alignés.
