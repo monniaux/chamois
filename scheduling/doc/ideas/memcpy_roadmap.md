@@ -69,3 +69,13 @@ Pour l'instant, on peut laisser la sémantique dire que les `LDRD/STRD` requiere
 Autrement dit ce dernier type correspondra in fine potentiellement à une boucle de memcpy élémentaire. L'oracle pour ajouter des infos (e.g. copie par adresses croissantes/décroissantes, label de boucle à générer, etc) pour faciliter les preuves et la validation. Le traducteur vérifé commencerait par valider le choix de l'oracle: les memcpy regroupés dans un même bloc sont bien fusionnable suivant l'option choisie. Ensuite, il remplacerait ce bloc BTL par deux blocs BTL: une initialisation de la boucle, puis la boucle en suivant la prescription de l'oracle.
 
 3. La traduction des builtins memcpy élémentaires dans les macros-instructions se fera dans une séquence de passe: Mach -> Machblock -> Asmblock. Comme en BTL, on introduit en Machblock une instruction basique effectuant le memcpy. La sélection de cette instruction est faite dans la passe Mach -> Machblock qui sélectionne les blocs basiques. Ensuite l'instruction memcopy en traduite en pseudo-instruction Asmblock dans la passe Machblock -> Asmblock.
+
+### Défault de cette archi et version alternative (à réfléchir donc)
+
+En pratique valider la fusion va certainement nécessiter des infos de la value analysis. 
+Ça nécessitera d'adapter cette archi: 
+
+- soit il faut ajouter une nouvelle passe d'analyse dans l'étape 2 avant la validation (sur le BTL produit par l'oracle); mais il faudra aussi une analyse interne dans l'oracle. 
+Or il faut aussi une analyse dans l'étape 1. Ça fait enchaîner (au moins) 3 fois l'analyse sur quasi le même code...
+
+- une solution plus élégante: faire la fusion et sa validation en étape 1 au lieu d'en étape 2. Là, ça impliquerait de généraliser le memcpy dans la syntaxe avec un argument booléen en plus (mais ce n'est pas un très gros changement). Le plus dur est d'intégrer la validation de la fusion dans l'exécution symbolique par règles de réécriture (mais c'est sans doute faisable).
