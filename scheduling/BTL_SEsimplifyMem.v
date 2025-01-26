@@ -23,6 +23,7 @@ Import ListNotations.
 Local Open Scope option_monad_scope.
 Local Open Scope lazy_bool_scope.
 
+Local Notation "a #* b" := (PXMap.get b a) (at level 1).
 
 Section IsIndexedAddr.
 
@@ -140,47 +141,28 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
     split; [eapply Mem.store_valid_access_1|eapply Mem.store_valid_access_2]; eassumption.
   Qed.
 
+
   Section Equiv_on.
 
-    Definition memct_t := PMap.t (ZMap.t memval).
+    Definition memct_t := PXMap.t (ZXMap.xmap_default Mem.memval_default).
 
     Definition memct_get (b : Values.block) (ofs : Z) (m : memct_t) : memval :=
-      ZMap.get ofs (PMap.get b m).
-
-    Definition is_Some [A] (x : option A) : bool :=
-      match x with
-      | Some _ => true
-      | None   => false
-      end.
-
-    Definition memct_get_str1 (b : Values.block) (m : memct_t) : bool :=
-      is_Some (PTree.get b (snd m)).
-
-    Definition memct_get_str2 (b : Values.block) (ofs: Z) (m : memct_t) : bool :=
-       is_Some (PTree.get (ZIndexed.index ofs) (snd (PMap.get b m))).
+      ZXMap.get ofs (PXMap.get b m).
 
     Definition memct_set (b : Values.block) (ofs : Z) (v : memval) (m : memct_t) : memct_t :=
-      PMap.set b (ZMap.set ofs v (PMap.get b m)) m.
+      PXMap.set b (ZXMap.set ofs v (PXMap.get b m)) m.
 
-
-    Definition eq_on_frame : Type := (Values.block -> Prop) * (Values.block -> Z -> Prop).
+    Definition eq_on_frame : Type := (Values.block -> Z -> Prop).
     Variable P : eq_on_frame.
-  
-    (* We need to prove some memory equalities ([mem_equiv_on_all]) but the PMaps are
-       not extensive (contrary to PTrees). Hence, we also need to keep track of the structure of
-       the PMaps using [memct_get_str1] and [memct_get_str2]. *)
-    Record memct_equiv_on (m0 m1 : memct_t) : Prop :=
-      mk_memct_equiv_on {
-        EQ_MCT1 : forall b, fst P b -> memct_get_str1 b m0 = memct_get_str1 b m1;
-        EQ_MCT2 : forall b ofs, snd P b ofs -> memct_get b ofs m0 = memct_get b ofs m1 /\
-                                               memct_get_str2 b ofs m0 = memct_get_str2 b ofs m1;
-      }.
+
+    (* Extensionality of memory contents modulo a frame *)
+    Definition memct_equiv_on (m0 m1 : memct_t) : Prop :=
+      forall b ofs, P b ofs -> memct_get b ofs m0 = memct_get b ofs m1.
 
     Record mem_equiv_on (m0 m1 : mem) : Prop :=
       mk_mem_equiv_on {
         EQ_ACCESS    : Mem.mem_access m0 = Mem.mem_access m1;
         EQ_NEXTBLOCK : Mem.nextblock  m0 = Mem.nextblock  m1;
-        EQ_CTDEF     : fst (Mem.mem_contents m0) = fst (Mem.mem_contents m1);
         EQ_CTNT      : memct_equiv_on (Mem.mem_contents m0) (Mem.mem_contents m1);
     }.
 
@@ -199,49 +181,27 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
     Qed.
 
     Lemma mem_equiv_on_get [m0 m1] (E : mem_equiv_on m0 m1) b ofs
-      (H : snd P b ofs):
-      ZMap.get ofs (PMap.get b (Mem.mem_contents m0)) =
-      ZMap.get ofs (PMap.get b (Mem.mem_contents m1)).
+      (H : P b ofs):
+      ZXMap.get ofs (PXMap.get b (Mem.mem_contents m0)) =
+      ZXMap.get ofs (PXMap.get b (Mem.mem_contents m1)).
     Proof.
-      apply E in H as (H & _). apply H.
-    Qed.
-
-    Lemma zindex_surjective n:
-      exists i, ZIndexed.index i = n.
-    Proof.
-      destruct n; unshelve eexists; econstructor.
+      apply E in H. apply H.
     Qed.
 
     Lemma mem_equiv_on_all m0 m1
-      (ALL1 : forall b, fst P b)
-      (ALL2 : forall b i,snd  P b i)
+      (ALL : forall b i, P b i)
       (EQ  : mem_equiv_on m0 m1):
       m0 = m1.
     Proof.
       apply Mem.mem_same_proof_irr; try apply EQ.
-      case EQ as [_ _ DEF1 [CT1 CT2]].
-      pose proof (CT1 := fun b => CT1 b (ALL1 b)).
-      pose proof (CT2 := fun b ofs => CT2 b ofs (ALL2 b ofs)).
-      pose proof (DEF2 := fun b => conj (Mem.contents_default m0 b) (Mem.contents_default m1 b)).
-      case Mem.mem_contents as (d0, t0), Mem.mem_contents as (d1, t1).
-      simpl in DEF1; rewrite DEF1; f_equal.
-      apply PTree.extensionality; intro b.
-      specialize (DEF2 b). specialize (CT1 b). specialize (CT2 b).
-      unfold memct_get, memct_get_str1, memct_get_str2, ZMap.get, PMap.get in DEF2, CT1, CT2;
-      simpl in DEF2, CT1, CT2.
-      destruct (t0 ! b) as [mb0|], (t1 ! b) as [mb1|]; simpl in CT1; try congruence.
-      f_equal.
-      destruct mb0 as (db0, tb0), mb1 as (db1, tb1).
-      simpl in DEF2; case DEF2 as (-> & ->); f_equal.
-      apply PTree.extensionality; intro i.
-      case (zindex_surjective i) as (ofs & <-).
-      case (CT2 ofs); unfold is_Some; simpl.
-      repeat autodestruct.
+      case EQ as [_ _ CT2].
+      apply PXMap.extensionality. intros.
+      apply ZXMap.extensionality; intros. apply CT2; auto.
     Qed.
 
     Lemma load_equiv_on m0 m1 chk b ofs:
       mem_equiv_on m0 m1 ->
-      (forall i, ofs <= i < ofs + size_chunk chk -> snd P b i) ->
+      (forall i, ofs <= i < ofs + size_chunk chk -> P b i) ->
       Mem.load chk m0 b ofs = Mem.load chk m1 b ofs.
     Proof.
       intros EQ HP.
@@ -259,10 +219,10 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
   Local Instance memct_equiv_on_Equivalence {P}:
     Equivalence (memct_equiv_on P).
   Proof.
-    constructor.
+    unfold memct_equiv_on; constructor.
     - repeat constructor.
-    - repeat constructor; symmetry; apply H; auto.
-    - repeat constructor; (etransitivity; [apply H|apply H0]); auto.
+    - intros x y H. symmetry. apply H; auto.
+    - intros x y z H H0; (etransitivity; [apply H|apply H0]); auto.
   Qed.
 
   Global Instance mem_equiv_on_Equivalence {P}:
@@ -276,79 +236,49 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
 
   Lemma memct_equiv_on_weaken (P0 P1 : eq_on_frame) m0 m1
     (E : memct_equiv_on P0 m0 m1)
-    (HP0 : forall b,   fst P1 b   -> fst P0 b)
-    (HP1 : forall b p, snd P1 b p -> snd P0 b p):
+    (HP : forall b p, P1 b p -> P0 b p):
     memct_equiv_on P1 m0 m1.
   Proof.
-    case E; split; auto.
+    unfold memct_equiv_on; auto.
   Qed.
 
   Lemma mem_equiv_on_weaken (P0 P1 : eq_on_frame) m0 m1
     (E : mem_equiv_on P0 m0 m1)
-    (HP0 : forall b,   fst P1 b   -> fst P0 b)
-    (HP1 : forall b p, snd P1 b p -> snd P0 b p):
+    (HP : forall b p, P1 b p -> P0 b p):
     mem_equiv_on P1 m0 m1.
   Proof.
     case E; split; eauto using memct_equiv_on_weaken.
   Qed.
-
 
   Lemma memct_gsspec b ofs v m0 b' ofs':
     memct_get b' ofs' (memct_set b ofs v m0) =
     if peq b' b && zeq ofs' ofs then v else memct_get b' ofs' m0.
   Proof.
     unfold memct_get, memct_set.
-    rewrite PMap.gsspec; case peq as [->|]. 2:reflexivity.
-    rewrite ZMap.gsspec; unfold ZIndexed.eq; case zeq as [->|]; reflexivity.
-  Qed.
-
-  Lemma memct_gs1spec b ofs v m0 b':
-    memct_get_str1 b' (memct_set b ofs v m0) =
-    peq b' b || memct_get_str1 b' m0.
-  Proof.
-    unfold memct_get_str1, memct_set; simpl.
-    rewrite PTree.gsspec; autodestruct.
-  Qed.
-  
-  Lemma memct_gs2spec b ofs v m0 b' ofs':
-    memct_get_str2 b' ofs' (memct_set b ofs v m0) =
-    (peq b' b && zeq ofs' ofs) || memct_get_str2 b' ofs' m0.
-  Proof.
-    unfold memct_get_str2, memct_set.
-    rewrite PMap.gsspec; case peq as [->|]. 2:reflexivity.
-    simpl; rewrite PTree.gsspec.
-    destruct peq, zeq; simpl; auto; subst; exfalso; eauto using ZIndexed.index_inj.
+    rewrite PXMap.gsspec; case peq as [->|]. 2:reflexivity.
+    rewrite ZXMap.gsspec; unfold ZIndexed.eq; case zeq as [->|]; reflexivity.
   Qed.
 
   Lemma memct_set_eq1 b ofs v m0:
-    memct_equiv_on (fun b' => b' <> b, fun b' ofs' => ~(b' = b /\ ofs' = ofs)) m0 (memct_set b ofs v m0).
+    memct_equiv_on (fun b' ofs' => ~(b' = b /\ ofs' = ofs)) m0 (memct_set b ofs v m0).
   Proof.
-    constructor.
-    - intros b' NEQ.
-      rewrite memct_gs1spec.
-      unfold proj_sumbool; autodestruct.
-    - intros b' ofs' NEQ; simpl in NEQ.
-      rewrite memct_gsspec, memct_gs2spec.
-      unfold proj_sumbool; do 2 (autodestruct; simpl; auto).
-      tauto.
+    intros b' ofs' NEQ; simpl in NEQ.
+    rewrite memct_gsspec.
+    unfold proj_sumbool; do 2 (autodestruct; simpl; auto).
+    tauto.
   Qed.
 
   Lemma memct_set_eq2 P b ofs v m0 m1
     (E : memct_equiv_on P m0 m1):
     memct_equiv_on
-      (fun b' => fst P b' \/ b' = b, fun b' ofs' => snd P b' ofs' \/ (b' = b /\ ofs' = ofs))
+      (fun b' ofs' => P b' ofs' \/ (b' = b /\ ofs' = ofs))
       (memct_set b ofs v m0) (memct_set b ofs v m1).
   Proof.
-    constructor.
-    - intros b' H; simpl in H.
-      rewrite !memct_gs1spec.
-      unfold proj_sumbool; autodestruct; simpl; intros _.
-      apply E; tauto.
-    - intros b' ofs' H; simpl in H.
-      rewrite !memct_gsspec, !memct_gs2spec.
-      unfold proj_sumbool. do 2 try (autodestruct; simpl; intros _).
-      auto.
-      all:apply E; tauto.
+    intros b' ofs' H; simpl in H.
+    rewrite !memct_gsspec.
+    unfold proj_sumbool. do 2 try (autodestruct; simpl; intros _).
+    auto.
+    all:apply E; tauto.
   Qed.
 
   Fixpoint memct_setN (b : Values.block) (vl : list memval) (p : Z) (m : memct_t) : memct_t :=
@@ -357,34 +287,30 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
     | v :: vl => memct_setN b vl (p + 1) (memct_set b p v m)
     end.
 
-  Lemma mem_setN_ctnt (m : memct_t) (mb : ZMap.t memval) (b : Values.block) (vl : list memval) (p : Z):
-    PMap.set b (Mem.setN vl p mb) m = memct_setN b vl p (PMap.set b mb m).
+  Lemma mem_setN_ctnt (m : memct_t) (mb : ZXMap.t Mem.memval_default) (b : Values.block) (vl : list memval) (p : Z):
+    PXMap.set b (Mem.setN vl p mb) m = memct_setN b vl p (PXMap.set b mb m).
   Proof.
     revert mb p; induction vl; simpl; intros.
     - reflexivity.
     - rewrite IHvl; f_equal.
       unfold memct_set.
-      rewrite PMap.gss, PMap.set2.
+      rewrite PXMap.gss, PXMap.set2.
       reflexivity.
   Qed.
 
   Lemma store_equiv_on1 chk m b p v m'
     (ST : Mem.store chk m b p v = Some m'):
-    mem_equiv_on (fun b' => b' <> b, fun b' p' => ~(b' = b /\ p <= p' < p + size_chunk chk)) m m'.
+    mem_equiv_on (fun b' p' => ~(b' = b /\ p <= p' < p + size_chunk chk)) m m'.
   Proof.
     constructor.
     - apply Mem.store_access in ST; congruence.
     - apply Mem.nextblock_store in ST; congruence.
-    - apply Mem.store_mem_contents in ST as ->; reflexivity.
     - apply Mem.store_mem_contents in ST as ->.
       rewrite mem_setN_ctnt; generalize (Mem.mem_contents m); intro c.
-      set (c0 := PMap.set b c!!b c <: memct_t).
+      set (c0 := PXMap.set b c #* b c <: memct_t).
       transitivity c0. {
-        unfold c0; split; simpl; intros.
-        - unfold memct_get_str1; simpl.
-          rewrite PTree.gso; auto.
-        - unfold memct_get, memct_get_str2; simpl.
-          rewrite PMap.gsspec; case peq as [->|]; auto.
+        unfold memct_equiv_on, c0, memct_get; simpl; intros.
+        rewrite PXMap.gsspec; case peq as [->|]; auto.
       }
       clearbody c0; clear c.
       erewrite size_chunk_conv, <-(encode_val_length chk v).
@@ -397,47 +323,37 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
         * eapply memct_equiv_on_weaken. apply memct_set_eq1.
           all:simpl; lia.
   Qed.
-  
+
   Lemma store_equiv_on2 P chk m0 m1 b p v m0' m1'
     (E : mem_equiv_on P m0 m1)
     (ST0 : Mem.store chk m0 b p v = Some m0')
     (ST1 : Mem.store chk m1 b p v = Some m1'):
     mem_equiv_on
-      (fun b'    => fst P b' \/ b' = b,
-       fun b' p' => snd P b' p' \/ (b' = b /\ p <= p' < p + size_chunk chk)) m0' m1'.
+      (fun b' p' => P b' p' \/ (b' = b /\ p <= p' < p + size_chunk chk)) m0' m1'.
   Proof.
     destruct E; constructor.
     - apply Mem.store_access in ST0, ST1; congruence.
     - apply Mem.nextblock_store in ST0, ST1; congruence.
-    - apply Mem.store_mem_contents in ST0 as ->, ST1 as ->; assumption.
     - apply Mem.store_mem_contents in ST0 as ->, ST1 as ->.
       rewrite !mem_setN_ctnt.
-      set (c0 := PMap.set b _ _).
-      set (c1 := PMap.set b _ _).
-      set (P1 := (fun b' => fst P b' \/ b' = b, snd P)).
-      assert (E : memct_equiv_on P1 c0 c1). {
-        unfold P1, c0, c1; split; simpl; intros.
-        - unfold memct_get_str1; simpl.
-          rewrite !PTree.gsspec; case peq as [->|]; auto.
-          apply EQ_CTNT0; tauto.
-        - unfold memct_get, memct_get_str2; simpl.
-          rewrite !PMap.gsspec; case peq as [->|];
-          apply EQ_CTNT0; auto.
+      set (c0 := PXMap.set b _ _).
+      set (c1 := PXMap.set b _ _).
+      assert (E : memct_equiv_on P c0 c1). {
+        unfold memct_equiv_on, c0, c1, memct_get; simpl; intros.
+        rewrite !PXMap.gsspec; autodestruct; intros; subst; apply EQ_CTNT0; auto.
       }
-      change (fun b' => fst P b' \/ b' = b) with (fst P1).
-      change (snd P) with (snd P1).
-      clearbody c0 c1 P1; revert E; clear.
+      clearbody c0 c1; revert E; clear.
       erewrite size_chunk_conv, <-(encode_val_length chk v).
-      revert P1 p c0 c1; induction (encode_val chk v); intros.
+      revert P p c0 c1; induction (encode_val chk v); intros.
       + eapply memct_equiv_on_weaken. apply E.
-        all:simpl; intuition.
+        all:simpl; intuition lia.
       + simpl length; rewrite Nat2Z.inj_succ; simpl.
         eapply memct_equiv_on_weaken. {
           eapply IHl, memct_set_eq2, E.
         }
         all:simpl; intuition lia.
   Qed.
-  
+
   Lemma store_morph_equiv_on P chk m0 m1 b ofs v m0' m1'
     (E : mem_equiv_on P m0 m1)
     (ST0 : Mem.store chk m0 b ofs v = Some m0')
@@ -726,9 +642,7 @@ Qed.
 
 (* Frame needed under a store *)
 Definition store_crange (ctx : iblock_common_context) (a : address) : eq_on_frame :=
-  (fun b'    => if_Some (eval_address ctx a) (fun av => let (b, _) := av in
-                b' <> b),
-   fun b' p' => if_Some (eval_address ctx a) (fun av => let (b, ofs) := av in
+  (fun b' p' => if_Some (eval_address ctx a) (fun av => let (b, ofs) := av in
                 let p := Ptrofs.unsigned ofs in
                 ~(b' = b /\ p <= p' < p + size_chunk (a_chunk a)))).
 
@@ -750,8 +664,8 @@ Proof.
      eapply Mem.valid_access_store with (v := v) in V as [? ?]; congruence)).
   eapply mem_equiv_on_all; cycle -1.
   eapply store_equiv_on2; eauto.
-  all:simpl; rewrite EADDR; simpl.
-  all:intro b'; intros; case (peq b' b); tauto.
+  simpl. unfold store_crange. rewrite EADDR; simpl.
+  intro b'; intros; case (peq b' b); tauto.
 Qed.
 
 Lemma remove_store_smem_equiv_on ctx sm0 chk addr sargs sinfo sv hc:
@@ -766,13 +680,12 @@ Proof.
   eexists _ m1; eauto.
   - rewrite eval_aSstore_eq, EADDR, EVAL, EMEM. exact STORE.
   - eapply mem_equiv_on_weaken. eapply store_equiv_on1, STORE.
-    all:simpl; rewrite EADDR; simpl; auto.
+    simpl; unfold store_crange. rewrite EADDR; simpl; auto.
 Qed.
 
 (* Frame needed under a load *)
 Definition load_range (ctx : iblock_common_context) (a : address) : eq_on_frame :=
-  (fun _ => False,
-   fun b i => exists ofs, eval_address ctx a = Some (b, ofs) /\
+  (fun b i => exists ofs, eval_address ctx a = Some (b, ofs) /\
                           Ptrofs.unsigned ofs <= i < Ptrofs.unsigned ofs + size_chunk (a_chunk a)).
 
 Lemma rewrite_load_equiv_on ctx sm0 sm1 trap chk addr sargs aaddr:
@@ -801,7 +714,7 @@ Proof.
   apply remove_store_smem_equiv_on in MALIVE as [m0 m1 E0 E1 EQ].
   eexists m0 m1; auto.
   eapply mem_equiv_on_weaken. apply EQ.
-  all:simpl; try tauto.
+  unfold load_range, store_crange; simpl; try tauto.
   setoid_rewrite if_Some_iff.
   intros b' i' (ofs & EADDR0 & RANGE0) (?, ?) EADDR1 [? RANGE1]; subst b'.
   unfold addr_disjoint in DJ; rewrite EADDR0, EADDR1 in DJ; simpl in DJ.

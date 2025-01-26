@@ -29,7 +29,6 @@ Require Import Builtins.
 Require Import Lia.
 Require Import Decidableplus.
 Require Import OptionMonad.
-Require Import Axioms.
 Local Open Scope asttyp_scope.
 
 (** Backwards compatibility for Hint Rewrite locality attributes. *)
@@ -1351,28 +1350,6 @@ Proof.
   auto.
 Qed.
 
-Lemma mem_ext (m1 m2: mem):
-  Mem.mem_contents m1 = Mem.mem_contents m2 ->
-  Mem.mem_access m1 = Mem.mem_access m2 ->
-  Mem.nextblock m1 = Mem.nextblock m2 ->
-  m1 = m2.
-Proof.
-  destruct m1, m2; cbn.
-  intros; subst.
-  f_equal; try apply proof_irr.
-Qed.
-
-Axiom TODO1: forall A p (c: Maps.ZMap.t A), Maps.ZMap.set p (Maps.ZMap.get p c) c = c.
-Axiom TODO2: forall A b (c: Maps.PMap.t A), Maps.PMap.set b (Maps.PMap.get b c) c = c.
-
-Lemma setN_getN_same:
-  forall n p c,
-  Mem.setN (Mem.getN n p c) p c = c.
-Proof.
-  induction n; simpl; auto.
-  intros. rewrite TODO1. eauto.
-Qed.
-
 Lemma memmove_skip (sz: Z) b o m1 m2:
   memmove_raw sz b o b o m1 = Some m2 -> m2 = m1.
 Proof.
@@ -1389,8 +1366,8 @@ Proof.
      }
   intros X; inv X.
   intros X; inv X.
-  destruct m1; apply mem_ext; cbn in *; auto.
-  rewrite setN_getN_same, TODO2. auto.
+  destruct m1; apply Mem.mem_same_proof_irr; cbn in *; auto.
+  rewrite Mem.setN_getN_same, Maps.PXMap.set_get_id. auto.
 Qed.
 
 Lemma memmove_split_forward1 (sz1 sz2: Z) bdst odst bsrc osrc m

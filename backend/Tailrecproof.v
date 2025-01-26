@@ -1801,25 +1801,27 @@ Qed.
 
 Transparent Mem.alloc.
 
+Local Notation "a #* b" := (PXMap.get b a) (at level 1).
+
 Lemma malloc_undef:
   forall m lo hi malloc next_block ofs
       (ALLOC : Mem.alloc m lo hi = (malloc, next_block)),
-    (ZMap.get ofs (Mem.mem_contents malloc) # next_block) = Undef.
+    (ZXMap.get ofs (Mem.mem_contents malloc) #* next_block) = Undef.
 Proof.
   unfold Mem.alloc. intros. inv ALLOC. cbn.
-  rewrite Regmap.gss.
-  apply ZMap.gi.
+  rewrite PXMap.gss.
+  apply ZXMap.gi.
 Qed.
 
 Lemma mem_alloc_contents_before:
   forall m lo hi malloc next_block b
          (ALLOC : Mem.alloc m lo hi = (malloc, next_block))
          (NEQ : b <> next_block),
-    (Mem.mem_contents malloc) # b =
-      (Mem.mem_contents m) # b.
+    (Mem.mem_contents malloc) #* b =
+      (Mem.mem_contents m) #* b.
 Proof.
   unfold Mem.alloc. intros. inversion ALLOC. cbn.
-  apply Regmap.gso. congruence.
+  apply PXMap.gso. congruence.
 Qed.
 
 Opaque Mem.alloc.
@@ -1829,7 +1831,7 @@ Transparent Mem.free.
 Lemma mem_free_contents_before:
   forall m lo hi mfree b b'
     (FREE : Mem.free m b lo hi = Some mfree),
-    (Mem.mem_contents mfree) # b' = (Mem.mem_contents m) # b'.
+    (Mem.mem_contents mfree) #* b' = (Mem.mem_contents m) #* b'.
 Proof.
   intros. unfold Mem.free in FREE.
   destruct (Mem.range_perm_dec m b lo hi Cur Freeable).
@@ -1878,7 +1880,7 @@ Proof.
       pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ H0 n) as PERM_FREE.
       pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ PERM_FREE) as PERM.
       pose proof ( mi_memval _ _ _ _ H PERM) as INJECT.
-      destruct (ZMap.get ofs (Mem.mem_contents m) # b1).
+      destruct (ZXMap.get ofs (Mem.mem_contents m) #* b1).
       all: inv INJECT; constructor.
       inv H2; try constructor.
       econstructor; cycle 1. reflexivity.

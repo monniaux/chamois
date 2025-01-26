@@ -1206,7 +1206,7 @@ Lemma Mem_getN_forall2:
   forall (P: memval -> memval -> Prop) c1 c2 i n p,
   list_forall2 P (Mem.getN n p c1) (Mem.getN n p c2) ->
   p <= i -> i < p + Z.of_nat n ->
-  P (ZMap.get i c1) (ZMap.get i c2).
+  P (ZXMap.get i c1) (ZXMap.get i c2).
 Proof.
   induction n; simpl Mem.getN; intros.
 - simpl in H1. extlia.
