@@ -1602,12 +1602,13 @@ Proof.
   eapply memcpy_disjoint_ok_trivial; eauto. lia.
 Qed.
 
-Lemma memcpy_args_ok_true_false sz al bdst odst bsrc osrc:
-  memcpy_args_ok true sz al bdst odst bsrc osrc ->
+Lemma memcpy_args_ok_false md sz al bdst odst bsrc osrc:
+  memcpy_args_ok md sz al bdst odst bsrc osrc ->
   memcpy_args_ok false sz al bdst odst bsrc osrc.
 Proof.
   unfold memcpy_args_ok; intros (? & ? & ? & ? & ? & DISJ).
   repeat (split; auto).
+  congruence.
 Qed.
 
 Lemma memcpy_args_ok_false_true sz al bdst odst bsrc osrc:
@@ -1638,7 +1639,7 @@ Proof.
   intros; subst.
   set (P:=memcpy_args_ok false _ _ _ _ _ _).
   rewrite (Decidable_complete P); auto.
-  apply memcpy_args_ok_true_false; auto.
+  eapply memcpy_args_ok_false; eauto.
 Qed.
 
 Import ListNotations.
@@ -1746,7 +1747,37 @@ Proof.
     eapply PERM_PRESERV; auto.
 Qed.
 
-(* TODO: SUITE A REVOIR.
+Lemma memmove_args_ok_merge_pos md1 md2 sz1 sz2 al bdst odst bsrc osrc
+  (H1: sz1 > 0) (H2: sz2 > 0):
+  memcpy_args_ok md1 sz1 al bdst odst bsrc osrc ->
+  memcpy_args_ok md2 sz2 al bdst (odst+sz1) bsrc (osrc + sz1) ->
+  memcpy_args_ok false (sz1 + sz2) al bdst odst bsrc osrc.
+Proof.
+  intros (H1a & _ & H3a & H4a & H5a & _).
+  intros (H1b & _ & H3b & H4b & H5b & _).
+  repeat (split; auto with zarith).
+  congruence.
+Qed.
+
+Lemma memcpy_args_ok_merge md1 md2 sz1 sz2 al bdst odst bsrc osrc:
+  memcpy_args_ok md1 sz1 al bdst odst bsrc osrc ->
+  memcpy_args_ok md2 sz2 al bdst (odst+sz1) bsrc (osrc + sz1) ->
+  memcpy_args_ok false (sz1 + sz2) al bdst odst bsrc osrc.
+Proof.
+  intros H1 H2.
+  generalize H2 H1.
+  destruct H1 as (_ & H1 & _).
+  destruct H2 as (_ & H2 & _).
+  intros.
+  destruct (Z.eq_dec sz1 0).
+  - intros; subst; simpl. rewrite !Z.add_0_r in *.
+    eapply memcpy_args_ok_false; eauto.
+  - destruct (Z.eq_dec sz2 0).
+    + intros; subst. rewrite Z.add_0_r. 
+      eapply memcpy_args_ok_false; eauto.
+    + exploit memmove_args_ok_merge_pos; eauto. 
+      all: lia.
+Qed.
 
 Lemma Z_divide_add_lr n m p: (n | m + p) -> (n | m) -> (n | p).
 Proof.
@@ -1766,116 +1797,41 @@ Qed.
 
 Local Hint Resolve Z_divide_add_lr Z_divide_add_ll: zarith.
 
-Lemma memmove_args_ok_merge sz1 sz2 al bdst odst bsrc osrc
-  (H1: sz1 > 0) (H2: sz2 > 0):
-  memmove_args_ok sz1 al bdst odst bsrc osrc ->
-  memmove_args_ok sz2 al bdst (odst+sz1) bsrc (osrc + sz1) ->
-  memmove_args_ok (sz1 + sz2) al bdst odst bsrc osrc.
-Proof.
-  intros (H1a & _ & H3a & H4a & H5a).
-  intros (H1b & _ & H3b & H4b & H5b).
-  repeat (split; auto with zarith).
-Qed.
-
 Lemma memmove_args_ok_split sz1 sz2 al bdst odst bsrc osrc
   (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) :
-  memmove_args_ok (sz1 + sz2) al bdst odst bsrc osrc ->
-  memmove_args_ok sz1 al bdst odst bsrc osrc /\
-  memmove_args_ok sz2 al bdst (odst+sz1) bsrc (osrc + sz1).
+  memcpy_args_ok false (sz1 + sz2) al bdst odst bsrc osrc ->
+  memcpy_args_ok false sz1 al bdst odst bsrc osrc /\
+  memcpy_args_ok false sz2 al bdst (odst+sz1) bsrc (osrc + sz1).
 Proof.
-  intros (H1a & _ & H3a & H4a & H5a).
-  repeat (split; auto with zarith).
+  intros (H1a & _ & H3a & H4a & H5a & _).
+  repeat (split; congruence || auto with zarith).
   eauto with zarith.
 Qed.
 
-Lemma memmove_split_samebloc sz1 (sz2: Z) al dst src m b
-   (CMP: val_cmpptr Cle dst src = Some b)
-   (H1: Ptrofs.unsigned sz1 > 0) (H2: sz2 > 0) (H3: (al | Ptrofs.unsigned sz1)):
-   memmove_run (Ptrofs.unsigned sz1 + sz2) al (dst::src::nil) m =
-     if b then
-       SOME m1 <- memmove_run (Ptrofs.unsigned sz1) al (dst::src::nil) m IN
-       memmove_run sz2 al (Val.offset_ptr dst sz1::Val.offset_ptr src sz1::nil) m1
-     else
-       SOME m1 <- memmove_run sz2 al (Val.offset_ptr dst sz1::Val.offset_ptr src sz1::nil) m IN
-       memmove_run (Ptrofs.unsigned sz1) al (dst::src::nil) m1.
+Lemma memmove_split_samebloc_split_forward1 sz1 sz2 al bdst odst bsrc osrc m m'
+   (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst < Ptrofs.unsigned osrc)
+   (TODO1: Ptrofs.unsigned (Ptrofs.add odst (Ptrofs.repr sz1)) = Ptrofs.unsigned odst + sz1)
+   (TODO2: Ptrofs.unsigned (Ptrofs.add osrc (Ptrofs.repr sz1)) = Ptrofs.unsigned osrc + sz1)
+   :
+   memcpy_run false (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
+       Some m' = SOME m1 <- memcpy_run false sz1 al [Vptr bdst odst; Vptr bsrc osrc] m IN
+                 memcpy_run false sz2 al [Vptr bdst (Ptrofs.add odst (Ptrofs.repr sz1)); Vptr bsrc (Ptrofs.add osrc (Ptrofs.repr sz1))] m1.
 Proof.
-  destruct (memmove_run (_ + sz2) al (dst::src::nil) m) eqn: BIG.
-  + revert BIG; unfold memmove_run at 1 2. 
-    do 2 autodestruct.
-    set (P:=memmove_args_ok (_+sz2) _ _ _ _ _).
-    autodestruct.
-    intros DEC. exploit (Decidable_sound P); eauto.
-    unfold P; clear DEC P.
-    intros P.
-    exploit memmove_args_ok_split. 4: eapply P.
+  unfold memcpy_run at 1; autodestruct.
+  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
+  intros DEC. exploit (Decidable_sound P); eauto.
+  unfold P; clear P DEC. intros P.
+  exploit memmove_args_ok_split. 4: eapply P.
     1-3: auto with zarith.
     intros (? & ?).
+    unfold memcpy_run.
     rewrite! Decidable_complete; eauto.
-    unfold Val.offset_ptr, memmove_run.
-    replace (Ptrofs.unsigned (Ptrofs.add i sz1)) with (Ptrofs.unsigned i + Ptrofs.unsigned sz1) by admit. (* TODO *)
-    replace (Ptrofs.unsigned (Ptrofs.add i0 sz1)) with (Ptrofs.unsigned i0 + Ptrofs.unsigned sz1) by admit. (* TODO *)
-    rewrite! Decidable_complete; eauto.
-    exploit val_cmpptr_Cle_inv; eauto.
-    intros (X & CMP2); intros. subst.
-    rewrite memmove_split in BIG; try lia.
-    auto.
-  + destruct b.
-    ++ destruct (memmove_run (Ptrofs.unsigned sz1) _ _ _) eqn: R1; auto.
-       destruct (memmove_run sz2 _ _ _) eqn: R2; auto.
-       revert R1 R2.
-       unfold memmove_run.
-       do 2 autodestruct.
-       set (P:=memmove_args_ok (Ptrofs.unsigned sz1) _ _ _ _ _).
-       autodestruct.
-       intros DEC. exploit (Decidable_sound P); eauto.
-       unfold P; clear DEC P.
-       intros P1.
-       exploit val_cmpptr_Cle_inv; eauto.
-       intros (X & CMP2) _ _ M1.
-       unfold Val.offset_ptr.
-       replace (Ptrofs.unsigned (Ptrofs.add i sz1)) with (Ptrofs.unsigned i + Ptrofs.unsigned sz1) by admit. (* TODO *)
-       replace (Ptrofs.unsigned (Ptrofs.add i0 sz1)) with (Ptrofs.unsigned i0 + Ptrofs.unsigned sz1) by admit. (* TODO *)
-       set (P:=memmove_args_ok sz2 _ _ _ _ _).
-       autodestruct.
-       intros DEC. exploit (Decidable_sound P); eauto.
-       unfold P; clear DEC P.
-       intros P2.
-       exploit memmove_args_ok_merge. 3: eapply P1. 3: eapply P2.
-       1-2: auto with zarith.
-       intros P M2; revert BIG; unfold memmove_run.
-       rewrite! Decidable_complete; eauto.
-       rewrite memmove_split; try lia.
-       rewrite CMP2, M1, M2; congruence.
-    ++ destruct (memmove_run sz2 _ _ _) eqn: R2; auto.
-       destruct (memmove_run (Ptrofs.unsigned sz1) _ _ _) eqn: R1; auto.
-       revert R1 R2.
-       unfold memmove_run.
-       do 2 autodestruct.
-       set (P:=memmove_args_ok (Ptrofs.unsigned sz1) _ _ _ _ _).
-       autodestruct.
-       intros DEC. exploit (Decidable_sound P); eauto.
-       unfold P; clear DEC P.
-       intros P1.
-       exploit val_cmpptr_Cle_inv; eauto.
-       intros (X & CMP2) _ _ M1.
-       unfold Val.offset_ptr.
-       replace (Ptrofs.unsigned (Ptrofs.add i sz1)) with (Ptrofs.unsigned i + Ptrofs.unsigned sz1) by admit. (* TODO *)
-       replace (Ptrofs.unsigned (Ptrofs.add i0 sz1)) with (Ptrofs.unsigned i0 + Ptrofs.unsigned sz1) by admit. (* TODO *)
-       set (P:=memmove_args_ok sz2 _ _ _ _ _).
-       autodestruct.
-       intros DEC. exploit (Decidable_sound P); eauto.
-       unfold P; clear DEC P.
-       intros P2.
-       exploit memmove_args_ok_merge. 3: eapply P1. 3: eapply P2.
-       1-2: auto with zarith.
-       intros P M2; revert BIG; unfold memmove_run.
-       rewrite! Decidable_complete; eauto.
-       rewrite memmove_split; try lia.
-       rewrite CMP2, M2, M1; congruence.
-Admitted.
-
-*)
-
+    + intros <-.
+      rewrite memmove_split_forward1; eauto.
+      autodestruct.
+    + rewrite TODO1, TODO2. auto.
+Qed.
+ 
 End MEMCPY_OPTIM_THEORY.
 
 (** ** Semantics of annotations. *)
