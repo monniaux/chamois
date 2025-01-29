@@ -1781,6 +1781,44 @@ Proof.
   red; intros; elim n. destruct H0. split; auto. red; auto with mem.
 Qed.
 
+Lemma storebytes_storebytes_disjoint (b' : block) (ofs': Z) (bytes' : list memval) m3:
+       Mem.storebytes m2 b' ofs' bytes' = Some m3 ->
+       b' <> b \/
+       Intv.disjoint (ofs', ofs' + Z.of_nat (Datatypes.length bytes'))
+         (ofs, ofs + Z.of_nat (Datatypes.length bytes)) ->
+       exists m, Mem.storebytes m1 b' ofs' bytes'  = Some m
+                /\ Mem.storebytes m b ofs bytes = Some m3.
+Proof.
+  intros STORE2 DISJ.
+  revert STORE STORE2. unfold storebytes.
+  case (range_perm_dec m1 _ _ _) as [PERM1|]; try congruence.
+  case (range_perm_dec m2 _ _ _) as [PERM2|]; try congruence.
+  unfold range_perm, perm in *.
+  intros X1; inv X1; simpl in *.
+  intros X2; inv X2; simpl in *.
+  rewrite pred_dec_true by auto.
+  eexists; split; eauto.
+  simpl; rewrite pred_dec_true by auto.
+  f_equal.
+  eapply mem_same_proof_irr; simpl; auto.
+  case (peq b' b).
+  - intros; subst; destruct DISJ; try congruence.
+    rewrite !PXMap.gss, !PXMap.set2.
+    f_equal.
+    generalize ofs ofs' bytes' H ((mem_contents m1) #* b).
+    clear.
+    induction bytes; simpl; auto.
+    intros ofs ofs' bytes' DISJ m;
+    rewrite Zpos_P_of_succ_nat in DISJ.
+    unfold Intv.disjoint, Intv.In, Z.succ in *; simpl in *.
+    rewrite <- set_setN_swap_disjoint.
+    + eapply IHl.
+      intros x; generalize (DISJ x). lia.
+    + unfold Intv.In; simpl. generalize (DISJ ofs). lia.
+  - intros. rewrite !PXMap.gso by auto.
+    apply PXMap.set_disjoint; auto.
+Qed.
+
 End STOREBYTES.
 
 Lemma setN_concat:
@@ -1925,6 +1963,7 @@ Proof.
     + intros; eapply load_storebytes_other; eauto.
       left. intro; subst. exploit READONLY; eauto.
 Qed.
+
 
 (** ** Properties related to [alloc]. *)
 

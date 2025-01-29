@@ -1474,19 +1474,6 @@ Proof.
     lia.
 Qed.
 
-
-(* TODO *)
-Axiom Mem_storebytes_storebytes_disjoint
-     : forall (m1 : mem) (b : block) (ofs : Z) (bytes : list memval) (m2 : mem),
-       Mem.storebytes m1 b ofs bytes = Some m2 ->
-       forall (b' : block) (ofs': Z) (bytes' : list memval) m3,
-       Mem.storebytes m2 b' ofs' bytes' = Some m3 ->
-       b' <> b \/
-       Intv.disjoint (ofs', ofs' + Z.of_nat (Datatypes.length bytes'))
-         (ofs, ofs + Z.of_nat (Datatypes.length bytes)) ->
-       exists m, Mem.storebytes m1 b' ofs' bytes'  = Some m
-                /\ Mem.storebytes m b ofs bytes = Some m3.
-
 Lemma memmove_split_backward (sz1 sz2: Z) bdst odst bsrc osrc m
  (H1: sz1 >= 0)
  (H2: sz2 >= 0)
@@ -1514,7 +1501,7 @@ Proof.
     * exploit Mem.storebytes_split; eauto.
       rewrite L1, Z2Nat.id by lia.
       intros (m1 & ST1 & ST2).
-      exploit Mem_storebytes_storebytes_disjoint.
+      exploit Mem.storebytes_storebytes_disjoint.
       - eapply ST1.
       - eapply ST2.
       - rewrite L1, L2, !Z2Nat.id by lia. right. eapply DISJ1.
@@ -1527,7 +1514,7 @@ Proof.
       2: { rewrite L2, Z2Nat.id by lia. apply DISJ2. }
       rewrite LD1; auto.
       destruct (Mem.storebytes _ bdst _ bytes1) eqn: ST2'; auto.
-      exploit Mem_storebytes_storebytes_disjoint.
+      exploit Mem.storebytes_storebytes_disjoint.
       - eapply ST1'.
       - eapply ST2'.
       - rewrite L1, L2, !Z2Nat.id by lia. right. eapply Intv.disjoint_sym, DISJ1.
