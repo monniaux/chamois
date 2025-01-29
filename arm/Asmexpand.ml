@@ -679,17 +679,12 @@ let expand_instruction instr =
   | Pmemcpy32 (r1, n1, r2, n2, tr, _) ->
       emit (Pldr (tr, r1, SOimm n1));
       emit (Pstr (tr, r2, SOimm n2))
-  (* TODO: improve selection of memcpy inst. of size 8
-  | Pmemcpy64 (r1, n1, r2, n2, tr, _) ->
-      emit (Pldrd (tr, r1, Many32, Many32, n1));
-      emit (Pstrd (tr, r2, Many32, Many32, n2))
-  | Pmemcpyt64 (r1, n1, r2, n2, tr1, tr2, _) ->
-      emit (Pldrd_thumb (tr1, tr2, r1, Many32, Many32, n1));
-      emit (Pstrd_thumb (tr1, tr2, r2, Many32, Many32, n2))
+  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, _) ->
+      emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
+      emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
   | Pmemcpyf64 (r1, n1, r2, n2, tr, _) ->
       emit (Pfldd (tr, r1, n1));
       emit (Pfstd (tr, r2, n2))
-  *)
   | _ ->
       emit instr
 

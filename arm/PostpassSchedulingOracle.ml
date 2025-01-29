@@ -244,12 +244,7 @@ let memcpy_rec i ras rad ns nd al =
   match i with
   | Pmemcpy8 tr | Pmemcpy16 tr | Pmemcpy32 tr ->
       memcpy_tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr)
-  | Pmemcpy64 tr ->
-      (match Asm.ls_double_next_reg (Asm.DR (Asm.IR tr)) with
-       | Some tr2 ->
-           memcpy_2tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr) (reg_of_ireg tr2)
-       | _ -> failwith "memcpy_rec: Pmemcpy64 source register is wrong")
-  | Pmemcpyt64 (tr1, tr2) ->
+  | Pmemcpy64 (tr1, tr2) ->
       memcpy_2tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr1) (reg_of_ireg tr2)
   | Pmemcpyf64 tr ->
       memcpy_trf_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_freg tr)

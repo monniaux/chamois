@@ -18,7 +18,7 @@ Require Import AST.
 Require Import Globalenvs.
 Require Import Values.
 Require Import Op.
-Require Compopts.
+Require Import Compopts.
 
 (** ** Machine registers *)
 
@@ -163,6 +163,11 @@ Definition destroyed_by_builtin (ef: external_function): list mreg :=
   | EF_profiling _ _ => R2 :: R3 :: R12 :: nil
   | _ => nil
   end.
+
+Local Open Scope Z_scope.
+
+(** For most cases, scratch R14 is destroyed but not present in Machregs *)
+Definition destroyed_by_memcpy (sz al: Z): list mreg := nil.
 
 Definition destroyed_by_setstack (ty: typ): list mreg := nil.
 

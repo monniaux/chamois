@@ -147,6 +147,8 @@ Extract Constant Compopts.optim_postpass =>
   "fun _ -> !Clflags.option_fpostpass".
 Extract Constant Compopts.thumb =>
   "fun _ -> !Clflags.option_mthumb".
+Extract Constant Compopts.fpu =>
+  "fun _ -> !Clflags.option_ffpu".
 Extract Constant Compopts.debug =>
   "fun _ -> !Clflags.option_g".
 Extract Constant Compopts.optim_globaladdrtmp =>

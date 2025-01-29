@@ -38,6 +38,8 @@ Require Import ImpSimuTest.
 Require Import Axioms.
 Require Import Permutation.
 Require Import Events.
+Require Import Decidableplus.
+Require Import Compopts.
 
 Require Import Lia.
 
@@ -457,10 +459,10 @@ Definition memcpy_eval (ns nd: int) (sz al: Z) (l: list value) :=
   match l with
   | [Val v1; Val v2; Memstate m] =>
       match Val.add v1 (Vint ns), Val.add v2 (Vint nd) with
-      | Vptr b1 ofs1, Vptr b2 ofs2 =>
-          if negb (valid_addr_ofs al ofs1 && valid_addr_ofs al ofs2) then None else
-          SOME bytes <- Mem.loadbytes m b1 (Ptrofs.unsigned ofs1) sz IN
-          SOME m' <- Mem.storebytes m b2 (Ptrofs.unsigned ofs2) bytes IN
+      | Vptr bsrc osrc, Vptr bdst odst =>
+          ASSERT decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN
+          SOME bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz IN
+          SOME m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes IN
           Some (Memstate m')
       | _, _ => None
       end
@@ -815,12 +817,6 @@ Global Opaque ppos.
 
 Notation "# r" := (ppos r) (at level 100, right associativity). 
 
-Lemma not_eq_add:
-  forall k n n', n <> n' -> k + n <> k + n'.
-Proof.
-  intros k n n' H1 H2. apply H1; clear H1. eapply Pos.add_reg_l; eauto.
-Qed.
-
 Lemma ppos_equal: forall r r', r = r' <-> ppos r = ppos r'.
 Proof.
   destruct r as [dr|cr|]; destruct r' as [dr'|cr'|];
@@ -1043,36 +1039,26 @@ Definition trans_store (st: st_instruction) :=
 Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int) (al: Z) :=
   match cp with
   | Pmemcpy8 tr =>
-      if negb (valid_memcpy_align_size al 1) then [(#PC, Op OError Enil)] else
-      [(pmem, Op (Memcpy ns nd 1 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
-       (#tr, Op (Constant Vundef) Enil)]
+      if PregEq.eq rad tr then [(#PC, Op OError Enil)] else
+      [(#tr, Op (Constant Vundef) Enil);
+       (pmem, Op (Memcpy ns nd 1 al) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
   | Pmemcpy16 tr =>
-      if negb (valid_memcpy_align_size al 2) then [(#PC, Op OError Enil)] else
-      [(pmem, Op (Memcpy ns nd 2 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
-       (#tr, Op (Constant Vundef) Enil)]
+      if PregEq.eq rad tr then [(#PC, Op OError Enil)] else
+      [(#tr, Op (Constant Vundef) Enil);
+       (pmem, Op (Memcpy ns nd 2 al) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
   | Pmemcpy32 tr =>
-      if negb (valid_memcpy_align_size al 4) then [(#PC, Op OError Enil)] else
-      [(pmem, Op (Memcpy ns nd 4 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
-       (#tr, Op (Constant Vundef) Enil)]
-  | Pmemcpy64 tr =>
-      if negb (valid_memcpy_align_size al 8) then [(#PC, Op OError Enil)] else
-      match ls_double_next_reg tr with
-      | Some tr2 =>
-          [(pmem, Op (Memcpy ns nd 8 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
-           (#tr, Op (Constant Vundef) Enil);
-           (#tr2, Op (Constant Vundef) Enil)]
-      | None =>
-          [(#PC, Op OError Enil)]
-      end
+      if PregEq.eq rad tr then [(#PC, Op OError Enil)] else
+      [(#tr, Op (Constant Vundef) Enil);
+       (pmem, Op (Memcpy ns nd 4 al) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
+  | Pmemcpy64 tr1 tr2 =>
+      if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
+         negb (thumb tt || ls_valid_regs tr1 tr2) then [(#PC, Op OError Enil)] else
+      [(#tr1, Op (Constant Vundef) Enil);
+       (#tr2, Op (Constant Vundef) Enil);
+       (pmem, Op (Memcpy ns nd 8 al) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
   | Pmemcpyf64 tr =>
-      if negb (valid_memcpy_align_size al 8) then [(#PC, Op OError Enil)] else
-      [(pmem, Op (Memcpy ns nd 8 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
-       (#tr, Op (Constant Vundef) Enil)]
-  | Pmemcpyt64 tr1 tr2 =>
-      if negb (valid_memcpy_align_size al 8) then [(#PC, Op OError Enil)] else
-      [(pmem, Op (Memcpy ns nd 8 al) (PReg (#ras) @ PReg (#rad) @ PReg (pmem) @ Enil));
-       (#tr1, Op (Constant Vundef) Enil);
-       (#tr2, Op (Constant Vundef) Enil)]
+      [(#tr, Op (Constant Vundef) Enil);
+       (pmem, Op (Memcpy ns nd 8 al) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
   end.
 
 Definition trans_basic (b: basic): inst :=
@@ -1144,12 +1130,6 @@ Definition trans_state (s: Asm.state): state :=
            | Some r => Val (rs r)
            | None => Val Vundef
            end.
-
-Lemma not_eq_IR:
-  forall r r', r <> r' -> IR r <> IR r'.
-Proof.
-  intros. congruence.
-Qed.
 
 Lemma ireg_pos_ppos: forall r,
   ireg_to_pos r = #r.
@@ -1556,15 +1536,25 @@ Proof.
     eexists; split; [| split ]; eauto; intros;
     rewrite !assign_diff; auto; apply preg_not_pmem.
   (* Memcpy *)
-  - destruct cp; simpl; unfold exec_memcpy_aux; desif;
-    try destruct tr; simpl;
-    unfold control_eval; destruct Ge; try reflexivity;
-    try rewrite !H0, H;
-    Simpl; simpl; auto;
-    eexists; split; eauto; split; eauto;
-    repeat (intros; apply sr_update_both);
-    intros;
-    repeat (rewrite assign_diff; auto; try congruence).
+  - Local Opaque PregEq.eq.
+    destruct cp; simpl; unfold exec_memcpy_aux;
+    try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
+    try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;
+         destruct (PregEq.eq rad tr2); simpl; destruct Ge; auto;
+         desif; simpl; auto);
+    rewrite !assign_diff; try apply ppos_discr; auto; try congruence; rewrite !H0, H;
+    destruct (Val.add (rsr ras) (Vint ns)); simpl; auto;
+    rewrite !Pregmap.gso; auto;
+    destruct (Val.add (rsr rad) (Vint nd)); simpl; auto;
+    do 2 autodestruct; intros; simpl; auto;
+    destruct (Mem.loadbytes _ _ _); simpl; auto;
+    destruct (Mem.storebytes _ _ _ _); simpl; auto;
+    eexists; split; eauto;
+    split; try apply sr_gss;
+    intros; rewrite assign_diff; try congruence;
+    erewrite sr_update_both; eauto;
+    intros; erewrite sr_update_both; eauto.
+    Local Transparent PregEq.eq.
   (* Alloc *)
   - destruct Mem.alloc eqn:MEMAL. destruct Mem.store eqn:MEMS.
     + eexists; repeat split.

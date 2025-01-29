@@ -684,7 +684,6 @@ struct
     | Pmemcpy16 _ -> assert false
     | Pmemcpy32 _ -> assert false
     | Pmemcpy64 _ -> assert false
-    | Pmemcpyt64 _ -> assert false
     | Pmemcpyf64 _ -> assert false
       end;
       match insn with

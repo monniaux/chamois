@@ -541,6 +541,13 @@ Proof.
   - unfold transl_store, transl_memory_access_int, transl_memory_access_float,
     transl_memory_access, indexed_memory_access, addimm, iterate_op in TIB.
     exploreInst; discriminate.
+  - unfold transl_memcpy in TIB.
+    do 3 (try destruct l); try congruence.
+    destruct (extract_memcpy_builtin_arg _); simpl in TIB; try congruence.
+    destruct (extract_memcpy_builtin_arg _), p; simpl in TIB; try congruence.
+    destruct (z =? 1), p0; try (inv TIB; congruence).
+    destruct (z =? 2); try (inv TIB; congruence).
+    destruct (z =? 4); try (inv TIB; congruence).
 Qed.
 
 Lemma transl_basic_code_nonil:
@@ -1095,7 +1102,6 @@ Local Transparent destroyed_by_op.
   - simpl in EQ0. unfold transl_load in EQ0. discriminate.
     (* MBstore *)
   - simpl in EQ0. rewrite Hheader in DXP.
-
     assert (Op.eval_addressing tge sp addr (map ms args) = Some a).
       rewrite <- H. apply eval_addressing_preserved. exact symbols_preserved.
     exploit eval_addressing_lessdef. eapply preg_vals; eauto. eexact H1.
@@ -1113,6 +1119,31 @@ Local Transparent destroyed_by_op.
     subst.
     eapply match_codestate_intro; eauto.
     eapply agree_undef_regs; eauto with asmgen.
+    intro Hep. simpl in Hep. discriminate.
+    (* MBmemcpy *)
+  - unfold transl_instr_basic in EQ0. rewrite Hheader in DXP.
+    assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => ms r) sp m ba1 = Some v1).
+    rewrite <- H2. apply evalopt_builtin_arg_preserved.
+    symmetry. generalize id. apply symbols_preserved.
+    assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => ms r) sp m ba2 = Some v2).
+    rewrite <- H0. apply evalopt_builtin_arg_preserved.
+    symmetry. generalize id. apply symbols_preserved.
+    eapply builtin_arg_opt_match in H1 as [v2' [A B]]; eauto.
+    eapply builtin_arg_opt_match in H as [v1' [A' B']]; eauto.
+    exploit memcpy_extends; eauto. intros [m2' [C D]].
+    rewrite (sp_val _ _ _ AG) in A. rewrite (sp_val _ _ _ AG) in A'.
+    exploit transl_memcpy_correct.
+    eexact B'. eexact B. eauto. eauto. eexact A. eauto. eexact A'. eauto.
+    intros [rs2 [P Q]].
+    eapply exec_straight_body in P. destruct P as [l [ll EXECB]].
+    exists rs2, m2', l.
+    eexists. eexists. split. instantiate (1 := x). eauto.
+    repeat (split; auto).
+    remember {| MB.header := _; MB.body := _; MB.exit := _ |} as bb'.
+    assert (Hheadereq: MB.header bb' = MB.header bb). { subst. auto. }
+    subst.
+    eapply match_codestate_intro; eauto.
+    eapply agree_undef_regs; eauto. intros. symmetry. auto.
     intro Hep. simpl in Hep. discriminate.
 Qed.
 

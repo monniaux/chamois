@@ -207,7 +207,6 @@ let pp_instructions pp ic =
     | Pmemcpy32 _ -> assert false
     | Pmemcpy64 _ -> assert false
     | Pmemcpyf64 _ -> assert false
-    | Pmemcpyt64 _ -> assert false
     (* ARM instructions *)
     | Padc(r1, r2, so) -> instruction pp "Padc" [Ireg r1; Ireg r2; Shift so]
     | Padd(r1, r2, so) -> instruction pp "Padd" [Ireg r1; Ireg r2; Shift so]

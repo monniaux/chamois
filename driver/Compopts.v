@@ -96,8 +96,11 @@ Parameter optim_addx: unit -> bool.
 (* leaf function optimization *)
 Parameter optim_leaf: unit -> bool.
 
-(** Flag -fthumb.  For the ARM back-end. *)
+(** Flag -mthumb.  For the ARM back-end. *)
 Parameter thumb: unit -> bool.
+
+(** Flag -ffpu. Use FP registers for some integer operations *)
+Parameter fpu: unit -> bool.
 
 (** Flag -g.  For insertion of debugging information. *)
 Parameter debug: unit -> bool.

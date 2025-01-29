@@ -28,6 +28,7 @@ Require Import Asmgen.
 Require Import Axioms.
 Require Import IterList.
 Require Import Ring Lia.
+Require Import Decidableplus.
 
 Module Asmblock_PRESERVATION.
 
@@ -41,6 +42,50 @@ Lemma transf_program_match:
 Proof.
   intros. eapply match_transform_partial_program; eauto.
 Qed.
+
+(* Some tactics *)
+
+Ltac desmatch :=
+  match goal with
+  | [ |- context [ match ?e with _ => _ end ] ]
+    => destruct e
+  end.
+
+Ltac desif :=
+  match goal with
+  | [ |- context [ if ?e then _ else _ ] ]
+    => destruct e
+  end.
+
+Ltac desifH H :=
+  match goal with
+  | [ H: context [ if ?e then _ else _ ] |- _ ]
+    => destruct e eqn:?
+  end.
+
+Ltac hdmatchinv :=
+  match goal with
+  | H: match ?e with _ => _ end = _ |- _
+    => destruct e; inv H
+  end.
+
+Ltac find_rwrt_ag :=
+  simpl in *;
+  match goal with
+  | [ AG: forall r, r <> ?PC -> _ r = _ r |- _ ]
+      => repeat rewrite <- AG; try congruence
+  end.
+
+Ltac assign_once :=
+  match goal with
+  | |- context [ _ # ?r1 <- _ ?r2 ]
+    => destruct (PregEq.eq r1 r2); subst;
+       [ rewrite 2!Pregmap.gss; find_rwrt_ag
+       | rewrite Pregmap.gso; try congruence;
+         symmetry;
+         rewrite Pregmap.gso; try congruence;
+         find_rwrt_ag ]
+  end.
 
 Section PRESERVATION.
 
@@ -750,14 +795,10 @@ Proof.
     inv BASIC; reflexivity.
   - unfold exec_memcpy in BASIC; destruct cp;
     unfold exec_memcpy_aux in BASIC;
-    destruct (negb (valid_memcpy_align_size al _)); try congruence;
-    destruct (Val.add (rs ras) (Vint ns)); try congruence;
-    destruct (Val.add (rs rad) (Vint nd)); try congruence;
-    try (destruct (ls_double_next_reg tr)); try congruence;
-    destruct (negb (valid_addr_ofs al i && valid_addr_ofs al i0)); try congruence;
-    destruct (Mem.loadbytes m b (Ptrofs.unsigned i) _); try congruence;
-    destruct (Mem.storebytes m b0 (Ptrofs.unsigned i0) l); try congruence;
-    inv BASIC; auto.
+    generalize BASIC;
+    try (desif; try congruence);
+    repeat (desmatch; try congruence);
+    simpl; inv BASIC; rewrite Pregmap.gso; auto; congruence.
   - destruct Mem.alloc, Mem.store. 2: { discriminate BASIC. }
     inv BASIC. repeat (rewrite Pregmap.gso; try discriminate). reflexivity.
   - destruct Mem.loadv. 2: { discriminate BASIC. }
@@ -1134,48 +1175,6 @@ Proof.
   apply ptrofs_nextinstr_agree; subst; auto.
 Qed.
 
-Ltac desmatch :=
-  match goal with
-  | [ |- context [ match ?e with _ => _ end ] ]
-    => destruct e
-  end.
-
-Ltac desif :=
-  match goal with
-  | [ |- context [ if ?e then _ else _ ] ]
-    => destruct e
-  end.
-
-Ltac desifH H :=
-  match goal with
-  | [ H: context [ if ?e then _ else _ ] |- _ ]
-    => destruct e eqn:?
-  end.
-
-Ltac hdmatchinv :=
-  match goal with
-  | H: match ?e with _ => _ end = _ |- _
-    => destruct e; inv H
-  end.
-
-Ltac find_rwrt_ag :=
-  simpl in *;
-  match goal with
-  | [ AG: forall r, r <> ?PC -> _ r = _ r |- _ ]
-      => repeat rewrite <- AG; try congruence
-  end.
-
-Ltac assign_once :=
-  match goal with
-  | |- context [ _ # ?r1 <- _ ?r2 ]
-    => destruct (PregEq.eq r1 r2); subst;
-       [ rewrite 2!Pregmap.gss; find_rwrt_ag
-       | rewrite Pregmap.gso; try congruence;
-         symmetry;
-         rewrite Pregmap.gso; try congruence;
-         find_rwrt_ag ]
-  end.
-
 Lemma exec_basic_simulation:
   forall tf n rs1 m1 rs1' m1' rs2 m2 bi tbi
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
@@ -1300,21 +1299,25 @@ Proof.
       destruct chk1, chk2; simpl; simpl in *;
       try congruence; reflexivity.
   (* PMemcpy *)
-  - destruct cp; simpl in BASIC;
+  - Local Opaque PregEq.eq.
+    destruct cp; simpl in BASIC;
     monadInv TRANSBI; simpl;
     unfold exec_memcpy_aux in BASIC; simpl in BASIC;
     inversion MATCHI; subst;
     unfold Asm.exec_memcpy;
-    desif;
-    try destruct tr; try congruence;
-    repeat (rewrite <- AG; try congruence; desmatch; try congruence);
-    repeat (try desif; try desmatch; try congruence);
+    try destruct (PregEq.eq rad tr); simpl in *; try congruence;
+    try destruct (PregEq.eq rad tr1); simpl in *; try congruence;
+    try destruct (PregEq.eq rad tr2); simpl in *; try congruence;
+    rewrite !Pregmap.gso; rewrite !Pregmap.gso in BASIC; auto;
+    rewrite <- !AG; try congruence;
+    repeat (desmatch; try congruence);
     eexists; eexists; split; auto;
     inversion BASIC;
     econstructor; auto; simpl;
-    try (eapply ptrofs_nextinstr_agree; eauto);
+    try (apply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc;
     intros; repeat assign_once.
+    Local Transparent PregEq.eq.
   (* Pallocframe *)
   - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
     destruct sz eqn:EQSZ;

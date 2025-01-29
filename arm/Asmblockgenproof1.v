@@ -16,12 +16,16 @@
 (** * Proof of correctness for individual instructions *)
 
 Require Import Coqlib Errors Maps Zbits.
-Require Import AST Integers Floats Values Memory Globalenvs Linking Compopts.
+Require Import AST Integers Floats Values Memory Globalenvs Linking Compopts Events.
 Require Import Op Locations Machblock Conventions Lia.
 Require Import Asmblock Asmblockgen Asmblockgenproof0 Asmblockprops.
+Require Import OptionMonad.
 
 Module MB := Machblock.
 Module AB := Asmblock.
+
+Local Open Scope option_monad_scope.
+Local Opaque PregEq.eq.
 
 (** Useful properties of special registers. *)
 Lemma preg_of_not_R13:
@@ -31,7 +35,7 @@ Proof.
 Qed.
 
 Lemma ireg_of_not_R13:
-  forall m r, ireg_of m = OK r -> r <> IR13.
+forall m r, ireg_of m = OK r -> r <> IR13.
 Proof.
   unfold ireg_of. intros. destruct (preg_of m) eqn:E; inv H.
   red. intros. elim (preg_of_not_R13 m).
@@ -198,7 +202,7 @@ Proof.
   induction N; intros; simpl.
   predSpec Int.eq Int.eq_spec n Int.zero; simpl.
   subst n. rewrite Int.add_zero. auto.
-  auto.
+auto.
   predSpec Int.eq Int.eq_spec (Int.and n (Int.shl Int.one p)) Int.zero.
   auto.
   simpl. rewrite IHN. rewrite Int.add_assoc. decEq. rewrite Int.add_and.
@@ -274,7 +278,7 @@ Proof.
   intros. rewrite Val.xor_assoc. auto.
   apply Int.xor_assoc.
   intros. rewrite Int.xor_commut. apply Int.xor_zero.
-  apply decompose_int_arm_xor. apply decompose_int_thumb_xor.
+apply decompose_int_arm_xor. apply decompose_int_thumb_xor.
 Qed.
 
 Lemma decompose_int_add:
@@ -1481,6 +1485,108 @@ Lemma transl_store_correct:
 Proof.
   intros. destruct chunk; simpl in H; try discriminate;
   eauto using transl_store_int_correct, transl_store_float_correct.
+Qed.
+
+Lemma extract_memcpy_builtin_arg_correct:
+  forall ba v r i rs m b ofs,
+  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs#SP) m (map_builtin_arg dreg_of ba) = Some v ->
+  extract_memcpy_builtin_arg ba = OK (r, i) ->
+  rs#r = Vptr b ofs ->
+  Val.add (Vptr b ofs) (Vint (Ptrofs.to_int i)) = v.
+Proof.
+  intros.
+  destruct ba; try destruct ba1, ba2; simpl in *; try congruence;
+  monadInv H0.
+  - assert (ireg_of x = OK r -> dreg_of x = r).
+    { destruct x; unfold ireg_of; simpl; inversion 1;
+      unfold dreg_of; reflexivity. }
+    rewrite H0 in H; auto. inv H. rewrite !H1. simpl.
+    rewrite Ptrofs.of_int_to_int. rewrite Ptrofs.add_zero. auto.
+    auto.
+  - inv H. unfold Val.offset_ptr. rewrite H1. simpl.
+    rewrite Ptrofs.of_int_to_int. auto.
+    auto.
+  - assert (ireg_of x = OK r -> dreg_of x = r).
+    { destruct x; unfold ireg_of; simpl; inversion 1;
+      unfold dreg_of; reflexivity. }
+    rewrite H0 in H; auto. inv H; rewrite !H1. simpl.
+    unfold val_addptr. simpl.
+    rewrite Ptrofs.of_int_to_int. auto.
+    auto.
+Qed.
+
+Lemma extract_memcpy_builtin_arg_ptr:
+  forall ba x i m rs b i',
+  extract_memcpy_builtin_arg ba = OK (x, i) ->
+  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs IR13) m (map_builtin_arg dreg_of ba) = Some (Vptr b i') ->
+  exists b' i'',
+  rs x = Vptr b' i''.
+Proof.
+  intros.
+  destruct ba; try destruct ba1, ba2; simpl in *; try congruence;
+  monadInv H.
+  - apply ireg_of_eq' in EQ. rewrite EQ in H0.
+    exists b. exists i'. inv H0. auto.
+  - inv H0. unfold Val.offset_ptr in H1. destruct (rs IR13); try congruence.
+    exists b0. exists i0. auto.
+  - apply ireg_of_eq' in EQ. rewrite EQ in H0. inv H0.
+    unfold val_addptr in H1. simpl in H1.
+    unfold Val.add in H1. destruct (rs x); try congruence.
+    exists b0. exists i. auto.
+Qed.
+
+Lemma extract_memcpy_builtin_arg_not_scratch:
+  forall ba x i,
+  extract_memcpy_builtin_arg ba = OK (x, i) ->
+  x <> IR14.
+Proof.
+  intros. destruct ba; try destruct ba1, ba2; simpl in *; try monadInv H; try congruence;
+  destruct x0; unfold ireg_of in EQ; simpl in EQ; congruence.
+Qed.
+
+Lemma transl_memcpy_correct:
+  forall sz al args ba1 ba2 v1 v2 v1' v2' m k c (rs: regset) m' rs',
+  Val.lessdef v1 v1' -> Val.lessdef v2 v2' ->
+  transl_memcpy sz al args k = OK c ->
+  args = ba1 :: ba2 :: nil ->
+  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs SP) m ((map_builtin_arg dreg_of) ba2) = Some v2' ->
+  rs' = (undef_regs (map preg_of (destroyed_by_memcpy sz al)) rs) ->
+  evalopt_builtin_arg ge (fun r: dreg => rs' r) (rs' SP) m ((map_builtin_arg dreg_of) ba1) = Some v1' ->
+  memcpy_run sz al (v1' :: v2' :: nil) m = Some m' ->
+  exists rs'',
+      exec_straight ge c rs m k rs'' m'
+      /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz al) -> rs#r = rs''#r.
+Proof.
+  intros. eexists. split.
+  do 3 (destruct args; try congruence). inv H2.
+  monadInv H1.
+  destruct (sz =? 1) eqn:SZ1; try (rewrite Z.eqb_eq in SZ1; subst);
+  [| destruct (sz =? 2) eqn:SZ2; try (rewrite Z.eqb_eq in SZ2; subst);
+  [| destruct (sz =? 4) eqn:SZ4; try (rewrite Z.eqb_eq in SZ4; subst)]];
+  try congruence;
+  inv EQ2; apply exec_straight_one; simpl;
+  try (remember EQ as EQ'; clear HeqEQ';
+       apply extract_memcpy_builtin_arg_not_scratch in EQ';
+       destruct (PregEq.eq x IR14); try congruence);
+  unfold exec_memcpy_aux;
+  simpl in H6; generalize H6;
+  do 6 autodestruct; intros;
+  remember H3 as H3'; clear HeqH3';
+  eapply extract_memcpy_builtin_arg_ptr in H3'; eauto;
+  destruct H3' as (b' & i'' & H3');
+  eapply extract_memcpy_builtin_arg_correct in H3; eauto; rewrite H3', H3;
+  remember H5 as H5'; clear HeqH5';
+  eapply extract_memcpy_builtin_arg_ptr in H5'; eauto;
+  destruct H5' as (b'' & i''' & H5');
+  eapply extract_memcpy_builtin_arg_correct in H5; eauto;
+  simpl in H5';
+  assert (rs # IR14 <- Vundef x = rs x) by (rewrite Pregmap.gso; auto); rewrite H2;
+  rewrite H5', H5;
+  simpl; rewrite EQ4; rewrite EQ3; rewrite EQ2; rewrite EQ0; inv H1; auto.
+  intros. destruct r; unfold data_preg in *;
+  try destruct d; try destruct i; try congruence;
+  rewrite Pregmap.gso; try congruence;
+  rewrite H4; simpl in *; congruence.
 Qed.
 
 Lemma make_epilogue_correct:

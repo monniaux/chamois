@@ -465,12 +465,10 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pmemcpy16 ras ns rad nd tr al)
   | PMemcpy (Pmemcpy32 tr) ras rad ns nd al =>
       OK (Asm.Pmemcpy32 ras ns rad nd tr al)
-  | PMemcpy (Pmemcpy64 tr) ras rad ns nd al =>
-      OK (Asm.Pmemcpy64 ras ns rad nd tr al)
+  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad ns nd al =>
+      OK (Asm.Pmemcpy64 ras ns rad nd tr1 tr2 al)
   | PMemcpy (Pmemcpyf64 tr) ras rad ns nd al =>
       OK (Asm.Pmemcpyf64 ras ns rad nd tr al)
-  | PMemcpy (Pmemcpyt64 tr1 tr2) ras rad ns nd al =>
-      OK (Asm.Pmemcpyt64 ras ns rad nd tr1 tr2 al)
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)

@@ -892,6 +892,36 @@ Definition transl_store (chunk: memory_chunk) (addr: addressing)
       Error (msg "Asmgen.transl_store")
   end.
 
+(** Translation of memory copies *)
+Definition extract_memcpy_builtin_arg (barg: builtin_arg mreg) :=
+  match barg with
+  | BA r =>
+      do r' <- ireg_of r;
+      OK (r', Ptrofs.repr 0)
+  | BA_addrstack ofs => OK (IR13, ofs)
+  | BA_addptr (BA r) (BA_int i) =>
+      do r' <- ireg_of r;
+      OK (r', Ptrofs.of_int i)
+  | _ => Error (msg "extract_memcpy_builtin_arg: invalid argument")
+  end.
+
+(* matching avoided due to dependent pattern matching *)
+(* TODO: define a more global function for expansions in BTL too *)
+Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) :=
+  match bargs with
+  | ba1 :: ba2 :: nil =>
+      do (rad, nd) <- extract_memcpy_builtin_arg ba1;
+      do (ras, ns) <- extract_memcpy_builtin_arg ba2;
+      if sz =? 1 then
+        OK (PMemcpy (Pmemcpy8 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
+      else if sz =? 2 then
+        OK (PMemcpy (Pmemcpy16 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
+      else if sz =? 4 then
+        OK (PMemcpy (Pmemcpy32 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
+      else Error (msg "transl_memcpy: invalid memcpy size")
+  | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
+  end.
+
 (** Translation of a Machblock instruction. *)
 
 Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
@@ -912,6 +942,8 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
       transl_load trap chunk addr args dst k
   | MBstore chunk addr args src =>
       transl_store chunk addr args src k
+  | MBmemcpy sz al bargs =>
+      transl_memcpy sz al bargs k
   end.
 
 (** Translation of a code sequence *)

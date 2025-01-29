@@ -1,4 +1,4 @@
-(* *************************************************************)
+(***************************************************************)
 (*                                                             *)
 (*             The Compcert verified compiler                  *)
 (*                                                             *)
@@ -35,6 +35,8 @@ Require Stacklayout.
 Require Import OptionMonad Asm.
 Require Import Lia.
 Require Export Asm.
+Require Import Decidableplus.
+Require Import Compopts.
 
 Local Open Scope option_monad_scope.
 
@@ -129,8 +131,7 @@ Inductive memcpy_instruction: Type :=
   | Pmemcpy8 (tr: ireg)
   | Pmemcpy16 (tr: ireg)
   | Pmemcpy32 (tr: ireg)
-  | Pmemcpy64 (tr: ireg)
-  | Pmemcpyt64 (tr1 tr2: ireg)
+  | Pmemcpy64 (tr1 tr2: ireg)
   | Pmemcpyf64 (tr: freg)
   .
 
@@ -587,18 +588,18 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
 (** execution of memcpys *)
 Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (al: Z) (sz: Z)
                            (rs: regset) (m: mem) :=
-  if negb (valid_memcpy_align_size al sz) then Stuck else
   match addr1, addr2 with
-  | Vptr b1 o1, Vptr b2 o2 =>
-      if negb (valid_addr_ofs al o1 && valid_addr_ofs al o2) then Stuck else
-      match Mem.loadbytes m b1 (Ptrofs.unsigned o1) sz with
+  | Vptr bsrc osrc, Vptr bdst odst =>
+      if decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
+      match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
-          match Mem.storebytes m b2 (Ptrofs.unsigned o2) bytes with
+          match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with
           | Some m' => Next (undef_regs (map DR tr) rs) m'
           | None => Stuck
           end
       | None => Stuck
       end
+      else Stuck
   | _, _ => Stuck
   end.
 
@@ -606,32 +607,29 @@ Definition exec_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int)
                        (al: Z) (rs: regset) (m: mem) :=
   match cp with
   | Pmemcpy8 tr =>
+      if PregEq.eq rad tr then Stuck else
       let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add rs#rad (Vint nd) in
+      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
       exec_memcpy_aux v1 v2 (IR tr :: nil) al 1 rs m
   | Pmemcpy16 tr =>
+      if PregEq.eq rad tr then Stuck else
       let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add rs#rad (Vint nd) in
+      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
       exec_memcpy_aux v1 v2 (IR tr :: nil) al 2 rs m
   | Pmemcpy32 tr =>
+      if PregEq.eq rad tr then Stuck else
       let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add rs#rad (Vint nd) in
+      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
       exec_memcpy_aux v1 v2 (IR tr :: nil) al 4 rs m
-  | Pmemcpy64 tr =>
+  | Pmemcpy64 tr1 tr2 =>
+      if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
+         negb (thumb tt || ls_valid_regs tr1 tr2) then Stuck else
       let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add rs#rad (Vint nd) in
-      match ls_double_next_reg tr with
-      | Some tr2 =>
-          exec_memcpy_aux v1 v2 (IR tr :: IR tr2 :: nil) al 8 rs m
-      | None => Stuck
-      end
-  | Pmemcpyt64 tr1 tr2 =>
-      let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add rs#rad (Vint nd) in
+      let v2 := Val.add (undef_regs (DR tr1 :: DR tr2 :: nil) rs)#rad (Vint nd) in
       exec_memcpy_aux v1 v2 (IR tr1 :: IR tr2 :: nil) al 8 rs m
   | Pmemcpyf64 tr =>
       let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add rs#rad (Vint nd) in
+      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
       exec_memcpy_aux v1 v2 (FR tr :: nil) al 8 rs m
   end.
 
