@@ -39,15 +39,27 @@ Ici, la "fusion par ordre croissant d'adresse" (= de gauche à droite) ne serait
 
 Donc, memcpy+memcpy=memmove ! 
 
-## Question ouverte: besoin du memmove ???
+## Modifications nécessaires/utiles vs le CompCert officiel ?
 
+### Extensionalité des contenus mémoires (via maps finis extensionnels)
+Fait: ça simplifie les raisonnements. (cf. notamment `BTL_SEsimplifyMem.v`).
+
+### Représentabilité des offsets accédés par le memcpy
+
+Le modèle mémoire ne garantit pas que les offsets de Z sont représentables en ptrofs. 
+
+Solution envisagée: ajouter une précondition qui vérifie la représentabilité des ofs. 
+Cela nécessite alors aussi d'ajouter cette précondition dans [`assign_loc_copy`](https://compcert.org/doc/html/compcert.cfrontend.Csem.html#assign_loc_copy) de la sémantique C 
+
+### Besoin du memmove ???
+ 
 On pourrait généraliser le builtin `EF_memcpy sz al` en `EF_memcpy trap sz al` où `trap` serait un booléen indiquant qui impose la précondition "les tranches à lire/écrire sont disjointes".
 Autrement dit, le memcpy actuel correspondrait à `EF_memcpy true sz al`. Et `EF_memcpy false sz al` correspondrait à `memmove`. Remarquons que `EF_memcpy true al al` est équivalent à `EF_memcpy false al al` (si `sz=al`, la condition de disjonction est de toute façon vraie). 
 
 En fait, avec l'architecture envisagée du compilo expliquée ci-après qui fait la **fusion/éclatement** en une seule passe, il n'est pas clair si on a vraiment besoin d'introduire cette généralisation. 
 La notion de memmove sera très utile au niveau sémantique, mais son utilité au niveau syntaxique est moins claire. Ce ne sera le cas que si on a des macros-instructions qu'on voudrait générer à partir de ̀`EF_memcpy sz al` avec `sz > al` (cf remarque ci-dessus). C'est un point à clarifier. 
 
-### analyse statique
+## Analyse statique
 Via une analyse d'alias, on peut se rendre compte que des plages ne se chevauchent pas: par analyse absolue (e.g. "ce sont deux variables différentes") ou par analyse relative (copies à des offsets par rapport au même pointeur de base).
 
 ## Cas de l'architecture ARMv7 et Cortex-R5
@@ -63,6 +75,8 @@ Néanmoins, il y a une petite particularité pour les instructions `LDRD/STRD` p
 Il en va de même pour `PUSH/POP` où même la taille peut être plus grande que 8, mais elles ne sont pas encore supportées dans CompCert.
 
 Pour l'instant, on peut laisser la sémantique dire que les `LDRD/STRD` requierent un alignement de 8, mais il *faudrait à terme évaluer en admettant des preuves si la selection d'instruction est assez avantageuse en fonction de la contrainte d'alignement posée sur `LDRD/STRD`*.
+
+
 
 ## Architecture envisagée du compilo
 
