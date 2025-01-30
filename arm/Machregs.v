@@ -167,7 +167,11 @@ Definition destroyed_by_builtin (ef: external_function): list mreg :=
 Local Open Scope Z_scope.
 
 (** For most cases, scratch R14 is destroyed but not present in Machregs *)
-Definition destroyed_by_memcpy (sz al: Z): list mreg := nil.
+Definition destroyed_by_memcpy (sz al: Z): list mreg :=
+  if sz =? 8 then
+    if fpu tt then F7 :: nil
+    else R10 :: R11 :: nil
+  else nil.
 
 Definition destroyed_by_setstack (ty: typ): list mreg := nil.
 

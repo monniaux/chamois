@@ -542,12 +542,8 @@ Proof.
     transl_memory_access, indexed_memory_access, addimm, iterate_op in TIB.
     exploreInst; discriminate.
   - unfold transl_memcpy in TIB.
-    do 3 (try destruct l); try congruence.
-    destruct (extract_memcpy_builtin_arg _); simpl in TIB; try congruence.
-    destruct (extract_memcpy_builtin_arg _), p; simpl in TIB; try congruence.
-    destruct (z =? 1), p0; try (inv TIB; congruence).
-    destruct (z =? 2); try (inv TIB; congruence).
-    destruct (z =? 4); try (inv TIB; congruence).
+    do 3 (try destruct l); try congruence;
+    monadInv TIB. exploreInst; congruence.
 Qed.
 
 Lemma transl_basic_code_nonil:
@@ -1122,7 +1118,7 @@ Local Transparent destroyed_by_op.
     intro Hep. simpl in Hep. discriminate.
     (* MBmemcpy *)
   - unfold transl_instr_basic in EQ0. rewrite Hheader in DXP.
-    assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => ms r) sp m ba1 = Some v1).
+    assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => Mach.undef_regs (destroyed_by_memcpy sz al) ms r) sp m ba1 = Some v1).
     rewrite <- H2. apply evalopt_builtin_arg_preserved.
     symmetry. generalize id. apply symbols_preserved.
     assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => ms r) sp m ba2 = Some v2).
@@ -1131,7 +1127,9 @@ Local Transparent destroyed_by_op.
     eapply builtin_arg_opt_match in H1 as [v2' [A B]]; eauto.
     eapply builtin_arg_opt_match in H as [v1' [A' B']]; eauto.
     exploit memcpy_extends; eauto. intros [m2' [C D]].
-    rewrite (sp_val _ _ _ AG) in A. rewrite (sp_val _ _ _ AG) in A'.
+    rewrite (sp_val _ _ _ AG) in A.
+    remember AG as AG'. clear HeqAG'. eapply agree_undef_regs in AG'.
+    rewrite (sp_val _ _ _ AG') in A'.
     exploit transl_memcpy_correct.
     eexact B'. eexact B. eauto. eauto. eexact A. eauto. eexact A'. eauto.
     intros [rs2 [P Q]].
@@ -1145,6 +1143,9 @@ Local Transparent destroyed_by_op.
     eapply match_codestate_intro; eauto.
     eapply agree_undef_regs; eauto. intros. symmetry. auto.
     intro Hep. simpl in Hep. discriminate.
+    intros. rewrite undef_regs_other_2; eauto.
+    eapply agree_undef_regs; eauto. intros.
+    rewrite undef_regs_other_2; eauto.
 Qed.
 
 Lemma exec_body_trans:

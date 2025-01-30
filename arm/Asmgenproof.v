@@ -28,7 +28,6 @@ Require Import Asmgen.
 Require Import Axioms.
 Require Import IterList.
 Require Import Ring Lia.
-Require Import Decidableplus.
 
 Module Asmblock_PRESERVATION.
 

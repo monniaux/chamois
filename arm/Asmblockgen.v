@@ -912,12 +912,18 @@ Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) 
   | ba1 :: ba2 :: nil =>
       do (rad, nd) <- extract_memcpy_builtin_arg ba1;
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
+      assertion (negb (existsb (PregEq.eq rad) (map preg_of (destroyed_by_memcpy sz al))));
       if sz =? 1 then
         OK (PMemcpy (Pmemcpy8 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
       else if sz =? 2 then
         OK (PMemcpy (Pmemcpy16 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
       else if sz =? 4 then
         OK (PMemcpy (Pmemcpy32 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
+      else if sz =? 8 then
+        if (fpu tt) then
+          OK (PMemcpy (Pmemcpyf64 FR7) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
+        else
+          OK (PMemcpy (Pmemcpy64 IR10 IR11) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
       else Error (msg "transl_memcpy: invalid memcpy size")
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.
