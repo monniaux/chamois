@@ -342,7 +342,7 @@ Proof.
   intros; simpl. split; [|split].
 - split; auto. split; auto. intros.
   apply Mem.perm_implies with Freeable; auto with mem.
-  eapply Mem.perm_alloc_2; eauto.
+  eapply Mem.perm_alloc_2; eauto. unfold min_ofs; auto with zarith.
 - apply (m_invar P) with m; auto. eapply Mem.alloc_unchanged_on; eauto.
 - red; simpl. intros. destruct H3; subst b0.
   eelim Mem.fresh_block_alloc; eauto. eapply (m_valid P); eauto.
@@ -703,7 +703,7 @@ Proof.
 - instantiate (1 := delta). extlia.
 - intros. assert (0 <= ofs < sz2) by (eapply Mem.perm_alloc_3; eauto). lia.
 - intros. apply Mem.perm_implies with Freeable; auto with mem.
-  eapply Mem.perm_alloc_2; eauto. extlia.
+  eapply Mem.perm_alloc_2; eauto. unfold Ptrofs.max_unsigned in *. extlia.
 - red; intros. apply Z.divide_trans with 8; auto.
   exists (8 / align_chunk chunk). destruct chunk; reflexivity.
 - intros. elim FRESH2. eapply Mem.valid_block_inject_2; eauto.
@@ -713,9 +713,9 @@ Proof.
   split; [|split].
 + simpl. intuition auto; try (unfold Ptrofs.max_unsigned in *; lia).
 * apply Mem.perm_implies with Freeable; auto with mem.
-  eapply Mem.perm_alloc_2; eauto. lia.
+  eapply Mem.perm_alloc_2; eauto. unfold min_ofs, Ptrofs.max_unsigned in *. lia.
 * apply Mem.perm_implies with Freeable; auto with mem.
-  eapply Mem.perm_alloc_2; eauto. lia.
+  eapply Mem.perm_alloc_2; eauto. unfold min_ofs, Ptrofs.max_unsigned in *. lia.
 * red; simpl; intros. destruct H1, H2. lia.
 * red; simpl; intros.
   assert (b = b2) by tauto. subst b.

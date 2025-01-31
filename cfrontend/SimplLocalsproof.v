@@ -773,14 +773,17 @@ Lemma alloc_variables_initial_value:
   env_initial_value e m ->
   env_initial_value e' m'.
 Proof.
-  induction 1; intros.
-  auto.
+  induction 1; intros; auto.
   apply IHalloc_variables. red; intros. rewrite PTree.gsspec in H2.
-  destruct (peq id0 id). inv H2.
-  eapply Mem.load_alloc_same'; eauto.
-  lia. rewrite Z.add_0_l. eapply sizeof_by_value; eauto.
-  apply Z.divide_0_r.
-  eapply Mem.load_alloc_other; eauto.
+  destruct (peq id0 id).
+  - inv H2. eapply Mem.load_alloc_same'; eauto.
+    + unfold min_ofs; lia.
+    + unfold Ptrofs.modulus, Ptrofs.wordsize, Wordsize_Ptrofs.wordsize, two_power_nat; simpl.
+      generalize (max_size_chunk chunk).
+      apply sizeof_by_value in H3.
+      intros; eapply Z.min_case; eauto. destruct Archi.ptr64; simpl; lia.
+    + apply Z.divide_0_r.
+  - eapply Mem.load_alloc_other; eauto.
 Qed.
 
 Lemma create_undef_temps_charact:

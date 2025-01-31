@@ -1990,7 +1990,7 @@ Proof.
         apply (Mem.perm_alloc_4 _ _ _ _ _ ALLOC); assumption.
   - unfold meminj_subst. intros.
     destruct (peq b1 (Mem.nextblock mfree)).
-    + assert ((lo <= ofs < hi) \/ ~(lo <= ofs < hi)) as CASES by lia.
+    + assert ((Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus) \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus)) as CASES by lia.
       destruct CASES as [IN_RANGE | OUT_OF_RANGE].
       * left. apply Mem.perm_implies with (p1 := Freeable).
         2: apply perm_F_any.
@@ -1998,7 +1998,8 @@ Proof.
         apply (Mem.perm_alloc_2 _ _ _ _ _ ALLOC).
         assumption.
       * right. intro Z. apply OUT_OF_RANGE. subst b1.
-        exact (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ Z).
+        exploit Mem.perm_alloc_full_inv; eauto.
+        rewrite dec_eq_true. auto.
     + destruct (mi_perm_inv _ _ _ _ _ _ H H0) as [PERM | NPERM].
       * destruct (peq b1 b).
         -- subst b1. right.

@@ -48,8 +48,13 @@ Fait: ça simplifie les raisonnements. (cf. notamment `BTL_SEsimplifyMem.v`).
 
 Le modèle mémoire ne garantit pas que les offsets de Z sont représentables en ptrofs. 
 
-Solution envisagée: ajouter une précondition qui vérifie la représentabilité des ofs. 
+* Solution 1 envisagée: ajouter une précondition qui vérifie la représentabilité des ofs. 
 Cela nécessite alors aussi d'ajouter cette précondition dans [`assign_loc_copy`](https://compcert.org/doc/html/compcert.cfrontend.Csem.html#assign_loc_copy) de la sémantique C 
+**Ça ne marche pas: le memcpy ne préserverait plus les injections mémoires**.
+
+* Solution 2 envisagée: ajouter un invariant dans les mémoires garantissant que les offsets permis sont dans un intervalle représentable.
+Ça nécessite au minimum de pouvoir vérifier que l'allocation préserve cet invariant.
+
 
 ### Besoin du memmove ???
  
@@ -95,4 +100,7 @@ En pratique valider la fusion va certainement nécessiter des infos de la value 
 - soit il faut ajouter une nouvelle passe d'analyse dans l'étape 2 avant la validation (sur le BTL produit par l'oracle); mais il faudra aussi une analyse interne dans l'oracle. 
 Or il faut aussi une analyse dans l'étape 1. Ça fait enchaîner (au moins) 3 fois l'analyse sur quasi le même code...
 
-- une solution plus élégante: faire la fusion et sa validation en étape 1 au lieu d'en étape 2. Là, ça impliquerait de généraliser le memcpy dans la syntaxe avec un argument booléen en plus (mais ce n'est pas un très gros changement). Le plus dur est d'intégrer la validation de la fusion dans l'exécution symbolique par règles de réécriture (mais c'est sans doute faisable).
+- une autre solution: faire la fusion et sa validation en étape 1 au lieu d'en étape 2. Là, ça impliquerait de généraliser le memcpy dans la syntaxe avec un argument booléen en plus (mais ce n'est pas un très gros changement). Le plus dur est d'intégrer la validation de la fusion dans l'exécution symbolique par règles de réécriture (c'est sans doute faisable, mais complexe de gérer les conditions d'échecs du memcpy).
+
+- encore une autre solution: en étape 1, l'oracle qui réordonne les instructions pour regrouper les memcpy ajoute des "asserts" dans BTL permettant de valider les fusions en étape 2.
+Ces "asserts" serait eux-mêmes validés en étape 1 à partir des infos de l'analyse d'alias.

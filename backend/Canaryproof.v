@@ -1637,7 +1637,7 @@ Proof.
         unfold canary_offset in RANGE.
         pose proof (no_negative_stacksize _ NEEDED).
         pose proof (f_padding_nonneg f).
-        lia.
+        unfold min_ofs; split; try lia. admit.
       }
       destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk (canary_val tt)) RANGE_PERM) as (m2'' & STOREBYTES).
       assert (STORE' : Mem.store canary_chunk m2' stk (canary_offset f) (canary_val tt) = Some m2'').
@@ -1677,7 +1677,7 @@ Proof.
            destruct ZZ.
            { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
-           lia.
+           unfold min_ofs; split; try lia. admit.
         -- intros ofs RANGE. unfold loc_out_of_bounds.
            intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
@@ -1726,7 +1726,7 @@ Proof.
            destruct ZZ.
            { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
-           lia.
+           unfold min_ofs; split; try lia. admit.
         -- unfold f_out_of_bounds. intros ofs RANGE.
            unfold loc_out_of_bounds. intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
@@ -1771,7 +1771,7 @@ Proof.
     + apply plus_one. constructor.
     + constructor; trivial.
       apply match_regs_assign; trivial.
-Qed.
+Admitted.
 
 Lemma transf_initial_states:
   forall st1, initial_state prog st1 -> exists st2, initial_state tprog st2 /\ match_states st1 st2.

@@ -1233,7 +1233,7 @@ Proof.
   rewrite H6. apply agree_regs_init_regs. eauto. auto. inv H2; auto. congruence. auto.
   eapply Mem.valid_new_block; eauto.
   red; intros. split.
-  eapply Mem.perm_alloc_2; eauto. inv H2; extlia.
+  eapply Mem.perm_alloc_2; eauto. inv H2. unfold min_ofs, Ptrofs.max_unsigned in *. extlia.
   intros; red; intros. exploit Mem.perm_alloc_inv. eexact H0. eauto.
   destruct (eq_block b stk); intros.
   subst. rewrite D in H10; inv H10. inv H2; extlia.
