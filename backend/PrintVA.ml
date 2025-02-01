@@ -14,6 +14,9 @@ open ValueDomain
 open Printf
 open Maps
 open Camlcoq
+open RTL
+open BinPos
+open Datatypes
 
 let print_ident oc id =
   output_string oc (extern_atom id);;
@@ -86,3 +89,14 @@ let print_va oc va =
   match va with
   | VA.State(ae, am) -> print_aenv oc ae
   | VA.Bot -> output_string oc "BOT" ;;
+
+let print_va_fn oc f va =
+  let pcs = List.sort
+              (fun x y ->
+                match Pos.compare x y with
+                | Lt -> 1
+                | Eq -> 0
+                | Gt -> -1)
+              (List.map fst (PTree.elements f.fn_code)) in
+  List.iter (fun pc -> Printf.fprintf oc "%d: %a\n" (Camlcoq.P.to_int pc)
+            print_va  (PMap.get pc va)) pcs;;

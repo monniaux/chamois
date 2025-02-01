@@ -238,7 +238,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | OEandil n, v1::nil => andl (L n) v1
   | OEoril n, v1::nil => orl (L n) v1
   | OExoril n, v1::nil => xorl v1 (L n)
-  | OEluil n, nil => sign_ext 32 (shll (L n) (L (Int64.repr 12)))
+  | OEluil n, nil => L (Int64.sign_ext 32 (Int64.shl n (Int64.repr 12)))
   | OEaddil optR n, nil => apply_bin_oreg optR addl (L n) (Ifptr Ptop) zero64
   | OEaddil optR n, v1::nil => apply_bin_oreg optR addl v1 (L n) (Ifptr Ptop)
   | OEloadli n, nil => L (n)
@@ -484,10 +484,9 @@ Proof.
     unfold apply_bin_oreg, Op.apply_bin_oreg; eauto with va. }
   9: { fold (Val.andl (Vlong n) a1); eauto with va. }
   9: { fold (Val.orl (Vlong n) a1); eauto with va. }
-  9: { simpl. unfold ntop1, sign_ext, Int64.sign_ext, sgn; simpl.
-       constructor. }
   
-  1,10: simpl; eauto with va.
+  1,10: simpl.
+  
   10:
     unfold Op.eval_may_undef, eval_may_undef; destruct mu;
     inv H1; inv H0; eauto with va;
