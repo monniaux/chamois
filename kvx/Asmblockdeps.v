@@ -43,7 +43,6 @@ Require Import Lia.
 
 Import ListNotations.
 Local Open Scope list_scope.
-
 Open Scope impure.
 
 (** Definition of [L] *)
@@ -65,9 +64,9 @@ Inductive value_wrap :=
   | Memstate (m: mem)
 .
 
-Definition value := value_wrap.
+Definition value: Type := value_wrap.
 
-Inductive control_op :=
+Inductive control_op: Set :=
   | Oj_l (l: label)
   | Ocb (bt: btest) (l: label)
   | Ocbu (bt: btest) (l: label)
@@ -78,7 +77,7 @@ Inductive control_op :=
   | Ojumptable (l: list label)
 .
 
-Inductive arith_op :=
+Inductive arith_op: Set :=
   | OArithR (n: arith_name_r)
   | OArithRR (n: arith_name_rr)
   | OArithRI32 (n: arith_name_ri32) (imm: int)
@@ -104,7 +103,7 @@ Coercion OArithRRR: arith_name_rrr >-> arith_op.
 Coercion OArithRRI32: arith_name_rri32 >-> Funclass.
 Coercion OArithRRI64: arith_name_rri64 >-> Funclass.
 
-Inductive load_op :=
+Inductive load_op: Set :=
   | OLoadRRO (n: load_name) (trap: trapping_mode) (ofs: offset)
   | OLoadRRR (n: load_name) (trap: trapping_mode) 
   | OLoadRRRXS (n: load_name) (trap: trapping_mode)
@@ -112,7 +111,7 @@ Inductive load_op :=
 
 Coercion OLoadRRO: load_name >-> Funclass.
 
-Inductive store_op :=
+Inductive store_op: Set :=
   | OStoreRRO (n: store_name) (ofs: offset)
   | OStoreRRR (n: store_name)
   | OStoreRRRXS (n: store_name)
@@ -120,7 +119,7 @@ Inductive store_op :=
 
 Coercion OStoreRRO: store_name >-> Funclass.
 
-Inductive op_wrap :=
+Inductive op_wrap: Set :=
   | Arith (ao: arith_op)
   | Load (lo: load_op)
   | Store (so: store_op)
