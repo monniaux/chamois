@@ -1,6 +1,6 @@
 (** Two Rocq values that are provably distinct are extracted on the same value in the well-typed extracted OCaml code 
 
-This is incorrect with the Jourdan's Physical Equality on any A:Type, as axiomatized in:
+This is incorrect with Jourdan's Physical Equality on any A:Type, as axiomatized in:
 
   https://hal.science/tel-01327023v1/preview/thesis.pdf#page=194
 
