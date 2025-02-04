@@ -1639,10 +1639,10 @@ Proof.
   congruence.
 Qed.
 
-Lemma memcpy_args_ok_false_true sz al bdst odst bsrc osrc:
+Lemma memcpy_args_ok_false_true sz md al bdst odst bsrc osrc:
   (sz > al -> memcpy_disjoint_ok sz bdst odst bsrc osrc) ->
   memcpy_args_ok false sz al bdst odst bsrc osrc ->
-  memcpy_args_ok true sz al bdst odst bsrc osrc.
+  memcpy_args_ok md sz al bdst odst bsrc osrc.
 Proof.
   unfold memcpy_args_ok; intros X (? & ? & ? & ? & ? & _).
   repeat (split; auto).
@@ -1947,28 +1947,15 @@ Proof.
     rewrite memmove_split_backward; eauto.
 Qed.
 
-Lemma memcpy_merge_forward md1 md2 sz1 sz2 al bdst odst bsrc osrc m m1 m'
-   (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst <= Ptrofs.unsigned osrc)
-   : memcpy_run md1 sz1 al [Vptr bdst odst; Vptr bsrc osrc] m = Some m1 ->
-     memcpy_run md2 sz2 al [Vptr bdst (Ptrofs.add odst (Ptrofs.repr sz1)); Vptr bsrc (Ptrofs.add osrc (Ptrofs.repr sz1))] m1 = Some m' ->
-       Some m' = memcpy_run false (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m.
+(* TODO: EQ1 and EQ2 too strong ? *)
+Lemma memcpy_merge_forward md1 md2 sz1 sz2 al bdst odst1 odst2 bsrc osrc1 osrc2 m m1 m'
+   (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst1 <= Ptrofs.unsigned osrc1)
+   (EQ1: Ptrofs.unsigned osrc2 = Ptrofs.unsigned osrc1 + sz1)
+   (EQ2: Ptrofs.unsigned odst2 = Ptrofs.unsigned odst1 + sz1)
+   : memcpy_run md1 sz1 al [Vptr bdst odst1; Vptr bsrc osrc1] m = Some m1 ->
+     memcpy_run md2 sz2 al [Vptr bdst odst2; Vptr bsrc osrc2] m1 = Some m' ->
+       Some m' = memcpy_run false (sz1 + sz2) al [Vptr bdst odst1; Vptr bsrc osrc1] m.
 Proof.
-  intros MEMCPY1 MEMCPY2; exploit memcpy_size_align. eapply MEMCPY1.
-  intros (EITHERa & AL).
-  exploit memcpy_size_align. eapply MEMCPY2.
-  intros (EITHERb & _).
-  destruct EITHERa as [EQ|(REP1a&REP2a)].
-  { subst. replace (0 + sz2) with sz2 by lia.
-    rewrite memcpy_zero in MEMCPY1; auto. inv MEMCPY1; auto.
-    fold Ptrofs.zero in MEMCPY2. rewrite! Ptrofs.add_zero in MEMCPY2.
-    erewrite memcpy_run_true_false; eauto.
-  }
-  destruct EITHERb as [EQ|(REP1b&REP2b)].
-  { subst. replace (sz1 + 0) with sz1 by lia.
-    rewrite memcpy_zero in MEMCPY2; auto. inv MEMCPY2; auto.
-    erewrite memcpy_run_true_false; eauto.
-  }
-  revert MEMCPY1 MEMCPY2.
   unfold memcpy_run at 1; autodestruct.
   set (P:=memcpy_args_ok _ _ _ _ _ _ _).
   intros DEC. exploit (Decidable_sound P); eauto.
@@ -1977,23 +1964,46 @@ Proof.
   set (P:=memcpy_args_ok _ _ _ _ _ _ _).
   intros DEC. exploit (Decidable_sound P); eauto.
   unfold P; clear P DEC. intros P2.
-  exploit (@size_offset_representable sz1 osrc). (* FIXME: PREUVE a revoir completement ! *) 
-(*
-  { unfold Ptrofs.max_unsigned; lia. }
-  intros EQa.
-  exploit (@size_offset_representable sz1 odst). lia.
-  intros EQb.
-  rewrite EQa, EQb in P2.
-  exploit TODO. eapply P2.
-  intros (REP2a & _).
+  rewrite! EQ1, EQ2 in *.
   exploit memcpy_args_ok_merge. eapply P1. eapply P2.
   unfold memcpy_run.
   intros OK MOVE1 MOVE2; rewrite! Decidable_complete; eauto.
-  rewrite memmove_split_forward; eauto. 2-3: lia.
-  rewrite <- MOVE2, EQa, EQb, MOVE1.
+  assert (sz1 >= 0 /\ sz2 >= 0). { destruct P1 as (_ & ? & _). destruct P2 as (_ & ? & _). lia. }
+  destruct H as (H1 & H2). 
+  rewrite memmove_split_forward; eauto.
+  rewrite MOVE1, MOVE2.
   auto.
-*)
-Admitted.
+Qed.
+
+(* TODO: memcpy_merge_backward when we know exactly what we need! *)
+
+Lemma memcpy_realign sz al1 al2 bdst odst bsrc osrc m:
+  (al1 | al2) ->
+  1 <= al1 ->
+  memcpy_args_ok false sz al2 bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) ->
+  memcpy_run false sz al1 [Vptr bdst odst; Vptr bsrc osrc] m = memcpy_run false sz al2 [Vptr bdst odst; Vptr bsrc osrc] m.
+Proof.
+  intros AL H OK.
+  unfold memcpy_run. rewrite !Decidable_complete; auto.
+  destruct OK as (AL2 & ? & ? & ? & ? & ?).
+  repeat (split; discriminate || auto).
+  {
+    lapply (Z.divide_pos_le al1 al2). 2: lia. 
+    intros A; lapply A; auto. clear A.
+    intros A.
+    exploit Zdivide_Zdiv_eq. 2: apply AL. lia.
+    clear AL; intros AL.
+    destruct AL2 as [X|[X|[X|X]]]; subst; try lia.
+    * assert (al1 <> 3) by (intro; subst; discriminate).
+      lia.
+    * assert (al1 <> 3) by (intro; subst; discriminate).
+      assert (al1 <> 5) by (intro; subst; discriminate).
+      assert (al1 <> 6) by (intro; subst; discriminate).
+      assert (al1 <> 7) by (intro; subst; discriminate).
+      lia.
+  }
+  all: intros; transitivity al2; auto.
+Qed.
 
 End MEMCPY_OPTIM_THEORY.
 

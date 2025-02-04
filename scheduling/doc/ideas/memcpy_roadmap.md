@@ -46,15 +46,16 @@ Fait: ça simplifie les raisonnements. (cf. notamment `BTL_SEsimplifyMem.v`).
 
 ### Représentabilité des offsets accédés par le memcpy
 
-Le modèle mémoire ne garantit pas que les offsets de Z sont représentables en ptrofs. 
+Le modèle mémoire ne garantissait initialement pas que les offsets de Z sont représentables en ptrofs. Or c'est nécessaire pour montrer que le "split" de memcpy ne crée pas des offsets intermédiaires qui débordent.
 
-* Solution 1 envisagée: ajouter une précondition qui vérifie la représentabilité des ofs. 
-Cela nécessite alors aussi d'ajouter cette précondition dans [`assign_loc_copy`](https://compcert.org/doc/html/compcert.cfrontend.Csem.html#assign_loc_copy) de la sémantique C 
+* Solution 1 envisagée: ajouter une précondition dans le memcpy qui vérifie la représentabilité des ofs. 
+Cela nécessiterait alors aussi d'ajouter cette précondition dans [`assign_loc_copy`](https://compcert.org/doc/html/compcert.cfrontend.Csem.html#assign_loc_copy) de la sémantique C 
 **Ça ne marche pas: le memcpy ne préserverait plus les injections mémoires**.
 
-* Solution 2 envisagée: ajouter un invariant dans les mémoires garantissant que les offsets permis sont dans un intervalle représentable.
-Ça nécessite au minimum de pouvoir vérifier que l'allocation préserve cet invariant.
-
+* Solution 2 **implémentée**: ajout de l'invariant `only_representable_ofs` dans les mémoires (Memory.v) garantissant que les offsets permis sont dans un intervalle représentable.
+Il a fallu: modifier le modèle d'allocation mémoire bas-niveau dans Memory.v (à la allocation les offsets non-représentables sont simplement ignorés - ie restent sans permission).
+Il a fallu aussi adapter quelques lemmes sur les injections mémoires et ajouter des vérifs défensives sur l'allocation des données statiques et les canaris (qui échouent la compil si nécessaire).
+Mais le reste de la sémantique est restée inchangée: cet invariant était quasi-préservé par CompCert.
 
 ### Besoin du memmove ???
  
