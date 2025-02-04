@@ -174,6 +174,7 @@ let option_fast_jumptables = ref true
 let option_binary_cmov = ref true
 let option_bitfield_ops = ref true
 let option_reduce_memcpy = ref true
+let option_fprint_constprop_va = ref false
 let main_function_name = ref "main"
 let option_function_sections = ref false
 

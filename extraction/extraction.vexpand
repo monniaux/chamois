@@ -226,7 +226,12 @@ Extract Constant Compopts.inline_fp_div64 =>
 
 Extract Constant Compopts.final_renumber =>
   "fun () -> !Clflags.option_ffinal_renumber".
-  
+Extract Constant Compopts.print_constprop_va =>
+  "fun () -> !Clflags.option_fprint_constprop_va".
+
+Extract Constant Constprop.print => "fun (f: 'a -> unit) (x: 'a) -> f x; x".
+Extract Constant Constprop.print_va_fn => "(PrintVA.print_va_fn stderr)".
+
 (* Compiler *)
 Extract Constant Compiler.print_Clight => "PrintClight.print_if".
 Extract Constant Compiler.print_Cminor => "PrintCminor.print_if".

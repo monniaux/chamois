@@ -286,8 +286,16 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
 
 Definition vrelax := true. (* relaxation in analyze *)
 
+Definition print {A: Type} (printer: A -> unit) (v: A) : A :=
+  let unused := printer v in v.
+
+Definition print_if_debug {A: Type} (printer: A -> unit) (v: A) (flag: bool) : A :=
+  if flag then print printer v else v.
+
+Parameter print_va_fn : function -> PMap.t VA.t -> unit.
+
 Definition transf_function (rm: romem) (f: function) : function :=
-  let an := ValueAnalysis.analyze vrelax rm f in
+  let an := print_if_debug (print_va_fn f) (ValueAnalysis.analyze vrelax rm f) (Compopts.print_constprop_va tt) in
   mkfunction
     f.(fn_sig)
     f.(fn_params)

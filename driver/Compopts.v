@@ -177,6 +177,8 @@ Parameter binary_cmov : unit -> bool.
 Parameter bitfield_ops : unit -> bool.
 Parameter optim_reduce_memcpy : unit -> bool.
 
+Parameter print_constprop_va : unit -> bool.
+
 (* TODO is there a more appropriate place? *)
 Require Import Coqlib.
 Definition time {A B: Type} (name: string) (f: A -> B) : A -> B := f.

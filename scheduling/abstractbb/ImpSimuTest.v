@@ -92,7 +92,7 @@ Parameter empty_spec: forall A x,
 
 Parameter eq_test: forall {A}, t A -> t A -> ?? bool.
 
-Parameter eq_test_correct: forall A (d1 d2: t A),
+Parameter eq_test_correct: forall A (SAFE: phys_eq_safe A) (d1 d2: t A),
  WHEN eq_test d1 d2 ~> b THEN
   b=true -> forall x, get d1 x = get d2 x.
 
@@ -653,7 +653,7 @@ Program Definition mk_hash_params (log: term -> ?? unit): Dict.hash_params term 
     Dict.test_eq := phys_eq;
     Dict.hashing := fun (ht: term) => RET (term_get_hid ht);
     Dict.log := log |}.
-Obligation 1.
+Next Obligation.
   eauto with wlp.
 Qed.
 
@@ -1229,7 +1229,7 @@ Fixpoint eq_test {A} (d1 d2: t A): ?? bool :=
   | _, _ => RET false
   end.
 
-Lemma eq_test_correct A d1: forall (d2: t A),
+Lemma eq_test_correct A (SAFE: phys_eq_safe A) d1: forall (d2: t A),
  WHEN eq_test d1 d2 ~> b THEN
   b=true -> forall x, get d1 x = get d2 x.
 Proof.

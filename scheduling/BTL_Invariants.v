@@ -37,7 +37,7 @@ Inductive store_num_t :=
   | SNumInv (i : positive)
   | SNumSrc (i : positive).
 
-Record store_info : Type := mk_store_info {
+Record store_info : Set := mk_store_info {
   store_num:   store_num_t;
   store_aaddr: option aval;
 }.
@@ -46,7 +46,7 @@ Definition set_store_num (n : store_num_t) (si : store_info) : store_info :=
   mk_store_info n si.(store_aaddr).
 
 (** symbolic value *)
-Inductive sval :=
+Inductive sval: Set :=
   | Sinput (trg: bool) (r: reg) (hid: hashcode)
   | Sop (op:operation) (lsv: list_sval) (hid: hashcode)
   | Sfoldr (op:operation) (lsv: list_sval) (sv0: sval) (hid: hashcode)
@@ -54,16 +54,16 @@ Inductive sval :=
       (addr:addressing) (lsv:list_sval) (hid: hashcode)
   | SmayUndef (cond : okclause) (sv : sval) (hid : hashcode)
 (** list of symbolic values *)
-with list_sval :=
+with list_sval: Set :=
   | Snil (hid: hashcode)
   | Scons (sv: sval) (lsv: list_sval) (hid: hashcode)
 (** symbolic memory *)
-with smem :=
+with smem: Set :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
 (** symbolic clauses used to represent boolean conditions *)
-with okclause :=
+with okclause: Set :=
   | OKfalse (hid : hashcode)
   | OKalive (sv : sval) (hid : hashcode)
   | OKpromotableOp   (op   : operation) (prom : op_promotion_ceq)   (sargs : list_sval) (hid : hashcode)
