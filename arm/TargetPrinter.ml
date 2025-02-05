@@ -305,9 +305,9 @@ struct
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrd(r1, r2, r3, _, _, n) ->
       if !Clflags.option_mthumb then
-        fprintf oc "	ldrd	%a, %a, [%a, %a]\n" ireg r1 ireg r3 ireg r3 coqint n
+        fprintf oc "	ldrd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
       else if ls_double_next_reg (DR (IR r1)) = Some r2 then (* check validity of registers *)
-        fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r2 coqint n
+        fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
       else assert false
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
