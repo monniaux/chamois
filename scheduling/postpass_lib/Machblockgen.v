@@ -40,11 +40,18 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
   match i with
   | Mcall sig ros         => MB_cfi (MBcall sig ros)
   | Mtailcall sig ros     => MB_cfi (MBtailcall sig ros)
-  | Mbuiltin ef args res  => MB_cfi (MBbuiltin ef args res)
   | Mgoto lbl             => MB_cfi (MBgoto lbl)
   | Mcond cond args lbl   => MB_cfi (MBcond cond args lbl)
   | Mjumptable arg tbl    => MB_cfi (MBjumptable arg tbl)
   | Mreturn               => MB_cfi (MBreturn)
+  | Mbuiltin ef args BR_none => (* special case for builtin *)
+      match ef with
+      | EF_memcpy sz al =>
+          if valid_memcpy_transl sz al
+          then MB_basic (MBmemcpy sz al args)
+          else MB_cfi (MBbuiltin ef args BR_none)
+      | _ => MB_cfi (MBbuiltin ef args BR_none)
+      end
   | Mgetstack ofs ty dst          => MB_basic (MBgetstack ofs ty dst)
   | Msetstack src ofs ty          => MB_basic (MBsetstack src ofs ty)
   | Mgetparam ofs ty dst          => MB_basic (MBgetparam ofs ty dst)
@@ -52,6 +59,7 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
   | Mload trap chunk addr args dst=> MB_basic (MBload trap chunk addr args dst)
   | Mstore    chunk addr args src => MB_basic (MBstore    chunk addr args src)
   | Mlabel l => MB_label l
+  | Mbuiltin ef args res =>  MB_cfi (MBbuiltin ef args res)
   end.
 
 Definition empty_bblock:={| header := nil; body := nil; exit := None |}.
@@ -153,7 +161,8 @@ Proof.
   - intro H. inversion H. subst. eauto.
   - remember (trans_inst i) as ti.
     destruct ti as [l|bi|cfi].
-    + intros; eapply Tr_add_label; eauto. destruct i; cbn in * |- *; congruence.
+    + intros; eapply Tr_add_label; eauto. destruct i; cbn in * |- *;
+      try (destruct e, b; try destruct (valid_memcpy_transl _ _)); congruence.
     + intros. remember (header bh0) as hbh0. destruct hbh0 as [|b].
       * eapply Tr_add_basic; eauto.
       * replace (add_basic bi empty_bblock) with (add_to_new_bblock (MB_basic bi)); auto.

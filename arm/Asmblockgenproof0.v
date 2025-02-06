@@ -318,6 +318,7 @@ Proof.
   exists (v1' :: vl'); split; constructor; auto. apply builtin_arg_match; auto.
 Qed.
 
+(*
 Lemma builtin_arg_opt_match:
   forall ge ms sp (rs: regset) m m', agree ms sp rs -> Mem.extends m m' ->
   forall ba v, evalopt_builtin_arg ge ms sp m ba = Some v ->
@@ -332,6 +333,7 @@ Proof.
   exists v1'. split. rewrite evalopt_builtin_arg_spec. apply builtin_arg_match.
   auto. auto.
 Qed.
+*)
 
 (** Connection between Mach and Asm calling conventions for external
     functions. *)

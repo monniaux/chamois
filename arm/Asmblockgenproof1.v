@@ -1488,47 +1488,20 @@ Proof.
 Qed.
 
 Lemma extract_memcpy_builtin_arg_correct:
-  forall ba v r i rs m b ofs,
-  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs#SP) m (map_builtin_arg dreg_of ba) = Some v ->
+  forall ba r i rs m b i',
+  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs#SP) m (map_builtin_arg dreg_of ba) = Some (Vptr b i') ->
   extract_memcpy_builtin_arg ba = OK (r, i) ->
-  rs#r = Vptr b ofs ->
-  Val.add (Vptr b ofs) (Vint (Ptrofs.to_int i)) = v.
+  Val.add (rs#r) (Vint (Ptrofs.to_int i)) = Vptr b i'.
 Proof.
   intros.
   destruct ba; try destruct ba1, ba2; simpl in *; try congruence;
   monadInv H0.
-  - apply ireg_of_eq' in EQ.
-    rewrite EQ in H; auto. inv H. rewrite !H1. simpl.
-    rewrite Ptrofs.of_int_to_int. rewrite Ptrofs.add_zero. auto.
-    auto.
-  - inv H. unfold Val.offset_ptr. rewrite H1. simpl.
-    rewrite Ptrofs.of_int_to_int. auto.
-    auto.
-  - apply ireg_of_eq' in EQ.
-    rewrite EQ in H; auto. inv H; rewrite !H1. simpl.
-    unfold val_addptr. simpl.
-    rewrite Ptrofs.of_int_to_int. auto.
-    auto.
-Qed.
-
-Lemma extract_memcpy_builtin_arg_ptr:
-  forall ba x i m rs b i',
-  extract_memcpy_builtin_arg ba = OK (x, i) ->
-  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs IR13) m (map_builtin_arg dreg_of ba) = Some (Vptr b i') ->
-  exists b' i'',
-  rs x = Vptr b' i''.
-Proof.
-  intros.
-  destruct ba; try destruct ba1, ba2; simpl in *; try congruence;
-  monadInv H.
-  - apply ireg_of_eq' in EQ. rewrite EQ in H0.
-    exists b. exists i'. inv H0. auto.
-  - inv H0. unfold Val.offset_ptr in H1. destruct (rs IR13); try congruence.
-    exists b0. exists i0. auto.
-  - apply ireg_of_eq' in EQ. rewrite EQ in H0. inv H0.
-    unfold val_addptr in H1. simpl in H1.
-    unfold Val.add in H1. destruct (rs x); try congruence.
-    exists b0. exists i. auto.
+  - apply ireg_of_eq' in EQ. rewrite EQ in H. inv H. rewrite H1. simpl.
+    rewrite Ptrofs.of_int_to_int. rewrite Ptrofs.add_zero. auto. auto.
+  - inv H. destruct (rs IR13); simpl in *; try congruence. rewrite !H1.
+    rewrite Ptrofs.of_int_to_int. exact H1. auto.
+  - apply ireg_of_eq' in EQ. rewrite EQ in H. inv H. simpl in *.
+    rewrite Ptrofs.to_int_of_int. auto. auto.
 Qed.
 
 Lemma extract_memcpy_builtin_arg_not_scratch:
@@ -1541,23 +1514,22 @@ Proof.
 Qed.
 
 Lemma transl_memcpy_correct:
-  forall sz al args ba1 ba2 v1 v2 v1' v2' m k c (rs: regset) m' rs',
-  Val.lessdef v1 v1' -> Val.lessdef v2 v2' ->
+  forall sz al args vargs vargs' m k c (rs: regset) m',
+  Val.lessdef_list vargs vargs' ->
   transl_memcpy sz al args k = OK c ->
-  args = ba1 :: ba2 :: nil ->
-  evalopt_builtin_arg ge (fun r: dreg => rs r) (rs SP) m ((map_builtin_arg dreg_of) ba2) = Some v2' ->
-  rs' = (undef_regs (map preg_of (destroyed_by_memcpy sz al)) rs) ->
-  evalopt_builtin_arg ge (fun r: dreg => rs' r) (rs' SP) m ((map_builtin_arg dreg_of) ba1) = Some v1' ->
-  memcpy_run sz al (v1' :: v2' :: nil) m = Some m' ->
-  exists rs'',
-      exec_straight ge c rs m k rs'' m'
-      /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz al) -> rs#r = rs''#r.
+  evalopt_builtin_args ge (fun r: dreg => rs r) (rs SP) m (map (map_builtin_arg dreg_of) args) = Some vargs' ->
+  memcpy_run sz al vargs' m = Some m' ->
+  exists rs',
+      exec_straight ge c rs m k rs' m'
+      /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz al) -> rs#r = rs'#r.
 Proof.
   assert (forall r, (if PregEq.eq r r then true else false) = true) as HPREGEQ.
   { intros. destruct (PregEq.eq r r); auto. }
+  assert (forall r x, proj_sumbool (PregEq.eq x r) = false -> x <> r) as HPREGNEQ.
+  { intros. destruct (PregEq.eq x r); unfold proj_sumbool in *; try congruence. }
   intros.
-  do 3 (destruct args; try congruence). inv H2.
-  monadInv H1. unfold destroyed_by_memcpy in *.
+  do 3 (destruct args; simpl in *; try congruence).
+  monadInv H0. unfold destroyed_by_memcpy in *.
   destruct (sz =? 1) eqn:SZ1; try (rewrite Z.eqb_eq in SZ1; subst);
   [| destruct (sz =? 2) eqn:SZ2; try (rewrite Z.eqb_eq in SZ2; subst);
   [| destruct (sz =? 4) eqn:SZ4; try (rewrite Z.eqb_eq in SZ4; subst);
@@ -1566,31 +1538,29 @@ Proof.
   simpl in *; try congruence;
   eexists.
   all: split;
-  [inv EQ2; apply exec_straight_one; cbn in *;
-   try (unfold preg_of, dreg_of in Heqb; rewrite HPREGEQ;
-        rewrite orb_true_r; rewrite <- orb_assoc; simpl in *; rewrite Heqb);
-   try (remember EQ as EQ'; clear HeqEQ';
-        apply extract_memcpy_builtin_arg_not_scratch in EQ';
-        destruct (PregEq.eq x IR14); try congruence);
-   unfold exec_memcpy_aux;
-   simpl in H6; generalize H6;
-   do 6 autodestruct; intros;
-   remember H3 as H3'; clear HeqH3';
-   eapply extract_memcpy_builtin_arg_ptr in H3'; eauto;
-   destruct H3' as (b' & i'' & H3');
-   eapply extract_memcpy_builtin_arg_correct in H3; eauto; rewrite H3', H3;
-   remember H5 as H5'; clear HeqH5';
-   eapply extract_memcpy_builtin_arg_ptr in H5'; eauto;
-   destruct H5' as (b'' & i''' & H5');
-   eapply extract_memcpy_builtin_arg_correct in H5; eauto;
-   cbn in H5';
-   assert (rs # IR14 <- Vundef x = rs x) by (rewrite Pregmap.gso; auto); try rewrite H2;
-   unfold preg_of, dreg_of in *; rewrite H5', H5;
-   simpl; rewrite EQ4; rewrite EQ3; rewrite EQ2; rewrite EQ0; inv H1|]; eauto;
-  unfold preg_of, dreg_of; intros;
-  destruct r; try destruct d; try destruct i; simpl in *;
-  try (rewrite Pregmap.gso; congruence);
-  destruct H2; rewrite !Pregmap.gso; congruence.
+  [ inv EQ2; apply exec_straight_one; cbn in *;
+    unfold preg_of, dreg_of in Heqb1;
+    try (rewrite HPREGEQ; rewrite orb_true_r; rewrite <- orb_assoc; simpl in *; rewrite Heqb1);
+    try (remember EQ as EQ'; clear HeqEQ';
+         apply extract_memcpy_builtin_arg_not_scratch in EQ';
+         destruct (PregEq.eq x IR14); try congruence);
+    try (rewrite orb_false_r in Heqb1);
+    try apply HPREGNEQ in Heqb1;
+    try (apply orb_false_elim in Heqb1; destruct Heqb1;
+         apply HPREGNEQ in H0; apply HPREGNEQ in H3);
+    unfold exec_memcpy_aux;
+    generalize H1; clear H1;
+    do 2 autodestruct; intros; inv H1; simpl in *;
+    generalize H2; clear H2;
+    do 6 autodestruct; intros; inv H2;
+    eapply extract_memcpy_builtin_arg_correct with (rs := rs) in EQ1; eauto;
+    rewrite EQ1;
+    eapply extract_memcpy_builtin_arg_correct with (rs := rs) in EQ; eauto;
+    repeat rewrite Pregmap.gso;
+    try (rewrite EQ; rewrite EQ5; rewrite EQ4; rewrite EQ3); auto |];
+  intros; rewrite !Pregmap.gso; auto;
+  try (destruct r; try destruct d; try destruct i; simpl in *; congruence);
+  destruct H3; unfold preg_of, dreg_of in *; simpl in *; auto.
 Qed.
 
 Lemma make_epilogue_correct:

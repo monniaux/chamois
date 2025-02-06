@@ -76,7 +76,6 @@ Hypothesis TRANSF: match_prog prog tprog.
 Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
-
 Variable rao: function -> code -> ptrofs -> Prop.
 
 Definition match_states: Mach.state -> state -> Prop 
@@ -193,7 +192,8 @@ Proof.
   remember (is_label l _) as b.
   replace b with false; auto.
   subst; unfold is_label.
-  destruct i; cbn in * |- *; try (destruct (in_dec l nil); intuition).
+  destruct i; cbn in * |- *; try (destruct e, b; try destruct (valid_memcpy_transl _ _));
+  cbn in * |- *; try (destruct (in_dec l nil); intuition).
   inversion H.
   destruct (in_dec l (l0::nil)) as [H6|H6]; auto.
   cbn in H6; intuition try congruence.
@@ -301,7 +301,6 @@ Qed.
 Local Hint Resolve symbols_preserved senv_preserved init_mem_preserved prog_main_preserved functions_translated
                    parent_sp_preserved: core.
 
-
 Definition dist_end_block_code (c: Mach.code) := 
  match trans_code c with
  | nil => 0
@@ -352,7 +351,6 @@ Proof.
 Qed.
 
 Local Hint Resolve dist_end_block_code_simu_mid_block: core.
-
 
 Lemma size_nonzero c b bl:
   is_trans_code c (b :: bl) -> size b <> 0.
@@ -418,7 +416,7 @@ Proof.
   destruct (trans_inst i) eqn : H1. 
   + exists lbl. 
     unfold trans_inst in H1. 
-    destruct i; congruence.
+    destruct i; try (destruct e, b; try destruct (valid_memcpy_transl _ _)); congruence.
   + unfold add_basic in H; cbn in H; congruence.
   + unfold cfi_bblock in H; cbn in H; congruence.
 Qed.
@@ -438,7 +436,9 @@ Proof.
   try congruence.
   + (* label at end block *)
     inversion H1; subst. inversion H0; subst.
-    assert (X:i=Mlabel lbl). { destruct i; cbn in Heqti; congruence. }
+    assert (X:i=Mlabel lbl).
+    { destruct i; cbn in Heqti;
+      generalize Heqti; try (destruct e, b; try destruct (valid_memcpy_transl _ _)); congruence. }
     subst. repeat econstructor; eauto.
   + (* label at mid block *)
     exploit IHc; eauto.
@@ -471,7 +471,6 @@ Proof.
     repeat econstructor; eauto.
 Qed.
 
-
 Lemma step_simu_header st f sp rs m s c h c' t: 
  is_header h c c' ->
  starN (Mach.step (inv_trans_rao rao)) (Genv.globalenv prog) (length h) (Mach.State st f sp c rs m) t s -> 
@@ -481,19 +480,16 @@ Proof.
   inversion hs as [|n1 s1 t1 t2 s2 t3 s3 H1]. inversion H1. subst. auto. 
 Qed.
 
-
-
 Lemma step_simu_basic_step (i: Mach.instruction) (bi: basic_inst) (c: Mach.code) s f sp rs m (t:trace) (s': Mach.state):
   trans_inst i = MB_basic bi ->
   Mach.step (inv_trans_rao rao) ge (Mach.State s f sp (i::c) rs m) t s' ->
   exists rs' m', s'= Mach.State s f sp c rs' m' /\ t=E0 /\ basic_step tge (trans_stack s) f sp rs m bi rs' m'.
 Proof.
+  Local Transparent destroyed_by_builtin.
   destruct i; cbn in * |-; try discriminate;
-  (*
-  5: { intro H. inversion_clear H. intro X. inversion_clear X; eapply ex_intro; eapply ex_intro. intuition.
-   *)
    (discriminate
-    || (intro H; inversion_clear H; intro X; inversion_clear X; eapply ex_intro; eapply ex_intro; intuition)).
+   || (intro H; try (destruct e, b; simpl in *; try destruct (valid_memcpy_transl _ _) eqn:HVAL); inversion_clear H;
+       intro X; inversion_clear X; eexists; eexists; intuition)).
   - eapply exec_MBgetparam; eauto. exploit (functions_translated); eauto. intro.
     destruct H3 as (tf & A & B). subst. eapply A.
     all: cbn; rewrite <- parent_sp_preserved; auto.
@@ -507,8 +503,14 @@ Proof.
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
   - eapply exec_MBstore; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
+  - inv H0. auto.
+  - simpl in *. rewrite HVAL in H1.
+    replace t with E0 in * by (inv H0; auto).
+    replace vres with Vundef in * by (inv H0; auto).
+    apply memcpy_run_complete in H0. inv H0.
+    apply evalopt_builtin_args_spec in H. erewrite evalopt_builtin_args_preserved in H; eauto.
+    eapply exec_MBmemcpy; eauto.
 Qed.
-
 
 Lemma star_step_simu_body_step s f sp c bdy c':
   is_body bdy c c' -> forall rs m t s',
@@ -530,7 +532,6 @@ Proof.
 
 Local Hint Resolve exec_MBcall exec_MBtailcall exec_MBbuiltin exec_MBgoto exec_MBcond_true exec_MBcond_false exec_MBjumptable exec_MBreturn exec_Some_exit exec_None_exit: core.
 Local Hint Resolve eval_builtin_args_preserved external_call_symbols_preserved find_funct_ptr_same: core.
-
 
 Lemma match_states_concat_trans_code st f sp c rs m h: 
   match_states (Mach.State st f sp c rs m) (State (trans_stack st) f sp (concat h (trans_code c)) rs m).
@@ -556,10 +557,12 @@ Lemma step_simu_cfi_step (i: Mach.instruction) (cfi: control_flow_inst) (c: Mach
   exists s2, cfi_step rao tge cfi (State (trans_stack stk) f sp (b::blc) rs m) t s2 /\ match_states s' s2.
 Proof.
   destruct i; cbn in * |-;
-  (intro H; intro Htc;apply is_trans_code_inv in Htc;rewrite Htc;inversion_clear H;intro X; inversion_clear X).
+  (try (destruct e, b0; simpl in *; try destruct (valid_memcpy_transl _ _));
+   intro H; intro Htc; apply is_trans_code_inv in Htc; rewrite Htc; inversion_clear H; intro X; inversion_clear X);
+  try (eexists; split; eauto; repeat eexists; auto; fail).
   * eapply ex_intro.
     intuition auto.
-    eapply exec_MBcall;eauto. 
+    eapply exec_MBcall;eauto.
     rewrite <-H; exploit (find_function_ptr_same); eauto.
   * eapply ex_intro.
     intuition auto.
@@ -568,17 +571,12 @@ Proof.
     - cbn; rewrite <- parent_sp_preserved; auto.
     - cbn. rewrite <- parent_ra_preserved.
       rewrite <- parent_sp_preserved. auto.
-  * eapply ex_intro.
-    intuition auto.
-    eapply exec_MBbuiltin ;eauto.
   * exploit find_label_transcode_preserved; eauto.
     intros (x & X1 & X2).
     eapply ex_intro; constructor 1; [ idtac | eapply match_states_concat_trans_code ]; eauto.
   * exploit find_label_transcode_preserved; eauto.
     intros (x & X1 & X2).
     eapply ex_intro; constructor 1; [ idtac | eapply match_states_concat_trans_code ]; eauto.
-  * eapply ex_intro; constructor 1; [ idtac | eapply match_states_trans_state ]; eauto.
-    eapply exec_MBcond_false; eauto.
   * exploit find_label_transcode_preserved; eauto. intros (h & X1 & X2).
     eapply ex_intro; constructor 1; [ idtac | eapply match_states_concat_trans_code ]; eauto.
   * eapply ex_intro; constructor 1; [ idtac | eapply match_states_trans_state ]; eauto.
@@ -685,17 +683,17 @@ Proof.
     eapply exec_return.
 Qed.
 
-
 Lemma cfi_dist_end_block i c:
 (exists cfi, trans_inst i = MB_cfi cfi) ->
 dist_end_block_code (i :: c) = 0.
 Proof.
   unfold dist_end_block_code.
   intro H. destruct H as [cfi H].
-  destruct i;cbn in H;try(congruence); ( 
-    remember (trans_code _) as bl; 
-    rewrite <- is_trans_code_inv in Heqbl;
-    inversion Heqbl; subst; cbn in * |- *; try (congruence)).
+  destruct i;cbn in H;try(congruence);
+  remember (trans_code _) as bl;
+  rewrite <- is_trans_code_inv in Heqbl;
+  inversion Heqbl; subst; cbn in * |- *;
+  try (destruct e, b; try destruct (valid_memcpy_transl _ _)); cbn; try congruence.
 Qed.
 
 Theorem transf_program_correct: 
@@ -704,7 +702,8 @@ Proof.
   apply forward_simulation_block_trans with (dist_end_block := dist_end_block) (trans_state := trans_state).
 (* simu_mid_block *)
   - intros s1 t s1' H1 H2.
-    destruct H1; cbn in * |- *; lia || (intuition auto);
+    destruct H1; cbn in * |- *; lia || intuition auto;
+    try (destruct ef, res; simpl in *; try inv H0; auto);
     destruct H2; eapply cfi_dist_end_block; cbn; eauto.
 (* public_preserved *)
   - apply senv_preserved.
@@ -731,8 +730,6 @@ End PRESERVATION.
 
 (** Auxiliary lemmas used to prove existence of a Mach return adress from a Machblock return address. *)
 
-
-
 Lemma is_trans_code_monotonic i c b l:
    is_trans_code c (b::l) ->
    exists l' b', is_trans_code (i::c) (l' ++ (b'::l)).
@@ -740,7 +737,8 @@ Proof.
   intro H; destruct c as [|i' c]. { inversion H. }
   remember (trans_inst i) as ti.
   destruct ti as [lbl|bi|cfi].
-  - (*i=lbl *) replace (i ) with (Mlabel lbl). 2: ( destruct i; cbn in * |- *; try congruence ).
+  - (*i=lbl *) replace (i ) with (Mlabel lbl). 2: destruct i; cbn in * |- *;
+    try (destruct e, b0; try destruct (valid_memcpy_transl _ _)); try congruence.
     exists nil; cbn; eexists. eapply Tr_add_label; eauto.
   - (*i=basic*)
     destruct i'.
@@ -751,7 +749,8 @@ Proof.
       rewrite <-Heqti.
       eapply End_basic. inversion H; try(cbn; congruence).
       cbn in H5; congruence. }
-    all: try(exists nil; cbn; eexists;  eapply  Tr_add_basic; eauto; inversion H; try(eauto || congruence)).
+    all: exists nil; cbn; eexists; eapply Tr_add_basic; eauto; inversion H;
+    try (destruct e, b0; try destruct (valid_memcpy_transl _ _)); try (eauto || congruence).
   - (*i=cfi*)
     destruct i; try(cbn in Heqti; congruence).
     all: exists (add_to_new_bblock (MB_cfi cfi)::nil);  exists b; 

@@ -913,6 +913,7 @@ Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) 
       do (rad, nd) <- extract_memcpy_builtin_arg ba1;
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
       assertion (negb (existsb (PregEq.eq rad) (map preg_of (destroyed_by_memcpy sz al))));
+      assertion (valid_memcpy_transl sz al);
       if sz =? 1 then
         OK (PMemcpy (Pmemcpy8 IR14) ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
       else if sz =? 2 then

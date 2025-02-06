@@ -156,14 +156,6 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
       end
   end.
 
-Definition destroyed_by_builtin (ef: external_function): list mreg :=
-  match ef with
-  | EF_memcpy sz al => R2 :: R3 :: R12 :: F7 :: nil
-  | EF_inline_asm txt sg clob => destroyed_by_clobber clob
-  | EF_profiling _ _ => R2 :: R3 :: R12 :: nil
-  | _ => nil
-  end.
-
 Local Open Scope Z_scope.
 
 (** For most cases, scratch R14 is destroyed but not present in Machregs *)
@@ -172,6 +164,22 @@ Definition destroyed_by_memcpy (sz al: Z): list mreg :=
     if fpu tt then F7 :: nil
     else R10 :: R11 :: nil
   else nil.
+
+Definition valid_memcpy_transl (sz al: Z): bool :=
+  ((sz =? 8) && (al =? 8)) ||
+  ((sz =? 4) && (al =? 4)) ||
+  ((sz =? 2) && (al =? 2)) ||
+  ((sz =? 1) && (al =? 1)).
+
+Definition destroyed_by_builtin (ef: external_function): list mreg :=
+  match ef with
+  | EF_memcpy sz al => if (valid_memcpy_transl sz al)
+                       then destroyed_by_memcpy sz al
+                       else R2 :: R3 :: R12 :: F7 :: nil
+  | EF_inline_asm txt sg clob => destroyed_by_clobber clob
+  | EF_profiling _ _ => R2 :: R3 :: R12 :: nil
+  | _ => nil
+  end.
 
 Definition destroyed_by_setstack (ty: typ): list mreg := nil.
 

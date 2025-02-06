@@ -1117,21 +1117,16 @@ Local Transparent destroyed_by_op.
     eapply agree_undef_regs; eauto with asmgen.
     intro Hep. simpl in Hep. discriminate.
     (* MBmemcpy *)
-  - unfold transl_instr_basic in EQ0. rewrite Hheader in DXP.
-    assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => Mach.undef_regs (destroyed_by_memcpy sz al) ms r) sp m ba1 = Some v1).
-    rewrite <- H2. apply evalopt_builtin_arg_preserved.
-    symmetry. generalize id. apply symbols_preserved.
-    assert (evalopt_builtin_arg tge (fun r : Mach.RegEq.t => ms r) sp m ba2 = Some v2).
-    rewrite <- H0. apply evalopt_builtin_arg_preserved.
-    symmetry. generalize id. apply symbols_preserved.
-    eapply builtin_arg_opt_match in H1 as [v2' [A B]]; eauto.
-    eapply builtin_arg_opt_match in H as [v1' [A' B']]; eauto.
+  - simpl in EQ0. rewrite Hheader in DXP.
+    assert (evalopt_builtin_args tge (fun r : Mach.RegEq.t => ms r) sp m args = Some vargs).
+    { rewrite <- H. symmetry. apply evalopt_builtin_args_preserved. apply symbols_preserved. }
+    apply evalopt_builtin_args_spec in H1.
+    eapply builtin_args_match in H1 as [vargs' [A B]]; eauto.
+    apply evalopt_builtin_args_spec in A.
     exploit memcpy_extends; eauto. intros [m2' [C D]].
     rewrite (sp_val _ _ _ AG) in A.
-    remember AG as AG'. clear HeqAG'. eapply agree_undef_regs in AG'.
-    rewrite (sp_val _ _ _ AG') in A'.
     exploit transl_memcpy_correct.
-    eexact B'. eexact B. eauto. eauto. eexact A. eauto. eexact A'. eauto.
+    eauto. eauto. eexact A. eexact C.
     intros [rs2 [P Q]].
     eapply exec_straight_body in P. destruct P as [l [ll EXECB]].
     exists rs2, m2', l.
@@ -1143,9 +1138,6 @@ Local Transparent destroyed_by_op.
     eapply match_codestate_intro; eauto.
     eapply agree_undef_regs; eauto. intros. symmetry. auto.
     intro Hep. simpl in Hep. discriminate.
-    intros. rewrite undef_regs_other_2; eauto.
-    eapply agree_undef_regs; eauto. intros.
-    rewrite undef_regs_other_2; eauto.
 Qed.
 
 Lemma exec_body_trans:
