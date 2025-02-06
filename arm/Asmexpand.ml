@@ -173,6 +173,7 @@ let expand_builtin_memcpy_big sz al src dst =
   emit (Pbne lbl)
 
 let expand_builtin_memcpy  sz al args =
+  Printf.printf "expand_builtin_memcpy(%d, %d)\n" sz al;
   let (dst, src) =
     match args with [d; s] -> (d, s) | _ -> assert false in
   if sz <= 32
