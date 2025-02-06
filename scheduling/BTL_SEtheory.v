@@ -817,7 +817,7 @@ End SI_Semantics.
 
 (** * Symbolic (final) value of a block *)
 
-Definition sfval := finalA sval.
+Definition sfval : Set := finalA sval.
 
 Section MAP_FINAL.
 (* This section defines [map_final_opt] *)

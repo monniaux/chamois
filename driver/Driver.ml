@@ -632,6 +632,7 @@ let cmdline_actions =
   @ f_opt "fast-jumptables" option_fast_jumptables
   @ f_opt "binary-cmov" option_binary_cmov
   @ f_opt "bitfield-ops" option_bitfield_ops
+  @ f_opt "print-constprop-va" option_fprint_constprop_va
   @ [Exact "-fmax-alloc-rounds", Integer(fun n -> option_fmax_alloc_rounds := n)]
   @ [
 (* Catch options that are not handled *)

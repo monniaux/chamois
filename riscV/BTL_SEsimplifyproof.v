@@ -206,7 +206,7 @@ Proof.
   destruct (find_mul_aff64_rv sv2) eqn:FIND2;
   try destruct p; try destruct p0;
   intros FCMP HI; inv HI;
-  apply fast_cmp_Eq_correct in FCMP; subst.
+  apply fast_cmp_Eq_correct in FCMP; subst; auto with wlp.
   2,3: eapply accv_mul_increment; eauto.
   - (* mul * mul *)
     functional inversion FIND1.

@@ -871,7 +871,7 @@ Definition op_eq (o1 o2: op): ?? bool :=
 Lemma op_eq_correct o1 o2: 
  WHEN op_eq o1 o2 ~> b THEN b=true -> o1 = o2.
 Proof.
-  destruct o1, o2; wlp_simplify; congruence.
+  destruct o1, o2; wlp_simplify; try congruence.
 Qed.
 
 End IMPPARAM.

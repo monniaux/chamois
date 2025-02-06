@@ -28,7 +28,7 @@ Definition phys_check {A} (x y:A) (msg: pstring): ?? unit :=
   assert_b b msg;;
   RET tt.
 
-Lemma phys_check_correct {A} (a b: A) msg:
+Lemma phys_check_correct {A:Set} (a b: A) msg:
   WHEN phys_check a b msg ~> _ THEN
   a = b.
 Proof. wlp_simplify. Qed.
@@ -38,7 +38,7 @@ Definition struct_check {A} (x y: A) (msg: pstring): ?? unit :=
   assert_b b msg;;
   RET tt.
 
-Lemma struct_check_correct {A} (a b: A) msg:
+Lemma struct_check_correct {A: Set} (a b: A) msg:
   WHEN struct_check a b msg ~> _ THEN
   a = b.
 Proof. wlp_simplify. Qed.
@@ -52,7 +52,7 @@ Definition option_eq_check {A} (o1 o2: option A): ?? unit :=
   | _, _ => FAILWITH "option_eq_check: structure differs"
   end.
 
-Lemma option_eq_check_correct A (o1 o2: option A): WHEN option_eq_check o1 o2 ~> _ THEN o1=o2.
+Lemma option_eq_check_correct (A: Set) (o1 o2: option A): WHEN option_eq_check o1 o2 ~> _ THEN o1=o2.
 Proof.
   wlp_simplify.
 Qed.
@@ -66,7 +66,7 @@ Definition option_incl_check {A} (o1 o2: option A): ?? unit :=
   | _, _ => FAILWITH "option_incl_check: structure differs"
   end.
 
-Lemma option_incl_check_correct A (o1 o2: option A): WHEN option_incl_check o1 o2 ~> _ THEN
+Lemma option_incl_check_correct (A:Set) (o1 o2: option A): WHEN option_incl_check o1 o2 ~> _ THEN
   o1=o2 \/ o1 = None.
 Proof.
   wlp_simplify.
@@ -90,7 +90,7 @@ Definition PTree_incl_check {A} (m1 m2: PTree.t A): ?? unit :=
       RET tt)
     m1 m2.
 
-Lemma PTree_incl_check_correct A: forall (m1 m2: PTree.t A),
+Lemma PTree_incl_check_correct (A: Set): forall (m1 m2: PTree.t A),
  WHEN PTree_incl_check m1 m2 ~> _ THEN forall x,
  m1!x = m2!x \/ m1!x = None.
 Proof.
@@ -287,7 +287,7 @@ Lemma sfval_simu_check_correct sfv1 sfv2:
   WHEN sfval_simu_check sfv1 sfv2 ~> _ THEN
   rfv_simu sfv1 sfv2.
 Proof.
-  destruct sfv1; destruct sfv2; simpl; wlp_simplify; congruence.
+  destruct sfv1; destruct sfv2; simpl; wlp_simplify; try congruence.
 Qed.
 Local Hint Resolve sfval_simu_check_correct: wlp.
 Global Opaque sfval_simu_check.

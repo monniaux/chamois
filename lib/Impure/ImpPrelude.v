@@ -19,13 +19,13 @@ Extraction Inline iandb. (* Juste pour l'efficacité à l'extraction ! *)
 
 (** Strings for pretty-printing *)
 
-Axiom caml_string: Type.
+Axiom caml_string: Set.
 Extract Constant caml_string => "string".
 
 (* New line *)
 Definition nl: string := String (ascii_of_pos 10%positive) EmptyString.
 
-Inductive pstring: Type :=
+Inductive pstring: Set :=
   | Str: string -> pstring
   | CamlStr: caml_string -> pstring
   | Concat: pstring -> pstring -> pstring.
@@ -60,12 +60,24 @@ Axiom count_logger: unit -> ?? logger unit.
 Extract Constant count_logger => "(fun () -> let count = ref 0 in { log_insert = (fun () -> count := !count + 1); log_info = (fun () -> (CamlStr (string_of_int !count))) })".
 
 
-(** Axioms of Physical equality  *)
+(** Axioms of Physical equality 
+
+WARNING: the logical equality of Coq/Rocq may be trivialised by type-erasure
+cf. [type_erasure_against_phys_eq.v]
+
+We declare an abstract predicate [phys_eq_safe A] to express that type [A] is safe
+for physical equality.
+
+Currently, we assume that all types in Set are safe (but we could avoid it with some works).
+
+*)
+
+Axiom phys_eq_safe: Type -> Prop.
+Axiom phys_eq_safe_Set: forall {A: Set}, phys_eq_safe A. 
 
 Axiom phys_eq: forall {A}, A -> A -> ?? bool.
 
-Axiom phys_eq_correct: forall A (x y:A), WHEN phys_eq x y ~> b THEN b=true -> x=y.
-
+Axiom phys_eq_correct: forall A (SAFE: phys_eq_safe A) (x y:A), WHEN phys_eq x y ~> b THEN b=true -> x=y.
 
 (* We only check here that above axioms are not trivially inconsistent...
    (but this does not prove the correctness of the extraction directive below).
@@ -74,7 +86,7 @@ Module PhysEqModel.
 
 Definition phys_eq {A} (x y: A) := ret false.
 
-Lemma phys_eq_correct: forall A (x y:A), WHEN phys_eq x y ~> b THEN b=true -> x=y.
+Lemma phys_eq_correct: forall A (SAFE: phys_eq_safe A) (x y:A), WHEN phys_eq x y ~> b THEN b=true -> x=y.
 Proof.
   wlp_simplify. discriminate.
 Qed.
@@ -82,7 +94,7 @@ Qed.
 End PhysEqModel.
 
 Extract Inlined Constant phys_eq => "(==)".
-#[global] Hint Resolve phys_eq_correct: wlp.
+#[global] Hint Resolve phys_eq_safe_Set phys_eq_correct: wlp.
 
 
 
@@ -92,7 +104,7 @@ See JHJ's Phd  https://hal.science/tel-01327023v1/preview/thesis.pdf#page=194
 
 *)
 
-Program Definition jourdan_phys_eq_aux {A B} (x y: A)
+Program Definition jourdan_phys_eq_aux {A B} (SAFE: phys_eq_safe A) (x y: A)
   (fast_path: unit -> x=y -> B)
   (slow_path: unit -> B)
   (Hdet: forall (Heq: x=y), fast_path tt Heq = slow_path tt)
@@ -117,34 +129,34 @@ Next Obligation.
   eapply det_coerce_correct.
 Qed.
 
-Definition jourdan_phys_eq {A B} (x y: A)
+Definition jourdan_phys_eq {A B} (SAFE: phys_eq_safe A) (x y: A)
   (fast_path: {_:unit | x=y } -> B)
   (slow_path: unit -> B)
   (Hdet: forall (Heq: x=y), fast_path (exist _ tt Heq) = slow_path tt)
   : B
- := ` (jourdan_phys_eq_aux x y (fun _ Heq => fast_path (exist _ tt Heq)) slow_path Hdet).
+ := ` (jourdan_phys_eq_aux SAFE x y (fun _ Heq => fast_path (exist _ tt Heq)) slow_path Hdet).
 
-Lemma jourdan_phys_eq_correct {A B} (x y: A)
+Lemma jourdan_phys_eq_correct {A B} (SAFE: phys_eq_safe A) (x y: A)
   (fast_path: {_:unit | x=y } -> B)
   (slow_path: unit -> B)
   (Hdet: forall (Heq: x=y), fast_path (exist _ tt Heq) = slow_path tt):
-  jourdan_phys_eq x y fast_path slow_path Hdet = slow_path tt.
+  jourdan_phys_eq SAFE x y fast_path slow_path Hdet = slow_path tt.
 Proof.
   unfold jourdan_phys_eq.
   destruct (jourdan_phys_eq_aux _ _ _ _ _); simpl; auto.
 Qed.
 
 
-
 Axiom struct_eq: forall {A}, A -> A -> ?? bool.
-Axiom struct_eq_correct: forall A (x y:A), WHEN struct_eq x y ~> b THEN if b then x=y else x<>y.
+
+Axiom struct_eq_correct: forall A (SAFE: phys_eq_safe A) (x y:A), WHEN struct_eq x y ~> b THEN if b then x=y else x<>y.
 Extract Inlined Constant struct_eq => "(=)".
 #[global] Hint Resolve struct_eq_correct: wlp.
 
 
 (** Data-structure for generic hash-consing *)
 
-Axiom hashcode: Type.
+Axiom hashcode: Set.
 Extract Constant hashcode => "int".
 
 (* NB: hashConsing is assumed to generate hash-code in ascending order.
