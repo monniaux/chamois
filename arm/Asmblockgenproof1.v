@@ -1523,7 +1523,7 @@ Lemma transl_memcpy_correct:
       exec_straight ge c rs m k rs' m'
       /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz al) -> rs#r = rs'#r.
 Proof.
-  assert (forall r, (if PregEq.eq r r then true else false) = true) as HPREGEQ.
+  assert (forall r, proj_sumbool (PregEq.eq r r) = true) as HPREGEQ.
   { intros. destruct (PregEq.eq r r); auto. }
   assert (forall r x, proj_sumbool (PregEq.eq x r) = false -> x <> r) as HPREGNEQ.
   { intros. destruct (PregEq.eq x r); unfold proj_sumbool in *; try congruence. }

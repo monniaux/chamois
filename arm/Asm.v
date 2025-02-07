@@ -519,7 +519,7 @@ Definition ls_double_constraints (rd1 rd2: ireg) (chk1 chk2: memory_chunk) (i1 i
 
 Definition ls_valid_regs (rd1 rd2: preg) :=
   match ls_double_next_reg rd1 with
-  | Some rd2' => if PregEq.eq rd2 rd2' then true else false
+  | Some rd2' => proj_sumbool (PregEq.eq rd2 rd2')
   | _ => false
   end.
 

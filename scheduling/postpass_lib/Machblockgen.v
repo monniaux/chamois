@@ -40,10 +40,6 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
   match i with
   | Mcall sig ros         => MB_cfi (MBcall sig ros)
   | Mtailcall sig ros     => MB_cfi (MBtailcall sig ros)
-  | Mgoto lbl             => MB_cfi (MBgoto lbl)
-  | Mcond cond args lbl   => MB_cfi (MBcond cond args lbl)
-  | Mjumptable arg tbl    => MB_cfi (MBjumptable arg tbl)
-  | Mreturn               => MB_cfi (MBreturn)
   | Mbuiltin ef args BR_none => (* special case for builtin *)
       match ef with
       | EF_memcpy sz al =>
@@ -52,6 +48,11 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
           else MB_cfi (MBbuiltin ef args BR_none)
       | _ => MB_cfi (MBbuiltin ef args BR_none)
       end
+  | Mbuiltin ef args res =>  MB_cfi (MBbuiltin ef args res)
+  | Mgoto lbl             => MB_cfi (MBgoto lbl)
+  | Mcond cond args lbl   => MB_cfi (MBcond cond args lbl)
+  | Mjumptable arg tbl    => MB_cfi (MBjumptable arg tbl)
+  | Mreturn               => MB_cfi (MBreturn)
   | Mgetstack ofs ty dst          => MB_basic (MBgetstack ofs ty dst)
   | Msetstack src ofs ty          => MB_basic (MBsetstack src ofs ty)
   | Mgetparam ofs ty dst          => MB_basic (MBgetparam ofs ty dst)
@@ -59,7 +60,6 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
   | Mload trap chunk addr args dst=> MB_basic (MBload trap chunk addr args dst)
   | Mstore    chunk addr args src => MB_basic (MBstore    chunk addr args src)
   | Mlabel l => MB_label l
-  | Mbuiltin ef args res =>  MB_cfi (MBbuiltin ef args res)
   end.
 
 Definition empty_bblock:={| header := nil; body := nil; exit := None |}.

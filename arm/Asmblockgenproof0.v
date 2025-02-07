@@ -318,23 +318,6 @@ Proof.
   exists (v1' :: vl'); split; constructor; auto. apply builtin_arg_match; auto.
 Qed.
 
-(*
-Lemma builtin_arg_opt_match:
-  forall ge ms sp (rs: regset) m m', agree ms sp rs -> Mem.extends m m' ->
-  forall ba v, evalopt_builtin_arg ge ms sp m ba = Some v ->
-  exists v', evalopt_builtin_arg ge (fun r => rs (DR r)) sp m' (map_builtin_arg dreg_of ba) = Some v'
-          /\ Val.lessdef v v'.
-Proof.
-  intros.
-  rewrite evalopt_builtin_arg_spec in H1.
-  exploit (@eval_builtin_arg_lessdef _ ge ms (fun r => rs (preg_of r))); eauto.
-  intros; eapply preg_val; eauto.
-  intros (v1' & A & B).
-  exists v1'. split. rewrite evalopt_builtin_arg_spec. apply builtin_arg_match.
-  auto. auto.
-Qed.
-*)
-
 (** Connection between Mach and Asm calling conventions for external
     functions. *)
 
