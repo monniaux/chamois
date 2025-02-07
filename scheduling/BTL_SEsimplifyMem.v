@@ -366,7 +366,7 @@ Section LemmasMemory. (* -- Some additionnal properties of Mem *)
 
 End LemmasMemory.
 
-Record address := mk_addr {
+Record address : Set := mk_addr {
   a_chunk: memory_chunk;
   a_addr:  addressing;
   a_args:  list_sval;
@@ -746,10 +746,10 @@ Program Definition test_offset_disjoint (ofs0 : ptrofs) (chk0 : memory_chunk)
   then left _ else right _.
 Solve All Obligations with (unfold offset_disjoint; auto).
 
-Definition pure_fast_eq [A] (h : A -> hashcode) (x0 x1 : A) : {x0 = x1}+{True}.
+Definition pure_fast_eq [A: Set] (h : A -> hashcode) (x0 x1 : A) : {x0 = x1}+{True}.
 Proof.
   case (PureComparisons.fast_eq h x0 x1) eqn:T.
-  - left; eapply PureComparisons.fast_eq_correct, T.
+  - left; eapply PureComparisons.fast_eq_correct, T; auto with wlp.
   - right; constructor.
 Qed.
 

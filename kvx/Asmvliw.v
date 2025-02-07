@@ -44,7 +44,7 @@ Require Import Lia.
 
 (** ** General Purpose registers. *)
 
-Inductive gpreg: Type :=
+Inductive gpreg: Set :=
   | GPR0:  gpreg | GPR1:  gpreg | GPR2:  gpreg | GPR3:  gpreg | GPR4:  gpreg
   | GPR5:  gpreg | GPR6:  gpreg | GPR7:  gpreg | GPR8:  gpreg | GPR9:  gpreg
   | GPR10: gpreg | GPR11: gpreg | GPR12: gpreg | GPR13: gpreg | GPR14: gpreg
@@ -71,7 +71,7 @@ Proof. decide equality. Defined.
 Lemma freg_eq: forall (x y: freg), {x=y} + {x<>y}.
 Proof. decide equality. Defined.
 
-Inductive gpreg_q : Type :=
+Inductive gpreg_q : Set :=
 | R0R1 | R2R3 | R4R5 | R6R7 | R8R9
 | R10R11 | R12R13 | R14R15 | R16R17 | R18R19
 | R20R21 | R22R23 | R24R25 | R26R27 | R28R29
@@ -79,7 +79,7 @@ Inductive gpreg_q : Type :=
 | R40R41 | R42R43 | R44R45 | R46R47 | R48R49
 | R50R51 | R52R53 | R54R55 | R56R57 | R58R59
 | R60R61 | R62R63.
-                             
+
 Lemma gpreg_q_eq : forall (x y : gpreg_q), {x=y} + {x<>y}.
 Proof. decide equality. Defined.
 
@@ -119,7 +119,7 @@ Definition gpreg_q_expand (x : gpreg_q) : gpreg * gpreg :=
   | R62R63 => (GPR62, GPR63)
   end.
 
-Inductive gpreg_o : Type :=
+Inductive gpreg_o : Set :=
 | R0R1R2R3 | R4R5R6R7 | R8R9R10R11 | R12R13R14R15
 | R16R17R18R19 | R20R21R22R23 | R24R25R26R27 | R28R29R30R31
 | R32R33R34R35 | R36R37R38R39 | R40R41R42R43 | R44R45R46R47
@@ -148,7 +148,7 @@ Definition gpreg_o_expand (x : gpreg_o) : gpreg * gpreg * gpreg * gpreg :=
 Lemma gpreg_o_eq : forall (x y : gpreg_o), {x=y} + {x<>y}.
 Proof. decide equality. Defined.
 
-Inductive preg: Type :=
+Inductive preg: Set :=
   | IR: gpreg -> preg                   (**r integer general purpose registers *)
   | RA: preg
   | PC: preg
@@ -200,7 +200,7 @@ Notation "'RTMP'" := GPR32 (only parsing) : asm.
 
 (** ** Names of tests in comparisons *)
 
-Inductive btest: Type :=
+Inductive btest: Set :=
   | BTdnez                              (**r Double Not Equal to Zero *)
   | BTdeqz                              (**r Double Equal to Zero *)
   | BTdltz                              (**r Double Less Than Zero *)
@@ -215,7 +215,7 @@ Inductive btest: Type :=
   | BTwgtz                              (**r Word Greater Than Zero *)
   .
 
-Inductive itest: Type :=
+Inductive itest: Set :=
   | ITne                                (**r Not Equal *)
   | ITeq                                (**r Equal *)
   | ITlt                                (**r Less Than *)
@@ -230,7 +230,7 @@ Inductive itest: Type :=
   | ITgtu                               (**r Greater Than Unsigned *)
   .
 
-Inductive ftest: Type :=
+Inductive ftest: Set :=
   | FTone                               (**r Ordered and Not Equal *)
   | FTueq                               (**r Unordered or Equal *)
   | FToeq                               (**r Ordered and Equal *)
@@ -243,7 +243,7 @@ Inductive ftest: Type :=
 
 (** *** Offsets for load and store instructions. *)
 
-Definition offset : Type := ptrofs.
+Definition offset : Set := ptrofs.
 
 (** *** Labels for goto (in the current function) *)
 
@@ -266,7 +266,7 @@ Definition label := positive.
 *)
 
 (** *** Instructions to be expanded in control-flow *)
-Inductive ex_instruction : Type :=
+Inductive ex_instruction : Set :=
   (* Pseudo-instructions *)
   | Pbuiltin: external_function -> list (builtin_arg preg)
               -> builtin_res preg -> ex_instruction   (**r built-in function (pseudo) *)
@@ -296,7 +296,7 @@ Inductive ex_instruction : Type :=
 *)
 
 (** *** Control Flow instructions *)
-Inductive cf_instruction : Type :=
+Inductive cf_instruction : Set :=
   | Pret                                            (**r return *)
   | Pcall   (l: qualident)                          (**r function call *)
   | Picall  (r: ireg)                               (**r function call on register value *)
@@ -327,7 +327,7 @@ Inductive cf_instruction : Type :=
   | Mfloat64 => Vfloat Float.zero
   end. *)
 
-Inductive load_name : Type :=
+Inductive load_name : Set :=
   | Plb                                             (**r load byte *)
   | Plbu                                            (**r load byte unsigned *)
   | Plh                                             (**r load half word *)
@@ -340,7 +340,7 @@ Inductive load_name : Type :=
   | Pfld                                            (**r load 64-bit float *)
 .
 
-Inductive ld_instruction : Type :=
+Inductive ld_instruction : Set :=
   | PLoadRRO   (trap: trapping_mode) (i: load_name) (rd: ireg) (ra: ireg) (ofs: offset)
   | PLoadRRR   (trap: trapping_mode) (i: load_name) (rd: ireg) (ra: ireg) (rofs: ireg)
   | PLoadRRRXS (trap: trapping_mode) (i: load_name) (rd: ireg) (ra: ireg) (rofs: ireg)
@@ -349,7 +349,7 @@ Inductive ld_instruction : Type :=
 .
 
 (** *** Stores *)
-Inductive store_name : Type :=
+Inductive store_name : Set :=
   | Psb                                             (**r store byte *)
   | Psh                                             (**r store half byte *)
   | Psw                                             (**r store int32 *)
@@ -360,7 +360,7 @@ Inductive store_name : Type :=
   | Pfsd                                            (**r store 64-bit float *)
 .
 
-Inductive st_instruction : Type :=
+Inductive st_instruction : Set :=
   | PStoreRRO  (i: store_name) (rs: ireg) (ra: ireg) (ofs: offset)
   | PStoreRRR  (i: store_name) (rs: ireg) (ra: ireg) (rofs: ireg)
   | PStoreRRRXS(i: store_name) (rs: ireg) (ra: ireg) (rofs: ireg)
@@ -369,11 +369,11 @@ Inductive st_instruction : Type :=
 .
 
 (** *** Arithmetic instructions *)
-Inductive arith_name_r : Type :=
+Inductive arith_name_r : Set :=
   | Ploadsymbol (id: qualident) (ofs: ptrofs)       (**r load the address of a symbol *)
 .
 
-Inductive arith_name_rr : Type :=
+Inductive arith_name_rr : Set :=
   | Pmv                                             (**r register move *)
   | Pnegw                                           (**r negate word *)
   | Pnegl                                           (**r negate long *)
@@ -407,23 +407,23 @@ Inductive arith_name_rr : Type :=
   | Pfixeddrne                         (**r Integer conversion from floating point (i64 -> 64 bits) *)
   | Pfixedudrne.                        (**r unsigned Integer conversion from floating point (u64 -> 64 bits) *)
 
-Inductive arith_name_ri32 : Type :=
+Inductive arith_name_ri32 : Set :=
   | Pmake                                           (**r load immediate *)
 .
 
-Inductive arith_name_ri64 : Type :=
+Inductive arith_name_ri64 : Set :=
   | Pmakel                                          (**r load immediate long *)
 .
 
-Inductive arith_name_rf32 : Type :=
+Inductive arith_name_rf32 : Set :=
   | Pmakefs                                         (**r load immediate single *)
 .
 
-Inductive arith_name_rf64 : Type :=
+Inductive arith_name_rf64 : Set :=
   | Pmakef                                          (**r load immediate float *)
 .
 
-Inductive arith_name_rrr : Type :=
+Inductive arith_name_rrr : Set :=
   | Pcompw  (it: itest)                             (**r comparison word *)
   | Pcompl  (it: itest)                             (**r comparison long *)
   | Pfcompw (ft: ftest)                             (**r comparison float32 *)
@@ -480,7 +480,7 @@ Inductive arith_name_rrr : Type :=
   | Pabdl                          (**r absolute value of difference *)
 .
 
-Inductive arith_name_rri32 : Type :=
+Inductive arith_name_rri32 : Set :=
   | Pcompiw (it: itest)                             (**r comparison imm word *)
 
   | Paddiw                                          (**r add imm word *)
@@ -508,7 +508,7 @@ Inductive arith_name_rri32 : Type :=
   | Pabdiw                          (**r absolute value of difference *)
 .
 
-Inductive arith_name_rri64 : Type :=
+Inductive arith_name_rri64 : Set :=
   | Pcompil (it: itest)                             (**r comparison imm long *)
   | Paddil                                          (**r add immediate long *) 
   | Paddxil (shift : shift1_4)
@@ -526,7 +526,7 @@ Inductive arith_name_rri64 : Type :=
   | Pabdil                          (**r absolute value of difference *)
 .
 
-Inductive arith_name_arrr : Type :=
+Inductive arith_name_arrr : Set :=
   | Pmaddw                                           (**r multiply add word *)
   | Pmaddl                                           (**r multiply add long *)
   | Pmsubw                                           (**r multiply subtract word *)
@@ -539,24 +539,24 @@ Inductive arith_name_arrr : Type :=
   | Pfmsubfl                                         (**r float fused multiply subtract long *)
 .
 
-Inductive arith_name_arri32 : Type :=
+Inductive arith_name_arri32 : Set :=
   | Pmaddiw                                           (**r multiply add word *)
   | Pcmoveiw (bt: btest)
   | Pcmoveuiw (bt: btest)
 .
 
-Inductive arith_name_arri64 : Type :=
+Inductive arith_name_arri64 : Set :=
   | Pmaddil                                           (**r multiply add long *)
   | Pcmoveil (bt: btest)
   | Pcmoveuil (bt: btest)
 .
 
-Inductive arith_name_arr : Type :=
+Inductive arith_name_arr : Set :=
   | Pinsf (stop : Z) (start : Z)                (**r insert bit field *)
   | Pinsfl (stop : Z) (start : Z)               (**r insert bit field *)
 .
 
-Inductive ar_instruction : Type :=
+Inductive ar_instruction : Set :=
   | PArithR     (i: arith_name_r)     (rd: ireg)
   | PArithRR    (i: arith_name_rr)    (rd rs: ireg)
   | PArithRI32  (i: arith_name_ri32)  (rd: ireg) (imm: int)
@@ -592,7 +592,7 @@ End PArithCoercions.
 
 (** ** Basic instructions *)
 
-Inductive basic : Type :=
+Inductive basic : Set :=
   | PArith          (i: ar_instruction)
   | PLoad           (i: ld_instruction)
   | PStore          (i: st_instruction)
@@ -609,7 +609,7 @@ Coercion PArith:        ar_instruction >-> basic.
 
 (** ** Control-flow instructions *)
 
-Inductive control : Type :=
+Inductive control : Set :=
   | PExpand         (i: ex_instruction)
   | PCtlFlow        (i: cf_instruction)
 .
@@ -695,7 +695,7 @@ Fixpoint size_blocks (l: bblocks): Z :=
   end
   .
 
-Record function : Type := mkfunction { fn_sig: signature; fn_blocks: bblocks }.
+Record function : Set := mkfunction { fn_sig: signature; fn_blocks: bblocks }.
 Definition fundef := AST.fundef function.
 Definition program := AST.program fundef unit.
 
@@ -772,9 +772,9 @@ Inductive outcome: Type :=
 
 (** *** Arithmetic Expressions (including comparisons) *)
 
-Inductive signedness: Type := Signed | Unsigned.
+Inductive signedness: Set := Signed | Unsigned.
 
-Inductive intsize: Type := Int | Long.
+Inductive intsize: Set := Int | Long.
 
 Definition itest_for_cmp (c: comparison) (s: signedness) :=
   match c, s with

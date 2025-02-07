@@ -23,7 +23,7 @@ Require Import Integers.
 Require Import Floats.
 Require Import Lia.
 
-Definition block : Type := positive.
+Definition block : Set := positive.
 Definition eq_block := peq.
 
 (** A value is either:
@@ -35,7 +35,7 @@ Definition eq_block := peq.
   value of an uninitialized variable.
 *)
 
-Inductive val: Type :=
+Inductive val: Set :=
   | Vundef: val
   | Vint: int -> val
   | Vlong: int64 -> val
@@ -2588,7 +2588,7 @@ Qed.
   a sub-block at offset [ofs] of the block [b'] in [m2].
 *)
 
-Definition meminj : Type := block -> option (block * Z).
+Definition meminj : Set := block -> option (block * Z).
 
 (** A memory injection defines a relation between values that is the
   identity relation, except for pointer values which are shifted

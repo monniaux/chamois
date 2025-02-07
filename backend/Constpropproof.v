@@ -361,12 +361,17 @@ Proof.
   intros. apply match_states_intro; auto. constructor.
 Qed.
 
+Lemma print_if_debug_id : forall {A: Type} (printer: A -> unit) (v: A) (flag: bool), print_if_debug printer v flag = v.
+Proof.
+  intros. apply if_same.
+Qed.
+
 Lemma transf_instr_at:
   forall rm f pc i,
   f.(fn_code)!pc = Some i ->
   (transf_function rm f).(fn_code)!pc = Some(transf_instr f (analyze vrelax rm f) rm pc i).
 Proof.
-  intros. simpl. rewrite PTree.gmap. rewrite H. auto.
+  intros. simpl. rewrite print_if_debug_id. rewrite PTree.gmap. rewrite H. auto.
 Qed.
 
 Ltac TransfInstr :=

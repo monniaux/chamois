@@ -25,7 +25,7 @@ Require Import Ordered.
 Require FSetAVL.
 Require Import Values.
 
-Definition reg: Type := positive.
+Definition reg: Set := positive.
 
 Module Reg.
 

@@ -19,7 +19,7 @@ Require Import ImpPrelude.
 
 Module Type PseudoRegisters.
 
-Parameter t: Type.
+Parameter t: Set.
 
 Parameter eq_dec: forall (x y: t), { x = y } + { x<>y }.
 
@@ -35,7 +35,7 @@ Parameter value: Type.
 
 (** Declare the type of operations *)
 
-Parameter op: Type. (* type of operations *)
+Parameter op: Set. (* type of operations *)
 
 Parameter genv: Type. (* environment to be used for evaluating an op *)
 

@@ -204,7 +204,7 @@ Definition very_fast_eq_msg: pstring := "very_fast_eq failed".
 Definition very_fast_eq {A} (x:A) (y:A): bool
   := safe_coerce (phys_eq x y) very_fast_eq_msg.
 
-Lemma very_fast_eq_correct {A} (x y: A): very_fast_eq x y = true -> x=y.
+Lemma very_fast_eq_correct {A} (SAFE: phys_eq_safe A) (x y: A): very_fast_eq x y = true -> x=y.
 Proof.
   unfold very_fast_eq. intros; exploit safe_coerce_correct; eauto.
   intros; eapply phys_eq_correct; eauto.
@@ -226,12 +226,12 @@ Extract Constant hashcode_lt => "(<)".
 Definition fast_eq {A} (h: A -> hashcode) (x y: A): bool
  := if hashcode_eq (h x) (h y) then very_fast_eq x y else false.
 
-Lemma fast_eq_correct A (h: A -> hashcode) (x y: A):
+Lemma fast_eq_correct A (SAFE: phys_eq_safe A)  (h: A -> hashcode) (x y: A):
   fast_eq h x y = true -> x=y.
 Proof.
   unfold fast_eq.
   destruct (hashcode_eq _ _); try congruence.
-  intros; apply very_fast_eq_correct. auto.
+  intros; apply very_fast_eq_correct; auto.
 Qed.
 
 Definition fast_cmp {A} (h: A -> hashcode) (x y: A): comparison 
@@ -240,12 +240,12 @@ Definition fast_cmp {A} (h: A -> hashcode) (x y: A): comparison
     else if hashcode_lt (h x) (h y) then Lt else Gt
     .
 
-Lemma fast_cmp_Eq_correct A (h: A -> hashcode) (x y: A):
+Lemma fast_cmp_Eq_correct A (SAFE: phys_eq_safe A) (h: A -> hashcode) (x y: A):
   fast_cmp h x y = Eq -> x=y.
 Proof.
   unfold fast_cmp.
   destruct (fast_eq _ _ _) eqn: X.
-  + intros; eapply fast_eq_correct. eauto.
+  + intros; eapply fast_eq_correct; eauto.
   + destruct (hashcode_lt _ _); congruence.
 Qed.
 

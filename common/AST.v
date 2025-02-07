@@ -698,7 +698,7 @@ Qed.
 (** * External functions *)
 
 (* Identifiers for profiling information *)
-Parameter profiling_id : Type.
+Parameter profiling_id : Set.
 Axiom profiling_id_eq : forall (x y : profiling_id), {x=y} + {x<>y}.
 Definition profiling_kind := Z.t.
 
