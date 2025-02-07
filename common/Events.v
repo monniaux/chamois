@@ -1400,15 +1400,14 @@ Qed.
 Lemma memmove_split_forward_aux (sz1 sz2: Z) bdst odst bsrc osrc m
  (H1: sz1 >= 0)
  (H2: sz2 >= 0)
- (OK: bsrc <> bdst \/ odst < osrc):
+ (OK: bsrc <> bdst \/ odst < osrc \/ osrc + sz1 + sz2 <= odst):
    memmove_raw (sz1 + sz2) bdst odst bsrc osrc m =
      SOME m1 <- memmove_raw sz1 bdst odst bsrc osrc m IN
      memmove_raw sz2 bdst (odst+sz1) bsrc (osrc+sz1) m1.
 Proof.
   unfold memmove_raw.
   assert (DISJ: bsrc <> bdst \/ Intv.disjoint (osrc + sz1, osrc + sz1 + sz2) (odst, odst + sz1)). {
-    intuition idtac. right.
-    intros i. unfold Intv.In; cbn. lia.
+    intuition idtac; right; intros i; unfold Intv.In; cbn; lia.
   }
   clear OK.
   autodestruct; intros BIGLD.
@@ -1449,7 +1448,7 @@ Qed.
 Lemma memmove_split_forward (sz1 sz2: Z) bdst odst bsrc osrc m
  (H1: sz1 >= 0)
  (H2: sz2 >= 0)
- (OK: bsrc <> bdst \/ odst <= osrc):
+ (OK: bsrc <> bdst \/ odst <= osrc \/ osrc + sz1 + sz2 <= odst):
    memmove_raw (sz1 + sz2) bdst odst bsrc osrc m =
      SOME m1 <- memmove_raw sz1 bdst odst bsrc osrc m IN
       memmove_raw sz2 bdst (odst+sz1) bsrc (osrc+sz1) m1.
@@ -1877,8 +1876,8 @@ Proof.
   apply memcpy_run_false_true. lia.
 Qed.
 
-Lemma memcpy_split_forward sz1 sz2 al bdst odst bsrc osrc m m'
-   (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst <= Ptrofs.unsigned osrc)
+Lemma memcpy_false_split_forward sz1 sz2 al bdst odst bsrc osrc m m'
+   (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst <= Ptrofs.unsigned osrc \/ Ptrofs.unsigned osrc + (sz1 + sz2) <= Ptrofs.unsigned odst) 
    :
    memcpy_run false (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
        Some m' = SOME m1 <- memcpy_run false sz1 al [Vptr bdst odst; Vptr bsrc osrc] m IN
@@ -1910,9 +1909,45 @@ Proof.
     rewrite! Decidable_complete; eauto.
     intros <-.
     rewrite memmove_split_forward; eauto.
+    clear AL; lia.
 Qed.
 
-Lemma memcpy_split_backward sz1 sz2 al bdst odst bsrc osrc m m'
+Lemma memcpy_true_split_forward sz1 sz2 al bdst odst bsrc osrc m m'
+   (H: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1))
+   :
+   memcpy_run true (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
+       Some m' = SOME m1 <- memcpy_run true sz1 al [Vptr bdst odst; Vptr bsrc osrc] m IN
+                 memcpy_run true sz2 al [Vptr bdst (Ptrofs.add odst (Ptrofs.repr sz1)); Vptr bsrc (Ptrofs.add osrc (Ptrofs.repr sz1))] m1.
+Proof.
+  intros MEMCPY; exploit memcpy_run_true_false; eauto.
+  intros MEMMOVE. revert MEMCPY. unfold memcpy_run at 1; autodestruct.
+  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
+  intros DEC. exploit (Decidable_sound P); eauto.
+  unfold P; clear P DEC. intros P _.
+  exploit memcpy_args_ok_true_disjoint; eauto.
+  unfold memcpy_disjoint_ok; intros DISJ. 
+  exploit memcpy_false_split_forward. 5: eapply MEMMOVE.
+  1-3: eauto.
+  { lia. }
+  exploit memcpy_size_align; eauto. clear MEMMOVE. intros (BNDS&AL).
+  assert (ALabs: 1 <= al) by lia.
+  clear AL.
+  autodestruct.
+  intros MEMMOVE1.
+  rewrite memcpy_run_false_true in MEMMOVE1.
+  + rewrite MEMMOVE1, memcpy_run_false_true; eauto.
+    intros; unfold memcpy_disjoint_ok.
+    destruct BNDS as [X|(REP1x&REP2x)]; try lia.
+    exploit (@size_offset_representable sz1 osrc). { unfold Ptrofs.max_unsigned; lia. }
+    intros REP1.
+    exploit (@size_offset_representable sz1 odst). { unfold Ptrofs.max_unsigned; lia. }
+    intros REP2.
+    rewrite !REP1, !REP2. lia.
+  + intros; unfold memcpy_disjoint_ok.
+    lia.
+Qed.
+
+Lemma memcpy_false_split_backward sz1 sz2 al bdst odst bsrc osrc m m'
    (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) (DISJ: Ptrofs.unsigned osrc < Ptrofs.unsigned odst)
    :
    memcpy_run false (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
@@ -1971,8 +2006,8 @@ Proof.
   assert (sz1 >= 0 /\ sz2 >= 0). { destruct P1 as (_ & ? & _). destruct P2 as (_ & ? & _). lia. }
   destruct H as (H1 & H2). 
   rewrite memmove_split_forward; eauto.
-  rewrite MOVE1, MOVE2.
-  auto.
+  - rewrite MOVE1, MOVE2; auto.
+  - lia.
 Qed.
 
 (* TODO: memcpy_merge_backward when we know exactly what we need! *)
