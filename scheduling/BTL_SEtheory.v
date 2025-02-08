@@ -1143,9 +1143,17 @@ End SymbValPreserved.
 
 (** [sis_hyp] and [sis_pre] are preconditions on the initial context with the following meaning:
     - [sis_hyp] is a condition on the validity of the symbolic execution.
-      There is no relation between the SE and the BTL semantics if this predicate is false.
+      There is no relation between the SE and the BTL semantics if this predicate is false:
+        this corresponds to an error in the symbolic validation process, e.g. because of a missing live register in block invariants.
     - [sis_pre] is used to defines [sis_ok] which is true if and only if there is an execution of the BTL iblock
-      (that is, if the execution of the iblock does not fail). *)
+      (that is, if the execution of the iblock does not fail).
+
+  In short: 
+   - [sis_pre] expresses absence of execution errors in BTL code 
+   - [sis_hyp] expresses some consistency of the symbolic validation process
+
+  NB: the correctness and completness theorems of symbolic execution assume [sis_hyp] (as hinted by the name).
+*)
 Record sistate := {
   sis_hyp  :  okpred;
   sis_pre  :  okpred;

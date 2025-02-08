@@ -1912,13 +1912,16 @@ Proof.
     clear AL; lia.
 Qed.
 
-Lemma memcpy_true_split_forward sz1 sz2 al bdst odst bsrc osrc m m'
+Lemma memcpy_true_split_forward sz1 sz2 al dst src m m'
    (H: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1))
    :
-   memcpy_run true (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
-       Some m' = SOME m1 <- memcpy_run true sz1 al [Vptr bdst odst; Vptr bsrc osrc] m IN
-                 memcpy_run true sz2 al [Vptr bdst (Ptrofs.add odst (Ptrofs.repr sz1)); Vptr bsrc (Ptrofs.add osrc (Ptrofs.repr sz1))] m1.
+   memcpy_run true (sz1 + sz2) al [dst;src] m = Some m' ->
+       Some m' = SOME m1 <- memcpy_run true sz1 al [dst;src] m IN
+                 memcpy_run true sz2 al [Val.offset_ptr dst (Ptrofs.repr sz1); Val.offset_ptr src (Ptrofs.repr sz1)] m1.
 Proof.
+  destruct dst as [| | | | |bdst odst]; try (cbn; congruence).
+  destruct src as [| | | | |bsrc osrc]; try (cbn; congruence).
+  unfold Val.offset_ptr.
   intros MEMCPY; exploit memcpy_run_true_false; eauto.
   intros MEMMOVE. revert MEMCPY. unfold memcpy_run at 1; autodestruct.
   set (P:=memcpy_args_ok _ _ _ _ _ _ _).
