@@ -58,26 +58,27 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Oshrimm n => op1 (shrimm nv n)
   | Oshruimm n => op1 (shruimm nv n)
   | Oshrximm n => op1 (default nv)
-  | Omakelong => op2 (default nv)
-  | Olowlong | Ohighlong => op1 (default nv)
-  | Ocast32signed => op1 (default nv)
-  | Ocast32unsigned => op1 (default nv)
-  | Oaddl => op2 (default nv)
-  | Oaddlimm n => op1 (default nv)
-  | Onegl => op1 (default nv)
+  | Omakelong => makelong_hi nv :: makelong_lo nv :: nil
+  | Olowlong => op1 (loword nv)
+  | Ohighlong => op1 (hiword nv)
+  | Ocast32signed => op1 (longofint nv)
+  | Ocast32unsigned => op1 (longofintu nv)
+  | Oaddl => op2 (modarith nv)
+  | Oaddlimm n => op1 (modarith nv)
+  | Onegl => op1 (modarith nv)
   | Osubl => op2 (default nv)
-  | Omull => op2 (default nv)
+  | Omull => op2 (modarith nv)
   | Omullhs | Omullhu | Odivl | Odivlu | Omodl | Omodlu => op2 (default nv)
-  | Oandl => op2 (default nv)
-  | Oandlimm n => op1 (default nv)
-  | Oorl => op2 (default nv)
-  | Oorlimm n => op1 (default nv)
-  | Oxorl => op2 (default nv)
-  | Oxorlimm n => op1 (default nv)
+  | Oandl => op2 (bitwise nv)
+  | Oandlimm n => op1 (andlimm nv n)
+  | Oorl => op2 (bitwise nv)
+  | Oorlimm n => op1 (orlimm nv n)
+  | Oxorl => op2 (bitwise nv)
+  | Oxorlimm n => op1 (bitwise nv)
   | Oshll | Oshrl | Oshrlu => op2 (default nv)
-  | Oshllimm n => op1 (default nv)
-  | Oshrlimm n => op1 (default nv)
-  | Oshrluimm n => op1 (default nv)
+  | Oshllimm n => op1 (shllimm nv n)
+  | Oshrlimm n => op1 (shrlimm nv n)
+  | Oshrluimm n => op1 (shrluimm nv n)
   | Oshrxlimm n => op1 (default nv)
   | Onegf | Oabsf | Osqrtf => op1 (default nv)
   | Oaddf | Osubf | Omulf | Odivf => op2 (default nv)
@@ -137,6 +138,8 @@ Definition operation_is_redundant (op: operation) (nv: nval): bool :=
   | Ocast16signed => sign_ext_redundant 16 nv
   | Oandimm n => andimm_redundant nv n
   | Oorimm n => orimm_redundant nv n
+  | Oandlimm n => andlimm_redundant nv n
+  | Oorlimm n => orlimm_redundant nv n
   | _ => false
   end.
 
@@ -196,6 +199,7 @@ Proof.
 - apply shlimm_sound; auto.
 - apply shrimm_sound; auto.
 - apply shruimm_sound; auto.
+<<<<<<< HEAD
 - fold (Val.and (Vint n) v0);
   fold (Val.and (Vint n) v2);
   rewrite (Val.and_commut (Vint n) v0);
@@ -217,6 +221,26 @@ Proof.
   destruct (Int.eq i Int.zero).
   { apply normalize_sound; auto. }
   cbn. auto with na.
+=======
+- apply makelong_sound; auto.
+- apply loword_sound; auto.
+- apply hiword_sound; auto.
+- apply longofint_sound; auto.
+- apply longofintu_sound; auto.
+- apply addl_sound; auto.
+- apply addl_sound; auto with na.
+- apply negl_sound; auto.
+- apply mull_sound; auto.
+- apply andl_sound; auto.
+- apply andlimm_sound; auto.
+- apply orl_sound; auto.
+- apply orlimm_sound; auto.
+- apply xorl_sound; auto.
+- apply xorl_sound; auto with na.
+- apply shllimm_sound; auto.
+- apply shrlimm_sound; auto.
+- apply shrluimm_sound; auto.
+>>>>>>> absint/master
 Qed.
 
 Lemma operation_is_redundant_sound:
@@ -231,6 +255,8 @@ Proof.
 - apply sign_ext_redundant_sound; auto. lia.
 - apply andimm_redundant_sound; auto.
 - apply orimm_redundant_sound; auto.
+- apply andlimm_redundant_sound; auto.
+- apply orlimm_redundant_sound; auto.
 Qed.
 
 End SOUNDNESS.
