@@ -199,7 +199,24 @@ Proof.
 - apply shlimm_sound; auto.
 - apply shrimm_sound; auto.
 - apply shruimm_sound; auto.
-<<<<<<< HEAD
+- apply makelong_sound; auto.
+- apply loword_sound; auto.
+- apply hiword_sound; auto.
+- apply longofint_sound; auto.
+- apply longofintu_sound; auto.
+- apply addl_sound; auto.
+- apply addl_sound; auto with na.
+- apply negl_sound; auto.
+- apply mull_sound; auto.
+- apply andl_sound; auto.
+- apply andlimm_sound; auto.
+- apply orl_sound; auto.
+- apply orlimm_sound; auto.
+- apply xorl_sound; auto.
+- apply xorl_sound; auto with na.
+- apply shllimm_sound; auto.
+- apply shrlimm_sound; auto.
+- apply shrluimm_sound; auto.
 - fold (Val.and (Vint n) v0);
   fold (Val.and (Vint n) v2);
   rewrite (Val.and_commut (Vint n) v0);
@@ -221,26 +238,6 @@ Proof.
   destruct (Int.eq i Int.zero).
   { apply normalize_sound; auto. }
   cbn. auto with na.
-=======
-- apply makelong_sound; auto.
-- apply loword_sound; auto.
-- apply hiword_sound; auto.
-- apply longofint_sound; auto.
-- apply longofintu_sound; auto.
-- apply addl_sound; auto.
-- apply addl_sound; auto with na.
-- apply negl_sound; auto.
-- apply mull_sound; auto.
-- apply andl_sound; auto.
-- apply andlimm_sound; auto.
-- apply orl_sound; auto.
-- apply orlimm_sound; auto.
-- apply xorl_sound; auto.
-- apply xorl_sound; auto with na.
-- apply shllimm_sound; auto.
-- apply shrlimm_sound; auto.
-- apply shrluimm_sound; auto.
->>>>>>> absint/master
 Qed.
 
 Lemma operation_is_redundant_sound:
