@@ -9,9 +9,68 @@ Require Import AST Values Events Globalenvs Smallstep.
 Require Import Registers BTL Op OptionMonad.
 Require Import Program BPSet.
 
-Local Open Scope bnd.
+(** * [BTL_Expansion] (see below) is based on the following state monad 
+
+TODO: encapsulate in [res] monad to allow expansions to fail !
+
+*)
+
+Record xp_state: Set := { (** type of states *)
+  xp_ns: RTL.node;
+  xp_rs: reg
+}.
+
+Definition K A := xp_state -> A * xp_state. (** type of computations *)
+
+Definition ret {A} (a:A) : K A :=
+  fun s => (a, s).
+Extraction Inline ret.
+
+Definition bind {A B} (k1: K A) (k2: A -> K B): K B := 
+  fun s0 => let (a, s1) := k1 s0 in k2 a s1.
+Extraction Inline bind.
+
+Declare Scope xp_monad_scope.
+
+Notation "'XPBIND' X <- A ';;' B" := (bind A (fun X => B))
+         (at level 55, X name, A at level 53, right associativity)
+         : xp_monad_scope.
+
+Notation "A ';;' B" := (bind A (fun _ => B))
+         (at level 55, right associativity)
+         : xp_monad_scope.
+
+(** returns a fresh pc *)
+Definition fresh_pc: K RTL.node := 
+ fun s => let ns := xp_ns s in (ns, {| xp_ns := Pos.succ ns; xp_rs := xp_rs s |}).
+Extraction Inline fresh_pc.
+
+(** returns a fresh register *)
+Definition fresh_reg: K reg := 
+ fun s => let rs := xp_rs s in (rs, {| xp_ns := xp_ns s; xp_rs := Pos.succ rs|}).
+Extraction Inline fresh_reg.
+
+
+Module Type BTL_Expansion.
+
+(* [expanse pc ib] expanses block [ib] at node [pc] into a computation that 
+   will return [(ib', exp)] after having generated [n] fresh pcs with [fresh_pc]
+   for some natural [n] (with fresh registers if needed).
+   Then, [ib] at [pc] is translated into [ib'] (at [pc]),
+   where [ib'] may branch to the [n] blocks [exp i] for [1 <= i <= n] at the fresh pcs, 
+   by order of generation.
+*)
+
+Parameter expanse: RTL.node -> iblock_info -> K (iblock_info * (positive -> iblock_info)).
+
+(* We expect to have only "local" properties to prove on expanse. But they remain to be found !
+*)
+
+End BTL_Expansion.
+
 
 (** * Computing BPSet of nodes and registers *)
+Local Open Scope bnd.
 
 (** nodes of the function *)
 Definition function_ns (f: function) : BPSet.t :=
@@ -85,78 +144,20 @@ Definition code_rs (c: code): mono :=
 Definition function_rs (f: function) : BPSet.t :=
   (list_mono f.(fn_params) +; code_rs f.(fn_code)) 0.
 
-(** * Monad *)
-Record xp_state := {
-  xp_cfg: code;
-  xp_ns: RTL.node;
-  xp_rs: reg
-}.
 
-Definition init_xp_state (f: function) : xp_state :=
- {| xp_cfg := PTree.Empty; xp_ns := nxt (function_ns f); xp_rs := nxt (function_rs f) |}.
+(** * Implementation of the expanser 
 
-Definition K A := xp_state -> A * xp_state.
-
-Definition ret {A} (a:A) : K A :=
-  fun s => (a, s).
-Extraction Inline ret.
-
-Definition bind {A B} (k1: K A) (k2: A -> K B): K B := 
-  fun s0 => let (a, s1) := k1 s0 in k2 a s1.
-Extraction Inline bind.
-
-Declare Scope xp_monad_scope.
-
-Notation "'XPBIND' X <- A ';;' B" := (bind A (fun X => B))
-         (at level 55, X name, A at level 53, right associativity)
-         : xp_monad_scope.
-
-Notation "A ';;' B" := (bind A (fun _ => B))
-         (at level 55, right associativity)
-         : xp_monad_scope.
-
-
-Definition fresh_pc: K RTL.node := 
- fun s => let ns := xp_ns s in (ns, {| xp_cfg:=xp_cfg s; xp_ns := Pos.succ ns; xp_rs := xp_rs s |}).
-Extraction Inline fresh_pc.
-
-Definition fresh_reg: K reg := 
- fun s => let rs := xp_rs s in (rs, {| xp_cfg:=xp_cfg s; xp_ns := xp_ns s; xp_rs := Pos.succ rs|}).
-Extraction Inline fresh_reg.
-
-
-Module Type BTL_Expansion.
-
-(* [expanse pc ib] expanses block [ib] at node [pc] into a computation that 
-   will return [(ib', exp)] after having generated [n] fresh pcs with [fresh_pc]
-   for some natural [n] (with fresh registers if needed).
-   Then, [ib] at [pc] is translated into [ib'] (at [pc]),
-   where [ib'] may branch to the [n] blocks [exp i] for [1 <= i <= n] at the fresh pcs, 
-   by order of generation.
+The expanser is itself built in a bigger state transformer of type "code -> K code"
 *)
 
-Parameter expanse: RTL.node -> iblock_info -> K (iblock_info * (positive -> iblock_info)).
+Definition cxp_state:= (code * xp_state)%type. (* state of the expanser *)
 
-(* We expect to have only "local" properties to prove on expanse. But they remain to be found !
-*)
-
-End BTL_Expansion.
-
-
-
-Module BTL_Expanser (XP: BTL_Expansion).
+Definition init_cxp_state (f: function) : cxp_state :=
+  (PTree.Empty ,{| xp_ns := nxt (function_ns f); xp_rs := nxt (function_rs f) |}).
 
 Definition get {A} (f: xp_state -> A): K A := 
  fun s => (f s, s).
 Extraction Inline get.
-
-Definition set_cfg (f: code -> code) : K unit := 
- fun s => (tt, {| xp_cfg:=f (xp_cfg s); xp_ns := xp_ns s; xp_rs := xp_rs s |}).
-Extraction Inline set_cfg.
-
-Local Open Scope xp_monad_scope.
-
-Definition set_pc (pc: RTL.node) (ib: iblock_info): K unit := set_cfg (PTree.set pc ib).
 
 Fixpoint apply_exp (n: nat) (i pc: RTL.node) (exp: positive -> iblock_info) (c:code): code :=
  match n with
@@ -164,20 +165,22 @@ Fixpoint apply_exp (n: nat) (i pc: RTL.node) (exp: positive -> iblock_info) (c:c
  | S n => apply_exp n (Pos.succ i) (Pos.succ pc) exp (PTree.set pc (exp i) c)
  end.
 
-Definition set_exp (pc: RTL.node) (exp: positive -> iblock_info): K unit :=
-  XPBIND ns <- get xp_ns ;;
-  set_cfg (apply_exp (Pos.to_nat (ns - pc)) xH pc exp).
+Local Open Scope xp_monad_scope.
 
-Definition apply_expanse pc (ib: iblock_info): K unit :=
+Definition set_exp (pc: RTL.node) (exp: positive -> iblock_info) (c: code): K code :=
+  XPBIND ns <- get xp_ns ;;
+  ret (apply_exp (Pos.to_nat (ns - pc)) xH pc exp c).
+
+Module BTL_Expanser (XP: BTL_Expansion).
+
+Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
   XPBIND ns <- get xp_ns;;
   XPBIND r <- XP.expanse pc ib;;
   let (ib', exp) := r in
-  set_cfg (PTree.set pc ib');;
-  set_exp ns exp.
+  set_exp ns exp (PTree.set pc ib' c).
 
 Definition transf_code (f: function) : code :=
-  let r := PTree.fold (fun s pc ib => snd (apply_expanse pc ib s)) (fn_code f) (init_xp_state f) in
-  xp_cfg r.
+  fst (PTree.fold (fun (cs:cxp_state) pc ib => let (c,s) := cs in apply_expanse pc ib c s) (fn_code f) (init_cxp_state f)).
 
 Definition transf_function (f: function): function :=
  mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) 
