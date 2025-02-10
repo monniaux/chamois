@@ -242,18 +242,6 @@ Proof.
   apply val_inject_lessdef. apply lessdef_vagree. assumption.
 Qed.
 
-Lemma addl_sound:
-  forall v1 w1 v2 w2 x,
-  vagree v1 w1 (default x) -> vagree v2 w2 (default x) ->
-  vagree (Val.addl v1 v2) (Val.addl w1 w2) x.
-Proof.
-  unfold default; intros.
-  destruct x; cbn in *; trivial.
-  - unfold Val.addl.
-    destruct v1; destruct v2; trivial; destruct Archi.ptr64; trivial.
-  - apply Val.addl_lessdef; trivial.
-Qed.
-
 Lemma subl_lessdef:
   forall v1 v1' v2 v2',
   Val.lessdef v1 v1' -> Val.lessdef v2 v2' -> Val.lessdef (Val.subl v1 v2) (Val.subl v1' v2').
@@ -261,39 +249,19 @@ Proof.
   intros. inv H. inv H0. auto. destruct v1'; cbn; auto. cbn; auto.
 Qed.
 
-Lemma subl_sound:
-  forall v1 w1 v2 w2 x,
-  vagree v1 w1 (default x) -> vagree v2 w2 (default x) ->
-  vagree (Val.subl v1 v2) (Val.subl w1 w2) x.
-Proof.
-  unfold default; intros.
-  destruct x; cbn in *; trivial.
-  - unfold Val.subl.
-    destruct v1; destruct v2; trivial; destruct Archi.ptr64; cbn; trivial.
-    destruct (eq_block _ _) ; cbn; trivial.
-  - apply subl_lessdef; trivial.
-Qed.
-
-
-Lemma mull_sound:
-  forall v1 w1 v2 w2 x,
-  vagree v1 w1 (default x) -> vagree v2 w2 (default x) ->
-  vagree (Val.mull v1 v2) (Val.mull w1 w2) x.
-Proof.
-  unfold default; intros.
-  destruct x; cbn in *; trivial.
-  - unfold Val.mull.
-    destruct v1; destruct v2; trivial.
-  - unfold Val.mull.
-    destruct v1; destruct v2; trivial.
-    inv H. inv H0.
-    trivial.
-Qed.
-  
-
 Remark default_idem: forall nv, default (default nv) = default nv.
 Proof.
   destruct nv; cbn; trivial.
+Qed.
+
+Lemma lessdef_triple_op_float:
+  forall f a b c x y z
+  (Hax : Val.lessdef (Vfloat a) x)
+  (Hby : Val.lessdef (Vfloat b) y)
+  (Hcz : Val.lessdef (Vfloat c) z),
+  Val.lessdef (Vfloat (f a b c)) (ExtValues.triple_op_float f x y z).
+Proof.
+  intros. inv Hax. inv Hby. inv Hcz. constructor.
 Qed.
 
 Lemma vagree_triple_op_float :
@@ -313,9 +281,20 @@ Proof.
   - cbn in *. destruct a; cbn; trivial.
     destruct b; cbn; trivial.
     destruct c; cbn; trivial.
-    inv Hax. inv Hby. inv Hcz.
-    cbn.
-    constructor.
+  - cbn in *. destruct a; cbn; trivial.
+    destruct b; cbn; trivial.
+    destruct c; cbn; trivial.
+    apply lessdef_triple_op_float; auto.
+Qed.
+
+Lemma lessdef_triple_op_single:
+  forall f a b c x y z
+  (Hax : Val.lessdef (Vsingle a) x)
+  (Hby : Val.lessdef (Vsingle b) y)
+  (Hcz : Val.lessdef (Vsingle c) z),
+  Val.lessdef (Vsingle (f a b c)) (ExtValues.triple_op_single f x y z).
+Proof.
+  intros. inv Hax. inv Hby. inv Hcz. constructor.
 Qed.
 
 Lemma vagree_triple_op_single :
@@ -335,9 +314,10 @@ Proof.
   - cbn in *. destruct a; cbn; trivial.
     destruct b; cbn; trivial.
     destruct c; cbn; trivial.
-    inv Hax. inv Hby. inv Hcz.
-    cbn.
-    constructor.
+  - cbn in *. destruct a; cbn; trivial.
+    destruct b; cbn; trivial.
+    destruct c; cbn; trivial.
+    apply lessdef_triple_op_single; auto.
 Qed.
 
 Hint Resolve vagree_triple_op_float vagree_triple_op_single : na.
