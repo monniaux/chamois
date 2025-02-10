@@ -51,13 +51,32 @@ DIRS=extraction \
 
 INCLUDES=$(patsubst %,-I %, $(DIRS))
 
-# Control of warnings:
+# Control of warnings
 
-WARNINGS=-w +a-4-9-27-70-42
-extraction/%.cmx: WARNINGS +=-w -20-27-32..34-39-41-44..45-60-67
-extraction/%.cmo: WARNINGS +=-w -20-27-32..34-39-41-44..45-60-67
-cparser/pre_parser.cmx: WARNINGS += -w -41
-cparser/pre_parser.cmo: WARNINGS += -w -41
+# For hand-written code:
+WARNINGS=-w +a \
+  -w -fragile-match \
+  -w -missing-record-field-pattern \
+  -w -disambiguated-name \
+  -w -unused-var-strict \
+  -w -missing-mli
+
+# For Menhir-generated code: add
+cparser/pre_parser.cmx: WARNINGS += -w -ambiguous-name
+cparser/pre_parser.cmo: WARNINGS += -w -ambiguous-name
+
+# For Coq-generated code: add
+EXTRWARNINGS=$(WARNINGS) \
+  -w -ignored-extra-argument \
+  -w -unused-value-declaration \
+  -w -unused-open \
+  -w -unused-type-declaration \
+  -w -unused-rec-flag \
+  -w -ambiguous-name \
+  -w -open-shadow-identifier \
+  -w -open-shadow-label-constructor \
+  -w -unused-module \
+  -w -unused-functor-parameter
 
 # Turn warnings into errors, but not for released tarballs
 ifeq ($(wildcard .git),.git)
@@ -68,7 +87,7 @@ endif
 
 COMPFLAGS+=-g -strict-sequence -safe-string \
   $(INCLUDES) -I "$(MENHIR_DIR)" -I +str -I +unix \
-  $(WARNINGS) $(WARN_ERRORS)
+  $(WARN_ERRORS) 
 
 # Using .opt compilers if available
 
@@ -179,33 +198,54 @@ endif
 
 # End of part that assumes .depend.extr already exists
 
-ifeq ($(OCAML_INSTRUMENT), true)
+# DM: port this
+# ifeq ($(OCAML_INSTRUMENT), true)
+# %.cmi: %.mli
+# 	@echo "OCAMLC $< with instrumentation"
+# 	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+# else
+# %.cmi: %.mli
+# 	@echo "OCAMLC $<"
+# 	@$(OCAMLC) -c $<
+# endif
+# ifeq ($(OCAML_INSTRUMENT), true)
+# %.cmo: %.ml
+# 	@echo "OCAMLC $< with instrumentation"
+# 	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+# else
+# %.cmo: %.ml
+# 	@echo "OCAMLC $<"
+# 	@$(OCAMLC) -c $<
+# endif
+# ifeq ($(OCAML_INSTRUMENT), true)
+# %.cmx: %.ml
+# 	@echo "OCAMLOPT $< with instrumentation"
+# 	@$(OCAMLFIND) opt $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+# else
+# %.cmx: %.ml
+# 	@echo "OCAMLOPT $<"
+# 	@$(OCAMLOPT) -c $<
+# endif
+
+extraction/%.cmi: extraction/%.mli
+	@echo "OCAMLC   $<"
+	@$(OCAMLC) $(EXTRWARNINGS) -c $<
+extraction/%.cmo: extraction/%.ml
+	@echo "OCAMLC   $<"
+	@$(OCAMLC) $(EXTRWARNINGS) -c $<
+extraction/%.cmx: extraction/%.ml
+	@echo "OCAMLOPT $<"
+	@$(OCAMLOPT) $(EXTRWARNINGS) -c $<
+
 %.cmi: %.mli
-	@echo "OCAMLC $< with instrumentation"
-	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
-else
-%.cmi: %.mli
-	@echo "OCAMLC $<"
-	@$(OCAMLC) -c $<
-endif
-ifeq ($(OCAML_INSTRUMENT), true)
+	@echo "OCAMLC   $<"
+	@$(OCAMLC) $(WARNINGS) -c $<
 %.cmo: %.ml
-	@echo "OCAMLC $< with instrumentation"
-	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
-else
-%.cmo: %.ml
-	@echo "OCAMLC $<"
-	@$(OCAMLC) -c $<
-endif
-ifeq ($(OCAML_INSTRUMENT), true)
-%.cmx: %.ml
-	@echo "OCAMLOPT $< with instrumentation"
-	@$(OCAMLFIND) opt $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
-else
+	@echo "OCAMLC   $<"
+	@$(OCAMLC) $(WARNINGS) -c $<
 %.cmx: %.ml
 	@echo "OCAMLOPT $<"
-	@$(OCAMLOPT) -c $<
-endif
+	@$(OCAMLOPT) $(WARNINGS) -c $<
 
 %.ml: %.mll
 	$(OCAMLLEX) $<
