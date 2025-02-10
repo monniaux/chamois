@@ -1,4 +1,4 @@
-(** Yet another representation of finite positive set [BPSet.t].
+(** Yet another representation of finite positive sets [BPSet.t].
 
  [BPSet] for Bounded Positive Set.
 
@@ -136,6 +136,7 @@ Proof.
   rewrite <- union_assoc, union_idem; auto.
 Qed.
 
+(** * Inclusion and monotony *)
 
 Definition incl (s: positive -> Prop) (a: t): Prop := forall p, s p -> a p.
 
@@ -151,14 +152,8 @@ Proof.
   unfold incl. intros INCL EQ p H. rewrite EQ; cbn. eauto.
 Qed.
 
-(** * A [mono] is a kind of "strict" monomorphic function on BPSet.t *)
-Record mono: Type := {
-  run:> t -> t;
-  run0 := run 0;  (* NB: storing this value enables to use tactic [rewrite ?run_ok] without loop *)
-  run_ok: forall a, run a <=> a + run0  (* a strong form of strict monotony *)
-}.
-
-Ltac equiv_simpl := rewrite ?run_ok, ?union_assoc, ?union_empty_r, ?union_empty_l, ?union_idem_r, ?union_idem; auto.
+(** Inclusion being reduce to equivalence and union, we only provide tactics to prove equivalences *)
+Ltac equiv_simpl := rewrite ?union_assoc, ?union_empty_r, ?union_empty_l, ?union_idem_r, ?union_idem; auto.
 
 Lemma union_switch_l a c b: b + c + a <=> b + a + c.
 Proof.
@@ -167,45 +162,70 @@ Qed.
 
 Ltac equiv_switch a := repeat (rewrite (union_switch_l a), ?union_idem_r); rewrite ?union_idem, ?(union_comm a); auto.
 
-Lemma mono_equiv (f: mono): forall a b, a <=> b -> f a <=> f b.
+
+(** not really useful ? just for understanding ? *)
+Record mono {f: t -> t} : Prop := {
+  mono_def: forall a b, a =< b -> f a =< f b;
+  mono_init: forall a, a =< f a
+}.
+
+Lemma mono_equiv {f} (F:@mono f): forall a b, a <=> b -> f a <=> f b.
 Proof.
-  intros a b EQ. equiv_simpl. rewrite EQ; auto.
+  intros a b EQ. rewrite (mono_def F a b), (mono_def F b a) at 1 by (rewrite EQ; equiv_simpl).
+  equiv_switch (f b).
 Qed.
 
-#[global] Instance mono_morph (f: mono): Morphisms.Proper (equiv ==> equiv) (@run f) := (mono_equiv f).
+(** * A [smono] is a "strong" monomorphic function on BPSet.t *)
+Record smono: Type := {
+  run:> t -> t;
+  run0 := run 0;  (* NB: storing this value enables to use tactic [rewrite ?run_ok] without loop *)
+  run_ok: forall a, run a <=> a + run0  (* a strong form of strict monotony *)
+}.
+
+Ltac smono_simpl := rewrite ?run_ok; try unfold run0; equiv_simpl.
+
+Lemma smono_mono (f: smono): @mono f.
+Proof.
+  split.
+  - intros a b EQ; smono_simpl. rewrite EQ at 1. equiv_switch (f 0).
+  - intros a; smono_simpl.
+Qed.
+
+#[global] Instance smono_morph (f:@smono): Morphisms.Proper (equiv ==> equiv) f := (mono_equiv (smono_mono f)).
+
 
 (* (* Test this ! *) 
-Extraction mono.
+Extraction smono.
 *)
 
 
-Program Definition id: mono := {| run := fun a => a |}.
+Program Definition id: smono := {| run := fun a => a |}.
 Next Obligation.
-  equiv_simpl.
+  smono_simpl.
 Qed.
 Extraction Inline id.
 
-Program Definition add (a: t): mono := {| run := fun b => b+a |}.
+Program Definition add (a: t): smono := {| run := fun b => b+a |}.
 Next Obligation.
-  equiv_simpl.
+  smono_simpl.
 Qed.
 Extraction Inline add.
 
-Program Definition seq (f: mono) (g: mono): mono := {| run := fun a => g (f a) |}.
+Program Definition seq (f: smono) (g: smono): smono := {| run := fun a => g (f a) |}.
 Next Obligation.
-  equiv_simpl.
+  smono_simpl.
 Qed.
 Extraction Inline seq.
 
 Notation "f +; g" := (seq f g) (at level 50) : bnd.
 
-Fixpoint list_mono (l: list positive): mono :=
+Fixpoint list_smono (l: list positive): smono :=
  match l with
- | p::l => add (single p) +; list_mono l  (* tail-recursive ! *)
+ | p::l => add (single p) +; list_smono l  (* tail-recursive ! *)
  | nil => id
  end.
 
-Lemma list_mono_In_equiv l: forall (a:t) p, list_mono l a p <-> a p \/ List.In p l.
+Lemma list_smono_In_equiv l: forall (a:t) p, list_smono l a p <-> a p \/ List.In p l.
 Proof.
   induction l; simpl.
   - tauto.
@@ -214,20 +234,20 @@ Qed.
 
 
 (* (* Test this: it is tail-recursive ! *)
-Extraction list_mono.
+Extraction list_smono.
 *)
 
 Section ListMap.
 
 Context {A: Type} (f: A -> positive).
 
-Fixpoint list_map_mono (l: list A): mono :=
+Fixpoint list_map_smono (l: list A): smono :=
  match l with
- | x::l => add (single (f x)) +; list_map_mono l  (* tail-recursive ! *)
+ | x::l => add (single (f x)) +; list_map_smono l  (* tail-recursive ! *)
  | nil => id
  end.
 
-Lemma list_map_mono_In_equiv l: forall (a:t) p, list_map_mono l a p <-> a p \/ List.In p (List.map f l).
+Lemma list_map_smono_In_equiv l: forall (a:t) p, list_map_smono l a p <-> a p \/ List.In p (List.map f l).
 Proof.
   induction l; simpl.
   - tauto.
@@ -237,55 +257,55 @@ Qed.
 End ListMap.
 
 (* (* Test this: it is tail-recursive ! *)
-Extraction list_map_mono.
+Extraction list_map_smono.
 *)
 
 Section Fold.
 
-Context {A: Type} (F: A -> mono).
+Context {A: Type} (F: A -> smono).
 
-Lemma fold_left_mono l: 
+Lemma fold_left_smono l: 
  forall (a : t) f p,
-  fold_left (fun (r : mono) (x : A) => r +; F x) l f a p <->
+  fold_left (fun (r : smono) (x : A) => r +; F x) l f a p <->
   f a p \/ (exists x : A, In x l /\ F x 0 p).
 Proof.
   induction l; simpl.
   - split. tauto. intros [? | (? & ? & ?)]; tauto.
   - intros; erewrite IHl. cbn. clear IHl.
-    equiv_simpl. unfold run0; cbn. split.
+    smono_simpl. unfold run0; cbn. split.
     + intros [? | (? & ? & ?)]; intuition eauto.
     + intros [? | (? & ? & ?)]; intuition (subst; eauto).
 Qed.
 
-Variable fold: (mono -> A -> mono) -> mono -> mono.
+Variable fold: (smono -> A -> smono) -> smono -> smono.
 
-Definition fold_mono: mono :=
+Definition fold_smono: smono :=
   fold (fun r x => r +; (F x)) id.
 
 Variable l: list A.
 Hypothesis fold_spec: forall f, fold f id = List.fold_left f l id.
 
-Lemma fold_mono_In_equiv:
-  forall (a: t) p, fold_mono a p <-> a p \/ exists x, List.In x l /\ F x 0 p.
+Lemma fold_smono_In_equiv:
+  forall (a: t) p, fold_smono a p <-> a p \/ exists x, List.In x l /\ F x 0 p.
 Proof.
-  intros; unfold fold_mono; rewrite fold_spec.
-  apply fold_left_mono.
+  intros; unfold fold_smono; rewrite fold_spec.
+  apply fold_left_smono.
 Qed.
 
 End Fold.
-Extraction Inline fold_mono.
+Extraction Inline fold_smono.
 
-(** * Compute mono on PTrees *)
+(** * Compute smono on PTrees *)
 
 Require Import Maps.
 
-Definition PTree_keys_mono {A} (m: PTree.t A): mono
- := fold_mono (fun p => add (single p)) (fun f x => PTree.fold (fun b p _ => f b p) m x).
+Definition PTree_keys_smono {A} (m: PTree.t A): smono
+ := fold_smono (fun p => add (single p)) (fun f x => PTree.fold (fun b p _ => f b p) m x).
 
-Lemma PTree_keys_mono_get_equiv:
-  forall {A} (m: PTree.t A) a p, PTree_keys_mono m a p <-> a p \/ m!p <> None.
+Lemma PTree_keys_smono_get_equiv:
+  forall {A} (m: PTree.t A) a p, PTree_keys_smono m a p <-> a p \/ m!p <> None.
 Proof.
-  intros; unfold PTree_keys_mono. rewrite fold_mono_In_equiv.
+  intros; unfold PTree_keys_smono. rewrite fold_smono_In_equiv.
   2 : { intros; rewrite PTree.fold_spec, <- fold_left_map. eauto. }
   split.
   + intros [? | (? & ? & ?)]; intuition eauto.
@@ -300,26 +320,32 @@ Proof.
     apply in_map, PTree.elements_correct; auto.
 Qed.
 
+Lemma PTree_keys_smono_get_equiv0:
+  forall {A} (m: PTree.t A) p, PTree_keys_smono m 0 p <-> m!p <> None.
+Proof.
+  intros; rewrite PTree_keys_smono_get_equiv. simpl. intuition.
+Qed.
+
 (*
   (* the extraction is not so good, because of remaining higher-order computations *)
 Extraction Inline PTree.fold PTree.fold'.
-Extraction PTree_keys_mono.
+Extraction PTree_keys_smono.
 *)
 
 
-Definition PTree_map_mono {A} (F: A -> mono) (m: PTree.t A): mono
- := fold_mono F (fun f x => PTree.fold1 f m x).
+Definition PTree_map_smono {A} (F: A -> smono) (m: PTree.t A): smono
+ := fold_smono F (fun f x => PTree.fold1 f m x).
 
 (*
   (* the extraction is not so good, because of remaining higher-order computations *)
 Extraction Inline PTree.fold1 PTree.fold1'.
-Extraction PTree_map_mono.
+Extraction PTree_map_smono.
 *)
 
-Lemma PTree_map_mono_get_equiv:
-  forall {A} (F: A -> mono) m a p, PTree_map_mono F m a p <-> a p \/ exists x k, m!k = Some x /\ F x 0 p.
+Lemma PTree_map_smono_get_equiv:
+  forall {A} (F: A -> smono) m a p, PTree_map_smono F m a p <-> a p \/ exists x k, m!k = Some x /\ F x 0 p.
 Proof.
-  intros; unfold PTree_map_mono. rewrite fold_mono_In_equiv.
+  intros; unfold PTree_map_smono. rewrite fold_smono_In_equiv.
   2 : { intros; rewrite PTree.fold1_spec, <- fold_left_map. eauto. }
   split.
   + intros [? | (? & ? & ?)]; intuition eauto.
@@ -330,4 +356,10 @@ Proof.
     right; econstructor; split; eauto.
     replace x with (snd (k, x)) by auto.
     apply in_map, PTree.elements_correct; auto.
+Qed.
+
+Lemma PTree_map_smono_get_equiv0:
+  forall {A} (F: A -> smono) m p, PTree_map_smono F m 0 p <-> exists x k, m!k = Some x /\ F x 0 p.
+Proof.
+  intros; rewrite PTree_map_smono_get_equiv. simpl. intuition.
 Qed.
