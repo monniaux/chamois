@@ -197,11 +197,11 @@ Next Obligation.
 Qed.
 Extraction Inline seq.
 
-Notation "f +; g" := (seq f g) (at level 50) : bnd.  (* TODO: fix level ? *)
+Notation "f +; g" := (seq f g) (at level 50) : bnd.
 
 Fixpoint list_mono (l: list positive): mono :=
  match l with
- | p::l => add (single p) +; list_mono l  (* recursive terminal! *)
+ | p::l => add (single p) +; list_mono l  (* tail-recursive ! *)
  | nil => id
  end.
 
@@ -213,7 +213,7 @@ Proof.
 Qed.
 
 
-(* (* Test this: it is recursive terminal ! *)
+(* (* Test this: it is tail-recursive ! *)
 Extraction list_mono.
 *)
 
@@ -223,7 +223,7 @@ Context {A: Type} (f: A -> positive).
 
 Fixpoint list_map_mono (l: list A): mono :=
  match l with
- | x::l => add (single (f x)) +; list_map_mono l  (* recursive terminal! *)
+ | x::l => add (single (f x)) +; list_map_mono l  (* tail-recursive ! *)
  | nil => id
  end.
 
@@ -236,7 +236,7 @@ Qed.
 
 End ListMap.
 
-(* (* Test this: it is recursive terminal ! *)
+(* (* Test this: it is tail-recursive ! *)
 Extraction list_map_mono.
 *)
 
@@ -281,7 +281,6 @@ Require Import Maps.
 
 Definition PTree_keys_mono {A} (m: PTree.t A): mono
  := fold_mono (fun p => add (single p)) (fun f x => PTree.fold (fun b p _ => f b p) m x).
-Extraction Inline PTree.fold PTree.fold'.
 
 Lemma PTree_keys_mono_get_equiv:
   forall {A} (m: PTree.t A) a p, PTree_keys_mono m a p <-> a p \/ m!p <> None.
@@ -302,17 +301,18 @@ Proof.
 Qed.
 
 (*
-  (* the extraction is not soo good, because of remaining higher-order computations *)
+  (* the extraction is not so good, because of remaining higher-order computations *)
+Extraction Inline PTree.fold PTree.fold'.
 Extraction PTree_keys_mono.
 *)
 
 
 Definition PTree_map_mono {A} (F: A -> mono) (m: PTree.t A): mono
  := fold_mono F (fun f x => PTree.fold1 f m x).
-Extraction Inline PTree.fold1 PTree.fold1'.
 
 (*
-  (* the extraction is not soo good, because of remaining higher-order computations *)
+  (* the extraction is not so good, because of remaining higher-order computations *)
+Extraction Inline PTree.fold1 PTree.fold1'.
 Extraction PTree_map_mono.
 *)
 
