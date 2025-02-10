@@ -30,6 +30,9 @@ Fixpoint ba_rs (arg: builtin_arg reg): mono :=
   | BA_addptr ba1 ba2 => ba_rs ba1 +; ba_rs ba2
   | _ => id
   end.
+(* (* Test it: tail-recursive ! *)
+Extraction ba_rs.
+*)
 
 Fixpoint bargs_rs (args: list (builtin_arg reg)): mono :=
   match args with
@@ -37,12 +40,19 @@ Fixpoint bargs_rs (args: list (builtin_arg reg)): mono :=
   | nil => id
   end.
 
+(* (* Test it: tail-recursive ! *)
+Extraction bargs_rs.
+*)
+
 Fixpoint br_rs (res: builtin_res reg): mono :=
   match res with
   | BR r => add (single r)
   | BR_splitlong hi lo => br_rs hi +; br_rs lo
   | _ => id
   end.
+(* (* Test it: tail-recursive ! *)
+Extraction br_rs.
+*)
 
 Definition final_rs (fi: final): mono :=
   match fi with
@@ -56,13 +66,17 @@ Definition final_rs (fi: final): mono :=
 
 Fixpoint iblock_rs (ib: iblock): mono :=
   match ib with
-  | BF fi _ => final_rs fi
+  | BF fi _ => final_rs fi +; id (* eta-expansion, necessary for tail-call extraction ! *)
   | Bnop _ => id
   | Bop _ args aux _ | Bload _ _ _ args aux _ | Bstore _ _ args aux _ => list_mono args +; add (single aux)
-  | Bmemcpy _ _ args _ => bargs_rs (List.map from_sbarg args)
+  | Bmemcpy _ _ args _ => bargs_rs (List.map from_sbarg args) +; id (* necessary for tail-call extraction ! *)
   | Bseq ib1 ib2 => iblock_rs ib1 +; iblock_rs ib2
   | Bcond _ args ifso ifnot _ => list_mono args +; iblock_rs ifso +; iblock_rs ifnot
   end.
+
+(* (* Test it: tail-calls as expected ! *)
+Extraction iblock_rs.
+*)
 
 Definition code_rs (c: code): mono :=
  PTree_map_mono (fun ib => iblock_rs (entry ib)) c.
