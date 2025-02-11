@@ -302,25 +302,39 @@ Require Import Maps.
 Definition PTree_keys_smono {A} (m: PTree.t A): smono
  := fold_smono (fun p => add (single p)) (fun f x => PTree.fold (fun b p _ => f b p) m x).
 
+Lemma PTree_keys_In_elements:
+  forall {A} (m: PTree.t A) a p, PTree_keys_smono m a p <-> a p \/ List.In p (map fst (PTree.elements m)).
+Proof.
+ intros; unfold PTree_keys_smono. rewrite fold_smono_In_equiv; cbn.
+  2 : { intros; rewrite PTree.fold_spec, <- fold_left_map. eauto. }
+  split.
+  + intros [? | (? & ? & ?)]; intuition (subst; eauto).
+  + intros [? | ?]; intuition eauto.
+Qed.
+
+Lemma PTree_keys0_In_elements:
+  forall {A} (m: PTree.t A) p, PTree_keys_smono m 0 p <-> List.In p (map fst (PTree.elements m)).
+Proof.
+  intros; rewrite PTree_keys_In_elements; simpl. intuition.
+Qed.
+
 Lemma PTree_keys_smono_get_equiv:
   forall {A} (m: PTree.t A) a p, PTree_keys_smono m a p <-> a p \/ m!p <> None.
 Proof.
-  intros; unfold PTree_keys_smono. rewrite fold_smono_In_equiv.
-  2 : { intros; rewrite PTree.fold_spec, <- fold_left_map. eauto. }
+  intros; rewrite PTree_keys_In_elements; simpl.
   split.
-  + intros [? | (? & ? & ?)]; intuition eauto.
+  + intros [? | ?]; intuition eauto.
     exploit list_in_map_inv; eauto.
-    intros ((k & y) & -> & X). cbn in *. intuition subst.
+    intros ((k & y) & -> & X). cbn in *.
     feapply PTree.elements_complete.
     intros ->; right; discriminate.
-  + intros [? | ?]; intuition eauto. cbn.
+  + intros [? | ?]; intuition eauto.
     destruct (m ! p) as [x|] eqn: X; try congruence.
-    right; econstructor; intuition eauto.
-    replace p with (fst (p, x)) by auto.
+    right; replace p with (fst (p, x)) by auto.
     apply in_map, PTree.elements_correct; auto.
 Qed.
 
-Lemma PTree_keys_smono_get_equiv0:
+Lemma PTree_keys_smono0_get_equiv:
   forall {A} (m: PTree.t A) p, PTree_keys_smono m 0 p <-> m!p <> None.
 Proof.
   intros; rewrite PTree_keys_smono_get_equiv. simpl. intuition.
@@ -342,11 +356,26 @@ Extraction Inline PTree.fold1 PTree.fold1'.
 Extraction PTree_map_smono.
 *)
 
-Lemma PTree_map_smono_get_equiv:
-  forall {A} (F: A -> smono) m a p, PTree_map_smono F m a p <-> a p \/ exists x k, m!k = Some x /\ F x 0 p.
+Lemma PTree_map_smono_In_elements:
+  forall {A} (F: A -> smono) m a p, PTree_map_smono F m a p <-> a p \/ exists x, In x (map snd (PTree.elements m)) /\ F x 0 p.
 Proof.
   intros; unfold PTree_map_smono. rewrite fold_smono_In_equiv.
   2 : { intros; rewrite PTree.fold1_spec, <- fold_left_map. eauto. }
+  split.
+  + intros [? | (? & ? & ?)]; intuition eauto.
+  + intros [? | (? & ? & ?)]; intuition eauto.
+Qed.
+
+Lemma PTree_map_smono0_In_elements:
+  forall {A} (F: A -> smono) m p, PTree_map_smono F m 0 p <-> exists x, In x (map snd (PTree.elements m)) /\ F x 0 p.
+Proof.
+  intros; rewrite PTree_map_smono_In_elements. simpl. intuition.
+Qed.
+
+Lemma PTree_map_smono_get_equiv:
+  forall {A} (F: A -> smono) m a p, PTree_map_smono F m a p <-> a p \/ exists x k, m!k = Some x /\ F x 0 p.
+Proof.
+  intros; rewrite PTree_map_smono_In_elements.
   split.
   + intros [? | (? & ? & ?)]; intuition eauto.
     exploit list_in_map_inv; eauto.
@@ -358,7 +387,7 @@ Proof.
     apply in_map, PTree.elements_correct; auto.
 Qed.
 
-Lemma PTree_map_smono_get_equiv0:
+Lemma PTree_map_smono0_get_equiv:
   forall {A} (F: A -> smono) m p, PTree_map_smono F m 0 p <-> exists x k, m!k = Some x /\ F x 0 p.
 Proof.
   intros; rewrite PTree_map_smono_get_equiv. simpl. intuition.

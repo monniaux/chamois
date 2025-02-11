@@ -9,6 +9,7 @@ Require Import AST Values Events Globalenvs Smallstep.
 Require Import Registers BTL Op OptionMonad.
 Require Import Program BPSet.
 
+
 (** * [BTL_Expansion] (see below) is based on the following state monad 
 
 TODO: encapsulate in [res] monad to allow expansions to fail !
@@ -137,7 +138,7 @@ Lemma code_ns_ntx pc c
 Proof.
   unfold code_ns in *.
   generalize (nxt_ok (PTree_keys_smono c 0) pc).
-  rewrite PTree_keys_smono_get_equiv0.
+  rewrite PTree_keys_smono0_get_equiv.
   destruct (c ! pc); auto.
   intros X; lapply X; try discriminate.
   lia.
@@ -349,7 +350,6 @@ Inductive has_expansed pc ib c : Prop :=
   (hsi: xp_state)
   (hsf: xp_state)
   (hbnd_si: pc < xp_ns hsi)
-  (*hbnd_sf: xp_ns hsi <= xp_ns hsf <= s*)
   (hib: iblock_info)
   (hexp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = ((hib, hexp), hsf))
@@ -359,54 +359,109 @@ Inductive has_expansed pc ib c : Prop :=
 Definition is_included (c c': code): Prop :=
   forall pc ib, c!pc = Some ib -> c'!pc = Some ib.
 
-Definition match_code_folding (l: list (positive * iblock_info)) c (*s*) : Prop :=
-  forall pc ib, List.In (pc, ib) l -> has_expansed pc ib c (*s*).
+Lemma is_included_exp_spec c c' exp n n':
+  is_included c c' ->
+  exp_spec exp n n' c ->
+  exp_spec exp n n' c'.
+Proof.
+  unfold exp_spec, is_included.
+  intros; eauto.
+Qed.
+
+Lemma exp_decide (pc pc0 n n': positive): { pc=pc0 \/ n <= pc0 < n' } + { pc <> pc0 /\ ~(n <= pc0 < n') }.
+Proof.
+  destruct (Pos.eq_dec pc pc0); auto.
+  destruct (n <=? pc0) eqn: C1.
+  + eapply Pos.leb_le in C1.
+    destruct (pc0 <? n') eqn: C2.
+    - eapply Pos.ltb_lt in C2; auto.
+    - eapply Pos.ltb_ge in C2.
+      intuition lia.
+  + eapply Pos.leb_gt in C1.
+    intuition lia.
+Qed.
+
+Definition match_code_folding (l: list (positive * iblock_info)) c : Prop :=
+  forall pc ib, List.In (pc, ib) l -> has_expansed pc ib c.
 
 Lemma fold_left_exp_correct l: forall c s c' s'
   (RUN: List.fold_left (fun (cs:cxp_state) p => let (c0, s0) := cs in apply_expanse (fst p) (snd p) c0 s0) l (c, s) = (c', s'))
-  (Hls: forall pc ib, List.In (pc, ib) l -> pc < xp_ns s),
-     match_code_folding l c' (* s' *)
+  (Hls: forall pc ib, List.In (pc, ib) l -> pc < xp_ns s /\ c!pc = None)
+  (Hc: nxt (code_ns c) < xp_ns s)
+  (NOREP: list_norepet (map fst l)),
+     match_code_folding l c'
   /\ is_included c c'.
 Proof.
-  induction l as [|(pc,ib) l]; simpl; intros until s'.
+  induction l as [|(pc&ib) l]; simpl; intros until s'.
   - intros; inv RUN. split; intros pc ib; simpl; tauto.
   - destruct (apply_expanse pc ib c s) as (c0&s0) eqn:EXP. intros.
-    exploit IHl; eauto.
-    { intros pc0 ib0 In. eapply inject_kmono_ns; eauto. cbn.
-      exploit Hls; eauto. lia.
-    }
-    intros (MATCH&INCL).
+    eapply inject_kmono_ns; eauto. cbn. intros MONO.
+    exploit (Hls pc ib); eauto.
+    intros (Hpc1 & Hpc2).
     exploit apply_expanse_correct; eauto.
     intros (ib' & exp & Hexpanse & UNCH & Hpc & EXPc0).
+    inv NOREP.
+    exploit IHl; eauto.
+    { (* proving Hls hypothesis *)
+      intros pc0 ib0 In. exploit Hls; eauto.
+      intros (? & ?); split; try lia.
+      case (Pos.eq_dec pc pc0).
+      + intros ->. eapply in_map with (f:=fst) in In.
+        cbn; tauto.
+      + intros; rewrite (UNCH pc0); auto. lia.
+    }
+    { (* proving Hc hypothesis *)
+       admit. 
+       (* idée: on doit pouvoir prouver que
+          par Hc&MONO, pour tout pc >= xp_ns s0, c!pc = None
+          puis par UNCH, c0!pc = None...
+        *) 
+    }
+    intros (MATCH&INCL).
     split; intros pc0 ib0; simpl.
     + destruct 1 as [EQ|In].
       * inv EQ. econstructor; eauto.
+        eapply is_included_exp_spec; eauto.
+      * destruct (MATCH pc0 ib0); eauto.
+    + unfold exp_spec, is_included, unchanged_on in *.
+      case (exp_decide pc pc0 (xp_ns s) (xp_ns s0)); eauto.
+      * intros BND Hpc0; generalize Hpc0; rewrite code_ns_ntx; try congruence.
+        destruct BND; try lia.
+        subst. exploit Hls; eauto.
+        intros (_ & ?); try congruence.
+      * intros. eapply INCL. rewrite UNCH; auto. lia.
 Admitted.
 
 Definition transf_code (f: function) : code :=
   fst (PTree.fold (fun (cs:cxp_state) pc ib => let (c,s) := cs in apply_expanse pc ib c s) (fn_code f) (init_cxp_state f)).
 
-Definition match_function_folding (f: function) (c: code) : Prop := 
-  forall pc ib, (fn_code f)!pc = Some ib -> has_expansed pc ib c.
-
-Lemma transf_code_correct (f: function):
-  match_function_folding f (transf_code f).
-Proof.
-  unfold transf_code; rewrite PTree.fold_spec.
-  intros pc ib H; simpl.
-  set (l:=(fold_left _ _ _)).
-  destruct l as (c & s) eqn: Hl; simpl.
-  exploit fold_left_exp_correct; eauto.
-  + simpl. (* TODO *) admit.
-  + intros (X & ?).
-    unfold match_code_folding in X.
-    exploit PTree.elements_correct; eauto.
-Admitted.
-
 Definition transf_function (f: function): function :=
  mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) 
             (transf_code f) (fn_entrypoint f) 
             (fn_gm f) (fn_info f).
+
+Definition match_function (f f': function) : Prop := 
+  forall pc ib, (fn_code f)!pc = Some ib -> has_expansed pc ib (fn_code f').
+
+Lemma transf_function_match (f: function):
+  match_function f (transf_function f).
+Proof.
+  unfold transf_function, transf_code; rewrite PTree.fold_spec.
+  intros pc ib H; simpl.
+  set (l:=(fold_left _ _ _)).
+  destruct l as (c & s) eqn: Hl; simpl.
+  exploit fold_left_exp_correct; eauto.
+  + simpl.
+    intros pc0 ib0 In; unfold function_ns, code_ns.
+    eapply in_map with (f:=fst), PTree_keys0_In_elements in In.
+    eauto.
+  + simpl.
+    admit. (* se déduit de H *)
+  + apply PTree.elements_keys_norepet.
+  + intros (X & ?).
+    unfold match_code_folding in X.
+    exploit PTree.elements_correct; eauto.
+Admitted.
 
 Definition transf_fundef (f: fundef) : fundef :=
   transf_fundef transf_function f.
