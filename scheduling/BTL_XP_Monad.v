@@ -29,6 +29,24 @@ Record K A := { (** type of computations *)
   kmono_rs: forall x, xp_rs x <= xp_rs (snd (krun x))
 }.
 
+(* Technical lemma to fix an issue with [exploit kmono_ns]
+   use [eapply inject_kmono_ns] instead of [exploit kmono_ns].
+*)
+Lemma inject_kmono_ns (P: Prop) A (k: K A) s r:
+ k s = r ->
+ (forall (MON_ns: xp_ns s <= xp_ns (snd r)), P) -> P.
+Proof.
+  intros RUN H; generalize (kmono_ns _ k s). rewrite RUN. auto.
+Qed.
+
+Lemma inject_kmono_rs (P: Prop) A (k: K A) s r:
+ k s = r ->
+ (forall (MON_ns: xp_rs s <= xp_rs (snd r)), P) -> P.
+Proof.
+  intros RUN H; generalize (kmono_rs _ k s). rewrite RUN. auto.
+Qed.
+
+
 Program Definition ret {A} (a:A) : K A := 
  {| krun := fun s => (a, s) |}.
 Next Obligation.
@@ -248,7 +266,7 @@ Lemma apply_exp_correct (exp: positive -> iblock_info) (n: nat): forall i pc c0 
 Proof.
   induction n; auto.
   intros; simpl. rewrite add_nat_succ, <- stutter_succ. eapply IHn; try lia. clear IHn.
-    destruct Hc as [In Exp]. split; intros i0 ?.
+    destruct Hc as [In Exp]. split; try intros i0 ?.
     - rewrite PTree.gso by lia. apply In. lia.
     - case (Pos.eq_dec pc i0).
       + intros ->. rewrite PTree.gss.
@@ -282,10 +300,10 @@ Definition set_exp (pc: RTL.node) (exp: positive -> iblock_info) (c: code): K co
   ret (apply_exp exp (nat_sub ns pc) xH pc c).
 
 Lemma set_exp_correct pc exp c s c' s' ns
+  (RUN: set_exp pc exp c s = (c', s'))
   (Hpc: 1 < pc)
   (Hns: ns = xp_ns s)
-  (Hnxt: pc <= ns)
-  (RUN: set_exp pc exp c s = (c', s')):
+  (Hnxt: pc <= ns):
   apply_exp_spec exp pc ns c c' /\ s=s'.
 Proof.
   revert RUN; unfold set_exp.
@@ -306,30 +324,84 @@ Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
   let (ib', exp) := r in
   set_exp ns exp (PTree.set pc ib' c).
 
-Lemma apply_expanse_correct pc ib c s c' s' sf ib' exp ns ns'
-  (Hns: ns = xp_ns s)
-  (Hpc: pc < ns)
-  (Hexpanse: XP.expanse pc ib s = ((ib', exp), s'))
-  (Hns': ns' = xp_ns s')
-  (RUN: apply_expanse pc ib c s = (c', sf)):
-     unchanged_on (fun i => i<>pc /\ ~(ns <= i < ns')) c c'
+Lemma apply_expanse_correct pc ib c s c' s'
+  (RUN: apply_expanse pc ib c s = (c', s'))
+  (Hpc: pc < xp_ns s):
+  exists ib' exp,
+     XP.expanse pc ib s = ((ib', exp), s')
+  /\ unchanged_on (fun i => i<>pc /\ ~(xp_ns s <= i < xp_ns s')) c c'
   /\ c'!pc = Some ib'
-  /\ exp_spec exp ns ns' c'
-  /\ sf = s'.
+  /\ exp_spec exp (xp_ns s) (xp_ns s') c'.
 Proof.
-  generalize (kmono_ns _ (XP.expanse pc ib) s); rewrite Hexpanse; cbn.
-  intros MONO.
-  revert RUN; unfold apply_expanse; cbn; rewrite Hexpanse; cbn.
+  revert RUN; cbn; destruct (XP.expanse _ _ _) as ((ib'&exp)&sf) eqn:Hexpanse; cbn.
+  eapply inject_kmono_ns; eauto. cbn. intros MONO. 
   intros SET; exploit set_exp_correct; eauto; try lia.
-  intros ([In Exp] & ?). subst; repeat (split; auto); unfold unchanged_on in *.
+  intros ([In Exp] & ?). subst. do 2 eexists; repeat (split; auto); unfold unchanged_on in *.
   - intros i (? & ?). rewrite In by lia.
     rewrite PTree.gso by lia. auto.
   - rewrite In by lia.
     apply PTree.gss.
 Qed.
+Opaque apply_expanse.
+
+Inductive has_expansed pc ib c : Prop :=
+ Build_has_expansed
+  (hsi: xp_state)
+  (hsf: xp_state)
+  (hbnd_si: pc < xp_ns hsi)
+  (*hbnd_sf: xp_ns hsi <= xp_ns hsf <= s*)
+  (hib: iblock_info)
+  (hexp: positive -> iblock_info)
+  (hrun: XP.expanse pc ib hsi = ((hib, hexp), hsf))
+  (hpc: c!pc = Some hib)
+  (hexp_spec: exp_spec hexp (xp_ns hsi) (xp_ns hsf) c).
+
+Definition is_included (c c': code): Prop :=
+  forall pc ib, c!pc = Some ib -> c'!pc = Some ib.
+
+Definition match_code_folding (l: list (positive * iblock_info)) c (*s*) : Prop :=
+  forall pc ib, List.In (pc, ib) l -> has_expansed pc ib c (*s*).
+
+Lemma fold_left_exp_correct l: forall c s c' s'
+  (RUN: List.fold_left (fun (cs:cxp_state) p => let (c0, s0) := cs in apply_expanse (fst p) (snd p) c0 s0) l (c, s) = (c', s'))
+  (Hls: forall pc ib, List.In (pc, ib) l -> pc < xp_ns s),
+     match_code_folding l c' (* s' *)
+  /\ is_included c c'.
+Proof.
+  induction l as [|(pc,ib) l]; simpl; intros until s'.
+  - intros; inv RUN. split; intros pc ib; simpl; tauto.
+  - destruct (apply_expanse pc ib c s) as (c0&s0) eqn:EXP. intros.
+    exploit IHl; eauto.
+    { intros pc0 ib0 In. eapply inject_kmono_ns; eauto. cbn.
+      exploit Hls; eauto. lia.
+    }
+    intros (MATCH&INCL).
+    exploit apply_expanse_correct; eauto.
+    intros (ib' & exp & Hexpanse & UNCH & Hpc & EXPc0).
+    split; intros pc0 ib0; simpl.
+    + destruct 1 as [EQ|In].
+      * inv EQ. econstructor; eauto.
+Admitted.
 
 Definition transf_code (f: function) : code :=
   fst (PTree.fold (fun (cs:cxp_state) pc ib => let (c,s) := cs in apply_expanse pc ib c s) (fn_code f) (init_cxp_state f)).
+
+Definition match_function_folding (f: function) (c: code) : Prop := 
+  forall pc ib, (fn_code f)!pc = Some ib -> has_expansed pc ib c.
+
+Lemma transf_code_correct (f: function):
+  match_function_folding f (transf_code f).
+Proof.
+  unfold transf_code; rewrite PTree.fold_spec.
+  intros pc ib H; simpl.
+  set (l:=(fold_left _ _ _)).
+  destruct l as (c & s) eqn: Hl; simpl.
+  exploit fold_left_exp_correct; eauto.
+  + simpl. (* TODO *) admit.
+  + intros (X & ?).
+    unfold match_code_folding in X.
+    exploit PTree.elements_correct; eauto.
+Admitted.
 
 Definition transf_function (f: function): function :=
  mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) 
