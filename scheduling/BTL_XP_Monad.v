@@ -113,6 +113,18 @@ Local Open Scope bnd.
 Definition code_ns (c: code): BPSet.t :=
   PTree_keys_smono c 0.
 
+Lemma code_ns_ntx pc c
+  (Hnxtpc : nxt (code_ns c) <= pc):
+   c ! pc = None.
+Proof.
+  unfold code_ns in *.
+  generalize (nxt_ok (PTree_keys_smono c 0) pc).
+  rewrite PTree_keys_smono_get_equiv0.
+  destruct (c ! pc); auto.
+  intros X; lapply X; try discriminate.
+  lia.
+Qed.
+
 Definition function_ns (f: function) : BPSet.t :=
   code_ns f.(fn_code).
 
@@ -186,9 +198,42 @@ Definition function_rs (f: function) : BPSet.t :=
 
 Local Close Scope bnd.
 
+(** Auxiliary arithmetic on positive *)
+
+Definition nat_sub (p1 p2: positive):nat := Z.to_nat (Z.pos p1 - Z.pos p2).
+
+Definition add_nat (p: positive) (n: nat): positive := Z.to_pos (Z.pos p + Z.of_nat n).
+
+Local Ltac xp_lia := unfold add_nat, nat_sub in *; lia.
+
+Lemma stutter_succ p1 p2: (Pos.succ (Pos.succ p1)) - (Pos.succ p2) = Pos.succ p1 - p2.
+Proof.
+ xp_lia.
+Qed.
+
+Lemma add_nat_succ n p: add_nat p (S n) = add_nat (Pos.succ p) n.
+Proof.
+ xp_lia.
+Qed.
+
+Lemma add_nat_sub_id p1 p2: p2 <= p1 -> add_nat p2 (nat_sub p1 p2) = p1.
+Proof.
+  xp_lia.
+Qed.
+
 (** * Implementation of the expanser 
 *)
 
+Definition unchanged_on (P: positive -> Prop) (cin cout: code): Prop := 
+  forall i, P i -> cout!i = cin!i.
+
+Definition exp_spec (exp: positive -> iblock_info) (ns ns': positive) (c: code): Prop :=
+  forall i, ns <= i < ns' -> c!i = Some (exp (Pos.succ i - ns)).
+
+Record apply_exp_spec (exp: positive -> iblock_info) (ns ns': positive) (cin cout: code): Prop := {
+  apply_exp_assigns: unchanged_on (fun i => ~(ns <= i < ns')) cin cout;
+  apply_exp_effect: exp_spec exp ns ns' cout
+}.
 
 Fixpoint apply_exp (exp: positive -> iblock_info) (fuel: nat) (i pc: RTL.node) (c:code): code :=
  match fuel with
@@ -196,45 +241,21 @@ Fixpoint apply_exp (exp: positive -> iblock_info) (fuel: nat) (i pc: RTL.node) (
  | S n => apply_exp exp n (Pos.succ i) (Pos.succ pc) (PTree.set pc (exp i) c)
  end.
 
-Definition nat_sub (p1 p2: positive): nat := Z.to_nat ((Z.pos p1) - (Z.pos p2))%Z.
-
-Definition add_nat (p: positive) (n: nat): positive :=
-  match n with
-  | O => p
-  | _ => p + Pos.of_nat n
-  end.
-
-Lemma add_nat_succ n p: add_nat p (S n) = add_nat (Pos.succ p) n.
-Proof.
- simpl. autodestruct.
- - simpl. lia.
- - unfold add_nat. lia.
-Qed.
-
-Record apply_exp_spec (exp: positive -> iblock_info) (i pc: RTL.node) (cin cout: code): Prop := {
-  apply_exp_gs_in: forall j, j <= pc - i -> cout!j = cin!j;
-  apply_exp_gs_exp: forall j, pc - i < j < pc -> cout!j = Some (exp (j - (pc - i)));
-  apply_exp_gs_out: forall j, pc <= j -> cout!j = None
-}.
-
 Lemma apply_exp_correct (exp: positive -> iblock_info) (n: nat): forall i pc c0 c
   (Hipc: i < pc)
-  (Hc: apply_exp_spec exp i pc c0 c),
-  apply_exp_spec exp (add_nat i n) (add_nat pc n) c0 (apply_exp exp n i pc c).
+  (Hc: apply_exp_spec exp (Pos.succ pc - i) pc c0 c),
+  apply_exp_spec exp (Pos.succ pc - i) (add_nat pc n) c0 (apply_exp exp n i pc c).
 Proof.
   induction n; auto.
-  intros. rewrite !add_nat_succ; simpl. eapply IHn; try lia. clear IHn.
-  destruct Hc as [In Exp Out]. split.
-  - intros; rewrite PTree.gso by lia.
-    apply In. lia.
-  - intros. case (Pos.eq_dec pc j).
-    + intros ->. rewrite PTree.gss.
-      do 2 f_equal. lia.
-    + intros; rewrite PTree.gso by lia.
-      rewrite Exp by lia.
-      do 2 f_equal. lia.
-  - intros; rewrite PTree.gso by lia.
-    apply Out. lia.
+  intros; simpl. rewrite add_nat_succ, <- stutter_succ. eapply IHn; try lia. clear IHn.
+    destruct Hc as [In Exp]. split; intros i0 ?.
+    - rewrite PTree.gso by lia. apply In. lia.
+    - case (Pos.eq_dec pc i0).
+      + intros ->. rewrite PTree.gss.
+        do 2 f_equal. lia.
+      + intros; rewrite PTree.gso by lia.
+        rewrite Exp by lia.
+        do 2 f_equal. lia.
 Qed.
 
 (** The expanser is itself built in a bigger state transformer of type "code -> K code" *)
@@ -260,6 +281,23 @@ Definition set_exp (pc: RTL.node) (exp: positive -> iblock_info) (c: code): K co
   XPBIND ns <- get xp_ns ;;
   ret (apply_exp exp (nat_sub ns pc) xH pc c).
 
+Lemma set_exp_correct pc exp c s c' s' ns
+  (Hpc: 1 < pc)
+  (Hns: ns = xp_ns s)
+  (Hnxt: pc <= ns)
+  (RUN: set_exp pc exp c s = (c', s')):
+  apply_exp_spec exp pc ns c c' /\ s=s'.
+Proof.
+  revert RUN; unfold set_exp.
+  intros X; inv X. split; auto.
+  exploit (apply_exp_correct exp (nat_sub (xp_ns s') pc) 1 pc c c); eauto.
+  + split; intros i ?; auto. lia.
+  + rewrite add_nat_sub_id by lia.
+    replace (Pos.succ pc - 1) with pc by lia.
+    auto.
+Qed.
+Opaque set_exp.
+
 Module BTL_Expanser (XP: BTL_Expansion).
 
 Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
@@ -267,6 +305,28 @@ Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
   XPBIND r <- XP.expanse pc ib;;
   let (ib', exp) := r in
   set_exp ns exp (PTree.set pc ib' c).
+
+Lemma apply_expanse_correct pc ib c s c' s' sf ib' exp ns ns'
+  (Hns: ns = xp_ns s)
+  (Hpc: pc < ns)
+  (Hexpanse: XP.expanse pc ib s = ((ib', exp), s'))
+  (Hns': ns' = xp_ns s')
+  (RUN: apply_expanse pc ib c s = (c', sf)):
+     unchanged_on (fun i => i<>pc /\ ~(ns <= i < ns')) c c'
+  /\ c'!pc = Some ib'
+  /\ exp_spec exp ns ns' c'
+  /\ sf = s'.
+Proof.
+  generalize (kmono_ns _ (XP.expanse pc ib) s); rewrite Hexpanse; cbn.
+  intros MONO.
+  revert RUN; unfold apply_expanse; cbn; rewrite Hexpanse; cbn.
+  intros SET; exploit set_exp_correct; eauto; try lia.
+  intros ([In Exp] & ?). subst; repeat (split; auto); unfold unchanged_on in *.
+  - intros i (? & ?). rewrite In by lia.
+    rewrite PTree.gso by lia. auto.
+  - rewrite In by lia.
+    apply PTree.gss.
+Qed.
 
 Definition transf_code (f: function) : code :=
   fst (PTree.fold (fun (cs:cxp_state) pc ib => let (c,s) := cs in apply_expanse pc ib c s) (fn_code f) (init_cxp_state f)).
