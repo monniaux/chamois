@@ -250,11 +250,6 @@ struct
       fprintf oc "%s:\n" jlbl;
       fprintf oc "%s end profiling %a %d\n" comment
         Profilingaux.pp_id id kind;;
-
-    let plus_1020 = Z.of_uint 1020
-    let minus_1020 = Z.neg plus_1020
-    let plus_4 = Z.of_uint 4
-    let zero = Z.of_uint 0
     
     let print_instruction oc previous insn =
       begin
@@ -511,31 +506,35 @@ struct
     | Pfcvtds(r1, r2) ->
       fprintf oc "	vcvt.f64.f32 %a, %a\n" freg r1 freg_single r2
     | Pfldd(r1, r2, n) | Pfldd_a(r1, r2, n) ->
+       let n' = Z.to_int32 n in
        begin
-         assert(Z.ge n minus_1020);
-         assert(Z.le n plus_1020);
-         assert(Z.eq (Z.modulo n plus_4) zero);
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
          fprintf oc "	vldr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
        end
     | Pflds(r1, r2, n) ->
+       let n' = Z.to_int32 n in
        begin
-         assert(Z.ge n minus_1020);
-         assert(Z.le n plus_1020);
-         assert(Z.eq (Z.modulo n plus_4) zero);
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
          fprintf oc "	vldr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
        end
     | Pfstd(r1, r2, n) | Pfstd_a(r1, r2, n) ->
+       let n' = Z.to_int32 n in
        begin
-         assert(Z.ge n minus_1020);
-         assert(Z.le n plus_1020);
-         assert(Z.eq (Z.modulo n plus_4) zero);
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
          fprintf oc "	vstr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
        end
     | Pfsts(r1, r2, n) ->
+       let n' = Z.to_int32 n in
        begin
-         assert(Z.ge n minus_1020);
-         assert(Z.le n plus_1020);
-         assert(Z.eq (Z.modulo n plus_4) zero);
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
          fprintf oc "	vstr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
        end
     | Pbits_of_single(r1, r2) ->
