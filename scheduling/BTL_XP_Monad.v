@@ -109,9 +109,18 @@ Qed.
 Extraction Inline fresh_reg.
 
 
+(** * [BTL_Expansion] interface for the [BTL_Expanser] 
+
+Below is the interface needed for the syntactic generation of the whole program and its associated proof.
+
+An extension of this interface will be provided in file [BTL_XP_Monadproof].
+
+*)
+
+
 Module Type BTL_Expansion.
 
-(* [expanse pc ib] expanses block [ib] at node [pc] into a computation that 
+(** [expanse pc ib] expanses block [ib] at node [pc] into a computation that 
    will return [(ib', exp)] after having generated [n] fresh pcs with [fresh_pc]
    for some natural [n] (with fresh registers if needed).
    Then, [ib] at [pc] is translated into [ib'] (at [pc]),
@@ -121,10 +130,11 @@ Module Type BTL_Expansion.
 
 Parameter expanse: RTL.node -> iblock_info -> K (iblock_info * (positive -> iblock_info)).
 
-(* We expect to have only "local" properties to prove on expanse. But they remain to be found !
-*)
+(** No extra property required for [transf_program_match] lemma ! *)
 
 End BTL_Expansion.
+
+
 
 (** * Computing BPSet of nodes and registers *)
 Local Open Scope bnd.
@@ -133,6 +143,7 @@ Local Open Scope bnd.
 Definition code_ns (c: code): BPSet.t :=
   PTree_keys_transfo c 0.
 
+(* TODO: generalize the two following lemma in BPSet ? *)
 Lemma code_ns_nxt pc c:
   nxt (code_ns c) <= pc <-> forall i, pc <= i -> c ! i = None.
 Proof.
@@ -354,11 +365,20 @@ Proof.
 Qed.
 Opaque apply_expanse.
 
-Inductive has_expansed pc ib c : Prop :=
+(** Bound on the set of registers of the source function *)
+Definition nxt_rs f: positive := nxt (function_rs f).
+
+(** Describes how an original [ib] block at label [pc] has been expansed 
+    in the CFG [code].
+
+    Here, [bxpr] is [nxt_rs f] where [f] is the source function.
+*)
+Inductive has_expansed bxpr pc ib c : Prop :=
  Build_has_expansed
   (hsi: xp_state)
   (hsf: xp_state)
-  (hbnd_si: pc < xpn hsi)
+  (hn_si: pc < xpn hsi)
+  (hr_si: bxpr <= xpr hsi)
   (hib: iblock_info)
   (hexp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = ((hib, hexp), hsf))
@@ -386,32 +406,35 @@ Proof.
   + intuition lia.
 Qed.
 
-Definition match_code_folding (l: list (positive * iblock_info)) c : Prop :=
-  forall pc ib, List.In (pc, ib) l -> has_expansed pc ib c.
+Definition match_code_folding bxpr (l: list (positive * iblock_info)) c : Prop :=
+  forall pc ib, List.In (pc, ib) l -> has_expansed bxpr pc ib c.
 
 Definition expanse (cs:cxp_state) pc ib: cxp_state :=
   let (c,s) := cs in apply_expanse pc ib c s.
 
-Lemma fold_left_expanse_correct l: forall c s c' s'
+(** Invariant preservation of the folding loop *)
+Lemma fold_left_expanse_correct bxpr l: forall c s c' s'
   (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (c, s) = (c', s'))
-  (Hls: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None)
+  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None)
   (Hc: nxt (code_ns c) <= xpn s)
+  (Hbxpr: bxpr <= xpr s)
   (NOREP: list_norepet (map fst l)),
-     match_code_folding l c'
+     match_code_folding bxpr l c'
   /\ is_included c c'.
 Proof.
   induction l as [|(pc&ib) l]; simpl; intros until s'.
   - intros; inv RUN. split; intros pc ib; simpl; tauto.
   - destruct (apply_expanse pc ib c s) as (c0&s0) eqn:EXP. intros.
-    eapply inject_kmono_n; eauto. cbn. intros MONO.
-    exploit (Hls pc ib); eauto.
+    eapply inject_kmono_n; eauto. cbn. intros MONOn.
+    eapply inject_kmono_r; eauto. cbn. intros MONOr.
+    exploit (Hlsc pc ib); eauto.
     intros (Hpc1 & Hpc2).
     exploit apply_expanse_correct; eauto.
     intros (ib' & exp & Hexpanse & UNCH & Hpc & EXPc0).
     inv NOREP.
-    exploit IHl; eauto.
-    { (* proving Hls hypothesis *)
-      intros pc0 ib0 In. exploit Hls; eauto.
+    exploit IHl; eauto; try lia.
+    { (* proving Hlsc hypothesis *)
+      intros pc0 ib0 In. exploit Hlsc; eauto.
       intros (? & ?); split; try lia.
       case (Pos.eq_dec pc pc0).
       + intros ->. eapply in_map with (f:=fst) in In.
@@ -434,7 +457,7 @@ Proof.
       case (exp_decide pc pc0 (xpn s) (xpn s0)); eauto.
       * intros BND Hpc0; generalize Hpc0; rewrite code_ns_nxt_pc; try congruence.
         destruct BND; try lia.
-        subst. exploit Hls; eauto.
+        subst. exploit Hlsc; eauto.
         intros (_ & ?); try congruence.
       * intros. eapply INCL. rewrite UNCH; auto. lia.
 Qed.
@@ -447,13 +470,20 @@ Definition transf_function (f: function): function :=
             (transf_code f) (fn_entrypoint f) 
             (fn_gm f) (fn_info f).
 
-Definition match_function (f f': function) : Prop := 
-  forall pc ib, (fn_code f)!pc = Some ib -> has_expansed pc ib (fn_code f').
+Record match_function (f f': function) : Prop := {
+  preserv_fnsig: fn_sig f = fn_sig f';
+  preserv_fnparams: fn_params f = fn_params f';
+  preserv_fnstacksize: fn_stacksize f = fn_stacksize f';
+  preserv_entrypoint: fn_entrypoint f = fn_entrypoint f';
+  expanse_correct: forall pc ib, (fn_code f)!pc = Some ib -> has_expansed (nxt_rs f) pc ib (fn_code f')
+}.
 
+(** Invariant initialization of the folding loop + postcondition *)
 Lemma transf_function_correct (f: function):
   match_function f (transf_function f).
 Proof.
-  unfold transf_function, transf_code; rewrite PTree.fold_spec.
+  unfold transf_function, transf_code; constructor; auto.
+  rewrite PTree.fold_spec.
   intros pc ib H; simpl.
   set (l:=(fold_left _ _ _)).
   destruct l as (c & s) eqn: Hl; simpl.
@@ -463,6 +493,7 @@ Proof.
     eapply in_map with (f:=fst), PTree_keys0_In_elements in In.
     eauto.
   + simpl. lia.
+  + simpl. reflexivity.
   + apply PTree.elements_keys_norepet.
   + intros (X & ?).
     unfold match_code_folding in X.
@@ -488,7 +519,7 @@ Definition transf_program (p: program) : program :=
   transform_program transf_fundef p.
 
 Definition match_prog (p: program) (tp: program) :=
-  match_program (fun _ f tf => transf_fundef f = tf) eq p tp.
+  match_program (fun _ f tf => tf = transf_fundef f) eq p tp.
 
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = tprog -> match_prog prog tprog.
