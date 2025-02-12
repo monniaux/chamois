@@ -7,7 +7,7 @@ WORK IN PROGRESS !!!
 Require Import Coqlib Maps.
 Require Import AST Values Events Globalenvs Smallstep.
 Require Import Registers BTL Op OptionMonad.
-Require Import Program BPSet.
+Require Import Program BPSet Linking.
 
 
 (** * [BTL_Expansion] (see below) is based on the following state monad 
@@ -19,32 +19,33 @@ TODO: encapsulate in [res] monad to allow expansions to fail !
 
 Local Open Scope positive.
 
-Record xp_state: Set := { (** type of states *)
-  xp_ns: RTL.node; (** next allocatable node *)
-  xp_rs: reg;     (** next allocatable registers *)
+Record xp_state: Set := { (** type of states in the expansion *)
+  xpn: RTL.node; (** next allocatable node *)
+  xpr: reg;      (** next allocatable register *)
 }.
 
 Record K A := { (** type of computations *)
   krun :> xp_state -> A * xp_state;
-  kmono_ns: forall x, xp_ns x <= xp_ns (snd (krun x));
-  kmono_rs: forall x, xp_rs x <= xp_rs (snd (krun x))
+  kmono_n: forall x, xpn x <= xpn (snd (krun x));
+  kmono_r: forall x, xpr x <= xpr (snd (krun x))
 }.
 
-(* Technical lemma to fix an issue with [exploit kmono_ns]
-   use [eapply inject_kmono_ns] instead of [exploit kmono_ns].
+(* Technical lemma to fix the weird behavior with [exploit kmono_n].
+   Use [eapply inject_kmono_n] instead of [exploit kmono_n].
 *)
-Lemma inject_kmono_ns (P: Prop) A (k: K A) s r:
+Lemma inject_kmono_n (P: Prop) A (k: K A) s r:
  k s = r ->
- (forall (MON_ns: xp_ns s <= xp_ns (snd r)), P) -> P.
+ (forall (MON: xpn s <= xpn (snd r)), P) -> P.
 Proof.
-  intros RUN H; generalize (kmono_ns _ k s). rewrite RUN. auto.
+  intros RUN H; generalize (kmono_n _ k s). rewrite RUN. auto.
 Qed.
 
-Lemma inject_kmono_rs (P: Prop) A (k: K A) s r:
+(* Idem for [kmono_r] *)
+Lemma inject_kmono_r (P: Prop) A (k: K A) s r:
  k s = r ->
- (forall (MON_ns: xp_rs s <= xp_rs (snd r)), P) -> P.
+ (forall (MON: xpr s <= xpr (snd r)), P) -> P.
 Proof.
-  intros RUN H; generalize (kmono_rs _ k s). rewrite RUN. auto.
+  intros RUN H; generalize (kmono_r _ k s). rewrite RUN. auto.
 Qed.
 
 
@@ -58,7 +59,7 @@ Next Obligation.
 Qed.
 Extraction Inline ret.
 
-Local Hint Resolve kmono_ns kmono_rs: core.
+Local Hint Resolve kmono_n kmono_r: core.
 
 Program Definition bind {A B} (k1: K A) (k2: A -> K B): K B := 
  {| krun := fun s0 => let r1 := k1 s0 in k2 (fst r1) (snd r1) |}.
@@ -87,7 +88,7 @@ Notation "A ';;' B" := (bind A (fun _ => B))
 
 (** returns a fresh pc *)
 Program Definition fresh_pc: K RTL.node :=
- {| krun := fun s => let ns := xp_ns s in (ns, {| xp_ns := Pos.succ ns; xp_rs := xp_rs s |}) |}.
+ {| krun := fun s => let ns := xpn s in (ns, {| xpn := Pos.succ ns; xpr := xpr s |}) |}.
 Next Obligation.
   lia.
 Qed.
@@ -98,7 +99,7 @@ Extraction Inline fresh_pc.
 
 (** returns a fresh register *)
 Program Definition fresh_reg: K RTL.node := 
- {| krun := fun s => let rs := xp_rs s in (rs, {| xp_ns := xp_ns s; xp_rs := Pos.succ rs |}) |}.
+ {| krun := fun s => let rs := xpr s in (rs, {| xpn := xpn s; xpr := Pos.succ rs |}) |}.
 Next Obligation.
   lia.
 Qed.
@@ -130,30 +131,39 @@ Local Open Scope bnd.
 
 (** nodes of the function *)
 Definition code_ns (c: code): BPSet.t :=
-  PTree_keys_smono c 0.
+  PTree_keys_transfo c 0.
 
-Lemma code_ns_ntx pc c
-  (Hnxtpc : nxt (code_ns c) <= pc):
+Lemma code_ns_nxt pc c:
+  nxt (code_ns c) <= pc <-> forall i, pc <= i -> c ! i = None.
+Proof.
+  unfold code_ns in *. rewrite nxt_caract; split.
+  - intros H i Hi. destruct (c ! i) eqn: X; auto.
+    lapply (H i). lia.
+    rewrite PTree_keys_transfo0_get_equiv.
+    congruence.
+  - intros H i. rewrite PTree_keys_transfo0_get_equiv.
+    intros X. case (ple pc i); auto.
+    intros; lapply (H i); auto.
+    congruence.
+Qed.
+
+Lemma code_ns_nxt_pc pc c
+  (H : nxt (code_ns c) <= pc):
    c ! pc = None.
 Proof.
-  unfold code_ns in *.
-  generalize (nxt_ok (PTree_keys_smono c 0) pc).
-  rewrite PTree_keys_smono0_get_equiv.
-  destruct (c ! pc); auto.
-  intros X; lapply X; try discriminate.
-  lia.
+  rewrite code_ns_nxt in H. apply H; lia.
 Qed.
 
 Definition function_ns (f: function) : BPSet.t :=
   code_ns f.(fn_code).
 
-Definition inl_rs {B} (sum: reg + B): smono :=
+Definition inl_rs {B} (sum: reg + B): transfo :=
  match sum with
  | inl r =>  add (single r)
  | _ => id
  end.
 
-Fixpoint ba_rs (arg: builtin_arg reg): smono :=
+Fixpoint ba_rs (arg: builtin_arg reg): transfo :=
   match arg with
   | BA r => add (single r)
   | BA_splitlong hi lo => ba_rs hi +; ba_rs lo
@@ -164,7 +174,7 @@ Fixpoint ba_rs (arg: builtin_arg reg): smono :=
 Extraction ba_rs.
 *)
 
-Fixpoint bargs_rs (args: list (builtin_arg reg)): smono :=
+Fixpoint bargs_rs (args: list (builtin_arg reg)): transfo :=
   match args with
   | a::l => ba_rs a +; bargs_rs l
   | nil => id
@@ -174,7 +184,7 @@ Fixpoint bargs_rs (args: list (builtin_arg reg)): smono :=
 Extraction bargs_rs.
 *)
 
-Fixpoint br_rs (res: builtin_res reg): smono :=
+Fixpoint br_rs (res: builtin_res reg): transfo :=
   match res with
   | BR r => add (single r)
   | BR_splitlong hi lo => br_rs hi +; br_rs lo
@@ -184,36 +194,36 @@ Fixpoint br_rs (res: builtin_res reg): smono :=
 Extraction br_rs.
 *)
 
-Definition final_rs (fi: final): smono :=
+Definition final_rs (fi: final): transfo :=
   match fi with
   | Breturn (Some r) => add (single r)
   | Bcall _ fn args dst _ =>
-     inl_rs fn +; list_smono args +; add (single dst)
-  | Btailcall _ fn args => inl_rs fn +; list_smono args
+     inl_rs fn +; list_transfo args +; add (single dst)
+  | Btailcall _ fn args => inl_rs fn +; list_transfo args
   | Bbuiltin _ args dst _ => bargs_rs args +; br_rs dst
   | _ => id
   end.
 
-Fixpoint iblock_rs (ib: iblock): smono :=
+Fixpoint iblock_rs (ib: iblock): transfo :=
   match ib with
   | BF fi _ => final_rs fi +; id (* eta-expansion, necessary for tail-call extraction ! *)
   | Bnop _ => id
-  | Bop _ args aux _ | Bload _ _ _ args aux _ | Bstore _ _ args aux _ => list_smono args +; add (single aux)
+  | Bop _ args aux _ | Bload _ _ _ args aux _ | Bstore _ _ args aux _ => list_transfo args +; add (single aux)
   | Bmemcpy _ _ args _ => bargs_rs (List.map from_sbarg args) +; id (* necessary for tail-call extraction ! *)
   | Bseq ib1 ib2 => iblock_rs ib1 +; iblock_rs ib2
-  | Bcond _ args ifso ifnot _ => list_smono args +; iblock_rs ifso +; iblock_rs ifnot
+  | Bcond _ args ifso ifnot _ => list_transfo args +; iblock_rs ifso +; iblock_rs ifnot
   end.
 
 (* (* Test it: tail-calls as expected ! *)
 Extraction iblock_rs.
 *)
 
-Definition code_rs (c: code): smono :=
- PTree_map_smono (fun ib => iblock_rs (entry ib)) c.
+Definition code_rs (c: code): transfo :=
+ PTree_map_transfo (fun ib => iblock_rs (entry ib)) c.
 
 (** registers of the function *)
 Definition function_rs (f: function) : BPSet.t :=
-  (code_rs f.(fn_code) +; list_smono f.(fn_params)) 0.
+  (code_rs f.(fn_code) +; list_transfo f.(fn_params)) 0.
 
 Local Close Scope bnd.
 
@@ -284,7 +294,7 @@ Local Open Scope xp_monad_scope.
 Definition cxp_state:= (code * xp_state)%type. (* state of the expanser *)
 
 Definition init_cxp_state (f: function) : cxp_state :=
-  (PTree.Empty ,{| xp_ns := nxt (function_ns f); xp_rs := nxt (function_rs f) |}).
+  (PTree.Empty ,{| xpn := nxt (function_ns f); xpr := nxt (function_rs f) |}).
 
 Program Definition get {A} (f: xp_state -> A): K A := {| krun := fun s => (f s, s) |}.
 Next Obligation.
@@ -297,19 +307,18 @@ Qed.
 Extraction Inline get.
 
 Definition set_exp (pc: RTL.node) (exp: positive -> iblock_info) (c: code): K code :=
-  XPBIND ns <- get xp_ns ;;
+  XPBIND ns <- get xpn ;;
   ret (apply_exp exp (nat_sub ns pc) xH pc c).
 
-Lemma set_exp_correct pc exp c s c' s' ns
+Lemma set_exp_correct pc exp c s c' s'
   (RUN: set_exp pc exp c s = (c', s'))
   (Hpc: 1 < pc)
-  (Hns: ns = xp_ns s)
-  (Hnxt: pc <= ns):
-  apply_exp_spec exp pc ns c c' /\ s=s'.
+  (Hnxt: pc <= xpn s):
+  apply_exp_spec exp pc (xpn s) c c' /\ s=s'.
 Proof.
   revert RUN; unfold set_exp.
   intros X; inv X. split; auto.
-  exploit (apply_exp_correct exp (nat_sub (xp_ns s') pc) 1 pc c c); eauto.
+  exploit (apply_exp_correct exp (nat_sub (xpn s') pc) 1 pc c c); eauto.
   + split; intros i ?; auto. lia.
   + rewrite add_nat_sub_id by lia.
     replace (Pos.succ pc - 1) with pc by lia.
@@ -320,22 +329,22 @@ Opaque set_exp.
 Module BTL_Expanser (XP: BTL_Expansion).
 
 Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
-  XPBIND ns <- get xp_ns;;
+  XPBIND ns <- get xpn;;
   XPBIND r <- XP.expanse pc ib;;
   let (ib', exp) := r in
   set_exp ns exp (PTree.set pc ib' c).
 
 Lemma apply_expanse_correct pc ib c s c' s'
   (RUN: apply_expanse pc ib c s = (c', s'))
-  (Hpc: pc < xp_ns s):
+  (Hpc: pc < xpn s):
   exists ib' exp,
      XP.expanse pc ib s = ((ib', exp), s')
-  /\ unchanged_on (fun i => i<>pc /\ ~(xp_ns s <= i < xp_ns s')) c c'
+  /\ unchanged_on (fun i => i<>pc /\ ~(xpn s <= i < xpn s')) c c'
   /\ c'!pc = Some ib'
-  /\ exp_spec exp (xp_ns s) (xp_ns s') c'.
+  /\ exp_spec exp (xpn s) (xpn s') c'.
 Proof.
   revert RUN; cbn; destruct (XP.expanse _ _ _) as ((ib'&exp)&sf) eqn:Hexpanse; cbn.
-  eapply inject_kmono_ns; eauto. cbn. intros MONO. 
+  eapply inject_kmono_n; eauto. cbn. intros MONO. 
   intros SET; exploit set_exp_correct; eauto; try lia.
   intros ([In Exp] & ?). subst. do 2 eexists; repeat (split; auto); unfold unchanged_on in *.
   - intros i (? & ?). rewrite In by lia.
@@ -349,12 +358,12 @@ Inductive has_expansed pc ib c : Prop :=
  Build_has_expansed
   (hsi: xp_state)
   (hsf: xp_state)
-  (hbnd_si: pc < xp_ns hsi)
+  (hbnd_si: pc < xpn hsi)
   (hib: iblock_info)
   (hexp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = ((hib, hexp), hsf))
   (hpc: c!pc = Some hib)
-  (hexp_spec: exp_spec hexp (xp_ns hsi) (xp_ns hsf) c).
+  (hexp_spec: exp_spec hexp (xpn hsi) (xpn hsf) c).
 
 Definition is_included (c c': code): Prop :=
   forall pc ib, c!pc = Some ib -> c'!pc = Some ib.
@@ -371,23 +380,22 @@ Qed.
 Lemma exp_decide (pc pc0 n n': positive): { pc=pc0 \/ n <= pc0 < n' } + { pc <> pc0 /\ ~(n <= pc0 < n') }.
 Proof.
   destruct (Pos.eq_dec pc pc0); auto.
-  destruct (n <=? pc0) eqn: C1.
-  + eapply Pos.leb_le in C1.
-    destruct (pc0 <? n') eqn: C2.
-    - eapply Pos.ltb_lt in C2; auto.
-    - eapply Pos.ltb_ge in C2.
-      intuition lia.
-  + eapply Pos.leb_gt in C1.
+  case (ple n pc0); intros Hn.
+  + case (ple n' pc0); auto.
     intuition lia.
+  + intuition lia.
 Qed.
 
 Definition match_code_folding (l: list (positive * iblock_info)) c : Prop :=
   forall pc ib, List.In (pc, ib) l -> has_expansed pc ib c.
 
-Lemma fold_left_exp_correct l: forall c s c' s'
-  (RUN: List.fold_left (fun (cs:cxp_state) p => let (c0, s0) := cs in apply_expanse (fst p) (snd p) c0 s0) l (c, s) = (c', s'))
-  (Hls: forall pc ib, List.In (pc, ib) l -> pc < xp_ns s /\ c!pc = None)
-  (Hc: nxt (code_ns c) < xp_ns s)
+Definition expanse (cs:cxp_state) pc ib: cxp_state :=
+  let (c,s) := cs in apply_expanse pc ib c s.
+
+Lemma fold_left_expanse_correct l: forall c s c' s'
+  (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (c, s) = (c', s'))
+  (Hls: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None)
+  (Hc: nxt (code_ns c) <= xpn s)
   (NOREP: list_norepet (map fst l)),
      match_code_folding l c'
   /\ is_included c c'.
@@ -395,7 +403,7 @@ Proof.
   induction l as [|(pc&ib) l]; simpl; intros until s'.
   - intros; inv RUN. split; intros pc ib; simpl; tauto.
   - destruct (apply_expanse pc ib c s) as (c0&s0) eqn:EXP. intros.
-    eapply inject_kmono_ns; eauto. cbn. intros MONO.
+    eapply inject_kmono_n; eauto. cbn. intros MONO.
     exploit (Hls pc ib); eauto.
     intros (Hpc1 & Hpc2).
     exploit apply_expanse_correct; eauto.
@@ -411,11 +419,10 @@ Proof.
       + intros; rewrite (UNCH pc0); auto. lia.
     }
     { (* proving Hc hypothesis *)
-       admit. 
-       (* idée: on doit pouvoir prouver que
-          par Hc&MONO, pour tout pc >= xp_ns s0, c!pc = None
-          puis par UNCH, c0!pc = None...
-        *) 
+       rewrite code_ns_nxt.
+       intros i Hi. rewrite UNCH by lia.
+       rewrite code_ns_nxt in Hc.
+       apply Hc. lia.
     }
     intros (MATCH&INCL).
     split; intros pc0 ib0; simpl.
@@ -424,16 +431,16 @@ Proof.
         eapply is_included_exp_spec; eauto.
       * destruct (MATCH pc0 ib0); eauto.
     + unfold exp_spec, is_included, unchanged_on in *.
-      case (exp_decide pc pc0 (xp_ns s) (xp_ns s0)); eauto.
-      * intros BND Hpc0; generalize Hpc0; rewrite code_ns_ntx; try congruence.
+      case (exp_decide pc pc0 (xpn s) (xpn s0)); eauto.
+      * intros BND Hpc0; generalize Hpc0; rewrite code_ns_nxt_pc; try congruence.
         destruct BND; try lia.
         subst. exploit Hls; eauto.
         intros (_ & ?); try congruence.
       * intros. eapply INCL. rewrite UNCH; auto. lia.
-Admitted.
+Qed.
 
 Definition transf_code (f: function) : code :=
-  fst (PTree.fold (fun (cs:cxp_state) pc ib => let (c,s) := cs in apply_expanse pc ib c s) (fn_code f) (init_cxp_state f)).
+  fst (PTree.fold expanse (fn_code f) (init_cxp_state f)).
 
 Definition transf_function (f: function): function :=
  mkfunction (fn_sig f) (fn_params f) (fn_stacksize f) 
@@ -443,31 +450,51 @@ Definition transf_function (f: function): function :=
 Definition match_function (f f': function) : Prop := 
   forall pc ib, (fn_code f)!pc = Some ib -> has_expansed pc ib (fn_code f').
 
-Lemma transf_function_match (f: function):
+Lemma transf_function_correct (f: function):
   match_function f (transf_function f).
 Proof.
   unfold transf_function, transf_code; rewrite PTree.fold_spec.
   intros pc ib H; simpl.
   set (l:=(fold_left _ _ _)).
   destruct l as (c & s) eqn: Hl; simpl.
-  exploit fold_left_exp_correct; eauto.
+  exploit fold_left_expanse_correct; eauto.
   + simpl.
     intros pc0 ib0 In; unfold function_ns, code_ns.
     eapply in_map with (f:=fst), PTree_keys0_In_elements in In.
     eauto.
-  + simpl.
-    admit. (* se déduit de H *)
+  + simpl. lia.
   + apply PTree.elements_keys_norepet.
   + intros (X & ?).
     unfold match_code_folding in X.
     exploit PTree.elements_correct; eauto.
-Admitted.
+Qed.
 
 Definition transf_fundef (f: fundef) : fundef :=
   transf_fundef transf_function f.
 
+Inductive match_fundef: fundef -> fundef -> Prop :=
+  | match_Internal f f': match_function f f' -> match_fundef (Internal f) (Internal f')
+  | match_External ef: match_fundef (External ef) (External ef).
+
+Lemma transf_fundef_correct f:
+  match_fundef f (transf_fundef f).
+Proof.
+  destruct f; simpl.
+  + eapply match_Internal, transf_function_correct.
+  + eapply match_External.
+Qed.
+
 Definition transf_program (p: program) : program :=
   transform_program transf_fundef p.
+
+Definition match_prog (p: program) (tp: program) :=
+  match_program (fun _ f tf => transf_fundef f = tf) eq p tp.
+
+Lemma transf_program_match:
+  forall prog tprog, transf_program prog = tprog -> match_prog prog tprog.
+Proof.
+  intros; subst. eapply match_transform_program_contextual; eauto.
+Qed.
 
 End BTL_Expanser.
 
