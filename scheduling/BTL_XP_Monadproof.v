@@ -14,8 +14,35 @@ Local Open Scope positive.
 Local Open Scope xp_monad_scope.
 
 (* *****)
-(** * TODO: Big-step semantics for sub-CFG produced by XP.expanse *)
+(** * Big-step semantics for sub-CFG produced by XP.expanse *)
 
+Section XP_Big_Step.
+
+Variable ge: genv.
+Variable sp: val.
+Variable bc : ValueDomain.block_classification.
+Variable pc0: node.
+Variable ns: node.
+Variable ns': node.
+Variable ib0: iblock_info.
+Variable exp: positive -> iblock_info.
+
+Inductive xp_step: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> final -> Prop :=
+ | xp_halt ib rs m rs' m' fin (** [fin] is expected to be the final instruction reached by source execution *)
+    (STEP: iblock_istep AnnotNone ge sp bc rs m ib rs' m' (Some fin))
+    : xp_step ib rs m rs m fin
+ | xp_branch ib rs0 m0 rs1 m1 pc rs2 m2 fin (** Branching in the sub-CFG [exp] *)
+    (STEP1: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 (Some (Bgoto pc)))
+    (BND: ns <= pc < ns')
+    (STEP2: xp_step (entry (exp (pc+1 - ns))) rs1 m1 rs2 m2 fin)
+    : xp_step ib rs0 m0 rs2 m2 fin
+ | xp_loop ib rs0 m0 rs1 m1 rs2 m2 fin (** Only useful for loop body when re-rolling the body of a source loop by ib0 *) 
+    (STEP1: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 (Some (Bgoto pc0)))
+    (STEP2: xp_step (entry ib0) rs1 m1 rs2 m2 fin)
+    : xp_step ib rs0 m0 rs2 m2 fin
+.
+
+End XP_Big_Step.
 
 (** Agree relation between source registers [rs] and target register [rs'].
 

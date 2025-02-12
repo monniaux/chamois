@@ -379,6 +379,7 @@ Inductive has_expansed bxpr pc ib c : Prop :=
   (hsf: xp_state)
   (hn_si: pc < xpn hsi)
   (hr_si: bxpr <= xpr hsi)
+  (* hr_ib: nxt (iblock_rs ib 0) < bxpr  FIXME !  *)
   (hib: iblock_info)
   (hexp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = ((hib, hexp), hsf))
