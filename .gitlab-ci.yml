@@ -159,8 +159,8 @@ test_arm:
     SIMU: 'qemu-arm -L /usr/arm-linux-gnueabi'
     TCC: 'arm-linux-gnueabi-gcc'
     BITS: 'BITS=32'
-    OPTS1: '-marm'
-    OPTS2: '-marm'
+    OPTS1: '-marm -fno-fpu'
+    OPTS2: '-marm -fno-fpu'
   script:
     - ./config_arm.sh
     - *build_script
@@ -185,8 +185,8 @@ test_arm_thumb:
     SIMU: 'qemu-arm -L /usr/arm-linux-gnueabi'
     TCC: 'arm-linux-gnueabi-gcc'
     BITS: 'BITS=32'
-    OPTS1: '-mthumb'
-    OPTS2: '-mthumb'
+    OPTS1: '-mthumb -fno-fpu'
+    OPTS2: '-mthumb -fno-fpu'
   script:
     - ./config_arm.sh
     - *build_script
