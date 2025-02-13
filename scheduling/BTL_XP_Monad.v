@@ -113,27 +113,57 @@ Extraction Inline fresh_reg.
 
 Below is the interface needed for the syntactic generation of the whole program and its associated proof.
 
-An extension of this interface will be provided in file [BTL_XP_Monadproof].
+An extension of this interface is provided in file [BTL_XP_Monadproof].
 
 *)
 
 
 Module Type BTL_Expansion.
 
-(** [expanse pc ib] expanses block [ib] at node [pc] into a computation that 
-   will return [(ib', exp)] after having generated [n] fresh pcs with [fresh_pc]
+(** [expanse pc ib] expanses block [ib] at node [pc] thanks to a computation that 
+   will return a sub-cfg [xp] after having generated [n] fresh pcs with [fresh_pc]
    for some natural [n] (with fresh registers if needed).
-   Then, [ib] at [pc] is translated into [ib'] (at [pc]),
-   where [ib'] may branch to the [n] blocks [exp i] for [1 <= i <= n] at the fresh pcs, 
-   by order of generation.
+   Then, [ib] at [pc] is translated into [xp 1] (at [pc]),
+   where [xp 1] may branch to any of the [n] blocks 
+      [xp (i+1)] for [1 <= i < n] at the fresh pcs by order of generation.
+
+   Predicate [xp_spec] below formalizes this idea.
 *)
 
-Parameter expanse: RTL.node -> iblock_info -> K (iblock_info * (positive -> iblock_info)).
+Parameter expanse: RTL.node -> iblock_info -> K (positive -> iblock_info).
 
 (** No extra property required for [transf_program_match] lemma ! *)
 
 End BTL_Expansion.
 
+(** * Syntactic specification of [xp] returned by the expanser
+
+A semantic specification is given in file [BTL_XP_Monadproof].
+
+Below:
+- [n] is the node name obtained by the first [fresh_pc]
+- [n'] is the successor of the node name after the last [fresh_pc]
+- [c] is the generated whole CFG
+- [pc] is the node name of the source block that we are expansing
+*)
+
+Definition xp_aux_spec (xp: positive -> iblock_info) (n n': positive) (c: code): Prop :=
+  forall i, n <= i < n' -> c!i = Some (xp (i+2 - n)).
+
+Record xp_spec (xp: positive -> iblock_info) pc (n n': positive) (c: code): Prop := {
+  xp_first: c!pc = Some (xp 1);
+  xp_aux: xp_aux_spec xp n n' c
+}.
+
+(* we can decide whether we are in the sub-CFG [xp] of not *)
+Lemma xp_decide (pc pc0 n n': positive): { pc=pc0 \/ n <= pc0 < n' } + { pc <> pc0 /\ ~(n <= pc0 < n') }.
+Proof.
+  destruct (Pos.eq_dec pc pc0); auto.
+  case (ple n pc0); intros Hn.
+  + case (ple n' pc0); auto.
+    intuition lia.
+  + intuition lia.
+Qed.
 
 
 (** * Computing BPSet of nodes and registers *)
@@ -267,27 +297,26 @@ Qed.
 Definition unchanged_on (P: positive -> Prop) (cin cout: code): Prop := 
   forall i, P i -> cout!i = cin!i.
 
-Definition exp_spec (exp: positive -> iblock_info) (ns ns': positive) (c: code): Prop :=
-  forall i, ns <= i < ns' -> c!i = Some (exp (Pos.succ i - ns)).
-
-Record apply_exp_spec (exp: positive -> iblock_info) (ns ns': positive) (cin cout: code): Prop := {
-  apply_exp_assigns: unchanged_on (fun i => ~(ns <= i < ns')) cin cout;
-  apply_exp_effect: exp_spec exp ns ns' cout
+Record setrec_xp_spec (xp: positive -> iblock_info) (n n': positive) (cin cout: code): Prop := {
+  setrec_xp_assigns: unchanged_on (fun i => ~(n <= i < n')) cin cout;
+  setrec_xp_effect: xp_aux_spec xp n n' cout
 }.
 
-Fixpoint apply_exp (exp: positive -> iblock_info) (fuel: nat) (i pc: RTL.node) (c:code): code :=
+Fixpoint setrec_xp (xp: positive -> iblock_info) (fuel: nat) (i pc: RTL.node) (c:code): code :=
  match fuel with
  | O => c
- | S n => apply_exp exp n (Pos.succ i) (Pos.succ pc) (PTree.set pc (exp i) c)
+ | S fuel => 
+   let i := Pos.succ i in
+   setrec_xp xp fuel i (Pos.succ pc) (PTree.set pc (xp i) c)
  end.
 
-Lemma apply_exp_correct (exp: positive -> iblock_info) (n: nat): forall i pc c0 c
+Lemma setrec_xp_correct (xp: positive -> iblock_info) (fuel: nat): forall i pc c0 c
   (Hipc: i < pc)
-  (Hc: apply_exp_spec exp (Pos.succ pc - i) pc c0 c),
-  apply_exp_spec exp (Pos.succ pc - i) (add_nat pc n) c0 (apply_exp exp n i pc c).
+  (Hc: setrec_xp_spec xp (Pos.succ pc - i) pc c0 c),
+  setrec_xp_spec xp (Pos.succ pc - i) (add_nat pc fuel) c0 (setrec_xp xp fuel i pc c).
 Proof.
-  induction n; auto.
-  intros; simpl. rewrite add_nat_succ, <- stutter_succ. eapply IHn; try lia. clear IHn.
+  induction fuel; auto.
+  intros; simpl. rewrite add_nat_succ, <- stutter_succ. eapply IHfuel; try lia. clear IHfuel.
     destruct Hc as [In Exp]. split; try intros i0 ?.
     - rewrite PTree.gso by lia. apply In. lia.
     - case (Pos.eq_dec pc i0).
@@ -317,46 +346,44 @@ Qed.
 
 Extraction Inline get.
 
-Definition set_exp (pc: RTL.node) (exp: positive -> iblock_info) (c: code): K code :=
+Definition set_xp (pc: RTL.node) (xp: positive -> iblock_info) (c: code): K code :=
   XPBIND ns <- get xpn ;;
-  ret (apply_exp exp (nat_sub ns pc) xH pc c).
+  ret (setrec_xp xp (nat_sub ns pc) xH pc c).
 
-Lemma set_exp_correct pc exp c s c' s'
-  (RUN: set_exp pc exp c s = (c', s'))
+Lemma set_xp_correct pc xp c s c' s'
+  (RUN: set_xp pc xp c s = (c', s'))
   (Hpc: 1 < pc)
   (Hnxt: pc <= xpn s):
-  apply_exp_spec exp pc (xpn s) c c' /\ s=s'.
+  setrec_xp_spec xp pc (xpn s) c c' /\ s=s'.
 Proof.
-  revert RUN; unfold set_exp.
+  revert RUN; unfold set_xp.
   intros X; inv X. split; auto.
-  exploit (apply_exp_correct exp (nat_sub (xpn s') pc) 1 pc c c); eauto.
+  exploit (setrec_xp_correct xp (nat_sub (xpn s') pc) 1 pc c c); eauto.
   + split; intros i ?; auto. lia.
   + rewrite add_nat_sub_id by lia.
     replace (Pos.succ pc - 1) with pc by lia.
     auto.
 Qed.
-Opaque set_exp.
+Opaque set_xp.
 
 Module BTL_Expanser (XP: BTL_Expansion).
 
 Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
   XPBIND ns <- get xpn;;
-  XPBIND r <- XP.expanse pc ib;;
-  let (ib', exp) := r in
-  set_exp ns exp (PTree.set pc ib' c).
+  XPBIND xp <- XP.expanse pc ib;;
+  set_xp ns xp (PTree.set pc (xp 1) c).
 
 Lemma apply_expanse_correct pc ib c s c' s'
   (RUN: apply_expanse pc ib c s = (c', s'))
   (Hpc: pc < xpn s):
-  exists ib' exp,
-     XP.expanse pc ib s = ((ib', exp), s')
+  exists xp,
+     XP.expanse pc ib s = (xp, s')
   /\ unchanged_on (fun i => i<>pc /\ ~(xpn s <= i < xpn s')) c c'
-  /\ c'!pc = Some ib'
-  /\ exp_spec exp (xpn s) (xpn s') c'.
+  /\ xp_spec xp pc (xpn s) (xpn s') c'.
 Proof.
-  revert RUN; cbn; destruct (XP.expanse _ _ _) as ((ib'&exp)&sf) eqn:Hexpanse; cbn.
+  revert RUN; cbn; destruct (XP.expanse _ _ _) as (xp&sf) eqn:Hexpanse; cbn.
   eapply inject_kmono_n; eauto. cbn. intros MONO. 
-  intros SET; exploit set_exp_correct; eauto; try lia.
+  intros SET; exploit set_xp_correct; eauto; try lia.
   intros ([In Exp] & ?). subst. do 2 eexists; repeat (split; auto); unfold unchanged_on in *.
   - intros i (? & ?). rewrite In by lia.
     rewrite PTree.gso by lia. auto.
@@ -380,31 +407,20 @@ Inductive has_expansed bxpr pc ib c : Prop :=
   (hn_si: pc < xpn hsi)
   (hr_si: bxpr <= xpr hsi)
   (* hr_ib: nxt (iblock_rs ib 0) < bxpr  FIXME !  *)
-  (hib: iblock_info)
-  (hexp: positive -> iblock_info)
-  (hrun: XP.expanse pc ib hsi = ((hib, hexp), hsf))
-  (hpc: c!pc = Some hib)
-  (hexp_spec: exp_spec hexp (xpn hsi) (xpn hsf) c).
+  (hxp: positive -> iblock_info)
+  (hrun: XP.expanse pc ib hsi = (hxp, hsf))
+  (hxp_aux_spec: xp_spec hxp pc (xpn hsi) (xpn hsf) c).
 
 Definition is_included (c c': code): Prop :=
   forall pc ib, c!pc = Some ib -> c'!pc = Some ib.
 
-Lemma is_included_exp_spec c c' exp n n':
+Lemma is_included_xp_spec c c' xp pc n n':
   is_included c c' ->
-  exp_spec exp n n' c ->
-  exp_spec exp n n' c'.
+  xp_spec xp pc n n' c ->
+  xp_spec xp pc n n' c'.
 Proof.
-  unfold exp_spec, is_included.
-  intros; eauto.
-Qed.
-
-Lemma exp_decide (pc pc0 n n': positive): { pc=pc0 \/ n <= pc0 < n' } + { pc <> pc0 /\ ~(n <= pc0 < n') }.
-Proof.
-  destruct (Pos.eq_dec pc pc0); auto.
-  case (ple n pc0); intros Hn.
-  + case (ple n' pc0); auto.
-    intuition lia.
-  + intuition lia.
+  unfold is_included.
+  destruct 2; constructor; unfold xp_aux_spec in *;  eauto.
 Qed.
 
 Definition match_code_folding bxpr (l: list (positive * iblock_info)) c : Prop :=
@@ -431,7 +447,7 @@ Proof.
     exploit (Hlsc pc ib); eauto.
     intros (Hpc1 & Hpc2).
     exploit apply_expanse_correct; eauto.
-    intros (ib' & exp & Hexpanse & UNCH & Hpc & EXPc0).
+    intros (xp & Hexpanse & UNCH & Hpc & EXPc0).
     inv NOREP.
     exploit IHl; eauto; try lia.
     { (* proving Hlsc hypothesis *)
@@ -452,10 +468,11 @@ Proof.
     split; intros pc0 ib0; simpl.
     + destruct 1 as [EQ|In].
       * inv EQ. econstructor; eauto.
-        eapply is_included_exp_spec; eauto.
+        eapply is_included_xp_spec; eauto.
+        constructor; eauto.
       * destruct (MATCH pc0 ib0); eauto.
-    + unfold exp_spec, is_included, unchanged_on in *.
-      case (exp_decide pc pc0 (xpn s) (xpn s0)); eauto.
+    + unfold is_included, unchanged_on in *.
+      case (xp_decide pc pc0 (xpn s) (xpn s0)); eauto.
       * intros BND Hpc0; generalize Hpc0; rewrite code_ns_nxt_pc; try congruence.
         destruct BND; try lia.
         subst. exploit Hlsc; eauto.

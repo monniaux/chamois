@@ -18,29 +18,31 @@ Local Open Scope xp_monad_scope.
 
 Section XP_Big_Step.
 
-Variable ge: genv.
-Variable sp: val.
-Variable bc : ValueDomain.block_classification.
-Variable pc0: node.
-Variable ns: node.
-Variable ns': node.
-Variable ib0: iblock_info.
-Variable exp: positive -> iblock_info.
+(** context of the big step execution *)
+Record xp_ctx := mkxp_ctx {
+  cge: genv;
+  csp: val;
+  cbc: ValueDomain.block_classification;
+  cpc: node;
+  cn: node;
+  cn': node;
+  cxp: positive -> iblock_info;
+  cfin: final
+}.
 
-Inductive xp_step: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> final -> Prop :=
- | xp_halt ib rs m rs' m' fin (** [fin] is expected to be the final instruction reached by source execution *)
-    (STEP: iblock_istep AnnotNone ge sp bc rs m ib rs' m' (Some fin))
-    : xp_step ib rs m rs m fin
- | xp_branch ib rs0 m0 rs1 m1 pc rs2 m2 fin (** Branching in the sub-CFG [exp] *)
-    (STEP1: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 (Some (Bgoto pc)))
-    (BND: ns <= pc < ns')
-    (STEP2: xp_step (entry (exp (pc+1 - ns))) rs1 m1 rs2 m2 fin)
-    : xp_step ib rs0 m0 rs2 m2 fin
- | xp_loop ib rs0 m0 rs1 m1 rs2 m2 fin (** Only useful for loop body when re-rolling the body of a source loop by ib0 *) 
-    (STEP1: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 (Some (Bgoto pc0)))
-    (STEP2: xp_step (entry ib0) rs1 m1 rs2 m2 fin)
-    : xp_step ib rs0 m0 rs2 m2 fin
-.
+Variable ct: xp_ctx.
+
+Inductive xp_step: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> Prop :=
+ | xp_halt ib rs m rs' m' (** reach the expected [fin] *)
+    (STEP: iblock_istep AnnotNone (cge ct) (csp ct) (cbc ct) rs m ib rs' m' (Some (cfin ct)))
+    : xp_step ib rs m rs' m'
+ | xp_branch ib0 rs0 m0 ib1 rs1 m1 pc rs2 m2 (** Branching in the sub-CFG [cxp] *)
+    (STEP1: iblock_istep AnnotNone (cge ct) (csp ct) (cbc ct) rs0 m0 ib0 rs1 m1 (Some (Bgoto pc)))
+    (FETCH:     pc = (cpc ct) /\ ib1 = (entry (cxp ct 1))
+            \/  cn ct <= pc < cn' ct /\ ib1 = (entry (cxp ct (pc+2 - (cn ct)))))
+    (STEP2: xp_step ib1 rs1 m1 rs2 m2)
+    : xp_step ib0 rs0 m0 rs2 m2
+ .
 
 End XP_Big_Step.
 
@@ -60,6 +62,41 @@ Module Type BTL_Expansion.
 Include BTL_XP_Monad.BTL_Expansion.
 
 End BTL_Expansion.
+
+
+(** * Proving that any [xp_step] corresponds to a [plus step] *)  
+Section XSTEP_SIMU.
+
+Variable f: function.
+Variable stack: list stackframe.
+Variable ct: xp_ctx.
+Hypothesis Hxp: xp_spec (cxp ct) (cpc ct) (cn ct) (cn' ct) (fn_code f).
+
+Lemma xstep_plus_step_simu ib rs m rs' m'
+  (XSTEP: xp_step ct ib rs m rs' m'): 
+  forall ibi pc t s
+  (Hpc: (fn_code f)!pc = Some ibi)
+  (Hibi: ib = entry ibi)
+  (FS : final_step (cge ct) stack f (csp ct) rs' m' (cbc ct) (cfin ct) t s),
+      plus (step AnnotNone) (cge ct) (State stack f (csp ct) pc rs m (cbc ct)) t s.
+Proof.
+  induction XSTEP.
+  - (* xp_halt *)
+    intros; subst.
+    eapply plus_one, exec_iblock; eauto.
+    repeat (econstructor; eauto).
+  - (* xp_branch *)
+    intros; subst.
+    eapply plus_left'.
+    + eapply exec_iblock; eauto.
+      repeat (econstructor; eauto).
+    + destruct Hxp.
+      destruct FETCH as [(?&?)|(?&?)]; subst;
+      eapply IHXSTEP; eauto.
+    + traceEq.
+Qed.
+
+End XSTEP_SIMU.
 
 
 (* *****)
@@ -183,10 +220,13 @@ Proof.
     rewrite GFS. assumption.
 Qed.
 
+(** *)
+
 Lemma iblock_step_simulation sp stack stack' f f' ib rs0 rs0' m0 rs1 m1 bc pc fin t s
   (STACKS: list_forall2 match_stackframes stack stack')
   (TRANSF: match_function f f')
-  (IBIS: iblock_istep AnnotNone ge sp bc rs0 m0 ib rs1 m1 (Some fin))
+  (PC : (fn_code f) ! pc = Some ib)
+  (IBIS: iblock_istep AnnotNone ge sp bc rs0 m0 (entry ib) rs1 m1 (Some fin))
   (AGREE : agree (nxt_rs f) rs0 rs0')
   (FS : final_step ge stack f sp rs1 m1 bc fin t s)
   : exists s' : state, plus (step AnnotNone) tge (State stack' f' sp pc rs0' m0 bc) t s' /\ match_states s s'.
