@@ -1,4 +1,4 @@
-(** Simulation proof of the BTL_XP_Monad
+(** Some simulation proof for the expansions built with the BTL_XP_Monad
 
 WORK IN PROGRESS !!!
 
@@ -19,30 +19,33 @@ Local Open Scope xp_monad_scope.
 Section XP_Big_Step.
 
 (** context of the big step execution *)
-Record xp_ctx := mkxp_ctx {
+Record xp_ctx := xpc {
+  cf: function;             (* currently: not useful - could be used for expansions in final instructions *)
+  cstk: list stackframe;    (* currently: not useful - could be used for expansions in final instructions *)
   cge: genv;
   csp: val;
-  cbc: ValueDomain.block_classification;
   cpc: node;
   cn: node;
   cn': node;
   cxp: positive -> iblock_info;
-  cfin: final
 }.
 
 Variable ct: xp_ctx.
 
-Inductive xp_step: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> Prop :=
- | xp_halt ib rs m rs' m' (** reach the expected [fin] *)
-    (STEP: iblock_istep AnnotNone (cge ct) (csp ct) (cbc ct) rs m ib rs' m' (Some (cfin ct)))
-    : xp_step ib rs m rs' m'
- | xp_branch ib0 rs0 m0 ib1 rs1 m1 pc rs2 m2 (** Branching in the sub-CFG [cxp] *)
-    (STEP1: iblock_istep AnnotNone (cge ct) (csp ct) (cbc ct) rs0 m0 ib0 rs1 m1 (Some (Bgoto pc)))
+(* sequence of internal steps in the sub-CFG *)
+Inductive xp_istep: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> final -> Prop :=
+ | xp_halt ib rs m rs' m' fin (** reach some expected [fin] *)
+    (STEP: iblock_istep_run (cge ct) (csp ct) ib rs m = Some (out rs' m' (Some fin)))
+    : xp_istep ib rs m rs' m' fin
+ | xp_branch ib0 rs0 m0 ib1 rs1 m1 pc rs2 m2 fin (** Branching in the sub-CFG [cxp] *)
+    (STEP1: iblock_istep_run (cge ct) (csp ct) ib0 rs0 m0 = Some (out rs1 m1 (Some (Bgoto pc))))
     (FETCH:     pc = (cpc ct) /\ ib1 = (entry (cxp ct 1))
             \/  cn ct <= pc < cn' ct /\ ib1 = (entry (cxp ct (pc+2 - (cn ct)))))
-    (STEP2: xp_step ib1 rs1 m1 rs2 m2)
-    : xp_step ib0 rs0 m0 rs2 m2
+    (STEP2: xp_istep ib1 rs1 m1 rs2 m2 fin)
+    : xp_istep ib0 rs0 m0 rs2 m2 fin
  .
+
+(* NOTE: currently, this def does not support BTL annotations - this could be easily generalized! *)
 
 End XP_Big_Step.
 
@@ -54,39 +57,68 @@ End XP_Big_Step.
 Definition agree (bxpr: positive) (rs rs': regset) : Prop := 
   forall r, r < bxpr -> rs#r = rs'#r.
 
+Record basic_simu_ctx := bsc {
+   sf: function;            (* source function - not useful here ? *)
+   sge: genv;               (* source env *)
+   tct:> xp_ctx;            (* context of the target function *)
+   cr: reg;                 (* first new register *)
+   cr_bnd: nxt_rs sf <= cr; (* enable to prove AGREE for fresh registers (above cr) *)
+   (* currently, we probably do not need the following hypotheses 
+     - relating [sge] and [cge tct] (e.g. on symbols)
+     - [match_function sf (cf tct)]
+     - [list_forall2 match_stackframes sstk (cstk tct)]
+   *)
+}.
 
 (* *****)
-(** * TODO: Extension of the interface with a local simulation proof *)
-Module Type BTL_Expansion.
+(** * Basic interface with a local simulation proof 
 
-Include BTL_XP_Monad.BTL_Expansion.
+NB: Only for expansions that only change basic instructions with fresh registers.
 
-End BTL_Expansion.
+In particular, such expansion cannot
+- touch to final instructions
+- nor change memory
+- nor change value of source registers
+
+*)
+Module Type BTL_BasicSimu_Expansion.
+
+Include BTL_Expansion.
+
+Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin 
+  (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
+  (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (cxp ct, xps (cn' ct) junk))
+  (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
+  (AGREE : agree (nxt_rs (sf ct)) rs0 rs0')
+  (BND: nxt (iblock_rs (entry ib) 0)%bnd <= cr ct), (* enable to apply AGREE on registers within [ib] *)
+  exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree (nxt_rs (sf ct)) rs1 rs1'.
+
+End BTL_BasicSimu_Expansion.
 
 
 (** * Proving that any [xp_step] corresponds to a [plus step] *)  
 Section XSTEP_SIMU.
 
-Variable f: function.
-Variable stack: list stackframe.
 Variable ct: xp_ctx.
-Hypothesis Hxp: xp_spec (cxp ct) (cpc ct) (cn ct) (cn' ct) (fn_code f).
+Hypothesis Hxp: xp_spec (cxp ct) (cpc ct) (cn ct) (cn' ct) (fn_code (cf ct)).
 
-Lemma xstep_plus_step_simu ib rs m rs' m'
-  (XSTEP: xp_step ct ib rs m rs' m'): 
-  forall ibi pc t s
-  (Hpc: (fn_code f)!pc = Some ibi)
+Lemma xistep_plus_step_simu ib rs m rs' m' fin
+  (XSTEP: xp_istep ct ib rs m rs' m' fin): 
+  forall ibi bc pc t s
+  (Hpc: (fn_code (cf ct))!pc = Some ibi)
   (Hibi: ib = entry ibi)
-  (FS : final_step (cge ct) stack f (csp ct) rs' m' (cbc ct) (cfin ct) t s),
-      plus (step AnnotNone) (cge ct) (State stack f (csp ct) pc rs m (cbc ct)) t s.
+  (FS : final_step (cge ct) (cstk ct) (cf ct) (csp ct) rs' m' bc fin t s),
+      plus (step AnnotNone) (cge ct) (State (cstk ct) (cf ct) (csp ct) pc rs m bc) t s.
 Proof.
   induction XSTEP.
   - (* xp_halt *)
     intros; subst.
+    rewrite <- iblock_istep_run_equiv in *.
     eapply plus_one, exec_iblock; eauto.
     repeat (econstructor; eauto).
   - (* xp_branch *)
     intros; subst.
+    rewrite <- iblock_istep_run_equiv in *.
     eapply plus_left'.
     + eapply exec_iblock; eauto.
       repeat (econstructor; eauto).
@@ -101,7 +133,7 @@ End XSTEP_SIMU.
 
 (* *****)
 (** * Global simulation proof *)
-Module BTL_Expanser (XP: BTL_Expansion).
+Module BTL_BasicSimu_Expanser (XP: BTL_BasicSimu_Expansion).
 
 Include BTL_XP_Monad.BTL_Expanser XP.
 
@@ -220,16 +252,58 @@ Proof.
     rewrite GFS. assumption.
 Qed.
 
-(** *)
+Lemma final_simu sp stk stk' f f' rs1 rs1' m1 bc fin t s
+  (STACKS : list_forall2 match_stackframes stk stk')
+  (TRANSF : match_function f f')
+  (AG1 : agree (nxt_rs f) rs1 rs1')
+  (FS : final_step ge stk f sp rs1 m1 bc fin t s)
+  (BND: nxt (final_rs fin 0)%bnd <= nxt_rs f)
+  : exists s', final_step tge stk' f' sp rs1' m1 bc fin t s' /\ match_states s s'.
+Proof.
+  destruct FS.
+  - (* goto *) eexists; split; econstructor; eauto.
+  - (* return *)
+    eexists; split; try (econstructor; eauto).
+    erewrite <- preserv_fnstacksize; eauto.
+    revert BND.
+    case or; simpl; auto. 2: econstructor; eauto.
+    intros; rewrite AG1 by lia.
+    econstructor; auto.
+  - (* call *)
+    exploit find_function_preserved; eauto.
+    intros FIND.
+    eexists; split; try (econstructor; eauto).
+    + revert BND. destruct ros; simpl in *.
+      ++  rewrite <- AG1; auto.
+Admitted.
 
-Lemma iblock_step_simulation sp stack stack' f f' ib rs0 rs0' m0 rs1 m1 bc pc fin t s
-  (STACKS: list_forall2 match_stackframes stack stack')
+Lemma iblock_step_simulation sp stk stk' f f' ib rs0 rs0' m0 rs1 m1 bc pc fin t s
+  (STACKS: list_forall2 match_stackframes stk stk')
   (TRANSF: match_function f f')
   (PC : (fn_code f) ! pc = Some ib)
   (IBIS: iblock_istep AnnotNone ge sp bc rs0 m0 (entry ib) rs1 m1 (Some fin))
   (AGREE : agree (nxt_rs f) rs0 rs0')
-  (FS : final_step ge stack f sp rs1 m1 bc fin t s)
-  : exists s' : state, plus (step AnnotNone) tge (State stack' f' sp pc rs0' m0 bc) t s' /\ match_states s s'.
+  (FS : final_step ge stk f sp rs1 m1 bc fin t s)
+  : exists s' : state, plus (step AnnotNone) tge (State stk' f' sp pc rs0' m0 bc) t s' /\ match_states s s'.
+Proof.
+  exploit expanse_correct; eauto.
+  destruct 1.
+  set (tct := xpc f' stk' tge sp pc (xpn hsi) (xpn hsf) hxp).
+  destruct hbnd as (hbnd1 & hbnd2).
+  set (ct := bsc f ge tct (xpr hsi) hbnd2).
+  rewrite iblock_istep_run_equiv in IBIS.
+  exploit (XP.basic_simu (xpr hsf) ct); simpl; eauto.
+  { destruct hsi, hsf; simpl in *; eauto. }
+  { transitivity (nxt_rs f). 2: lia.
+    eapply nxt_rs_elements_incl; eauto.
+    eapply PTree.elements_correct; eauto. }
+  intros (rs1' & XISTEP & AG1).
+  exploit final_simu; eauto.
+  - admit. (* MUST PROVE that iblock_istep_run preserv bound [nxt_rs f] *)
+  - intros (? & ? & ?);
+    eexists; split; eauto.
+    eapply (xistep_plus_step_simu tct); simpl; eauto.
+    destruct hxp_spec; eauto.
 Admitted.
 
 Lemma plus_simulation s1 t s1':
@@ -290,4 +364,4 @@ Next Obligation. apply transf_program_match;   assumption. Qed.
 Next Obligation. apply transf_program_correct; assumption. Qed.
 *)
 
-End BTL_Expanser.
+End BTL_BasicSimu_Expanser.

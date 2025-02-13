@@ -1,6 +1,14 @@
 (** A monad for expansion of BTL blocks with (sub)CFG of basic instructions.
 
-WORK IN PROGRESS !!!
+This file only specifies and proves the syntactic structure of the CFG produced by such expansions.
+Indeed, several simulation schemes may be defined for such a syntactic transformation
+
+However, in practice (e.g. for inter-procedural transformations a la Basile Pesin), the syntactic 
+transformation may actually need to be generalized for enabling the expansion to tune stackframe sizes, 
+have a special treatment of block entries, etc.
+
+NB: We leave this for future works! We may remain backward compatible through appropriate functors.
+
 
 *)
 
@@ -19,7 +27,7 @@ TODO: encapsulate in [res] monad to allow expansions to fail !
 
 Local Open Scope positive.
 
-Record xp_state: Set := { (** type of states in the expansion *)
+Record xp_state: Set := xps { (** type of states in the expansion *)
   xpn: RTL.node; (** next allocatable node *)
   xpr: reg;      (** next allocatable register *)
 }.
@@ -111,9 +119,10 @@ Extraction Inline fresh_reg.
 
 (** * [BTL_Expansion] interface for the [BTL_Expanser] 
 
-Below is the interface needed for the syntactic generation of the whole program and its associated proof.
+Below is the minimal interface for the syntactic generation of the whole program and its associated proof.
 
-An extension of this interface is provided in file [BTL_XP_Monadproof].
+Several extensions of this interface for more-or-less complicated simulation scheme could be provided.
+See example in file [BTL_XP_Monadproof].
 
 *)
 
@@ -138,13 +147,11 @@ End BTL_Expansion.
 
 (** * Syntactic specification of [xp] returned by the expanser
 
-A semantic specification is given in file [BTL_XP_Monadproof].
-
-Below:
+Notations:
+- [pc] is the node name of the source block under expansion
 - [n] is the node name obtained by the first [fresh_pc]
 - [n'] is the successor of the node name after the last [fresh_pc]
 - [c] is the generated whole CFG
-- [pc] is the node name of the source block that we are expansing
 *)
 
 Definition xp_aux_spec (xp: positive -> iblock_info) (n n': positive) (c: code): Prop :=
@@ -262,9 +269,28 @@ Extraction iblock_rs.
 Definition code_rs (c: code): transfo :=
  PTree_map_transfo (fun ib => iblock_rs (entry ib)) c.
 
+Lemma code_rs_elements_incl pc ib c:
+  List.In (pc, ib) (PTree.elements c) -> (iblock_rs (entry ib) 0 =< code_rs c 0)%bnd.
+Proof.
+  intros H; eapply in_map, PTree_map_transfo0_In_elements_incl with (F:=fun ib => iblock_rs (entry ib)) in H.
+  simpl in H. apply H.
+Qed.
+
 (** registers of the function *)
 Definition function_rs (f: function) : BPSet.t :=
   (code_rs f.(fn_code) +; list_transfo f.(fn_params)) 0.
+
+(** Bound on the set of registers of the source function *)
+Definition nxt_rs f: positive := nxt (function_rs f).
+
+Lemma nxt_rs_elements_incl pc ib f:
+  List.In (pc, ib) (PTree.elements (fn_code f)) -> nxt (iblock_rs (entry ib) 0) <= nxt_rs f.
+Proof.
+  intros; eapply incl_nxt, incl_trans.
+  eapply code_rs_elements_incl; eauto.
+  unfold function_rs. simpl.
+  eapply transfo_init.
+Qed.
 
 Local Close Scope bnd.
 
@@ -366,6 +392,8 @@ Proof.
 Qed.
 Opaque set_xp.
 
+
+(** The functor ! *)
 Module BTL_Expanser (XP: BTL_Expansion).
 
 Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
@@ -392,8 +420,6 @@ Proof.
 Qed.
 Opaque apply_expanse.
 
-(** Bound on the set of registers of the source function *)
-Definition nxt_rs f: positive := nxt (function_rs f).
 
 (** Describes how an original [ib] block at label [pc] has been expansed 
     in the CFG [code].
@@ -404,12 +430,10 @@ Inductive has_expansed bxpr pc ib c : Prop :=
  Build_has_expansed
   (hsi: xp_state)
   (hsf: xp_state)
-  (hn_si: pc < xpn hsi)
-  (hr_si: bxpr <= xpr hsi)
-  (* hr_ib: nxt (iblock_rs ib 0) < bxpr  FIXME !  *)
+  (hbnd: nxt (iblock_rs (entry ib) 0)%bnd <= bxpr <= xpr hsi)
   (hxp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = (hxp, hsf))
-  (hxp_aux_spec: xp_spec hxp pc (xpn hsi) (xpn hsf) c).
+  (hxp_spec: xp_spec hxp pc (xpn hsi) (xpn hsf) c).
 
 Definition is_included (c c': code): Prop :=
   forall pc ib, c!pc = Some ib -> c'!pc = Some ib.
@@ -432,7 +456,7 @@ Definition expanse (cs:cxp_state) pc ib: cxp_state :=
 (** Invariant preservation of the folding loop *)
 Lemma fold_left_expanse_correct bxpr l: forall c s c' s'
   (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (c, s) = (c', s'))
-  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None)
+  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None /\ nxt (iblock_rs (entry ib) 0)%bnd <= bxpr)
   (Hc: nxt (code_ns c) <= xpn s)
   (Hbxpr: bxpr <= xpr s)
   (NOREP: list_norepet (map fst l)),
@@ -467,7 +491,7 @@ Proof.
     intros (MATCH&INCL).
     split; intros pc0 ib0; simpl.
     + destruct 1 as [EQ|In].
-      * inv EQ. econstructor; eauto.
+      * inv EQ. econstructor; eauto. lia.
         eapply is_included_xp_spec; eauto.
         constructor; eauto.
       * destruct (MATCH pc0 ib0); eauto.
@@ -476,7 +500,7 @@ Proof.
       * intros BND Hpc0; generalize Hpc0; rewrite code_ns_nxt_pc; try congruence.
         destruct BND; try lia.
         subst. exploit Hlsc; eauto.
-        intros (_ & ?); try congruence.
+        intros (_ & ? & ?); try congruence.
       * intros. eapply INCL. rewrite UNCH; auto. lia.
 Qed.
 
@@ -505,11 +529,13 @@ Proof.
   intros pc ib H; simpl.
   set (l:=(fold_left _ _ _)).
   destruct l as (c & s) eqn: Hl; simpl.
-  exploit fold_left_expanse_correct; eauto.
-  + simpl.
-    intros pc0 ib0 In; unfold function_ns, code_ns.
+  exploit (fold_left_expanse_correct (nxt_rs f)); eauto.
+  + simpl; intros pc0 ib0 In; unfold function_ns, code_ns.
+    generalize In.
     eapply in_map with (f:=fst), PTree_keys0_In_elements in In.
-    eauto.
+    intros FullIn.
+    (repeat split); eauto.
+    eapply nxt_rs_elements_incl; eauto.
   + simpl. lia.
   + simpl. reflexivity.
   + apply PTree.elements_keys_norepet.

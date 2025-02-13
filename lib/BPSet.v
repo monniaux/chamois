@@ -37,7 +37,8 @@ Record t: Type := {
   nxt: positive;
   mem:> positive -> Prop; (* member predicate *)
   nxt_ok: forall p, mem p -> p < nxt;
-  nxt_minimal: 1 < nxt -> mem (Pos.pred nxt)
+  nxt_minimal: 1 < nxt -> mem (Pos.pred nxt);
+  mem_dec: forall p, mem p \/ ~(mem p) (* this decidability property comes for free ! *)
 }.
 
 (* (* Test this ! *) 
@@ -128,6 +129,9 @@ Qed.
 Next Obligation.
   lia.
 Qed.
+Next Obligation.
+  case (Pos.eq_dec p p0); auto.
+Qed.
 Extraction Inline single.
 
 Program Definition union (a b: t): t := 
@@ -141,6 +145,11 @@ Qed.
 Next Obligation.
   revert H.
   apply Pos.max_case; auto.
+Qed.
+Next Obligation.
+  case (mem_dec a p). auto. intros.
+  case (mem_dec b p). auto. intros.
+  right. intros [? | ?]; auto.
 Qed.
 Extraction Inline union.
 
@@ -193,24 +202,37 @@ Qed.
 
 (** * Inclusion and monotony *)
 
-Definition incl (s: positive -> Prop) (a: t): Prop := forall p, s p -> a p.
-
-Lemma incl_bnd s a : incl s a -> forall p, s p -> p < nxt a.
-Proof.
-  unfold incl. eauto.
-Qed.
-
 Notation "a =< b" := (b <=> a+b) (at level 70) : bnd.
 
-Lemma incl_trans s a b: incl s a -> a =< b -> incl s b.
+Lemma ext_incl_nxt (a b: BPSet.t): (forall p, a p -> b p) -> nxt a <= nxt b.
 Proof.
-  unfold incl. intros INCL EQ p H. rewrite EQ; cbn. eauto.
+  intros H. rewrite nxt_caract; eauto.
 Qed.
 
-(** Inclusion being reduce to equivalence and union, we only provide tactics to prove equivalences 
+Lemma incl_equiv a b: a =< b <-> forall p, a p -> b p.
+Proof.
+  split.
+  + intros INCL p H; rewrite INCL; simpl; intuition.
+  + split; simpl. 
+    - lapply (ext_incl_nxt a b); auto. lia.
+    - intuition.
+Qed.
+
+Lemma incl_nxt a b: a =< b -> nxt a <= nxt b.
+Proof.
+  intros ->. simpl in *. lia.
+Qed.
+
+Lemma nxt_incl_ntx a b p: nxt b <= p -> a =< b ->  nxt a <= p.
+Proof.
+  intros H1 H2; rewrite H2 in H1. simpl in *. lia.
+Qed.
+
+(** We provide tactics to prove equivalences 
      [equiv_simpl] normalizes for the non-commutative idempotent monoid theory.
 *)
 Ltac equiv_simpl := rewrite ?union_assoc, ?union_empty_r, ?union_empty_l, ?union_idem_r, ?union_idem; auto.
+
 
 Lemma union_switch_l a c b: b + c + a <=> b + a + c.
 Proof.
@@ -223,16 +245,30 @@ Qed.
 *)
 Ltac equiv_switch a := repeat (rewrite (union_switch_l a), ?union_idem_r); rewrite ?union_idem, ?(union_comm a); auto.
 
-
-(** not really useful ? just for understanding ? *)
-Record mono {f: t -> t} : Prop := {
-  mono_def: forall a b, a =< b -> f a =< f b;
-  mono_init: forall a, a =< f a (* already a bit stronger than monotony *)
-}.
-
-Lemma mono_equiv {f} (F:@mono f): forall a b, a <=> b -> f a <=> f b.
+Lemma incl_antisym a b: a =< b -> b =< a -> a <=> b.
 Proof.
-  intros a b EQ. rewrite (mono_def F a b), (mono_def F b a) at 1 by (rewrite EQ; equiv_simpl).
+  intros -> ->. equiv_switch b.
+Qed.
+
+Lemma incl_trans a b c: a =< b -> b =< c -> a =< c.
+Proof.
+  intros H1 H2. rewrite H2, H1. equiv_simpl.
+Qed.
+
+Lemma equiv_iff a b: a <=> b <-> (forall p, a p <-> b p).
+Proof.
+  split.
+  - intros EQ p; rewrite EQ. intuition.
+  - intros EQ; apply incl_antisym; rewrite incl_equiv; apply EQ.
+Qed.
+
+
+(** not really useful to have such a record ? *)
+Definition mono (f: t -> t) := forall a b, a =< b -> f a =< f b.
+
+Lemma mono_equiv {f} (F:mono f): forall a b, a <=> b -> f a <=> f b.
+Proof.
+  intros a b EQ. rewrite (F a b), (F b a) at 1 by (rewrite EQ; equiv_simpl).
   equiv_switch (f b).
 Qed.
 
@@ -245,15 +281,17 @@ Record transfo: Type := {
 
 Ltac transfo_simpl := rewrite ?run_ok; try unfold run0; equiv_simpl.
 
-Lemma transfo_mono (f: transfo): @mono f.
+Lemma transfo_mono (f: transfo): mono f.
 Proof.
-  split.
-  - intros a b EQ; transfo_simpl. rewrite EQ at 1. equiv_switch (f 0).
-  - intros a; transfo_simpl.
+  intros a b EQ; transfo_simpl. rewrite EQ at 1. equiv_switch (f 0).
 Qed.
 
 #[global] Instance transfo_morph (f:@transfo): Morphisms.Proper (equiv ==> equiv) f := (mono_equiv (transfo_mono f)).
 
+Lemma transfo_init (f: transfo) a: a =< f a.
+Proof.
+  transfo_simpl.
+Qed.
 
 (* (* Test this ! *) 
 Extraction transfo.
@@ -434,6 +472,15 @@ Lemma PTree_map_transfo0_In_elements:
   forall {A} (F: A -> transfo) m p, PTree_map_transfo F m 0 p <-> exists x, In x (map snd (PTree.elements m)) /\ F x 0 p.
 Proof.
   intros; rewrite PTree_map_transfo_In_elements. simpl. intuition.
+Qed.
+
+Lemma PTree_map_transfo0_In_elements_incl:
+  forall {A} (F: A -> transfo) x m, In x (map snd (PTree.elements m))
+   -> (F x 0) =< PTree_map_transfo F m 0.
+Proof.
+  intros; rewrite incl_equiv.
+  intros p X. rewrite PTree_map_transfo0_In_elements.
+  eexists; split; eauto.
 Qed.
 
 Lemma PTree_map_transfo_get_equiv:
