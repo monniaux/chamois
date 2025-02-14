@@ -65,7 +65,12 @@ Proof.
   destruct zle. 2: discriminate.
   assumption.
 Qed.
-  
+
+Lemma canary_size_pos: 0 < canary_size.
+Proof.
+  unfold canary_size. destruct Archi.canary64; lia.
+Qed.
+
 Lemma no_huge_stacksize : forall f,
     canary_needed f = true -> 0 <= (canary_offset f) <= Ptrofs.max_unsigned.
 Proof.
@@ -73,12 +78,26 @@ Proof.
   destruct getcanary. 2: discriminate.
   destruct zle. 2: discriminate.
   destruct zle. 2: discriminate.
-  split. 2: assumption.
-  unfold canary_offset.
-  pose proof (f_padding_nonneg f).
-  lia.
+  clear H. split.
+  - unfold canary_offset.
+    pose proof (f_padding_nonneg f).
+    lia.
+  - unfold Ptrofs.max_unsigned.
+    pose proof canary_size_pos. lia.
 Qed.
-  
+
+Lemma no_huge_stacksize2 : forall f,
+    canary_needed f = true -> 
+     (fn_stacksize f +
+     (padding (fn_stacksize f) (align_chunk canary_chunk) + canary_size)) <=
+       Ptrofs.modulus.
+Proof.
+  unfold canary_needed. intros. destruct getcanary. 2: discriminate.
+  destruct zle. 2: discriminate.
+  destruct zle. 2: discriminate.
+  unfold canary_offset in *. lia.
+Qed.
+
 Lemma eval_getcanary: forall canary_op
     (GET : getcanary = Some canary_op)
     (F V: Type) (genv: Genv.t F V) sp m,                         
@@ -1313,6 +1332,13 @@ Qed.
 
 Ltac TRANSF := apply transf_code; (eassumption || reflexivity).
 
+Lemma extra_canary_size_0_not_needed:
+  forall f, canary_needed f = false -> extra_canary_size f = 0.
+Proof.
+  intros f NEEDED. unfold extra_canary_size.
+  rewrite NEEDED. reflexivity.
+Qed.
+
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -1637,7 +1663,8 @@ Proof.
         unfold canary_offset in RANGE.
         pose proof (no_negative_stacksize _ NEEDED).
         pose proof (f_padding_nonneg f).
-        lia.
+        pose proof (no_huge_stacksize2 f NEEDED).
+        unfold min_ofs. lia.
       }
       destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk (canary_val tt)) RANGE_PERM) as (m2'' & STOREBYTES).
       assert (STORE' : Mem.store canary_chunk m2' stk (canary_offset f) (canary_val tt) = Some m2'').
@@ -1677,7 +1704,11 @@ Proof.
            destruct ZZ.
            { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
-           lia.
+           unfold min_ofs.
+           unfold extra_canary_size. rewrite NEEDED.
+           pose proof (no_huge_stacksize2 f NEEDED).
+           unfold extra_canary_size in *.
+           rewrite NEEDED in RANGE. lia.
         -- intros ofs RANGE. unfold loc_out_of_bounds.
            intro PERM.
            pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
@@ -1726,6 +1757,7 @@ Proof.
            destruct ZZ.
            { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
+           rewrite (extra_canary_size_0_not_needed f NEEDED) in RANGE.
            lia.
         -- unfold f_out_of_bounds. intros ofs RANGE.
            unfold loc_out_of_bounds. intro PERM.

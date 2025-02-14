@@ -48,8 +48,8 @@ Record magree (m1 m2: mem) (P: locset) : Prop := mk_magree {
     forall b ofs,
     Mem.perm m1 b ofs Cur Readable ->
     P b ofs ->
-    memval_lessdef (ZMap.get ofs (PMap.get b (Mem.mem_contents m1)))
-                   (ZMap.get ofs (PMap.get b (Mem.mem_contents m2)));
+    memval_lessdef (ZXMap.get ofs (PXMap.get b (Mem.mem_contents m1)))
+                   (ZXMap.get ofs (PXMap.get b (Mem.mem_contents m2)));
   ma_nextblock:
     Mem.nextblock m2 = Mem.nextblock m1
 }.
@@ -93,7 +93,7 @@ Lemma magree_loadbytes:
   exists bytes', Mem.loadbytes m2 b ofs n = Some bytes' /\ list_forall2 memval_lessdef bytes bytes'.
 Proof.
   assert (GETN: forall c1 c2 n ofs,
-    (forall i, ofs <= i < ofs + Z.of_nat n -> memval_lessdef (ZMap.get i c1) (ZMap.get i c2)) ->
+    (forall i, ofs <= i < ofs + Z.of_nat n -> memval_lessdef (ZXMap.get i c1) (ZXMap.get i c2)) ->
     list_forall2 memval_lessdef (Mem.getN n ofs c1) (Mem.getN n ofs c2)).
   {
     induction n; intros; simpl.
@@ -140,16 +140,16 @@ Proof.
   assert (SETN: forall (access: Z -> Prop) bytes1 bytes2,
     list_forall2 memval_lessdef bytes1 bytes2 ->
     forall p c1 c2,
-    (forall i, access i -> i < p \/ p + Z.of_nat (length bytes1) <= i -> memval_lessdef (ZMap.get i c1) (ZMap.get i c2)) ->
+    (forall i, access i -> i < p \/ p + Z.of_nat (length bytes1) <= i -> memval_lessdef (ZXMap.get i c1) (ZXMap.get i c2)) ->
     forall q, access q ->
-    memval_lessdef (ZMap.get q (Mem.setN bytes1 p c1))
-                   (ZMap.get q (Mem.setN bytes2 p c2))).
+    memval_lessdef (ZXMap.get q (Mem.setN bytes1 p c1))
+                   (ZXMap.get q (Mem.setN bytes2 p c2))).
   {
     induction 1; intros; simpl.
   - apply H; auto. simpl. lia.
   - simpl length in H1; rewrite Nat2Z.inj_succ in H1.
     apply IHlist_forall2; auto.
-    intros. rewrite ! ZMap.gsspec. destruct (ZIndexed.eq i p). auto.
+    intros. rewrite ! ZXMap.gsspec. destruct (ZIndexed.eq i p). auto.
     apply H1; auto. unfold ZIndexed.t in *; lia.
   }
   intros.
@@ -165,7 +165,7 @@ Proof.
   intuition eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
   rewrite (Mem.storebytes_mem_contents _ _ _ _ _ ST2).
-  rewrite ! PMap.gsspec. destruct (peq b0 b).
+  rewrite ! PXMap.gsspec. destruct (peq b0 b).
 + subst b0. apply SETN with (access := fun ofs => Mem.perm m1' b ofs Cur Readable /\ Q b ofs); auto.
   intros. destruct H5. eapply ma_memval; eauto.
   eapply Mem.perm_storebytes_2; eauto.
@@ -209,7 +209,7 @@ Proof.
 - exploit ma_perm_inv; eauto.
   intuition eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
-  rewrite PMap.gsspec. destruct (peq b0 b).
+  rewrite PXMap.gsspec. destruct (peq b0 b).
 + subst b0. rewrite Mem.setN_outside. eapply ma_memval; eauto. eapply Mem.perm_storebytes_2; eauto.
   destruct (zlt ofs0 ofs); auto. destruct (zle (ofs + Z.of_nat (length bytes1)) ofs0); try lia.
   elim (H1 ofs0). lia. auto.

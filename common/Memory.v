@@ -40,13 +40,14 @@ Require Import Values.
 Require Export Memdata.
 Require Export Memtype.
 Require Import Lia.
-
+Require Import OptionMonad.
 
 (* To avoid useless definitions of inductors in extracted code. *)
 Local Unset Elimination Schemes.
 Local Unset Case Analysis Schemes.
 
 Local Notation "a # b" := (PMap.get b a) (at level 1).
+Local Notation "a #* b" := (PXMap.get b a) (at level 1).
 
 Module Mem <: MEM.
 
@@ -63,17 +64,24 @@ Definition perm_order'' (po1 po2: option permission) :=
   | None, Some _ => False
  end.
 
+Global Instance memval_default: @DefaultDiscr memval.
+refine {| 
+   default := Undef;
+   is_default := fun v => match v with Undef => true | _ => false end
+|}.
+abstract (intros; split; [ destruct x; try congruence | intros; subst; auto ]).
+Defined.
+
 Record mem' : Type := mkmem {
-  mem_contents: PMap.t (ZMap.t memval);  (**r [block -> offset -> memval] *)
-  mem_access: PMap.t (Z -> perm_kind -> option permission);
-                                         (**r [block -> offset -> kind -> option permission] *)
+  mem_contents: PXMap.t (ZXMap.xmap_default memval_default);  (**r [block -> offset -> memval] *)
+  mem_access: PMap.t (Z -> perm_kind -> option permission); (**r [block -> offset -> kind -> option permission] *)
   nextblock: block;
   access_max:
     forall b ofs, perm_order'' (mem_access#b ofs Max) (mem_access#b ofs Cur);
   nextblock_noaccess:
     forall b ofs k, ~(Plt b nextblock) -> mem_access#b ofs k = None;
-  contents_default:
-    forall b, fst mem_contents#b = Undef
+  only_representable_ofs:
+    forall b ofs k, mem_access#b ofs k <> None -> min_ofs <= ofs <= Ptrofs.max_unsigned;
 }.
 
 Definition mem := mem'.
@@ -345,9 +353,12 @@ Qed.
 (** The initial store *)
 
 Program Definition empty: mem :=
-  mkmem (PMap.init (ZMap.init Undef))
+  mkmem (PXMap.init (ZXMap.xmap_default memval_default))
         (PMap.init (fun ofs k => None))
         1%positive _ _ _.
+Next Obligation.
+  rewrite !PMap.gi in *. congruence.
+Qed.
 
 (** Allocation of a fresh block with the given bounds.  Return an updated
   memory state and the address of the fresh block, which initially contains
@@ -355,35 +366,40 @@ Program Definition empty: mem :=
   infinite memory. *)
 
 Program Definition alloc (m: mem) (lo hi: Z) :=
-  (mkmem (PMap.set m.(nextblock)
-                   (ZMap.init Undef)
+  (mkmem (PXMap.set m.(nextblock)
+                    (ZXMap.init memval_default)
                    m.(mem_contents))
          (PMap.set m.(nextblock)
-                   (fun ofs k => if zle lo ofs && zlt ofs hi then Some Freeable else None)
+                   (fun ofs k => if zle (Z.max min_ofs lo) ofs && zlt ofs (Z.min hi Ptrofs.modulus) then Some Freeable else None)
                    m.(mem_access))
          (Pos.succ m.(nextblock))
          _ _ _,
    m.(nextblock)).
 Next Obligation.
-  repeat rewrite PMap.gsspec. destruct (peq b (nextblock m)).
-  subst b. destruct (zle lo ofs && zlt ofs hi); red; auto with mem.
-  apply access_max.
+  rewrite !PMap.gsspec. destruct (peq b (nextblock m)).
+  - subst b. autodestruct; red; auto with mem.
+  - apply access_max.
 Qed.
 Next Obligation.
   rewrite PMap.gsspec. destruct (peq b (nextblock m)).
-  subst b. elim H. apply Plt_succ.
-  apply nextblock_noaccess. red; intros; elim H.
+  - subst b. elim H. apply Plt_succ.
+  - apply nextblock_noaccess. red; intros; elim H.
   apply Plt_trans_succ; auto.
 Qed.
 Next Obligation.
-  rewrite PMap.gsspec. destruct (peq b (nextblock m)). auto. apply contents_default.
+  revert H.
+  rewrite !PMap.gsspec. destruct (peq b (nextblock m)).
+  destruct (zle _ _); simpl; try congruence.
+  destruct (zlt _ _); simpl; try congruence.
+  unfold Ptrofs.max_unsigned; lia.
+  - intros; eapply only_representable_ofs; eauto.
 Qed.
+
 
 (** Freeing a block between the given bounds.
   Return the updated memory state where the given range of the given block
   has been invalidated: future reads and writes to this
   range will fail.  Requires freeable permission on the given range. *)
-
 Program Definition unchecked_free (m: mem) (b: block) (lo hi: Z): mem :=
   mkmem m.(mem_contents)
         (PMap.set b
@@ -391,8 +407,8 @@ Program Definition unchecked_free (m: mem) (b: block) (lo hi: Z): mem :=
                 m.(mem_access))
         m.(nextblock) _ _ _.
 Next Obligation.
-  repeat rewrite PMap.gsspec. destruct (peq b0 b).
-  destruct (zle lo ofs && zlt ofs hi). red; auto. apply access_max.
+  repeat rewrite PMap.gsspec. destruct (peq b0 b). subst.
+  destruct (zle lo ofs && zlt ofs hi). auto. red; auto. intros; apply access_max.
   apply access_max.
 Qed.
 Next Obligation.
@@ -401,7 +417,8 @@ Next Obligation.
   apply nextblock_noaccess; auto.
 Qed.
 Next Obligation.
-  apply contents_default.
+  revert H.
+  rewrite !PMap.gsspec. repeat autodestruct; intros; eapply only_representable_ofs; eauto.
 Qed.
 
 Definition free (m: mem) (b: block) (lo hi: Z): option mem :=
@@ -423,10 +440,10 @@ Fixpoint free_list (m: mem) (l: list (block * Z * Z)) {struct l}: option mem :=
 
 (** Reading N adjacent bytes in a block content. *)
 
-Fixpoint getN (n: nat) (p: Z) (c: ZMap.t memval) {struct n}: list memval :=
+Fixpoint getN (n: nat) (p: Z) (c: ZXMap.t memval_default) {struct n}: list memval :=
   match n with
   | O => nil
-  | S n' => ZMap.get p c :: getN n' (p + 1) c
+  | S n' => ZXMap.get p c :: getN n' (p + 1) c
   end.
 
 (** [load chunk m b ofs] perform a read in memory state [m], at address
@@ -436,7 +453,7 @@ Fixpoint getN (n: nat) (p: Z) (c: ZMap.t memval) {struct n}: list memval :=
 
 Definition load (chunk: memory_chunk) (m: mem) (b: block) (ofs: Z): option val :=
   if valid_access_dec m chunk b ofs Readable
-  then Some(decode_val chunk (getN (size_chunk_nat chunk) ofs (m.(mem_contents)#b)))
+  then Some(decode_val chunk (getN (size_chunk_nat chunk) ofs (m.(mem_contents)#*b)))
   else None.
 
 (** [loadv chunk m addr] is similar, but the address and offset are given
@@ -454,55 +471,44 @@ Definition loadv (chunk: memory_chunk) (m: mem) (addr: val) : option val :=
 
 Definition loadbytes (m: mem) (b: block) (ofs n: Z): option (list memval) :=
   if range_perm_dec m b ofs (ofs + n) Cur Readable
-  then Some (getN (Z.to_nat n) ofs (m.(mem_contents)#b))
+  then Some (getN (Z.to_nat n) ofs (m.(mem_contents)#*b))
   else None.
 
 (** Memory stores. *)
 
 (** Writing N adjacent bytes in a block content. *)
 
-Fixpoint setN (vl: list memval) (p: Z) (c: ZMap.t memval) {struct vl}: ZMap.t memval :=
+Fixpoint setN (vl: list memval) (p: Z) (c: ZXMap.t memval_default) {struct vl}: ZXMap.t memval_default :=
   match vl with
   | nil => c
-  | v :: vl' => setN vl' (p + 1) (ZMap.set p v c)
+  | v :: vl' => setN vl' (p + 1) (ZXMap.set p v c)
   end.
 
 Remark setN_other:
   forall vl c p q,
   (forall r, p <= r < p + Z.of_nat (length vl) -> r <> q) ->
-  ZMap.get q (setN vl p c) = ZMap.get q c.
+  ZXMap.get q (setN vl p c) = ZXMap.get q c.
 Proof.
   induction vl; intros; simpl.
   auto.
   simpl length in H. rewrite Nat2Z.inj_succ in H.
-  transitivity (ZMap.get q (ZMap.set p a c)).
+  transitivity (ZXMap.get q (ZXMap.set p a c)).
   apply IHvl. intros. apply H. lia.
-  apply ZMap.gso. apply not_eq_sym. apply H. lia.
+  apply ZXMap.gso. apply not_eq_sym. apply H. lia.
 Qed.
 
 Remark setN_outside:
   forall vl c p q,
   q < p \/ q >= p + Z.of_nat (length vl) ->
-  ZMap.get q (setN vl p c) = ZMap.get q c.
+  ZXMap.get q (setN vl p c) = ZXMap.get q c.
 Proof.
   intros. apply setN_other.
   intros. lia.
 Qed.
 
-Remark getN_setN_same:
-  forall vl p c,
-  getN (length vl) p (setN vl p c) = vl.
-Proof.
-  induction vl; intros; simpl.
-  auto.
-  decEq.
-  rewrite setN_outside. apply ZMap.gss. lia.
-  apply IHvl.
-Qed.
-
 Remark getN_exten:
   forall c1 c2 n p,
-  (forall i, p <= i < p + Z.of_nat n -> ZMap.get i c1 = ZMap.get i c2) ->
+  (forall i, p <= i < p + Z.of_nat n -> ZXMap.get i c1 = ZXMap.get i c2) ->
   getN n p c1 = getN n p c2.
 Proof.
   induction n; intros. auto. rewrite Nat2Z.inj_succ in H. simpl. decEq.
@@ -526,31 +532,53 @@ Proof.
   intros. apply getN_setN_disjoint. apply Intv.disjoint_range. auto.
 Qed.
 
-Remark setN_default:
-  forall vl q c, fst (setN vl q c) = fst c.
-Proof.
-  induction vl; simpl; intros. auto. rewrite IHvl. auto.
-Qed.
-
 Remark set_setN_swap_disjoint:
   forall vl: list memval,
   forall v: memval,
-  forall m : ZMap.t memval,
+  forall m : ZXMap.t memval_default,
   forall p pl: Z,
     ~ (Intv.In p (pl, pl + Z.of_nat (length vl))) ->
-    (setN vl pl (ZMap.set p v m)) = (ZMap.set p v (setN vl pl m)).
+    (setN vl pl (ZXMap.set p v m)) = (ZXMap.set p v (setN vl pl m)).
 Proof.
   induction vl; simpl; trivial.
   intros.
   unfold Intv.In in *; simpl in *.
-  rewrite ZMap.set_disjoint by lia.
+  rewrite ZXMap.set_disjoint by lia.
   apply IHvl.
   lia.
 Qed.
 
+Remark getN_setN_prefix:
+  forall vl1 vl2 p c, getN (length vl1) p (setN (vl1++vl2) p c) = vl1.
+Proof.
+  induction vl1; cbn; auto.
+  intros; rewrite set_setN_swap_disjoint, ZXMap.gss.
+  - f_equal. eapply eq_trans. 2: auto.
+    eapply getN_exten.
+    intros; rewrite ZXMap.gso by lia. auto.
+  - unfold Intv.disjoint, Intv.In. cbn.
+    lia.
+Qed.
+
+Remark getN_setN_same:
+  forall vl p c,
+  getN (length vl) p (setN vl p c) = vl.
+Proof.
+  intros. rewrite <- (app_nil_r vl) at 2.
+  apply getN_setN_prefix; auto.
+Qed.
+
+Lemma setN_getN_same:
+  forall n p c,
+  setN (getN n p c) p c = c.
+Proof.
+  induction n; simpl; auto.
+  intros. rewrite Maps.ZXMap.set_get_id. eauto.
+Qed.
+
 Lemma setN_swap_disjoint:
   forall vl1 vl2: list memval,
-  forall m : ZMap.t memval,
+  forall m : ZXMap.t memval_default,
   forall p1 p2: Z,
     Intv.disjoint (p1, p1 + Z.of_nat (length vl1))
                   (p2, p2 + Z.of_nat (length vl2)) ->
@@ -573,7 +601,7 @@ Proof.
   apply DISJOINT.
   lia.
 Qed.
-    
+
 (** [store chunk m b ofs v] perform a write in memory state [m].
   Value [v] is stored at address [b] and offset [ofs].
   Return the updated memory store, or [None] if the accessed bytes
@@ -581,8 +609,8 @@ Qed.
 
 Program Definition store (chunk: memory_chunk) (m: mem) (b: block) (ofs: Z) (v: val): option mem :=
   if valid_access_dec m chunk b ofs Writable then
-    Some (mkmem (PMap.set b
-                          (setN (encode_val chunk v) ofs (m.(mem_contents)#b))
+    Some (mkmem (PXMap.set b
+                          (setN (encode_val chunk v) ofs (m.(mem_contents)#*b))
                           m.(mem_contents))
                 m.(mem_access)
                 m.(nextblock)
@@ -591,11 +619,8 @@ Program Definition store (chunk: memory_chunk) (m: mem) (b: block) (ofs: Z) (v: 
     None.
 Next Obligation. apply access_max. Qed.
 Next Obligation. apply nextblock_noaccess; auto. Qed.
-Next Obligation.
-  rewrite PMap.gsspec. destruct (peq b0 b).
-  rewrite setN_default. apply contents_default.
-  apply contents_default.
-Qed.
+Next Obligation. eapply only_representable_ofs; eauto. Qed.
+
 
 (** [storev chunk m addr v] is similar, but the address and offset are given
   as a single value [addr], which must be a pointer value. *)
@@ -613,7 +638,7 @@ Definition storev (chunk: memory_chunk) (m: mem) (addr v: val) : option mem :=
 Program Definition storebytes (m: mem) (b: block) (ofs: Z) (bytes: list memval) : option mem :=
   if range_perm_dec m b ofs (ofs + Z.of_nat (length bytes)) Cur Writable then
     Some (mkmem
-             (PMap.set b (setN bytes ofs (m.(mem_contents)#b)) m.(mem_contents))
+             (PXMap.set b (setN bytes ofs (m.(mem_contents)#*b)) m.(mem_contents))
              m.(mem_access)
              m.(nextblock)
              _ _ _)
@@ -621,11 +646,7 @@ Program Definition storebytes (m: mem) (b: block) (ofs: Z) (bytes: list memval) 
     None.
 Next Obligation. apply access_max. Qed.
 Next Obligation. apply nextblock_noaccess; auto. Qed.
-Next Obligation.
-  rewrite PMap.gsspec. destruct (peq b0 b).
-  rewrite setN_default. apply contents_default.
-  apply contents_default.
-Qed.
+Next Obligation. eapply only_representable_ofs; eauto. Qed.
 
 (** [drop_perm m b lo hi p] sets the max permissions of the byte range
     [(b, lo) ... (b, hi - 1)] to [p].  These bytes must have current permissions
@@ -654,7 +675,12 @@ Next Obligation.
   auto. auto. auto.
 Qed.
 Next Obligation.
-  apply contents_default.
+  generalize (only_representable_ofs m b0 ofs k). intros X.
+  revert H; rewrite PMap.gsspec. destruct (peq b0 b); auto. subst b0.
+  destruct (zle lo ofs); auto. destruct (zlt ofs hi); simpl; auto.
+  assert (P: perm m b ofs k Freeable) by auto using perm_cur.
+  revert P; unfold perm, perm_order'. autodestruct; eauto.
+  intros; eapply X. congruence.
 Qed.
 
 (** * Properties of the memory operations *)
@@ -699,7 +725,7 @@ Qed.
 Lemma load_result:
   forall chunk m b ofs v,
   load chunk m b ofs = Some v ->
-  v = decode_val chunk (getN (size_chunk_nat chunk) ofs (m.(mem_contents)#b)).
+  v = decode_val chunk (getN (size_chunk_nat chunk) ofs (m.(mem_contents)#*b)).
 Proof.
   intros until v. unfold load.
   destruct (valid_access_dec m chunk b ofs Readable); intros.
@@ -740,7 +766,7 @@ Theorem load_cast:
   end.
 Proof.
   intros. exploit load_result; eauto.
-  set (l := getN (size_chunk_nat chunk) ofs m.(mem_contents)#b).
+  set (l := getN (size_chunk_nat chunk) ofs m.(mem_contents)#*b).
   intros. subst v. apply decode_val_cast.
 Qed.
 
@@ -750,7 +776,7 @@ Theorem load_bool_int8_unsigned:
 Proof.
   intros. unfold load.
   change (size_chunk_nat Mbool) with (size_chunk_nat Mint8unsigned).
-  set (cl := getN (size_chunk_nat Mint8unsigned) ofs m.(mem_contents)#b).
+  set (cl := getN (size_chunk_nat Mint8unsigned) ofs m.(mem_contents)#*b).
   destruct (valid_access_dec m Mbool b ofs Readable).
   rewrite pred_dec_true; auto. unfold decode_val.
   destruct (proj_bytes cl); auto.
@@ -763,7 +789,7 @@ Theorem load_int8_signed_unsigned:
 Proof.
   intros. unfold load.
   change (size_chunk_nat Mint8signed) with (size_chunk_nat Mint8unsigned).
-  set (cl := getN (size_chunk_nat Mint8unsigned) ofs m.(mem_contents)#b).
+  set (cl := getN (size_chunk_nat Mint8unsigned) ofs m.(mem_contents)#*b).
   destruct (valid_access_dec m Mint8signed b ofs Readable).
   rewrite pred_dec_true; auto. unfold decode_val.
   destruct (proj_bytes cl); auto.
@@ -777,7 +803,7 @@ Theorem load_int16_signed_unsigned:
 Proof.
   intros. unfold load.
   change (size_chunk_nat Mint16signed) with (size_chunk_nat Mint16unsigned).
-  set (cl := getN (size_chunk_nat Mint16unsigned) ofs m.(mem_contents)#b).
+  set (cl := getN (size_chunk_nat Mint16unsigned) ofs m.(mem_contents)#*b).
   destruct (valid_access_dec m Mint16signed b ofs Readable).
   rewrite pred_dec_true; auto. unfold decode_val.
   destruct (proj_bytes cl); auto.
@@ -825,7 +851,7 @@ Theorem load_loadbytes:
 Proof.
   intros. exploit load_valid_access; eauto. intros [A B].
   exploit load_result; eauto. intros.
-  exists (getN (size_chunk_nat chunk) ofs m.(mem_contents)#b); split.
+  exists (getN (size_chunk_nat chunk) ofs m.(mem_contents)#*b); split.
   unfold loadbytes. rewrite pred_dec_true; auto.
   auto.
 Qed.
@@ -852,6 +878,15 @@ Theorem loadbytes_empty:
 Proof.
   intros. unfold loadbytes. rewrite pred_dec_true. rewrite Z_to_nat_neg; auto.
   red; intros. extlia.
+Qed.
+
+Theorem storebytes_empty:
+  forall m b ofs, storebytes m b ofs nil = Some m.
+Proof.
+  intros. unfold storebytes. simpl. rewrite pred_dec_true.
+  - f_equal; destruct m; apply mkmem_ext; simpl; auto. 
+    rewrite PXMap.set_get_id; eauto.
+  - red; intros. extlia.
 Qed.
 
 Lemma getN_concat:
@@ -906,7 +941,7 @@ Qed.
 
 Theorem load_rep:
  forall ch m1 m2 b ofs v1 v2,
-  (forall z, 0 <= z < size_chunk ch -> ZMap.get (ofs + z) m1.(mem_contents)#b = ZMap.get (ofs + z) m2.(mem_contents)#b) ->
+  (forall z, 0 <= z < size_chunk ch -> ZXMap.get (ofs + z) m1.(mem_contents)#*b = ZXMap.get (ofs + z) m2.(mem_contents)#*b) ->
   load ch m1 b ofs = Some v1 ->
   load ch m2 b ofs = Some v2 ->
   v1 = v2.
@@ -1034,7 +1069,7 @@ Proof.
 Qed.
 
 Lemma store_mem_contents:
-  mem_contents m2 = PMap.set b (setN (encode_val chunk v) ofs m1.(mem_contents)#b) m1.(mem_contents).
+  mem_contents m2 = PXMap.set b (setN (encode_val chunk v) ofs m1.(mem_contents)#*b) m1.(mem_contents).
 Proof.
   unfold store in STORE. destruct (valid_access_dec m1 chunk b ofs Writable); inv STORE.
   auto.
@@ -1059,7 +1094,7 @@ Theorem nextblock_store:
   nextblock m2 = nextblock m1.
 Proof.
   intros.
-  unfold store in STORE. destruct ( valid_access_dec m1 chunk b ofs Writable); inv STORE.
+  unfold store in STORE. destruct (valid_access_dec m1 chunk b ofs Writable); inv STORE.
   auto.
 Qed.
 
@@ -1114,7 +1149,7 @@ Proof.
   exists v'; split; auto.
   exploit load_result; eauto. intros B.
   rewrite B. rewrite store_mem_contents; simpl.
-  rewrite PMap.gss.
+  rewrite PXMap.gss.
   replace (size_chunk_nat chunk') with (length (encode_val chunk v)).
   rewrite getN_setN_same. apply decode_encode_val_general.
   rewrite encode_val_length. repeat rewrite size_chunk_conv in H.
@@ -1149,7 +1184,7 @@ Proof.
   destruct (valid_access_dec m1 chunk' b' ofs' Readable).
   rewrite pred_dec_true.
   decEq. decEq. rewrite store_mem_contents; simpl.
-  rewrite PMap.gsspec. destruct (peq b' b). subst b'.
+  rewrite PXMap.gsspec. destruct (peq b' b). subst b'.
   apply getN_setN_outside. rewrite encode_val_length. repeat rewrite <- size_chunk_conv.
   intuition.
   auto.
@@ -1164,7 +1199,7 @@ Proof.
   intros.
   assert (valid_access m2 chunk b ofs Readable) by eauto with mem.
   unfold loadbytes. rewrite pred_dec_true. rewrite store_mem_contents; simpl.
-  rewrite PMap.gss.
+  rewrite PXMap.gss.
   replace (Z.to_nat (size_chunk chunk)) with (length (encode_val chunk v)).
   rewrite getN_setN_same. auto.
   rewrite encode_val_length. auto.
@@ -1183,7 +1218,7 @@ Proof.
   destruct (range_perm_dec m1 b' ofs' (ofs' + n) Cur Readable).
   rewrite pred_dec_true.
   decEq. rewrite store_mem_contents; simpl.
-  rewrite PMap.gsspec. destruct (peq b' b). subst b'.
+  rewrite PXMap.gsspec. destruct (peq b' b). subst b'.
   destruct H. congruence.
   destruct (zle n 0) as [z | n0].
   rewrite (Z_to_nat_neg _ z). auto.
@@ -1199,12 +1234,12 @@ Qed.
 Lemma setN_in:
   forall vl p q c,
   p <= q < p + Z.of_nat (length vl) ->
-  In (ZMap.get q (setN vl p c)) vl.
+  In (ZXMap.get q (setN vl p c)) vl.
 Proof.
   induction vl; intros.
   simpl in H. extlia.
   simpl length in H. rewrite Nat2Z.inj_succ in H. simpl.
-  destruct (zeq p q). subst q. rewrite setN_outside. rewrite ZMap.gss.
+  destruct (zeq p q). subst q. rewrite setN_outside. rewrite ZXMap.gss.
   auto with coqlib. lia.
   right. apply IHvl. lia.
 Qed.
@@ -1212,7 +1247,7 @@ Qed.
 Lemma getN_in:
   forall c q n p,
   p <= q < p + Z.of_nat n ->
-  In (ZMap.get q c) (getN n p c).
+  In (ZXMap.get q c) (getN n p c).
 Proof.
   induction n; intros.
   simpl in H; extlia.
@@ -1235,8 +1270,8 @@ Remark mem_same_proof_irr :
     (nextblock m1) = (nextblock m2) ->
     m1 = m2.
 Proof.
-  destruct m1 as [contents1 access1 nextblock1 access_max1 nextblock_noaccess1 default1].
-  destruct m2 as [contents2 access2 nextblock2 access_max2 nextblock_noaccess2 default2].
+  destruct m1 as [contents1 access1 nextblock1 access_max1 nextblock_noaccess1].
+  destruct m2 as [contents2 access2 nextblock2 access_max2 nextblock_noaccess2].
   simpl.
   intros.
   subst contents2.
@@ -1287,10 +1322,10 @@ Proof.
   apply mem_same_proof_irr; simpl; trivial.
   destruct (eq_block b b').
   { subst b'.
-    rewrite PMap.gss.
-    rewrite PMap.gss.
-    rewrite PMap.set2.
-    rewrite PMap.set2.
+    rewrite PXMap.gss.
+    rewrite PXMap.gss.
+    rewrite PXMap.set2.
+    rewrite PXMap.set2.
     f_equal.
     apply setN_swap_disjoint.
     unfold Intv.disjoint.
@@ -1304,9 +1339,9 @@ Proof.
     lia.
   }
   {
-    rewrite PMap.set_disjoint by congruence.
-    rewrite PMap.gso by congruence.
-    rewrite PMap.gso by congruence.
+    rewrite PXMap.set_disjoint by congruence.
+    rewrite PXMap.gso by congruence.
+    rewrite PXMap.gso by congruence.
     reflexivity.
   }
 Qed.
@@ -1384,19 +1419,19 @@ Lemma load_store_overlap:
 Proof.
   intros.
   exploit load_result; eauto. erewrite store_mem_contents by eauto; simpl.
-  rewrite PMap.gss.
-  set (c := (mem_contents m1)#b). intros V'.
+  rewrite PXMap.gss.
+  set (c := (mem_contents m1)#*b). intros V'.
   destruct (size_chunk_nat_pos chunk) as [sz SIZE].
   destruct (size_chunk_nat_pos chunk') as [sz' SIZE'].
   destruct (encode_val chunk v) as [ | mv1 mvl] eqn:ENC.
   generalize (encode_val_length chunk v); rewrite ENC; simpl; congruence.
   set (c' := setN (mv1::mvl) ofs c) in *.
-  exists mv1, mvl, (ZMap.get ofs' c'), (getN sz' (ofs' + 1) c').
+  exists mv1, mvl, (ZXMap.get ofs' c'), (getN sz' (ofs' + 1) c').
   split. rewrite <- ENC. apply encode_val_shape.
   split. rewrite V', SIZE'. apply decode_val_shape.
   destruct (zeq ofs' ofs).
 - subst ofs'. left; split. auto. unfold c'. simpl.
-  rewrite setN_outside by lia. apply ZMap.gss.
+  rewrite setN_outside by lia. apply ZXMap.gss.
 - right. destruct (zlt ofs ofs').
 (* If ofs < ofs':  the load reads (at ofs') a continuation byte from the write.
        ofs   ofs'   ofs+|chunk|
@@ -1412,12 +1447,12 @@ Proof.
                [-------------------]  write
          [----------------]           read
 *)
-+ right; split. lia. replace mv1 with (ZMap.get ofs c').
++ right; split. lia. replace mv1 with (ZXMap.get ofs c').
   apply getN_in.
   assert (size_chunk chunk' = Z.succ (Z.of_nat sz')).
   { rewrite size_chunk_conv. rewrite SIZE'. rewrite Nat2Z.inj_succ; auto. }
   lia.
-  unfold c'. simpl. rewrite setN_outside by lia. apply ZMap.gss.
+  unfold c'. simpl. rewrite setN_outside by lia. apply ZXMap.gss.
 Qed.
 
 Definition compat_pointer_chunks (chunk1 chunk2: memory_chunk) : Prop :=
@@ -1649,7 +1684,7 @@ Proof.
 Qed.
 
 Lemma storebytes_mem_contents:
-   mem_contents m2 = PMap.set b (setN bytes ofs m1.(mem_contents)#b) m1.(mem_contents).
+   mem_contents m2 = PXMap.set b (setN bytes ofs m1.(mem_contents)#*b) m1.(mem_contents).
 Proof.
   unfold storebytes in STORE.
   destruct (range_perm_dec m1 b ofs (ofs + Z.of_nat (length bytes)) Cur Writable);
@@ -1728,7 +1763,7 @@ Proof.
   destruct (range_perm_dec m1 b ofs (ofs + Z.of_nat (length bytes)) Cur Writable);
   try discriminate.
   rewrite pred_dec_true.
-  decEq. inv STORE2; simpl. rewrite PMap.gss. rewrite Nat2Z.id.
+  decEq. inv STORE2; simpl. rewrite PXMap.gss. rewrite Nat2Z.id.
   apply getN_setN_same.
   red; eauto with mem.
 Qed.
@@ -1743,7 +1778,7 @@ Proof.
   destruct (range_perm_dec m1 b' ofs' (ofs' + len) Cur Readable).
   rewrite pred_dec_true.
   rewrite storebytes_mem_contents. decEq.
-  rewrite PMap.gsspec. destruct (peq b' b). subst b'.
+  rewrite PXMap.gsspec. destruct (peq b' b). subst b'.
   apply getN_setN_disjoint. rewrite Z2Nat.id by lia. intuition congruence.
   auto.
   red; auto with mem.
@@ -1774,12 +1809,50 @@ Proof.
   destruct (valid_access_dec m1 chunk b' ofs' Readable).
   rewrite pred_dec_true.
   rewrite storebytes_mem_contents. decEq.
-  rewrite PMap.gsspec. destruct (peq b' b). subst b'.
+  rewrite PXMap.gsspec. destruct (peq b' b). subst b'.
   rewrite getN_setN_outside. auto. rewrite <- size_chunk_conv. intuition congruence.
   auto.
   destruct v; split; auto. red; auto with mem.
   apply pred_dec_false.
   red; intros; elim n. destruct H0. split; auto. red; auto with mem.
+Qed.
+
+Lemma storebytes_storebytes_disjoint (b' : block) (ofs': Z) (bytes' : list memval) m3:
+       Mem.storebytes m2 b' ofs' bytes' = Some m3 ->
+       b' <> b \/
+       Intv.disjoint (ofs', ofs' + Z.of_nat (Datatypes.length bytes'))
+         (ofs, ofs + Z.of_nat (Datatypes.length bytes)) ->
+       exists m, Mem.storebytes m1 b' ofs' bytes'  = Some m
+                /\ Mem.storebytes m b ofs bytes = Some m3.
+Proof.
+  intros STORE2 DISJ.
+  revert STORE STORE2. unfold storebytes.
+  case (range_perm_dec m1 _ _ _) as [PERM1|]; try congruence.
+  case (range_perm_dec m2 _ _ _) as [PERM2|]; try congruence.
+  unfold range_perm, perm in *.
+  intros X1; inv X1; simpl in *.
+  intros X2; inv X2; simpl in *.
+  rewrite pred_dec_true by auto.
+  eexists; split; eauto.
+  simpl; rewrite pred_dec_true by auto.
+  f_equal.
+  eapply mem_same_proof_irr; simpl; auto.
+  case (peq b' b).
+  - intros; subst; destruct DISJ; try congruence.
+    rewrite !PXMap.gss, !PXMap.set2.
+    f_equal.
+    generalize ofs ofs' bytes' H ((mem_contents m1) #* b).
+    clear.
+    induction bytes; simpl; auto.
+    intros ofs ofs' bytes' DISJ m;
+    rewrite Zpos_P_of_succ_nat in DISJ.
+    unfold Intv.disjoint, Intv.In, Z.succ in *; simpl in *.
+    rewrite <- set_setN_swap_disjoint.
+    + eapply IHl.
+      intros x; generalize (DISJ x). lia.
+    + unfold Intv.In; simpl. generalize (DISJ ofs). lia.
+  - intros. rewrite !PXMap.gso by auto.
+    apply PXMap.set_disjoint; auto.
 Qed.
 
 End STOREBYTES.
@@ -1805,7 +1878,7 @@ Proof.
   destruct (range_perm_dec m1 b (ofs + Z.of_nat(length bytes1)) (ofs + Z.of_nat(length bytes1) + Z.of_nat(length bytes2)) Cur Writable); try congruence.
   destruct (range_perm_dec m b ofs (ofs + Z.of_nat (length (bytes1 ++ bytes2))) Cur Writable).
   inv ST1; inv ST2; simpl. decEq. apply mkmem_ext; auto.
-  rewrite PMap.gss.  rewrite setN_concat. symmetry. apply PMap.set2.
+  rewrite PXMap.gss.  rewrite setN_concat. symmetry. apply PXMap.set2.
   elim n.
   rewrite app_length. rewrite Nat2Z.inj_add. red; intros.
   destruct (zlt ofs0 (ofs + Z.of_nat(length bytes1))).
@@ -1905,7 +1978,7 @@ Proof.
   - destruct (valid_access_dec m0) as [PERM0|H].
     + unfold storebytes; destruct (range_perm_dec _) as [PERM|H]; intros X; inv X.
       simpl.
-      rewrite PMap.gsident; auto.
+      rewrite PXMap.gsident; auto.
     + intros; destruct H.
       eapply storebytes_valid_access_2; eauto.
   - intros; destruct (valid_access_dec m0) as [PERM0|PERM0]; auto.
@@ -1926,6 +1999,7 @@ Proof.
     + intros; eapply load_storebytes_other; eauto.
       left. intro; subst. exploit READONLY; eauto.
 Qed.
+
 
 (** ** Properties related to [alloc]. *)
 
@@ -1987,11 +2061,27 @@ Proof.
 Qed.
 
 Theorem perm_alloc_2:
-  forall ofs k, lo <= ofs < hi -> perm m2 b ofs k Freeable.
+  forall ofs k, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b ofs k Freeable.
 Proof.
   unfold perm; intros. injection ALLOC; intros. rewrite <- H1; simpl.
-  subst b. rewrite PMap.gss. unfold proj_sumbool. rewrite zle_true.
-  rewrite zlt_true. simpl. auto with mem. lia. lia.
+  subst b. rewrite PMap.gss.
+  destruct (zle _ _); simpl; try congruence.
+  destruct (zlt _ _); simpl; try congruence.
+  auto with mem.
+  all: clear H1; lia.
+Qed.
+
+Theorem perm_alloc_full_inv:
+  forall b' ofs k p,
+  perm m2 b' ofs k p ->
+  if eq_block b' b then Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus else perm m1 b' ofs k p.
+Proof.
+  intros until p; unfold perm. inv ALLOC. simpl.
+  rewrite PMap.gsspec. unfold eq_block. destruct (peq b' (nextblock m1)); intros.
+  revert H.
+  destruct (zle _ _); simpl; try tauto.
+  destruct (zlt _ _); simpl; try tauto.
+  auto.
 Qed.
 
 Theorem perm_alloc_inv:
@@ -1999,11 +2089,15 @@ Theorem perm_alloc_inv:
   perm m2 b' ofs k p ->
   if eq_block b' b then lo <= ofs < hi else perm m1 b' ofs k p.
 Proof.
-  intros until p; unfold perm. inv ALLOC. simpl.
-  rewrite PMap.gsspec. unfold eq_block. destruct (peq b' (nextblock m1)); intros.
-  destruct (zle lo ofs); try contradiction. destruct (zlt ofs hi); try contradiction.
-  split; auto.
-  auto.
+  intros; exploit perm_alloc_full_inv; eauto.
+  autodestruct.
+  lia.
+Qed.
+
+Theorem perm_alloc_full_3:
+  forall ofs k p, perm m2 b ofs k p -> Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus.
+Proof.
+  intros. exploit perm_alloc_full_inv; eauto. rewrite dec_eq_true; auto.
 Qed.
 
 Theorem perm_alloc_3:
@@ -2031,7 +2125,7 @@ Qed.
 
 Theorem valid_access_alloc_same:
   forall chunk ofs,
-  lo <= ofs -> ofs + size_chunk chunk <= hi -> (align_chunk chunk | ofs) ->
+  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.modulus -> (align_chunk chunk | ofs) ->
   valid_access m2 chunk b ofs Freeable.
 Proof.
   intros. constructor; auto with mem.
@@ -2070,7 +2164,7 @@ Proof.
   subst b'. exfalso. eauto with mem.
   rewrite pred_dec_true; auto.
   injection ALLOC; intros. rewrite <- H2; simpl.
-  rewrite PMap.gso. auto. rewrite H1. apply not_eq_sym; eauto with mem.
+  rewrite PXMap.gso. auto. rewrite H1. apply not_eq_sym; eauto with mem.
   rewrite pred_dec_false. auto.
   eauto with mem.
 Qed.
@@ -2090,13 +2184,13 @@ Theorem load_alloc_same:
 Proof.
   intros. exploit load_result; eauto. intro. rewrite H0.
   injection ALLOC; intros. rewrite <- H2; simpl. rewrite <- H1.
-  rewrite PMap.gss. destruct (size_chunk_nat_pos chunk) as [n E]. rewrite E. simpl.
-  rewrite ZMap.gi. apply decode_val_undef.
+  rewrite PXMap.gss. destruct (size_chunk_nat_pos chunk) as [n E]. rewrite E. simpl.
+  rewrite ZXMap.gi. apply decode_val_undef.
 Qed.
 
 Theorem load_alloc_same':
   forall chunk ofs,
-  lo <= ofs -> ofs + size_chunk chunk <= hi -> (align_chunk chunk | ofs) ->
+  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.modulus -> (align_chunk chunk | ofs) ->
   load chunk m2 b ofs = Some Vundef.
 Proof.
   intros. assert (exists v, load chunk m2 b ofs = Some v).
@@ -2115,7 +2209,7 @@ Proof.
   destruct (range_perm_dec m1 b' ofs (ofs + n) Cur Readable).
   rewrite pred_dec_true.
   injection ALLOC; intros A B. rewrite <- B; simpl.
-  rewrite PMap.gso. auto. rewrite A. eauto with mem.
+  rewrite PXMap.gso. auto. rewrite A. eauto with mem.
   red; intros. eapply perm_alloc_1; eauto.
   rewrite pred_dec_false; auto.
   red; intros; elim n0. red; intros. eapply perm_alloc_4; eauto. eauto with mem.
@@ -2128,10 +2222,10 @@ Theorem loadbytes_alloc_same:
 Proof.
   unfold loadbytes; intros. destruct (range_perm_dec m2 b ofs (ofs + n) Cur Readable); inv H.
   revert H0.
-  injection ALLOC; intros A B. rewrite <- A; rewrite <- B; simpl. rewrite PMap.gss.
+  injection ALLOC; intros A B. rewrite <- A; rewrite <- B; simpl. rewrite PXMap.gss.
   generalize (Z.to_nat n) ofs. induction n0; simpl; intros.
   contradiction.
-  rewrite ZMap.gi in H0. destruct H0; eauto.
+  rewrite ZXMap.gi in H0. destruct H0; eauto.
 Qed.
 
 End ALLOC.
@@ -2515,7 +2609,7 @@ Record mem_inj (f: meminj) (m1 m2: mem) : Prop :=
       forall b1 ofs b2 delta,
       f b1 = Some(b2, delta) ->
       perm m1 b1 ofs Cur Readable ->
-      memval_inject f (ZMap.get ofs m1.(mem_contents)#b1) (ZMap.get (ofs+delta) m2.(mem_contents)#b2)
+      memval_inject f (ZXMap.get ofs m1.(mem_contents)#*b1) (ZXMap.get (ofs+delta) m2.(mem_contents)#*b2)
   }.
 
 (** Preservation of permissions *)
@@ -2565,8 +2659,8 @@ Lemma getN_inj:
   forall n ofs,
   range_perm m1 b1 ofs (ofs + Z.of_nat n) Cur Readable ->
   list_forall2 (memval_inject f)
-               (getN n ofs (m1.(mem_contents)#b1))
-               (getN n (ofs + delta) (m2.(mem_contents)#b2)).
+               (getN n ofs (m1.(mem_contents)#*b1))
+               (getN n (ofs + delta) (m2.(mem_contents)#*b2)).
 Proof.
   induction n; intros; simpl.
   constructor.
@@ -2586,7 +2680,7 @@ Lemma load_inj:
   exists v2, load chunk m2 b2 (ofs + delta) = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros.
-  exists (decode_val chunk (getN (size_chunk_nat chunk) (ofs + delta) (m2.(mem_contents)#b2))).
+  exists (decode_val chunk (getN (size_chunk_nat chunk) (ofs + delta) (m2.(mem_contents)#*b2))).
   split. unfold load. apply pred_dec_true.
   eapply valid_access_inj; eauto with mem.
   exploit load_result; eauto. intro. rewrite H2.
@@ -2604,7 +2698,7 @@ Lemma loadbytes_inj:
 Proof.
   intros. unfold loadbytes in *.
   destruct (range_perm_dec m1 b1 ofs (ofs + len) Cur Readable); inv H0.
-  exists (getN (Z.to_nat len) (ofs + delta) (m2.(mem_contents)#b2)).
+  exists (getN (Z.to_nat len) (ofs + delta) (m2.(mem_contents)#*b2)).
   split. apply pred_dec_true.
   replace (ofs + delta + len) with ((ofs + len) + delta) by lia.
   eapply range_perm_inj; eauto with mem.
@@ -2619,17 +2713,17 @@ Lemma setN_inj:
   forall (access: Z -> Prop) delta f vl1 vl2,
   list_forall2 (memval_inject f) vl1 vl2 ->
   forall p c1 c2,
-  (forall q, access q -> memval_inject f (ZMap.get q c1) (ZMap.get (q + delta) c2)) ->
-  (forall q, access q -> memval_inject f (ZMap.get q (setN vl1 p c1))
-                                         (ZMap.get (q + delta) (setN vl2 (p + delta) c2))).
+  (forall q, access q -> memval_inject f (ZXMap.get q c1) (ZXMap.get (q + delta) c2)) ->
+  (forall q, access q -> memval_inject f (ZXMap.get q (setN vl1 p c1))
+                                         (ZXMap.get (q + delta) (setN vl2 (p + delta) c2))).
 Proof.
   induction 1; intros; simpl.
   auto.
   replace (p + delta + 1) with ((p + 1) + delta) by lia.
   apply IHlist_forall2; auto.
-  intros. rewrite ZMap.gsspec at 1. destruct (ZIndexed.eq q0 p). subst q0.
-  rewrite ZMap.gss. auto.
-  rewrite ZMap.gso. auto. unfold ZIndexed.t in *. lia.
+  intros. rewrite ZXMap.gsspec at 1. destruct (ZIndexed.eq q0 p). subst q0.
+  rewrite ZXMap.gss. auto.
+  rewrite ZXMap.gso. auto. unfold ZIndexed.t in *. lia.
 Qed.
 
 Definition meminj_no_overlap (f: meminj) (m: mem) : Prop :=
@@ -2669,7 +2763,7 @@ Proof.
   intros.
   rewrite (store_mem_contents _ _ _ _ _ _ H0).
   rewrite (store_mem_contents _ _ _ _ _ _ STORE).
-  rewrite ! PMap.gsspec.
+  rewrite ! PXMap.gsspec.
   destruct (peq b0 b1). subst b0.
   (* block = b1, block = b2 *)
   assert (b3 = b2) by congruence. subst b3.
@@ -2706,7 +2800,7 @@ Proof.
 (* mem_contents *)
   intros.
   rewrite (store_mem_contents _ _ _ _ _ _ H0).
-  rewrite PMap.gso. eapply mi_memval; eauto with mem.
+  rewrite PXMap.gso. eapply mi_memval; eauto with mem.
   congruence.
 Qed.
 
@@ -2728,7 +2822,7 @@ Proof.
 (* mem_contents *)
   intros.
   rewrite (store_mem_contents _ _ _ _ _ _ H1).
-  rewrite PMap.gsspec. destruct (peq b2 b). subst b2.
+  rewrite PXMap.gsspec. destruct (peq b2 b). subst b2.
   rewrite setN_outside. auto.
   rewrite encode_val_length. rewrite <- size_chunk_conv.
   destruct (zlt (ofs0 + delta) ofs); auto.
@@ -2771,7 +2865,7 @@ Proof.
   assert (perm m1 b0 ofs0 Cur Readable). eapply perm_storebytes_2; eauto.
   rewrite (storebytes_mem_contents _ _ _ _ _ H0).
   rewrite (storebytes_mem_contents _ _ _ _ _ STORE).
-  rewrite ! PMap.gsspec. destruct (peq b0 b1). subst b0.
+  rewrite ! PXMap.gsspec. destruct (peq b0 b1). subst b0.
   (* block = b1, block = b2 *)
   assert (b3 = b2) by congruence. subst b3.
   assert (delta0 = delta) by congruence. subst delta0.
@@ -2809,7 +2903,7 @@ Proof.
 (* mem_contents *)
   intros.
   rewrite (storebytes_mem_contents _ _ _ _ _ H0).
-  rewrite PMap.gso. eapply mi_memval0; eauto. eapply perm_storebytes_2; eauto.
+  rewrite PXMap.gso. eapply mi_memval0; eauto. eapply perm_storebytes_2; eauto.
   congruence.
 Qed.
 
@@ -2831,7 +2925,7 @@ Proof.
 (* mem_contents *)
   intros.
   rewrite (storebytes_mem_contents _ _ _ _ _ H1).
-  rewrite PMap.gsspec. destruct (peq b2 b). subst b2.
+  rewrite PXMap.gsspec. destruct (peq b2 b). subst b2.
   rewrite setN_outside. auto.
   destruct (zlt (ofs0 + delta) ofs); auto.
   destruct (zle (ofs + Z.of_nat (length bytes2)) (ofs0 + delta)). lia.
@@ -2860,7 +2954,7 @@ Proof.
   assert (perm m1 b0 ofs Cur Readable). eapply perm_storebytes_2; eauto.
   rewrite (storebytes_mem_contents _ _ _ _ _ H0).
   rewrite (storebytes_mem_contents _ _ _ _ _ H1).
-  simpl. rewrite ! PMap.gsspec.
+  simpl. rewrite ! PXMap.gsspec.
   destruct (peq b0 b1); destruct (peq b3 b2); subst; eapply mi_memval0; eauto.
 Qed.
 
@@ -2883,7 +2977,7 @@ Proof.
   assert (perm m2 b0 (ofs + delta) Cur Readable).
     eapply mi_perm0; eauto.
   assert (valid_block m2 b0) by eauto with mem.
-  rewrite <- MEM; simpl. rewrite PMap.gso. eauto with mem.
+  rewrite <- MEM; simpl. rewrite PXMap.gso. eauto with mem.
   rewrite NEXT. eauto with mem.
 Qed.
 
@@ -2906,8 +3000,8 @@ Proof.
   injection H0; intros NEXT MEM. intros.
   rewrite <- MEM; simpl. rewrite NEXT.
   exploit perm_alloc_inv; eauto. intros.
-  rewrite PMap.gsspec. unfold eq_block in H4. destruct (peq b0 b1).
-  rewrite ZMap.gi. constructor. eauto.
+  rewrite PXMap.gsspec. unfold eq_block in H4. destruct (peq b0 b1).
+  rewrite ZXMap.gi. constructor. eauto.
 Qed.
 
 Definition inj_offset_aligned (delta: Z) (size: Z) : Prop :=
@@ -2919,14 +3013,14 @@ Lemma alloc_left_mapped_inj:
   alloc m1 lo hi = (m1', b1) ->
   valid_block m2 b2 ->
   inj_offset_aligned delta (hi-lo) ->
-  (forall ofs k p, lo <= ofs < hi -> perm m2 b2 (ofs + delta) k p) ->
+  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b2 (ofs + delta) k p) ->
   f b1 = Some(b2, delta) ->
   mem_inj f m1' m2.
 Proof.
   intros. inversion H. constructor.
 (* perm *)
   intros.
-  exploit perm_alloc_inv; eauto. intros. destruct (eq_block b0 b1). subst b0.
+  exploit perm_alloc_full_inv; eauto. intros. destruct (eq_block b0 b1). subst b0.
   rewrite H4 in H5; inv H5. eauto. eauto.
 (* align *)
   intros. destruct (eq_block b0 b1).
@@ -2942,8 +3036,8 @@ Proof.
   injection H0; intros NEXT MEM.
   intros. rewrite <- MEM; simpl. rewrite NEXT.
   exploit perm_alloc_inv; eauto. intros.
-  rewrite PMap.gsspec. unfold eq_block in H7.
-  destruct (peq b0 b1). rewrite ZMap.gi. constructor. eauto.
+  rewrite PXMap.gsspec. unfold eq_block in H7.
+  destruct (peq b0 b1). rewrite ZXMap.gi. constructor. eauto.
 Qed.
 
 Lemma free_left_inj:
@@ -3007,7 +3101,7 @@ Proof.
   red; intros; eapply perm_drop_4; eauto.
 (* contents *)
   intros.
-  replace (ZMap.get ofs m1'.(mem_contents)#b1) with (ZMap.get ofs m1.(mem_contents)#b1).
+  replace (ZXMap.get ofs m1'.(mem_contents)#*b1) with (ZXMap.get ofs m1.(mem_contents)#*b1).
   apply mi_memval0; auto. eapply perm_drop_4; eauto.
   unfold drop_perm in H0; destruct (range_perm_dec m1 b lo hi Cur Freeable); inv H0; auto.
 Qed.
@@ -3060,8 +3154,8 @@ Proof.
   red; intros; eapply perm_drop_4; eauto.
 (* memval *)
   intros.
-  replace (m1'.(mem_contents)#b0) with (m1.(mem_contents)#b0).
-  replace (m2'.(mem_contents)#b3) with (m2.(mem_contents)#b3).
+  replace (m1'.(mem_contents)#*b0) with (m1.(mem_contents)#*b0).
+  replace (m2'.(mem_contents)#*b3) with (m2.(mem_contents)#*b3).
   apply mi_memval0; auto. eapply perm_drop_4; eauto.
   unfold drop_perm in DROP; destruct (range_perm_dec m2 b2 (lo + delta) (hi + delta) Cur Freeable); inv DROP; auto.
   unfold drop_perm in H0; destruct (range_perm_dec m1 b1 lo hi Cur Freeable); inv H0; auto.
@@ -3087,7 +3181,7 @@ Proof.
   eapply mi_align0; eauto.
   (* contents *)
   intros.
-  replace (m2'.(mem_contents)#b2) with (m2.(mem_contents)#b2).
+  replace (m2'.(mem_contents)#*b2) with (m2.(mem_contents)#*b2).
   apply mi_memval0; auto.
   unfold drop_perm in H0; destruct (range_perm_dec m2 b lo hi Cur Freeable); inv H0; auto.
 Qed.
@@ -3268,23 +3362,25 @@ Proof.
   rewrite (nextblock_alloc _ _ _ _ _ H0).
   rewrite (nextblock_alloc _ _ _ _ _ ALLOC).
   congruence.
-  eapply alloc_left_mapped_inj with (m1 := m1) (m2 := m2') (b2 := b) (delta := 0); eauto.
-  eapply alloc_right_inj; eauto.
-  eauto with mem.
-  red. intros. apply Z.divide_0_r.
-  intros.
-  eapply perm_implies with Freeable; auto with mem.
-  eapply perm_alloc_2; eauto.
-  lia.
-  intros. eapply perm_alloc_inv in H; eauto.
-  generalize (perm_alloc_inv _ _ _ _ _ H0 b0 ofs Max Nonempty); intros PERM.
-  destruct (eq_block b0 b).
-  subst b0.
-  assert (EITHER: lo1 <= ofs < hi1 \/ ~(lo1 <= ofs < hi1)) by lia.
-  destruct EITHER.
-  left. apply perm_implies with Freeable; auto with mem. eapply perm_alloc_2; eauto.
-  right; tauto.
-  exploit mext_perm_inv0; intuition eauto using perm_alloc_1, perm_alloc_4.
+  { eapply alloc_left_mapped_inj with (m1 := m1) (m2 := m2') (b2 := b) (delta := 0); eauto.
+    - eapply alloc_right_inj; eauto.
+    - eauto with mem.
+    - red. intros. apply Z.divide_0_r.
+    - intros.
+      eapply perm_implies with Freeable; auto with mem.
+      eapply perm_alloc_2; eauto.
+      lia.
+  }
+  { intros. eapply perm_alloc_full_inv in H; eauto.
+    generalize (perm_alloc_full_inv _ _ _ _ _ H0 b0 ofs Max Nonempty); intros PERM.
+    destruct (eq_block b0 b).
+    subst b0.
+    assert (EITHER: lo1 <= ofs < hi1 \/ ~(lo1 <= ofs < hi1)) by lia.
+    destruct EITHER.
+    left. apply perm_implies with Freeable; auto with mem. eapply perm_alloc_2; eauto. lia.
+    right; intuition lia.
+    exploit mext_perm_inv0; intuition eauto using perm_alloc_1, perm_alloc_4.
+  }
 Qed.
 
 Theorem free_left_extends:
@@ -4047,7 +4143,7 @@ Theorem alloc_left_mapped_inject:
   valid_block m2 b2 ->
   0 <= delta <= Ptrofs.max_unsigned ->
   (forall ofs k p, perm m2 b2 ofs k p -> delta = 0 \/ 0 <= ofs < Ptrofs.max_unsigned) ->
-  (forall ofs k p, lo <= ofs < hi -> perm m2 b2 (ofs + delta) k p) ->
+  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b2 (ofs + delta) k p) ->
   inj_offset_aligned delta (hi-lo) ->
   (forall b delta' ofs k p,
    f b = Some (b2, delta') ->
@@ -4106,10 +4202,10 @@ Proof.
   unfold f'; intros.
   destruct (eq_block b b1).
    subst. injection H9; intros; subst b' delta0. destruct H10.
-    exploit perm_alloc_inv; eauto; rewrite dec_eq_true; intro.
+    exploit perm_alloc_full_inv; eauto; rewrite dec_eq_true; intro.
     exploit H3. apply H4 with (k := Max) (p := Nonempty); eauto.
     generalize (Ptrofs.unsigned_range_2 ofs). lia.
-   exploit perm_alloc_inv; eauto; rewrite dec_eq_true; intro.
+   exploit perm_alloc_full_inv; eauto; rewrite dec_eq_true; intro.
    exploit H3. apply H4 with (k := Max) (p := Nonempty); eauto.
    generalize (Ptrofs.unsigned_range_2 ofs). lia.
   eapply mi_representable0; try eassumption.
@@ -4117,10 +4213,10 @@ Proof.
 (* perm inv *)
   intros. unfold f' in H9; destruct (eq_block b0 b1).
   inversion H9; clear H9; subst b0 b3 delta0.
-  assert (EITHER: lo <= ofs < hi \/ ~(lo <= ofs < hi)) by lia.
+  assert (EITHER: Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus)) by lia.
   destruct EITHER.
   left. apply perm_implies with Freeable; auto with mem. eapply perm_alloc_2; eauto.
-  right; intros A. eapply perm_alloc_inv in A; eauto. rewrite dec_eq_true in A. tauto.
+  right; intros A. eapply perm_alloc_full_inv in A; eauto. rewrite dec_eq_true in A. tauto.
   exploit mi_perm_inv0; eauto. intuition eauto using perm_alloc_1, perm_alloc_4.
 (* incr *)
   split. auto.
@@ -4507,7 +4603,8 @@ Proof.
 (* align *)
   unfold flat_inj; intros. destruct (plt b1 thr); inv H. apply Z.divide_0_r.
 (* mem_contents *)
-  intros; simpl. rewrite ! PMap.gi. rewrite ! ZMap.gi. constructor.
+  intros; simpl. rewrite ! PXMap.gi. rewrite !(ZXMap.gi memval_default).
+  constructor.
 Qed.
 
 Theorem alloc_inject_neutral:
@@ -4572,8 +4669,8 @@ Record unchanged_on (m_before m_after: mem) : Prop := mk_unchanged_on {
   unchanged_on_contents:
     forall b ofs,
     P b ofs -> perm m_before b ofs Cur Readable ->
-    ZMap.get ofs (PMap.get b m_after.(mem_contents)) =
-    ZMap.get ofs (PMap.get b m_before.(mem_contents))
+    ZXMap.get ofs (PXMap.get b m_after.(mem_contents)) =
+    ZXMap.get ofs (PXMap.get b m_before.(mem_contents))
 }.
 
 Lemma unchanged_on_refl:
@@ -4612,7 +4709,7 @@ Proof.
 - apply Ple_trans with (nextblock m2); apply unchanged_on_nextblock; auto.
 - intros. transitivity (perm m2 b ofs k p); apply unchanged_on_perm; auto.
   eapply valid_block_unchanged_on; eauto.
-- intros. transitivity (ZMap.get ofs (mem_contents m2)#b); apply unchanged_on_contents; auto.
+- intros. transitivity (ZXMap.get ofs (mem_contents m2)#*b); apply unchanged_on_contents; auto.
   eapply perm_unchanged_on; eauto.
 Qed.
 
@@ -4685,7 +4782,7 @@ Proof.
   intros; constructor; intros.
 - rewrite (nextblock_store _ _ _ _ _ _ H). apply Ple_refl.
 - split; intros; eauto with mem.
-- erewrite store_mem_contents; eauto. rewrite PMap.gsspec.
+- erewrite store_mem_contents; eauto. rewrite PXMap.gsspec.
   destruct (peq b0 b); auto. subst b0. apply setN_outside.
   rewrite encode_val_length. rewrite <- size_chunk_conv.
   destruct (zlt ofs0 ofs); auto.
@@ -4702,7 +4799,7 @@ Proof.
   intros; constructor; intros.
 - rewrite (nextblock_storebytes _ _ _ _ _ H). apply Ple_refl.
 - split; intros. eapply perm_storebytes_1; eauto. eapply perm_storebytes_2; eauto.
-- erewrite storebytes_mem_contents; eauto. rewrite PMap.gsspec.
+- erewrite storebytes_mem_contents; eauto. rewrite PXMap.gsspec.
   destruct (peq b0 b); auto. subst b0. apply setN_outside.
   destruct (zlt ofs0 ofs); auto.
   destruct (zlt ofs0 (ofs + Z.of_nat (length bytes))); auto.
@@ -4721,7 +4818,7 @@ Proof.
   eapply perm_alloc_4; eauto.
   eapply valid_not_valid_diff; eauto with mem.
 - injection H; intros A B. rewrite <- B; simpl.
-  rewrite PMap.gso; auto. rewrite A.  eapply valid_not_valid_diff; eauto with mem.
+  rewrite PXMap.gso; auto. rewrite A.  eapply valid_not_valid_diff; eauto with mem.
 Qed.
 
 Lemma free_unchanged_on:

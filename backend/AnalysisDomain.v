@@ -170,7 +170,7 @@ Module Type AADomain (IR : IRspec).
   Axiom transfer_memcpy_correct: forall pi ge gh sp rs m s0 sz al args m' vargs
     (MATCH : asmatch pi ge gh sp rs m s0)
     (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
-    (MEMCPY : memcpy_run sz al vargs m = Some m'),
+    (MEMCPY : memcpy_run true sz al vargs m = Some m'),
     exists s1,
       transfer_memcpy pi sz al args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\

@@ -1206,7 +1206,7 @@ Lemma Mem_getN_forall2:
   forall (P: memval -> memval -> Prop) c1 c2 i n p,
   list_forall2 P (Mem.getN n p c1) (Mem.getN n p c2) ->
   p <= i -> i < p + Z.of_nat n ->
-  P (ZMap.get i c1) (ZMap.get i c2).
+  P (ZXMap.get i c1) (ZXMap.get i c2).
 Proof.
   induction n; simpl Mem.getN; intros.
 - simpl in H1. extlia.
@@ -1292,8 +1292,8 @@ Proof.
   assert (P: (prog_defmap tp)!.id = Some (Gvar v)).
   { eapply prog_defmap_norepet; eauto. eapply match_prog_unique; eauto. }
   rewrite (match_prog_def _ _ _ TRANSF) in P. destruct (IS.mem id used) eqn:U; try discriminate.
-  exploit Genv.init_mem_inversion; eauto. apply in_prog_defmap; eauto. intros [AL FV].
-  split. auto.
+  exploit Genv.init_mem_inversion; eauto. apply in_prog_defmap; eauto. intros (AL & BND & FV).
+  split. auto. split. auto.
   intros. exploit FV; eauto. intros (b & FS).
   apply transform_find_symbol_1 with b; auto.
   apply kept_closed with id (Gvar v).

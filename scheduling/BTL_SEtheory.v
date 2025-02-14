@@ -107,7 +107,7 @@ with eval_smem ctx (sm: smem): option mem :=
   | Smemcpy sm sz al lsv _ =>
      SOME vargs <- eval_list_sval ctx lsv IN
      SOME m <- eval_smem ctx sm IN
-     memcpy_run sz al vargs m
+     memcpy_run true sz al vargs m
   end
 with eval_okclauseb ctx (okc : okclause) : bool :=
   match okc with
@@ -141,7 +141,7 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
       end))
   | OKvalidMemcpy sz al lsv _ =>
      ex_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
-     alive_dec (memcpy_run sz al vargs (cm1 ctx)))
+     alive_dec (memcpy_run true sz al vargs (cm1 ctx)))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -221,7 +221,7 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
       mem_valid_accessv (cm1 ctx) chk a perm))
   | OKvalidMemcpy sz al lsv _ =>
       ex_Some (eval_list_sval ctx lsv) (fun args =>
-      alive (memcpy_run sz al args (cm1 ctx)))
+      alive (memcpy_run true sz al args (cm1 ctx)))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -1143,9 +1143,17 @@ End SymbValPreserved.
 
 (** [sis_hyp] and [sis_pre] are preconditions on the initial context with the following meaning:
     - [sis_hyp] is a condition on the validity of the symbolic execution.
-      There is no relation between the SE and the BTL semantics if this predicate is false.
+      There is no relation between the SE and the BTL semantics if this predicate is false:
+        this corresponds to an error in the symbolic validation process, e.g. because of a missing live register in block invariants.
     - [sis_pre] is used to defines [sis_ok] which is true if and only if there is an execution of the BTL iblock
-      (that is, if the execution of the iblock does not fail). *)
+      (that is, if the execution of the iblock does not fail).
+
+  In short: 
+   - [sis_pre] expresses absence of execution errors in BTL code 
+   - [sis_hyp] expresses some consistency of the symbolic validation process
+
+  NB: the correctness and completness theorems of symbolic execution assume [sis_hyp] (as hinted by the name).
+*)
 Record sistate := {
   sis_hyp  :  okpred;
   sis_pre  :  okpred;
@@ -2543,7 +2551,7 @@ Proof.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
     eapply mem_valid_accessv_preserv; eauto.
   - unfold ex_Some_dec; autodestruct.
-    exploit (memcpy_perm_preserv_valid_equiv sz al l (cm1 ctx) m).
+    exploit (memcpy_perm_preserv_valid_equiv true sz al l (cm1 ctx) m).
     { intros; eapply mem_perm_preserv; eauto. }
     intros X; destruct (alive_dec _) as [H1|H1]; destruct (alive_dec _) as [H2|H2]; 
     try reflexivity.

@@ -1801,25 +1801,27 @@ Qed.
 
 Transparent Mem.alloc.
 
+Local Notation "a #* b" := (PXMap.get b a) (at level 1).
+
 Lemma malloc_undef:
   forall m lo hi malloc next_block ofs
       (ALLOC : Mem.alloc m lo hi = (malloc, next_block)),
-    (ZMap.get ofs (Mem.mem_contents malloc) # next_block) = Undef.
+    (ZXMap.get ofs (Mem.mem_contents malloc) #* next_block) = Undef.
 Proof.
   unfold Mem.alloc. intros. inv ALLOC. cbn.
-  rewrite Regmap.gss.
-  apply ZMap.gi.
+  rewrite PXMap.gss.
+  apply ZXMap.gi.
 Qed.
 
 Lemma mem_alloc_contents_before:
   forall m lo hi malloc next_block b
          (ALLOC : Mem.alloc m lo hi = (malloc, next_block))
          (NEQ : b <> next_block),
-    (Mem.mem_contents malloc) # b =
-      (Mem.mem_contents m) # b.
+    (Mem.mem_contents malloc) #* b =
+      (Mem.mem_contents m) #* b.
 Proof.
   unfold Mem.alloc. intros. inversion ALLOC. cbn.
-  apply Regmap.gso. congruence.
+  apply PXMap.gso. congruence.
 Qed.
 
 Opaque Mem.alloc.
@@ -1829,7 +1831,7 @@ Transparent Mem.free.
 Lemma mem_free_contents_before:
   forall m lo hi mfree b b'
     (FREE : Mem.free m b lo hi = Some mfree),
-    (Mem.mem_contents mfree) # b' = (Mem.mem_contents m) # b'.
+    (Mem.mem_contents mfree) #* b' = (Mem.mem_contents m) #* b'.
 Proof.
   intros. unfold Mem.free in FREE.
   destruct (Mem.range_perm_dec m b lo hi Cur Freeable).
@@ -1878,7 +1880,7 @@ Proof.
       pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ H0 n) as PERM_FREE.
       pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ PERM_FREE) as PERM.
       pose proof ( mi_memval _ _ _ _ H PERM) as INJECT.
-      destruct (ZMap.get ofs (Mem.mem_contents m) # b1).
+      destruct (ZXMap.get ofs (Mem.mem_contents m) #* b1).
       all: inv INJECT; constructor.
       inv H2; try constructor.
       econstructor; cycle 1. reflexivity.
@@ -1988,7 +1990,7 @@ Proof.
         apply (Mem.perm_alloc_4 _ _ _ _ _ ALLOC); assumption.
   - unfold meminj_subst. intros.
     destruct (peq b1 (Mem.nextblock mfree)).
-    + assert ((lo <= ofs < hi) \/ ~(lo <= ofs < hi)) as CASES by lia.
+    + assert ((Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus) \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus)) as CASES by lia.
       destruct CASES as [IN_RANGE | OUT_OF_RANGE].
       * left. apply Mem.perm_implies with (p1 := Freeable).
         2: apply perm_F_any.
@@ -1996,7 +1998,8 @@ Proof.
         apply (Mem.perm_alloc_2 _ _ _ _ _ ALLOC).
         assumption.
       * right. intro Z. apply OUT_OF_RANGE. subst b1.
-        exact (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ Z).
+        exploit Mem.perm_alloc_full_inv; eauto.
+        rewrite dec_eq_true. auto.
     + destruct (mi_perm_inv _ _ _ _ _ _ H H0) as [PERM | NPERM].
       * destruct (peq b1 b).
         -- subst b1. right.

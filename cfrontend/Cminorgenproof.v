@@ -675,6 +675,7 @@ Lemma match_callstack_alloc_right:
   Mem.inject f m tm ->
   match_temps f le te ->
   (forall id, cenv!id = None) ->
+  fn_stackspace tf <= Ptrofs.max_unsigned ->
   match_callstack f m tm'
       (Frame cenv tf empty_env le te sp (Mem.nextblock m) (Mem.nextblock m) :: cs)
       (Mem.nextblock m) (Mem.nextblock tm').
@@ -683,18 +684,18 @@ Proof.
   exploit Mem.nextblock_alloc; eauto. intros NEXTBLOCK.
   exploit Mem.alloc_result; eauto. intros RES.
   constructor.
-  extlia.
-  unfold block in *; extlia.
-  auto.
-  constructor; intros.
-    rewrite H3. rewrite PTree.gempty. constructor.
-    extlia.
-    rewrite PTree.gempty in H4; discriminate.
-    eelim Mem.fresh_block_alloc; eauto. eapply Mem.valid_block_inject_2; eauto.
-    rewrite RES. change (Mem.valid_block tm tb). eapply Mem.valid_block_inject_2; eauto.
-  red; intros. rewrite PTree.gempty in H4. discriminate.
-  red; intros. left. eapply Mem.perm_alloc_2; eauto.
-  eapply match_callstack_invariant with (tm1 := tm); eauto.
+  - extlia.
+  - unfold block in *; extlia.
+  - auto.
+  - constructor; intros.
+    + rewrite H3. rewrite PTree.gempty. constructor.
+    + extlia.
+    + rewrite PTree.gempty in *; discriminate.
+    + eelim Mem.fresh_block_alloc; eauto. eapply Mem.valid_block_inject_2; eauto.
+    + rewrite RES. change (Mem.valid_block tm tb). eapply Mem.valid_block_inject_2; eauto.
+  - red; intros. rewrite PTree.gempty in *. discriminate.
+  - red; intros. left. eapply Mem.perm_alloc_2; eauto. unfold min_ofs, Ptrofs.max_unsigned in *; try lia.
+  - eapply match_callstack_invariant with (tm1 := tm); eauto.
   rewrite RES; auto.
   intros. eapply Mem.perm_alloc_1; eauto.
 Qed.
@@ -870,17 +871,18 @@ Lemma match_callstack_alloc_variables:
 Proof.
   intros.
   eapply match_callstack_alloc_variables_rec; eauto.
-  eapply Mem.valid_new_block; eauto.
-  intros. eapply Mem.perm_alloc_3; eauto.
-  intros. apply Mem.perm_implies with Freeable; auto with mem. eapply Mem.perm_alloc_2; eauto.
-  instantiate (1 := f1). red; intros. eelim Mem.fresh_block_alloc; eauto.
-  eapply Mem.valid_block_inject_2; eauto.
-  eapply match_callstack_alloc_right; eauto.
-  intros. destruct (In_dec peq id (map fst vars)).
-  apply cenv_remove_gss; auto.
-  rewrite cenv_remove_gso; auto.
-  destruct (cenv!id) as [ofs|] eqn:?; auto. elim n; eauto.
-  eapply Mem.alloc_right_inject; eauto.
+  - eapply Mem.valid_new_block; eauto.
+  - intros. eapply Mem.perm_alloc_3; eauto.
+  - intros. apply Mem.perm_implies with Freeable; auto with mem. eapply Mem.perm_alloc_2; eauto.
+    unfold min_ofs, Ptrofs.max_unsigned in *; lia.
+  - instantiate (1 := f1). red; intros. eelim Mem.fresh_block_alloc; eauto.
+    eapply Mem.valid_block_inject_2; eauto.
+  - eapply match_callstack_alloc_right; eauto.
+    intros. destruct (In_dec peq id (map fst vars)).
+    apply cenv_remove_gss; auto.
+    rewrite cenv_remove_gso; auto.
+    destruct (cenv!id) as [ofs|] eqn:?; auto. elim n; eauto.
+  - eapply Mem.alloc_right_inject; eauto.
 Qed.
 
 (** Properties of the compilation environment produced by [build_compilenv] *)

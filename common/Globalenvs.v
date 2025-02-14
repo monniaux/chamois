@@ -37,7 +37,9 @@
 Require Import Recdef.
 Require Import Zwf.
 Require Import Axioms Coqlib Errors Maps AST Linking.
-Require Import Integers Floats Values Memory.
+Require Import Integers Floats Values Memory OptionMonad.
+
+Local Open Scope option_monad_scope.
 
 Declare Scope pair_scope.
 Notation "s #1" := (fst s) (at level 9, format "s '#1'") : pair_scope.
@@ -509,7 +511,7 @@ Theorem find_funct_ptr_prop:
   find_funct_ptr (globalenv p) b = Some f ->
   P f.
 Proof.
-  intros. exploit find_funct_ptr_inversion; eauto. intros [id IN]. eauto.
+  intros. exploit find_funct_ptr_inversion; eauto. intros [id ?]. eauto.
 Qed.
 
 Theorem find_funct_prop:
@@ -518,7 +520,7 @@ Theorem find_funct_prop:
   find_funct (globalenv p) v = Some f ->
   P f.
 Proof.
-  intros. exploit find_funct_inversion; eauto. intros [id IN]. eauto.
+  intros. exploit find_funct_inversion; eauto. intros [id ?]. eauto.
 Qed.
 
 Theorem global_addresses_distinct:
@@ -661,15 +663,11 @@ Definition alloc_global (m: mem) (idg: qualident * globdef F V): option mem :=
   | (id, Gvar v) =>
       let init := v.(gvar_init) in
       let sz := init_data_list_size init in
+      ASSERT (zle sz Ptrofs.modulus) IN
       let (m1, b) := Mem.alloc m 0 sz in
-      match store_zeros m1 b 0 sz with
-      | None => None
-      | Some m2 =>
-          match store_init_data_list m2 b 0 init with
-          | None => None
-          | Some m3 => Mem.drop_perm m3 b 0 sz (perm_globvar v)
-          end
-      end
+      SOME m2 <- store_zeros m1 b 0 sz IN
+      SOME m3 <- store_init_data_list m2 b 0 init IN
+      Mem.drop_perm m3 b 0 sz (perm_globvar v)
   end.
 
 Fixpoint alloc_globals (m: mem) (gl: list (qualident * globdef F V))
@@ -730,6 +728,7 @@ Proof.
   (* variable *)
   set (init := gvar_init v) in *.
   set (sz := init_data_list_size init) in *.
+  destruct (zle _ _); try congruence.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
   destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
   destruct (store_init_data_list m2 b 0 init) as [m3|] eqn:?; try discriminate.
@@ -807,6 +806,7 @@ Proof.
   (* variable *)
   set (init := gvar_init v) in *.
   set (sz := init_data_list_size init) in *.
+  destruct (zle _ _); try congruence.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
   destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
   destruct (store_init_data_list m2 b 0 init) as [m3|] eqn:?; try discriminate.
@@ -1121,6 +1121,7 @@ Proof.
 - (* variable *)
   set (init := gvar_init v) in *.
   set (sz := init_data_list_size init) in *.
+  destruct (zle _ _); try congruence.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
   destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
   destruct (store_init_data_list m2 b 0 init) as [m3|] eqn:?; try discriminate.
@@ -1200,6 +1201,7 @@ Proof.
   split. lia. inv ORD; auto.
 * set (init := gvar_init v) in *.
   set (sz := init_data_list_size init) in *.
+  destruct (zle _ _); try congruence.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
   destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
   destruct (store_init_data_list m2 b 0 init) as [m3|] eqn:?; try discriminate.
@@ -1409,6 +1411,7 @@ Proof.
   (* variable *)
   set (init := gvar_init v) in *.
   set (sz := init_data_list_size init) in *.
+  destruct (zle _ _); try congruence.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
   destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
   destruct (store_init_data_list ge m2 b 0 init) as [m3|] eqn:?; try discriminate.
@@ -1533,6 +1536,7 @@ Theorem init_mem_inversion:
   init_mem p = Some m ->
   In (id, Gvar v) p.(prog_defs) ->
   init_data_list_aligned 0 v.(gvar_init)
+  /\ init_data_list_size v.(gvar_init) <= Ptrofs.modulus 
   /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol (globalenv p) i = Some b.
 Proof.
   intros until v. unfold init_mem. set (ge := globalenv p).
@@ -1543,10 +1547,11 @@ Proof.
   destruct H0.
 + subst idg1; simpl in A.
   set (il := gvar_init v) in *. set (sz := init_data_list_size il) in *.
+  destruct (zle _ _); try discriminate.
   destruct (Mem.alloc m 0 sz) as [m1 b].
   destruct (store_zeros m1 b 0 sz) as [m2|]; try discriminate.
   destruct (store_init_data_list ge m2 b 0 il) as [m3|] eqn:B; try discriminate.
-  split. eapply store_init_data_list_aligned; eauto. intros; eapply store_init_data_list_free_idents; eauto.
+  split. eapply store_init_data_list_aligned; eauto. split; auto. intros; eapply store_init_data_list_free_idents; eauto.
 + eapply IHdefs; eauto.
 Qed.
 
@@ -1613,6 +1618,7 @@ Lemma alloc_global_exists:
   | (id, Gfun f) => True
   | (id, Gvar v) =>
         init_data_list_aligned 0 v.(gvar_init)
+     /\ init_data_list_size (gvar_init v) <= Ptrofs.modulus
      /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol ge i = Some b
   end ->
   exists m', alloc_global ge m idg = Some m'.
@@ -1622,10 +1628,11 @@ Proof.
   destruct (Mem.range_perm_drop_2 m1 b 0 1 Nonempty) as [m2 DROP].
   red; intros; eapply Mem.perm_alloc_2; eauto.
   exists m2; auto.
-- destruct H as [P Q].
+- destruct H as (P & B & Q).
   set (sz := init_data_list_size (gvar_init v)).
+  destruct (zle _ _); try lia.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:ALLOC.
-  assert (P1: Mem.range_perm m1 b 0 sz Cur Freeable) by (red; intros; eapply Mem.perm_alloc_2; eauto).
+  assert (P1: Mem.range_perm m1 b 0 sz Cur Freeable) by (red; intros; eapply Mem.perm_alloc_2; eauto with zarith).
   destruct (@store_zeros_exists m1 b 0 sz) as [m2 ZEROS].
   red; intros. apply Mem.perm_implies with Freeable; auto with mem.
   rewrite ZEROS.
@@ -1646,6 +1653,7 @@ Theorem init_mem_exists:
   forall p,
   (forall id v, In (id, Gvar v) (prog_defs p) ->
         init_data_list_aligned 0 v.(gvar_init)
+     /\ init_data_list_size (gvar_init v) <= Ptrofs.modulus
      /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol (globalenv p) i = Some b) ->
   exists m, init_mem p = Some m.
 Proof.
@@ -1820,6 +1828,7 @@ Proof.
   - auto.
   - inv H; simpl in *.
     set (sz := init_data_list_size init) in *.
+    destruct (zle _ _); try discriminate.
     destruct (Mem.alloc m 0 sz) as [m2 b] eqn:?.
     destruct (store_zeros m2 b 0 sz) as [m3|] eqn:?; try discriminate.
     destruct (store_init_data_list (globalenv p) m3 b 0 init) as [m4|] eqn:?; try discriminate.

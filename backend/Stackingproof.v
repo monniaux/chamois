@@ -1343,9 +1343,6 @@ Lemma simplify_store_correct: forall chunk m a v m',
 Proof.
   intros. destruct a; simpl in *; try discriminate. rewrite <- H. symmetry.
   destruct chunk; simpl; auto.
-- apply Mem.store_bool_unsigned_8.
-- apply Mem.store_signed_unsigned_8.
-- apply Mem.store_signed_unsigned_16.
 Qed.
 
 Lemma simplify_load_destroyed: forall chunk addr,
