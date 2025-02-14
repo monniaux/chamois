@@ -25,6 +25,9 @@ for programming over type BPSet.t. It notably simplifies the development of tail
 
 Set inclusions and equivalences over BPSet.t can be proved by rewriting (thanks to setoid rewriting).
 
+NB: For abstract interpretation theory, abstracting of set of positives by the "successor" of their minimum 
+defines a Galois connection. (The "successor" is here crucial for emptyset).
+
 *)
 
 Require Import Coqlib OptionMonad Program.
@@ -263,7 +266,7 @@ Qed.
 
 (** A tactic to finish prove of inclusion or equiv on BPSet.t *)
 Ltac bpset_tauto :=
-  rewrite ?incl_iff, ?equiv_iff in *; simpl in *; (intuition (solve eauto)) || idtac "WARNING: intuition fails to achieve the proof !".
+  rewrite ?incl_iff, ?equiv_iff in *; simpl in *; (intuition (solve auto)) || idtac "WARNING: intuition fails to achieve the proof !".
 
 (** not really useful to have such a record ? *)
 Definition mono (f: t -> t) := forall a b, a =< b -> f a =< f b.

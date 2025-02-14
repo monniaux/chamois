@@ -14,11 +14,33 @@ Local Open Scope positive.
 Local Open Scope xp_monad_scope.
 
 
-(** * PRELIMINARY DEMO - reasonings on BPSet.transfo. 
+(** * PRELIMINARY DEMO - reasonings on [agree] and [BPSet.transfo]. 
 
-This seems necessary to reason here about frame of registers (i.e. within [agree] relation defined below).
+Or, in other words: frame of registers.
 
 *)
+
+(** Agree relation between source registers [rs] and target register [rs'].
+
+    In our simulation proofs, [bxpr] is [nxt_rs f] where [f] is the source function.
+    It gives the frame on which registers coincide.
+*)
+Definition agree (bxpr: positive) (rs rs': regset) : Prop := 
+  forall r, r < bxpr -> rs#r = rs'#r.
+
+(** example *)
+Lemma listreg_agree (args: list reg) n rs rs':
+  agree n rs rs' ->
+  nxt (list_transfo args 0)%bnd <= n ->
+  rs##args = rs'##args.
+Proof.
+  intros AGREE.
+  induction args; simpl; auto.
+  transfo_simpl; simpl.
+  intros; rewrite AGREE, IHargs by lia.
+  auto.
+Qed.
+
 
 (** a proof of set inclusion, exploiting [transfo_simpl], [rewrite] (on setoid) and [bset_tauto]. *)
 Lemma iblock_istep_preserv_rs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
@@ -109,13 +131,6 @@ Inductive xp_istep: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> fi
 
 End XP_Big_Step.
 
-(** Agree relation between source registers [rs] and target register [rs'].
-
-    Here, [bxpr] is [nxt_rs f] where [f] is the source function.
-    It gives the frame on which registers coincide.
-*)
-Definition agree (bxpr: positive) (rs rs': regset) : Prop := 
-  forall r, r < bxpr -> rs#r = rs'#r.
 
 Record basic_simu_ctx := bsc {
    sf: function;            (* source function - not useful here ? *)
