@@ -99,8 +99,8 @@ End BTL_BasicSimu_Expansion.
 
 (** first version with rewrite + equiv_switch. *)
 Lemma iblock_istep_preserv_rs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
-   -> (final_rs fin 0 =< iblock_rs ib 0)%bnd.
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+   (final_rs fin 0 =< iblock_rs ib 0)%bnd.
 Proof.
   induction ib; simplify_option; try_simplify_someHyps.
   - (* seq Some *)
@@ -116,9 +116,28 @@ Proof.
     equiv_switch (final_rs fin 0)%bnd.
 Qed.
 
-(* an second version based on intuition instead of equiv_switch. *)
+(** using this lemma *)
+Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+  nxt (iblock_rs ib 0)%bnd <= n ->
+  nxt (final_rs fin 0)%bnd <= n.
+Proof.
+  intros until n. intro. rewrite iblock_istep_preserv_rs_bnd; eauto.
+  simpl; lia.
+Qed.
 
-Goal forall ge sp ib, forall rs0 m0 rs1 m1 fin,
+(** using this lemma (alternative proof) *)
+Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+  nxt (iblock_rs ib 0)%bnd <= n ->
+  nxt (final_rs fin 0)%bnd <= n.
+Proof.
+  intros; eapply nxt_incl_nxt; eauto.
+  eapply iblock_istep_preserv_rs_bnd; eauto.
+Qed.
+
+(** an second version of the lemma based on intuition instead of equiv_switch. *)
+Goal forall ge sp ib rs0 m0 rs1 m1 fin,
   iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
    -> (final_rs fin 0 =< iblock_rs ib 0)%bnd.
 Proof.
@@ -139,8 +158,7 @@ Proof.
     simpl; intuition eauto.
 Qed.
 
-(* a third version based on lia instead of equiv_switch. *)
-
+(** another version based on lia instead of equiv_switch. *)
 Goal forall ge sp ib, forall rs0 m0 rs1 m1 fin,
   iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
    -> nxt (final_rs fin 0)%bnd <= nxt (iblock_rs ib 0)%bnd.
@@ -365,8 +383,8 @@ Proof.
     eapply PTree.elements_correct; eauto. }
   intros (rs1' & XISTEP & AG1).
   exploit final_simu; eauto.
-  - eapply nxt_incl_ntx. 2: eapply iblock_istep_preserv_rs_bnd; eauto.
-    auto.
+  - erewrite iblock_istep_preserv_rs_bnd in hbnd1; eauto.
+    simpl in *; lia.
   - intros (? & ? & ?);
     eexists; split; eauto.
     eapply (xistep_plus_step_simu tct); simpl; eauto.

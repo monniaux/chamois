@@ -223,7 +223,7 @@ Proof.
   intros ->. simpl in *. lia.
 Qed.
 
-Lemma nxt_incl_ntx a b p: nxt b <= p -> a =< b ->  nxt a <= p.
+Lemma nxt_incl_nxt a b p: nxt b <= p -> a =< b ->  nxt a <= p.
 Proof.
   intros H1 H2; rewrite H2 in H1. simpl in *. lia.
 Qed.
