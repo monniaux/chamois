@@ -228,9 +228,7 @@ Proof.
   intros H1 H2; rewrite H2 in H1. simpl in *. lia.
 Qed.
 
-(** We provide tactics to prove equivalences 
-     [equiv_simpl] normalizes for the non-commutative idempotent monoid theory.
-*)
+(** [equiv_simpl] normalizes for the non-commutative idempotent monoid theory. *)
 Ltac equiv_simpl := rewrite ?union_assoc, ?union_empty_r, ?union_empty_l, ?union_idem_r, ?union_idem; auto.
 
 Lemma incl_refl a: a =< a.
@@ -248,10 +246,7 @@ Proof.
   rewrite <- union_assoc, (union_comm a c), union_assoc; auto.
 Qed.
 
-(** We prove equalities in the commutative idempotent monoid theory
-    by a bubble sort, here interactively guided by the user (this simplistic approach seems to work well!).
-    In practice, [equiv_switch a] moves eliminates duplicate of [a] in the sum, and switch it to the left.
-*)
+(** [equiv_switch a] extends [equiv_simpl] by eliminating duplicate of [a] in the sum, and switching [a] to the left. *)
 Ltac equiv_switch a := equiv_simpl; repeat (rewrite (union_switch_l a), ?union_idem_r); rewrite ?union_idem, ?(union_comm a); auto.
 
 Lemma incl_antisym a b: a =< b -> b =< a -> a <=> b.
@@ -266,6 +261,9 @@ Proof.
   - intros EQ; apply incl_antisym; rewrite incl_iff; apply EQ.
 Qed.
 
+(** A tactic to finish prove of inclusion or equiv on BPSet.t *)
+Ltac bpset_tauto :=
+  rewrite ?incl_iff, ?equiv_iff in *; simpl in *; (intuition (solve eauto)) || idtac "WARNING: intuition fails to achieve the proof !".
 
 (** not really useful to have such a record ? *)
 Definition mono (f: t -> t) := forall a b, a =< b -> f a =< f b.

@@ -13,6 +13,66 @@ Local Open Scope bnd.
 Local Open Scope positive.
 Local Open Scope xp_monad_scope.
 
+
+(** * PRELIMINARY DEMO - reasonings on BPSet.transfo. 
+
+This seems necessary to reason here about frame of registers (i.e. within [agree] relation defined below).
+
+*)
+
+(** a proof of set inclusion, exploiting [transfo_simpl], [rewrite] (on setoid) and [bset_tauto]. *)
+Lemma iblock_istep_preserv_rs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+   (final_rs fin 0 =< iblock_rs ib 0)%bnd.
+Proof.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. transfo_simpl. rewrite IHib1 at 1; eauto.
+  - (* seq None *) 
+    intros. transfo_simpl. rewrite IHib2 at 1; eauto.
+    bpset_tauto.
+  - (* cond true *)
+    intros; transfo_simpl. rewrite IHib1 at 1; eauto.
+    bpset_tauto.
+  - (* cond false *)
+    intros; transfo_simpl. rewrite IHib2 at 1; eauto.
+    bpset_tauto.
+Qed.
+
+(** applying this lemma, exploiting [rewrite] (on setoid) and [lia] (and computations on BPSet.transfo) *)
+Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+  nxt (iblock_rs ib 0)%bnd <= n ->
+  nxt (final_rs fin 0)%bnd <= n.
+Proof.
+  intros until n. intros IB NXT. 
+  rewrite iblock_istep_preserv_rs_bnd in NXT; eauto.
+  simpl in NXT; lia.
+Qed.
+
+(** a direct proof directly on [nxt] only using [transfo_simpl] and [lia]. *)
+Goal forall ge sp ib, forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
+   -> nxt (final_rs fin 0)%bnd <= nxt (iblock_rs ib 0)%bnd.
+Proof.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. transfo_simpl. (* exploit IHib1. *)  (* NB: exploit not appliable here because of Pos.le definition *)
+    generalize (IHib1 _ _ _ _ _ EQ0).
+    simpl. lia.
+  - (* seq None *) 
+    intros. transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
+    simpl. lia.
+  - (* cond true *)
+    intros; transfo_simpl. generalize (IHib1 _ _ _ _ _ H).
+    simpl. lia.
+  - (* cond false *)
+    intros; transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
+    simpl. lia.
+Qed.
+
+
+
 (* *****)
 (** * Big-step semantics for sub-CFG produced by XP.expanse *)
 
@@ -95,89 +155,6 @@ Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
 
 End BTL_BasicSimu_Expansion.
 
-(** * DEMO - reasonings on BPSet.transfo. *)
-
-(** first version with rewrite + equiv_switch. *)
-Lemma iblock_istep_preserv_rs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
-   (final_rs fin 0 =< iblock_rs ib 0)%bnd.
-Proof.
-  induction ib; simplify_option; try_simplify_someHyps.
-  - (* seq Some *)
-    intros. transfo_simpl. rewrite IHib1 at 1; eauto.
-  - (* seq None *) 
-    intros. transfo_simpl. rewrite IHib2 at 1; eauto.
-    equiv_switch (final_rs fin 0)%bnd.
-  - (* cond true *)
-    intros; transfo_simpl. rewrite IHib1 at 1; eauto.
-    equiv_switch (final_rs fin 0)%bnd.
-  - (* cond false *)
-    intros; transfo_simpl. rewrite IHib2 at 1; eauto.
-    equiv_switch (final_rs fin 0)%bnd.
-Qed.
-
-(** using this lemma *)
-Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
-  nxt (iblock_rs ib 0)%bnd <= n ->
-  nxt (final_rs fin 0)%bnd <= n.
-Proof.
-  intros until n. intro. rewrite iblock_istep_preserv_rs_bnd; eauto.
-  simpl; lia.
-Qed.
-
-(** using this lemma (alternative proof) *)
-Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
-  nxt (iblock_rs ib 0)%bnd <= n ->
-  nxt (final_rs fin 0)%bnd <= n.
-Proof.
-  intros; eapply nxt_incl_nxt; eauto.
-  eapply iblock_istep_preserv_rs_bnd; eauto.
-Qed.
-
-(** an second version of the lemma based on intuition instead of equiv_switch. *)
-Goal forall ge sp ib rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
-   -> (final_rs fin 0 =< iblock_rs ib 0)%bnd.
-Proof.
-  intros; rewrite incl_iff.
-  revert rs0 m0 rs1 m1 fin H.
-  induction ib; simplify_option; try_simplify_someHyps.
-  - (* seq Some *)
-    intros. transfo_simpl. exploit IHib1; eauto.
-    simpl. intuition eauto.
-  - (* seq None *) 
-    intros. transfo_simpl. exploit IHib2; eauto.
-    simpl. intuition eauto.
-  - (* cond true *)
-    intros; transfo_simpl. exploit IHib1; eauto.
-    simpl; intuition eauto.
-  - (* cond false *)
-    intros; transfo_simpl. exploit IHib2; eauto.
-    simpl; intuition eauto.
-Qed.
-
-(** another version based on lia instead of equiv_switch. *)
-Goal forall ge sp ib, forall rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
-   -> nxt (final_rs fin 0)%bnd <= nxt (iblock_rs ib 0)%bnd.
-Proof.
-  induction ib; simplify_option; try_simplify_someHyps.
-  - (* seq Some *)
-    intros. transfo_simpl. (* exploit IHib1. *)  (* NB: exploit not appliable here because of Pos.le definition *)
-    generalize (IHib1 _ _ _ _ _ EQ0).
-    simpl. lia.
-  - (* seq None *) 
-    intros. transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
-    simpl. lia.
-  - (* cond true *)
-    intros; transfo_simpl. generalize (IHib1 _ _ _ _ _ H).
-    simpl. lia.
-  - (* cond false *)
-    intros; transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
-    simpl. lia.
-Qed.
 
 
 (** * Proving that any [xp_step] corresponds to a [plus step] *)  

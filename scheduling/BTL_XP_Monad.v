@@ -173,7 +173,11 @@ Proof.
 Qed.
 
 
-(** * Computing BPSet of nodes and registers *)
+(** * Computing BPSet of nodes and registers, through definitions in [BPSet.transfo]
+
+NB: a demo on "how to reason about these transformers" is given at the beginning of file [BTL_XP_Monadproof].
+
+*)
 Local Open Scope bnd.
 
 (** nodes of the function *)
