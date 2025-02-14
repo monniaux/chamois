@@ -95,6 +95,74 @@ Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
 
 End BTL_BasicSimu_Expansion.
 
+(** * DEMO - reasonings on BPSet.transfo. *)
+
+(** first version with rewrite + equiv_switch. *)
+Lemma iblock_istep_preserv_rs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
+   -> (final_rs fin 0 =< iblock_rs ib 0)%bnd.
+Proof.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. transfo_simpl. rewrite IHib1 at 1; eauto.
+  - (* seq None *) 
+    intros. transfo_simpl. rewrite IHib2 at 1; eauto.
+    equiv_switch (final_rs fin 0)%bnd.
+  - (* cond true *)
+    intros; transfo_simpl. rewrite IHib1 at 1; eauto.
+    equiv_switch (final_rs fin 0)%bnd.
+  - (* cond false *)
+    intros; transfo_simpl. rewrite IHib2 at 1; eauto.
+    equiv_switch (final_rs fin 0)%bnd.
+Qed.
+
+(* (* an second version based on intuition instead of equiv_switch. *)
+
+Lemma iblock_istep_preserv_rs_bnd_alt ge sp ib: forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
+   -> (final_rs fin 0 =< iblock_rs ib 0)%bnd.
+Proof.
+  intros; rewrite incl_iff.
+  revert rs0 m0 rs1 m1 fin H.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. transfo_simpl. exploit IHib1; eauto.
+    simpl. intuition eauto.
+  - (* seq None *) 
+    intros. transfo_simpl. exploit IHib2; eauto.
+    simpl. intuition eauto.
+  - (* cond true *)
+    intros; transfo_simpl. exploit IHib1; eauto.
+    simpl; intuition eauto.
+  - (* cond false *)
+    intros; transfo_simpl. exploit IHib2; eauto.
+    simpl; intuition eauto.
+Qed.
+*)
+
+(* (* a third version based on lia instead of equiv_switch. *)
+
+Lemma iblock_istep_preserv_rs_bnd_nxt ge sp ib: forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
+   -> nxt (final_rs fin 0)%bnd <= nxt (iblock_rs ib 0)%bnd.
+Proof.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. transfo_simpl. (* exploit IHib1. *)  (* NB: exploit not appliable here because of Pos.le definition *)
+    generalize (IHib1 _ _ _ _ _ EQ0).
+    simpl. lia.
+  - (* seq None *) 
+    intros. transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
+    simpl. lia.
+  - (* cond true *)
+    intros; transfo_simpl. generalize (IHib1 _ _ _ _ _ H).
+    simpl. lia.
+  - (* cond false *)
+    intros; transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
+    simpl. lia.
+Qed.
+*)
+
 
 (** * Proving that any [xp_step] corresponds to a [plus step] *)  
 Section XSTEP_SIMU.
@@ -299,12 +367,14 @@ Proof.
     eapply PTree.elements_correct; eauto. }
   intros (rs1' & XISTEP & AG1).
   exploit final_simu; eauto.
-  - admit. (* MUST PROVE that iblock_istep_run preserv bound [nxt_rs f] *)
+  - eapply nxt_incl_ntx. 2: eapply iblock_istep_preserv_rs_bnd; eauto.
+    auto.
   - intros (? & ? & ?);
     eexists; split; eauto.
     eapply (xistep_plus_step_simu tct); simpl; eauto.
     destruct hxp_spec; eauto.
-Admitted.
+Qed.
+
 
 Lemma plus_simulation s1 t s1':
   step AnnotNone ge s1 t s1' ->

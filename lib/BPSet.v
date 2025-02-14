@@ -209,7 +209,7 @@ Proof.
   intros H. rewrite nxt_caract; eauto.
 Qed.
 
-Lemma incl_equiv a b: a =< b <-> forall p, a p -> b p.
+Lemma incl_iff a b: a =< b <-> forall p, a p -> b p.
 Proof.
   split.
   + intros INCL p H; rewrite INCL; simpl; intuition.
@@ -233,21 +233,9 @@ Qed.
 *)
 Ltac equiv_simpl := rewrite ?union_assoc, ?union_empty_r, ?union_empty_l, ?union_idem_r, ?union_idem; auto.
 
-
-Lemma union_switch_l a c b: b + c + a <=> b + a + c.
+Lemma incl_refl a: a =< a.
 Proof.
-  rewrite <- union_assoc, (union_comm a c), union_assoc; auto.
-Qed.
-
-(** After having applied [equiv_simpl], we prove equalities in the commutative idempotent monoid theory
-    by a bubble sort, here interactively guided by the user (this simplistic approach seems to work well!).
-    In practice, [equiv_switch a] moves eliminates duplicate of [a] in the sum, and switch it to the left.
-*)
-Ltac equiv_switch a := repeat (rewrite (union_switch_l a), ?union_idem_r); rewrite ?union_idem, ?(union_comm a); auto.
-
-Lemma incl_antisym a b: a =< b -> b =< a -> a <=> b.
-Proof.
-  intros -> ->. equiv_switch b.
+  equiv_simpl.
 Qed.
 
 Lemma incl_trans a b c: a =< b -> b =< c -> a =< c.
@@ -255,11 +243,27 @@ Proof.
   intros H1 H2. rewrite H2, H1. equiv_simpl.
 Qed.
 
+Lemma union_switch_l a c b: b + c + a <=> b + a + c.
+Proof.
+  rewrite <- union_assoc, (union_comm a c), union_assoc; auto.
+Qed.
+
+(** We prove equalities in the commutative idempotent monoid theory
+    by a bubble sort, here interactively guided by the user (this simplistic approach seems to work well!).
+    In practice, [equiv_switch a] moves eliminates duplicate of [a] in the sum, and switch it to the left.
+*)
+Ltac equiv_switch a := equiv_simpl; repeat (rewrite (union_switch_l a), ?union_idem_r); rewrite ?union_idem, ?(union_comm a); auto.
+
+Lemma incl_antisym a b: a =< b -> b =< a -> a <=> b.
+Proof.
+  intros -> ->. equiv_switch b.
+Qed.
+
 Lemma equiv_iff a b: a <=> b <-> (forall p, a p <-> b p).
 Proof.
   split.
   - intros EQ p; rewrite EQ. intuition.
-  - intros EQ; apply incl_antisym; rewrite incl_equiv; apply EQ.
+  - intros EQ; apply incl_antisym; rewrite incl_iff; apply EQ.
 Qed.
 
 
@@ -292,6 +296,8 @@ Lemma transfo_init (f: transfo) a: a =< f a.
 Proof.
   transfo_simpl.
 Qed.
+
+#[global] Hint Resolve incl_refl incl_nxt: core.
 
 (* (* Test this ! *) 
 Extraction transfo.
@@ -478,7 +484,7 @@ Lemma PTree_map_transfo0_In_elements_incl:
   forall {A} (F: A -> transfo) x m, In x (map snd (PTree.elements m))
    -> (F x 0) =< PTree_map_transfo F m 0.
 Proof.
-  intros; rewrite incl_equiv.
+  intros; rewrite incl_iff.
   intros p X. rewrite PTree_map_transfo0_In_elements.
   eexists; split; eauto.
 Qed.
