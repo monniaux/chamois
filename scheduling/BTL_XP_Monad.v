@@ -253,7 +253,8 @@ Definition final_brs (fi: final): transfo :=
      inl_brs fn +; list_bps args +; add (single dst)
   | Btailcall _ fn args => inl_brs fn +; list_bps args
   | Bbuiltin _ args dst _ => bargs_brs args +; br_brs dst
-  | _ => id
+  | Bjumptable r _ => add (single r)
+  | Breturn None | Bgoto _=> id
   end.
 
 Fixpoint iblock_brs (ib: iblock): transfo :=
