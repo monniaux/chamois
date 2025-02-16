@@ -309,12 +309,15 @@ Qed.
 
 Lemma add_nat_succ n p: add_nat p (S n) = add_nat (Pos.succ p) n.
 Proof.
- xp_lia.
+  unfold add_nat. f_equal. lia.
 Qed.
 
 Lemma add_nat_sub_id p1 p2: p2 <= p1 -> add_nat p2 (nat_sub p1 p2) = p1.
 Proof.
-  xp_lia.
+  unfold add_nat, nat_sub. intros.
+  rewrite Z2Nat.id by lia.
+  replace (Z.pos p2 + (Z.pos p1 - Z.pos p2))%Z with (Z.pos p1) by ring.
+  apply Pos2Z.id.
 Qed.
 
 (** * Implementation of the expanser 
