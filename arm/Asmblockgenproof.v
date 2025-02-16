@@ -1120,13 +1120,13 @@ Local Transparent destroyed_by_op.
   - simpl in EQ0. rewrite Hheader in DXP.
     assert (evalopt_builtin_args tge (fun r : Mach.RegEq.t => ms r) sp m args = Some vargs).
     { rewrite <- H. symmetry. apply evalopt_builtin_args_preserved. apply symbols_preserved. }
-    apply evalopt_builtin_args_spec in H1.
-    eapply builtin_args_match in H1 as [vargs' [A B]]; eauto.
+    apply evalopt_builtin_args_spec in H2.
+    eapply builtin_args_match in H2 as [vargs' [A B]]; eauto.
     apply evalopt_builtin_args_spec in A.
     exploit memcpy_extends; eauto. intros [m2' [C D]].
     rewrite (sp_val _ _ _ AG) in A.
     exploit transl_memcpy_correct.
-    eauto. eauto. eexact A. eexact C.
+    eauto. eauto. exact A. exact H1. eexact C.
     intros [rs2 [P Q]].
     eapply exec_straight_body in P. destruct P as [l [ll EXECB]].
     exists rs2, m2', l.

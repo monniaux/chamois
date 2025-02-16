@@ -460,7 +460,7 @@ Definition memcpy_eval (ns nd: int) (sz al: Z) (l: list value) :=
   | [Val v1; Val v2; Memstate m] =>
       match Val.add v1 (Vint ns), Val.add v2 (Vint nd) with
       | Vptr bsrc osrc, Vptr bdst odst =>
-          ASSERT decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN
+          ASSERT decide (memcpy_args_ok true sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN
           SOME bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz IN
           SOME m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes IN
           Some (Memstate m')
@@ -1537,6 +1537,7 @@ Proof.
     rewrite !assign_diff; auto; apply preg_not_pmem.
   (* Memcpy *)
   - Local Opaque PregEq.eq.
+    Local Opaque decide.
     destruct cp; simpl; unfold exec_memcpy_aux;
     try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
     try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;
@@ -1546,7 +1547,7 @@ Proof.
     destruct (Val.add (rsr ras) (Vint ns)); simpl; auto;
     rewrite !Pregmap.gso; auto;
     destruct (Val.add (rsr rad) (Vint nd)); simpl; auto;
-    do 2 autodestruct; intros; simpl; auto;
+    autodestruct; intros; simpl; auto;
     destruct (Mem.loadbytes _ _ _); simpl; auto;
     destruct (Mem.storebytes _ _ _ _); simpl; auto;
     eexists; split; eauto;
@@ -1554,7 +1555,6 @@ Proof.
     intros; rewrite assign_diff; try congruence;
     erewrite sr_update_both; eauto;
     intros; erewrite sr_update_both; eauto.
-    Local Transparent PregEq.eq.
   (* Alloc *)
   - destruct Mem.alloc eqn:MEMAL. destruct Mem.store eqn:MEMS.
     + eexists; repeat split.

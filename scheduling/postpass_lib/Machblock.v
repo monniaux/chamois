@@ -254,10 +254,11 @@ Inductive basic_step (s: list stackframe) (fb: block) (sp: val) (rs: regset) (m:
       rs' = undef_regs (destroyed_by_store chunk addr) rs ->
       basic_step s fb sp rs m (MBstore chunk addr args src) rs' m'
   | exec_MBmemcpy:
-      forall sz al args vargs m' rs',
+      forall sz sz' al args vargs m' rs',
       evalopt_builtin_args ge (fun r => rs r) sp m args = Some vargs ->
-      memcpy_run sz al vargs m = Some m' ->
-      rs' = undef_regs (destroyed_by_memcpy sz al) rs ->
+      memcpy_run true sz al vargs m = Some m' ->
+      Z_to_memcpy_typ sz = Some sz' ->
+      rs' = undef_regs (destroyed_by_memcpy sz') rs ->
       basic_step s fb sp rs m (MBmemcpy sz al args) rs' m'
   .
 

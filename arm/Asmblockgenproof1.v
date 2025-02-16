@@ -1509,58 +1509,112 @@ Lemma extract_memcpy_builtin_arg_not_scratch:
   extract_memcpy_builtin_arg ba = OK (x, i) ->
   x <> IR14.
 Proof.
-  intros. destruct ba; try destruct ba1, ba2; simpl in *; try monadInv H; try congruence;
-  destruct x0; unfold ireg_of in EQ; simpl in EQ; congruence.
+  intros. destruct ba; try destruct ba1, ba2; simpl in *; try monadInv H;
+  try congruence; destruct x0; unfold ireg_of in EQ; simpl in EQ; congruence.
+Qed.
+
+Lemma exec_memcpy_aux_general:
+  forall (rs : regset) x1 x2 x3 x4 sz m m' b b0 vargs' l,
+  (SOME v <- evalopt_builtin_arg ge (fun r : dreg => rs r) (rs IR13) m (map_builtin_arg dreg_of b) IN
+   SOME lv <-
+    (SOME v0 <- evalopt_builtin_arg ge (fun r : dreg => rs r) (rs IR13) m (map_builtin_arg dreg_of b0) IN
+     Some (v0 :: nil)) IN Some (v :: lv)) = Some vargs' ->
+  extract_memcpy_builtin_arg b0 = OK (x1, x2) ->
+  extract_memcpy_builtin_arg b = OK (x3, x4) ->
+  memcpy_run true sz sz vargs' m = Some m' ->
+  exec_memcpy_aux
+    (Val.add (rs x1) (Vint (Ptrofs.to_int x2)))
+    (Val.add (rs x3) (Vint (Ptrofs.to_int x4)))
+    l sz sz rs m = Next (undef_regs (map DR l) rs) m'.
+Proof.
+Local Opaque DecidableClass.decide.
+  intros.
+  revert H. do 2 autodestruct. intros. inv H. simpl in *.
+  revert H2. unfold memmove_raw. do 4 autodestruct. intros. subst.
+  unfold exec_memcpy_aux.
+  eapply extract_memcpy_builtin_arg_correct in EQ; eauto. rewrite EQ.
+  eapply extract_memcpy_builtin_arg_correct in EQ0; eauto. rewrite EQ0.
+  rewrite EQ2. rewrite EQ1. rewrite H2. auto.
 Qed.
 
 Lemma transl_memcpy_correct:
-  forall sz al args vargs vargs' m k c (rs: regset) m',
+  forall sz sz' al args vargs vargs' m k c (rs: regset) m',
   Val.lessdef_list vargs vargs' ->
   transl_memcpy sz al args k = OK c ->
   evalopt_builtin_args ge (fun r: dreg => rs r) (rs SP) m (map (map_builtin_arg dreg_of) args) = Some vargs' ->
-  memcpy_run sz al vargs' m = Some m' ->
+  Z_to_memcpy_typ sz = Some sz' ->
+  memcpy_run true sz al vargs' m = Some m' ->
   exists rs',
       exec_straight ge c rs m k rs' m'
-      /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz al) -> rs#r = rs'#r.
+      /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz') -> rs#r = rs'#r.
 Proof.
-  assert (forall r, proj_sumbool (PregEq.eq r r) = true) as HPREGEQ.
-  { intros. destruct (PregEq.eq r r); auto. }
-  assert (forall r x, proj_sumbool (PregEq.eq x r) = false -> x <> r) as HPREGNEQ.
-  { intros. destruct (PregEq.eq x r); unfold proj_sumbool in *; try congruence. }
-  intros.
-  do 3 (destruct args; simpl in *; try congruence).
-  monadInv H0. unfold destroyed_by_memcpy in *.
-  destruct (sz =? 1) eqn:SZ1; try (rewrite Z.eqb_eq in SZ1; subst);
-  [| destruct (sz =? 2) eqn:SZ2; try (rewrite Z.eqb_eq in SZ2; subst);
-  [| destruct (sz =? 4) eqn:SZ4; try (rewrite Z.eqb_eq in SZ4; subst);
-  [| destruct (sz =? 8) eqn:SZ8; try (rewrite Z.eqb_eq in SZ8; subst);
-  destruct (fpu tt) eqn:HFPU]]];
-  simpl in *; try congruence;
-  eexists.
-  all: split;
-  [ inv EQ2; apply exec_straight_one; cbn in *;
-    unfold preg_of, dreg_of in Heqb1;
-    try (rewrite HPREGEQ; rewrite orb_true_r; rewrite <- orb_assoc; simpl in *; rewrite Heqb1);
-    try (remember EQ as EQ'; clear HeqEQ';
-         apply extract_memcpy_builtin_arg_not_scratch in EQ';
-         destruct (PregEq.eq x IR14); try congruence);
-    try (rewrite orb_false_r in Heqb1);
-    try apply HPREGNEQ in Heqb1;
-    try (apply orb_false_elim in Heqb1; destruct Heqb1;
-         apply HPREGNEQ in H0; apply HPREGNEQ in H3);
-    unfold exec_memcpy_aux;
-    generalize H1; clear H1;
-    do 2 autodestruct; intros; inv H1; simpl in *;
-    generalize H2; clear H2;
-    do 6 autodestruct; intros; inv H2;
-    eapply extract_memcpy_builtin_arg_correct with (rs := rs) in EQ1; eauto;
-    rewrite EQ1;
-    eapply extract_memcpy_builtin_arg_correct with (rs := rs) in EQ; eauto;
-    repeat rewrite Pregmap.gso;
-    try (rewrite EQ; rewrite EQ5; rewrite EQ4; rewrite EQ3); auto |];
-  intros; rewrite !Pregmap.gso; auto;
-  try (destruct r; try destruct d; try destruct i; simpl in *; congruence);
-  destruct H3; unfold preg_of, dreg_of in *; simpl in *; auto.
+  assert (forall x r, proj_sumbool (preg_eq x r) = true -> x = r) as HPREGEQ.
+  { intros. destruct (preg_eq x r); auto. simpl in *. congruence. }
+  intros. do 3 (destruct args; simpl in *; try congruence).
+  monadInv H0. unfold select_memcpy_inst in *.
+  rewrite H2 in EQ0.
+  apply memcpy_typ_Z in H2.
+  destruct sz'; simpl in H2; apply Z.eqb_eq in Heqb1; subst.
+  1-3:
+    exists (rs # IR14 <- Vundef); split;
+    [ inv EQ0; apply exec_straight_one; simpl;
+      assert (EQ' := EQ);
+      apply extract_memcpy_builtin_arg_not_scratch in EQ';
+      destruct (PregEq.eq x IR14); try congruence;
+      rewrite Pregmap.gso; try congruence;
+      eapply exec_memcpy_aux_general; eauto |];
+    intros; rewrite Pregmap.gso; auto with asmgen.
+  revert EQ0; repeat autodestruct; intros.
+  - exists (rs # FR7 <- Vundef). inv EQ2. split.
+    * apply exec_straight_one. simpl.
+      rewrite Pregmap.gso; try congruence.
+      eapply exec_memcpy_aux_general; eauto.
+    * intros. simpl in *. rewrite EQ0 in H2. simpl in *.
+      rewrite Pregmap.gso; auto with asmgen.
+  - clear EQ0. inv e.
+    exists ((rs # IR11 <- Vundef) # IR14 <- Vundef). inv EQ4. split.
+    * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
+      destruct (PregEq.eq IR12 IR14); try congruence.
+      destruct (PregEq.eq IR12 IR11); try congruence. simpl.
+      rewrite !Pregmap.gso; auto.
+      eapply exec_memcpy_aux_general; eauto.
+    * intros. simpl in *. rewrite EQ3 in H2. rewrite EQ2 in H2. simpl in *.
+      destruct H2. rewrite !Pregmap.gso; auto with asmgen.
+  - exists ((rs # IR12 <- Vundef) # IR14 <- Vundef). inv EQ4. split.
+    * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
+      destruct (PregEq.eq x IR12); try congruence.
+      assert (EQ' := EQ).
+      apply extract_memcpy_builtin_arg_not_scratch in EQ'.
+      destruct (PregEq.eq x IR14); try congruence. simpl.
+      rewrite !Pregmap.gso; auto.
+      eapply exec_memcpy_aux_general; eauto.
+    * intros. simpl in *. rewrite EQ3 in H2. rewrite EQ2 in H2. simpl in *.
+      destruct H2. rewrite !Pregmap.gso; auto with asmgen.
+  - exists ((rs # IR10 <- Vundef) # IR11 <- Vundef). inv EQ4. split.
+    * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_false_l.
+      unfold ls_valid_regs, ls_double_next_reg.
+      assert (x <> IR10 /\ x <> IR11).
+      { apply orb_prop in EQ0. destruct EQ0; apply HPREGEQ in H0;
+        inv H0; intuition congruence. }
+      destruct H0.
+      destruct (PregEq.eq x IR10); try congruence.
+      destruct (PregEq.eq x IR11); try congruence.
+      destruct (PregEq.eq IR11 IR11); try congruence. simpl.
+      rewrite !Pregmap.gso; auto.
+      eapply exec_memcpy_aux_general; eauto.
+    * intros. simpl in *. rewrite EQ2 in H2. rewrite EQ3 in H2. simpl in H2.
+      destruct H2 as (H2 & H4 & H5 & H6). rewrite !Pregmap.gso; auto with asmgen.
+  - exists ((rs # IR8 <- Vundef) # IR9 <- Vundef). inv EQ4. split.
+    * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_false_l.
+      unfold ls_valid_regs, ls_double_next_reg.
+      apply orb_false_elim in EQ0. destruct EQ0.
+      destruct (PregEq.eq x IR8). rewrite e in H0. simpl in *. congruence.
+      destruct (PregEq.eq x IR9). rewrite e in H2. simpl in *. congruence.
+      destruct (PregEq.eq IR9 IR9); try congruence. simpl.
+      rewrite !Pregmap.gso; auto.
+      eapply exec_memcpy_aux_general; eauto.
+    * intros. simpl in *. rewrite EQ2 in H2. rewrite EQ3 in H2. simpl in H2.
+      destruct H2 as (H2 & H4 & H5 & H6). rewrite !Pregmap.gso; auto with asmgen.
 Qed.
 
 Lemma make_epilogue_correct:

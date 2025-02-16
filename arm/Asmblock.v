@@ -590,7 +590,7 @@ Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (al: Z) (sz: Z)
                            (rs: regset) (m: mem) :=
   match addr1, addr2 with
   | Vptr bsrc osrc, Vptr bdst odst =>
-      if decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
+      if decide (memcpy_args_ok true sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
       match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
           match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with

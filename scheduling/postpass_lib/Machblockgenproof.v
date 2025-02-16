@@ -480,6 +480,24 @@ Proof.
   inversion hs as [|n1 s1 t1 t2 s2 t3 s3 H1]. inversion H1. subst. auto. 
 Qed.
 
+Lemma valid_memcpy_transl_size sz al vargs m m':
+    valid_memcpy_transl sz al = true ->
+    memcpy_run true sz al vargs m = Some m' ->
+    exists sz', Z_to_memcpy_typ sz = Some sz'.
+Proof.
+  intros.
+  apply Z.eqb_eq in H. rewrite H.
+  Local Opaque DecidableClass.decide.
+  do 2 (destruct vargs as [|arg vargs]; simpl in *; try congruence;
+        destruct arg; try congruence).
+  destruct vargs; try congruence.
+  exploit memcpy_size_align; eauto. intros. destruct H1.
+  destruct H2. exists SZ1. rewrite H2. reflexivity.
+  destruct H2. exists SZ2. rewrite H2. reflexivity.
+  destruct H2. exists SZ4. rewrite H2. reflexivity.
+  rewrite H2. exists SZ8. reflexivity.
+Qed.
+
 Lemma step_simu_basic_step (i: Mach.instruction) (bi: basic_inst) (c: Mach.code) s f sp rs m (t:trace) (s': Mach.state):
   trans_inst i = MB_basic bi ->
   Mach.step (inv_trans_rao rao) ge (Mach.State s f sp (i::c) rs m) t s' ->
@@ -507,9 +525,11 @@ Proof.
   - simpl in *. rewrite HVAL in H1.
     replace t with E0 in * by (inv H0; auto).
     replace vres with Vundef in * by (inv H0; auto).
-    apply memcpy_run_complete in H0. inv H0.
+    apply memcpy_run_complete with (md := true) in H0. inv H0.
     apply evalopt_builtin_args_spec in H. erewrite evalopt_builtin_args_preserved in H; eauto.
+    exploit valid_memcpy_transl_size; eauto. intros (sz' & HTYP).
     eapply exec_MBmemcpy; eauto.
+    rewrite HTYP. auto.
 Qed.
 
 Lemma star_step_simu_body_step s f sp c bdy c':
