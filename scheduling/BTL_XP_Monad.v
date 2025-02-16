@@ -181,32 +181,31 @@ NB: a demo on "how to reason about these transformers" is given at the beginning
 Local Open Scope bnd.
 
 (** nodes of the function *)
-Definition code_bns (c: code): BPSet.t :=
-  PTree_keys_bps c 0.
+Definition code_bns (c: code): transfo :=
+  PTree_keys_bps c.
 
 (* TODO: generalize the two following lemma in BPSet ? *)
 Lemma code_bns_nxt pc c:
-  nxt (code_bns c) <= pc <-> forall i, pc <= i -> c ! i = None.
+  [code_bns c] <= pc <-> forall i, pc <= i -> c ! i = None.
 Proof.
   unfold code_bns in *. rewrite nxt_caract; split.
   - intros H i Hi. destruct (c ! i) eqn: X; auto.
     lapply (H i). lia.
-    rewrite PTree_keys_bps0_get_equiv.
+    rewrite PTree_keys_bpsE_get_equiv.
     congruence.
-  - intros H i. rewrite PTree_keys_bps0_get_equiv.
+  - intros H i. rewrite PTree_keys_bpsE_get_equiv.
     intros X. case (ple pc i); auto.
     intros; lapply (H i); auto.
     congruence.
 Qed.
 
 Lemma code_bns_nxt_pc pc c
-  (H : nxt (code_bns c) <= pc):
-   c ! pc = None.
+  (H : [code_bns c] <= pc): c ! pc = None.
 Proof.
   rewrite code_bns_nxt in H. apply H; lia.
 Qed.
 
-Definition function_bns (f: function) : BPSet.t :=
+Definition fn_bns (f: function) : transfo :=
   code_bns f.(fn_code).
 
 Definition inl_brs {B} (sum: reg + B): transfo :=
@@ -275,29 +274,26 @@ Definition code_brs (c: code): transfo :=
  PTree_map_bps (fun ib => iblock_brs (entry ib)) c.
 
 Lemma code_brs_elements_incl pc ib c:
-  List.In (pc, ib) (PTree.elements c) -> (iblock_brs (entry ib) 0 =< code_brs c 0)%bnd.
+  List.In (pc, ib) (PTree.elements c) -> iblock_brs (entry ib) E =< code_brs c E.
 Proof.
-  intros H; eapply in_map, PTree_map_bps0_In_elements_incl with (F:=fun ib => iblock_brs (entry ib)) in H.
+  intros H; eapply in_map, PTree_map_bpsE_In_elements_incl with (F:=fun ib => iblock_brs (entry ib)) in H.
   simpl in H. apply H.
 Qed.
 
 (** registers of the function *)
-Definition function_brs (f: function) : BPSet.t :=
-  (code_brs f.(fn_code) +; list_bps f.(fn_params)) 0.
-
-(** Bound on the set of registers of the source function *)
-Definition nxt_brs f: positive := nxt (function_brs f).
+Definition fn_brs (f: function) : transfo :=
+  code_brs f.(fn_code) +; list_bps f.(fn_params).
 
 Lemma nxt_brs_elements_incl pc ib f:
-  List.In (pc, ib) (PTree.elements (fn_code f)) -> nxt (iblock_brs (entry ib) 0) <= nxt_brs f.
+  List.In (pc, ib) (PTree.elements (fn_code f)) -> [iblock_brs (entry ib)] <= [fn_brs f].
 Proof.
   intros; eapply incl_nxt, incl_trans.
   eapply code_brs_elements_incl; eauto.
-  unfold function_brs. simpl.
+  unfold fn_brs. simpl.
   eapply transfo_init.
 Qed.
 
-Local Close Scope bnd.
+(* Local Close Scope bnd. *)
 
 (** Auxiliary arithmetic on positive *)
 
@@ -365,7 +361,7 @@ Local Open Scope xp_monad_scope.
 Definition cxp_state:= (code * xp_state)%type. (* state of the expanser *)
 
 Definition init_cxp_state (f: function) : cxp_state :=
-  (PTree.Empty ,{| xpn := nxt (function_bns f); xpr := nxt (function_brs f) |}).
+  (PTree.Empty ,{| xpn := [fn_bns f]; xpr := [fn_brs f] |}).
 
 Program Definition get {A} (f: xp_state -> A): K A := {| krun := fun s => (f s, s) |}.
 Next Obligation.
@@ -429,13 +425,13 @@ Opaque apply_expanse.
 (** Describes how an original [ib] block at label [pc] has been expansed 
     in the CFG [code].
 
-    Here, [bxpr] is [nxt_brs f] where [f] is the source function.
+    Here, [fbrs] is [[fn_brs f]] where [f] is the source function.
 *)
-Inductive has_expansed bxpr pc ib c : Prop :=
+Inductive has_expansed fbrs pc ib c : Prop :=
  Build_has_expansed
   (hsi: xp_state)
   (hsf: xp_state)
-  (hbnd: nxt (iblock_brs (entry ib) 0)%bnd <= bxpr <= xpr hsi)
+  (hbnd: [iblock_brs (entry ib)] <= fbrs <= xpr hsi)
   (hxp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = (hxp, hsf))
   (hxp_spec: xp_spec hxp pc (xpn hsi) (xpn hsf) c).
@@ -452,20 +448,20 @@ Proof.
   destruct 2; constructor; unfold xp_aux_spec in *;  eauto.
 Qed.
 
-Definition match_code_folding bxpr (l: list (positive * iblock_info)) c : Prop :=
-  forall pc ib, List.In (pc, ib) l -> has_expansed bxpr pc ib c.
+Definition match_code_folding fbrs (l: list (positive * iblock_info)) c : Prop :=
+  forall pc ib, List.In (pc, ib) l -> has_expansed fbrs pc ib c.
 
 Definition expanse (cs:cxp_state) pc ib: cxp_state :=
   let (c,s) := cs in apply_expanse pc ib c s.
 
 (** Invariant preservation of the folding loop *)
-Lemma fold_left_expanse_correct bxpr l: forall c s c' s'
+Lemma fold_left_expanse_correct fbrs l: forall c s c' s'
   (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (c, s) = (c', s'))
-  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None /\ nxt (iblock_brs (entry ib) 0)%bnd <= bxpr)
-  (Hc: nxt (code_bns c) <= xpn s)
-  (Hbxpr: bxpr <= xpr s)
+  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None /\ [iblock_brs (entry ib)] <= fbrs)
+  (Hc: [code_bns c] <= xpn s)
+  (Hfbrs: fbrs <= xpr s)
   (NOREP: list_norepet (map fst l)),
-     match_code_folding bxpr l c'
+     match_code_folding fbrs l c'
   /\ is_included c c'.
 Proof.
   induction l as [|(pc&ib) l]; simpl; intros until s'.
@@ -522,7 +518,7 @@ Record match_function (f f': function) : Prop := {
   preserv_fnparams: fn_params f = fn_params f';
   preserv_fnstacksize: fn_stacksize f = fn_stacksize f';
   preserv_entrypoint: fn_entrypoint f = fn_entrypoint f';
-  expanse_correct: forall pc ib, (fn_code f)!pc = Some ib -> has_expansed (nxt_brs f) pc ib (fn_code f')
+  expanse_correct: forall pc ib, (fn_code f)!pc = Some ib -> has_expansed [fn_brs f] pc ib (fn_code f')
 }.
 
 (** Invariant initialization of the folding loop + postcondition *)
@@ -534,13 +530,13 @@ Proof.
   intros pc ib H; simpl.
   set (l:=(fold_left _ _ _)).
   destruct l as (c & s) eqn: Hl; simpl.
-  exploit (fold_left_expanse_correct (nxt_brs f)); eauto.
-  + simpl; intros pc0 ib0 In; unfold function_bns, code_bns.
+  exploit (fold_left_expanse_correct [fn_brs f]); eauto.
+  + intros pc0 ib0 In. simpl. (* unfold fn_bns, code_bns. *)
     generalize In.
-    eapply in_map with (f:=fst), PTree_keys0_In_elements in In.
+    eapply in_map with (f:=fst), PTree_keysE_In_elements in In.
     intros FullIn.
     (repeat split); eauto.
-    eapply nxt_brs_elements_incl; eauto.
+    lapply (nxt_brs_elements_incl pc0 ib0 f); eauto.
   + simpl. lia.
   + simpl. reflexivity.
   + apply PTree.elements_keys_norepet.
@@ -548,6 +544,8 @@ Proof.
     unfold match_code_folding in X.
     exploit PTree.elements_correct; eauto.
 Qed.
+#[global] Opaque fn_brs.
+
 
 Definition transf_fundef (f: fundef) : fundef :=
   transf_fundef transf_function f.
