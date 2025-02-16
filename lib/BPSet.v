@@ -20,7 +20,7 @@ the minimal strict upper bound of the set. Other fields are thus simply ghost fi
 And it reduces the property that "a set of positives [a] is strictly bounded by a positive [p]"
 to the simple comparison of positives [nxt a <= p]. See [nxt_caract] theorem.
 
-This library then provides a set of monotonic BPSet.t transformers through type [BPSet.transfo]
+This library then provides a set of BPSet.t transformers through type [BPSet.transfo]
 for programming over type BPSet.t. It notably simplifies the development of tail-recursive transformers.
 
 Set inclusions and equivalences over BPSet.t can be proved by rewriting (thanks to setoid rewriting).
@@ -268,11 +268,17 @@ Proof.
   equiv_switch (f b).
 Qed.
 
-(** * A [transfo] is a "strong" monomorphic function on BPSet.t *)
+Lemma mono_union {f} (F:mono f): forall a b, f a + f b =< f (a + b).
+Proof.
+  intros a b. rewrite (F a (a+b)), (F b (a+b)) at 1; equiv_simpl. equiv_switch b.
+Qed.
+
+
+(** * A [transfo] is a kind of continuous function on BPSet.t that preserves unions *)
 Record transfo: Type := {
   run:> t -> t;
   runE := run E;  (* NB: storing this value enables to use tactic [rewrite ?run_ok] without loop *)
-  run_ok: forall a, run a <=> a + runE  (* a very strong form of monotony *)
+  run_ok: forall a, run a <=> a + runE  (* a form of continuity, see [transfo_union] lemma below *)
 }.
 
 Notation "[ f ]" := (nxt (run f E)) : bnd.
@@ -294,6 +300,16 @@ Qed.
 Lemma transfo_init (f: transfo) a: a =< f a.
 Proof.
   bps_simpl.
+Qed.
+
+Lemma transfo_union (f: transfo) a b: f a + f b <=> f (a + b).
+Proof.
+  bps_tauto.
+Qed.
+
+Lemma transfo_mem (f: transfo) a p: f a p <-> a p \/ f E p.
+Proof.
+  intros. bps_simpl. simpl. intuition.
 Qed.
 
 #[global] Hint Resolve incl_refl incl_nxt: core.
@@ -329,11 +345,11 @@ Fixpoint list_bps (l: list positive): transfo :=
  | nil => id
  end.
 
-Lemma list_bps_In_equiv l: forall (a:t) p, list_bps l a p <-> a p \/ List.In p l.
+Lemma list_bps_In_equiv l: forall p, list_bps l E p <-> List.In p l.
 Proof.
   induction l; simpl.
   - tauto.
-  - intros; erewrite IHl. cbn. intuition eauto.
+  - intros; bps_simpl; cbn. erewrite IHl. intuition eauto.
 Qed.
 
 
@@ -351,11 +367,11 @@ Fixpoint list_map_bps (l: list A): transfo :=
  | nil => id
  end.
 
-Lemma list_map_bps_In_equiv l: forall (a:t) p, list_map_bps l a p <-> a p \/ List.In p (List.map f l).
+Lemma list_map_bps_In_equiv l: forall p, list_map_bps l E p <-> List.In p (List.map f l).
 Proof.
   induction l; simpl.
   - tauto.
-  - intros; erewrite IHl. cbn. intuition eauto.
+  - intros; bps_simpl; cbn. erewrite IHl. cbn. intuition eauto.
 Qed.
 
 End ListMap.
@@ -372,9 +388,9 @@ Section Fold.
 Context {A: Type} (F: A -> transfo).
 
 Lemma fold_left_bps l: 
- forall (a : t) f p,
-  fold_left (fun (r : transfo) (x : A) => r +; F x) l f a p <->
-  f a p \/ (exists x : A, In x l /\ F x E p).
+ forall f p,
+  fold_left (fun (r : transfo) (x : A) => r +; F x) l f E p <->
+  f E p \/ (exists x : A, In x l /\ F x E p).
 Proof.
   induction l; simpl.
   - split. tauto. intros [? | (? & ? & ?)]; tauto.
@@ -393,10 +409,10 @@ Variable l: list A.
 Hypothesis fold_spec: forall f, fold f id = List.fold_left f l id.
 
 Lemma fold_bps_In_equiv:
-  forall (a: t) p, fold_bps a p <-> a p \/ exists x, List.In x l /\ F x E p.
+  forall p, fold_bps E p <-> exists x, List.In x l /\ F x E p.
 Proof.
   intros; unfold fold_bps; rewrite fold_spec.
-  apply fold_left_bps.
+  rewrite fold_left_bps. simpl; intuition.
 Qed.
 
 End Fold.
@@ -410,41 +426,28 @@ Definition PTree_keys_bps {A} (m: PTree.t A): transfo
  := fold_bps (fun p => add (single p)) (fun f x => PTree.fold (fun b p _ => f b p) m x).
 
 Lemma PTree_keys_In_elements:
-  forall {A} (m: PTree.t A) a p, PTree_keys_bps m a p <-> a p \/ List.In p (map fst (PTree.elements m)).
+  forall {A} (m: PTree.t A) p, PTree_keys_bps m E p <-> List.In p (map fst (PTree.elements m)).
 Proof.
  intros; unfold PTree_keys_bps. rewrite fold_bps_In_equiv; cbn.
   2 : { intros; rewrite PTree.fold_spec, <- fold_left_map. eauto. }
   split.
-  + intros [? | (? & ? & ?)]; intuition (subst; eauto).
-  + intros [? | ?]; intuition eauto.
-Qed.
-
-Lemma PTree_keysE_In_elements:
-  forall {A} (m: PTree.t A) p, PTree_keys_bps m E p <-> List.In p (map fst (PTree.elements m)).
-Proof.
-  intros; rewrite PTree_keys_In_elements; simpl. intuition.
+  + intros (? & ? & ?); intuition (subst; eauto).
+  + intros; intuition eauto.
 Qed.
 
 Lemma PTree_keys_bps_get_equiv:
-  forall {A} (m: PTree.t A) a p, PTree_keys_bps m a p <-> a p \/ m!p <> None.
+  forall {A} (m: PTree.t A) p, PTree_keys_bps m E p <-> m!p <> None.
 Proof.
   intros; rewrite PTree_keys_In_elements; simpl.
   split.
-  + intros [? | ?]; intuition eauto.
+  + intuition auto.
     exploit list_in_map_inv; eauto.
     intros ((k & y) & -> & X). cbn in *.
     feapply PTree.elements_complete.
-    intros ->; right; discriminate.
-  + intros [? | ?]; intuition eauto.
-    destruct (m ! p) as [x|] eqn: X; try congruence.
-    right; replace p with (fst (p, x)) by auto.
-    apply in_map, PTree.elements_correct; auto.
-Qed.
-
-Lemma PTree_keys_bpsE_get_equiv:
-  forall {A} (m: PTree.t A) p, PTree_keys_bps m E p <-> m!p <> None.
-Proof.
-  intros; rewrite PTree_keys_bps_get_equiv. simpl. intuition.
+    congruence.
+  + destruct (m ! p) as [x|] eqn: X; try congruence.
+    replace p with (fst (p, x)) by auto.
+    intros; apply in_map, PTree.elements_correct; auto.
 Qed.
 
 (*
@@ -464,47 +467,32 @@ Extraction PTree_map_bps.
 *)
 
 Lemma PTree_map_bps_In_elements:
-  forall {A} (F: A -> transfo) m a p, PTree_map_bps F m a p <-> a p \/ exists x, In x (map snd (PTree.elements m)) /\ F x E p.
-Proof.
-  intros; unfold PTree_map_bps. rewrite fold_bps_In_equiv.
-  2 : { intros; rewrite PTree.fold1_spec, <- fold_left_map. eauto. }
-  split.
-  + intros [? | (? & ? & ?)]; intuition eauto.
-  + intros [? | (? & ? & ?)]; intuition eauto.
-Qed.
-
-Lemma PTree_map_bpsE_In_elements:
   forall {A} (F: A -> transfo) m p, PTree_map_bps F m E p <-> exists x, In x (map snd (PTree.elements m)) /\ F x E p.
 Proof.
-  intros; rewrite PTree_map_bps_In_elements. simpl. intuition.
+  intros; unfold PTree_map_bps. apply fold_bps_In_equiv.
+  intros; rewrite PTree.fold1_spec, <- fold_left_map. auto.
 Qed.
 
-Lemma PTree_map_bpsE_In_elements_incl:
+Lemma PTree_map_bps_In_elements_incl:
   forall {A} (F: A -> transfo) x m, In x (map snd (PTree.elements m))
    -> (F x E) =< PTree_map_bps F m E.
 Proof.
   intros; rewrite incl_iff.
-  intros p X. rewrite PTree_map_bpsE_In_elements.
+  intros p X. rewrite PTree_map_bps_In_elements.
   eexists; split; eauto.
 Qed.
 
 Lemma PTree_map_bps_get_equiv:
-  forall {A} (F: A -> transfo) m a p, PTree_map_bps F m a p <-> a p \/ exists x k, m!k = Some x /\ F x E p.
+  forall {A} (F: A -> transfo) m p, PTree_map_bps F m E p <-> exists x k, m!k = Some x /\ F x E p.
 Proof.
   intros; rewrite PTree_map_bps_In_elements.
   split.
-  + intros [? | (? & ? & ?)]; intuition eauto.
+  + intros (? & ? & ?).
     exploit list_in_map_inv; eauto.
     intros ((k & y) & -> & X). cbn in *.
     feapply PTree.elements_complete.
-  + intros [? | (x & k & ? & ?)]; intuition eauto.
-    right; econstructor; split; eauto.
+  + intros (x & k & ? & ?).
+    econstructor; split; eauto.
     replace x with (snd (k, x)) by auto.
     apply in_map, PTree.elements_correct; auto.
-Qed.
-
-Lemma PTree_map_bpsE_get_equiv:
-  forall {A} (F: A -> transfo) m p, PTree_map_bps F m E p <-> exists x k, m!k = Some x /\ F x E p.
-Proof.
-  intros; rewrite PTree_map_bps_get_equiv. simpl. intuition.
 Qed.

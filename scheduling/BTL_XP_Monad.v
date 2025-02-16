@@ -191,9 +191,9 @@ Proof.
   unfold code_bns in *. rewrite nxt_caract; split.
   - intros H i Hi. destruct (c ! i) eqn: X; auto.
     lapply (H i). lia.
-    rewrite PTree_keys_bpsE_get_equiv.
+    rewrite PTree_keys_bps_get_equiv.
     congruence.
-  - intros H i. rewrite PTree_keys_bpsE_get_equiv.
+  - intros H i. rewrite PTree_keys_bps_get_equiv.
     intros X. case (ple pc i); auto.
     intros; lapply (H i); auto.
     congruence.
@@ -276,7 +276,7 @@ Definition code_brs (c: code): transfo :=
 Lemma code_brs_elements_incl pc ib c:
   List.In (pc, ib) (PTree.elements c) -> iblock_brs (entry ib) E =< code_brs c E.
 Proof.
-  intros H; eapply in_map, PTree_map_bpsE_In_elements_incl with (F:=fun ib => iblock_brs (entry ib)) in H.
+  intros H; eapply in_map, PTree_map_bps_In_elements_incl with (F:=fun ib => iblock_brs (entry ib)) in H.
   simpl in H. apply H.
 Qed.
 
@@ -533,7 +533,7 @@ Proof.
   exploit (fold_left_expanse_correct [fn_brs f]); eauto.
   + intros pc0 ib0 In. simpl. (* unfold fn_bns, code_bns. *)
     generalize In.
-    eapply in_map with (f:=fst), PTree_keysE_In_elements in In.
+    eapply in_map with (f:=fst), PTree_keys_In_elements in In.
     intros FullIn.
     (repeat split); eauto.
     lapply (nxt_brs_elements_incl pc0 ib0 f); eauto.
