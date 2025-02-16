@@ -3297,7 +3297,8 @@ Module PXMap <: XMAP.
     | _ => PTree.set i (exist _ x _) m
     end.
   Next Obligation.
-    symmetry in Heq_anonymous; rewrite is_default_true in *; subst.
+    symmetry in Heq_anonymous.
+    apply is_default_true in Heq_anonymous. subst.
     unfold get.
     rewrite PTree.grspec. unfold PTree.elt_eq.
     destruct (peq _ _); auto.
@@ -3402,7 +3403,7 @@ Module IXMap(X: INDEXED_TYPE) <: XMAP.
 
   Program Definition init : t := PXMap.init A.
   Next Obligation.
-    rewrite PXMap.gi, PXMap.is_default_false in *. congruence.
+    rewrite PXMap.gi, PXMap.is_default_false in H. congruence.
   Qed.
 
   Program Definition get (i: X.t) (m: t) : Value := PXMap.get (X.index i) m.
@@ -3420,14 +3421,14 @@ Module IXMap(X: INDEXED_TYPE) <: XMAP.
     apply PXMap.extensionality.
     intros i; destruct (is_default (PXMap.get i m1)) eqn: X.
     - destruct (is_default (PXMap.get i m2)) eqn: Y.
-      + rewrite !is_default_true in *; try congruence.
+      + rewrite !is_default_true in X,Y. congruence.
       + feapply INV2. subst; auto.
     - feapply INV1. subst; auto.
   Qed.
 
   Program Definition set (i: X.t) (v: Value) (m: t): t := PXMap.set (X.index i) v m.
   Next Obligation.
-    rewrite PXMap.gsspec in *. destruct (peq _ _).
+    rewrite PXMap.gsspec in H. destruct (peq _ _).
     - eauto.
     - destruct m. simpl in *; auto. 
   Qed.
