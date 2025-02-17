@@ -681,8 +681,27 @@ let expand_instruction instr =
       emit (Pldr (tr, r1, SOimm n1));
       emit (Pstr (tr, r2, SOimm n2))
   | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, _) ->
-      emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
-      emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
+     let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
+     begin
+       (if !Clflags.option_mthumb then
+         begin
+           assert(n1' >= 0l);
+           assert(n1' <= 1020l);
+           assert((Int32.logand n1' 3l) = 0l);
+           assert(n2' >= 0l);
+           assert(n2' <= 1020l);
+           assert((Int32.logand n2' 3l) = 0l)
+         end
+       else
+         begin
+           assert(n1' >= 0l);
+           assert(n1' <= 255l);
+           assert(n2' >= 0l);
+           assert(n2' <= 255l)
+         end);
+       emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
+       emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
+     end
   | Pmemcpyf64 (r1, n1, r2, n2, tr, _) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
      begin

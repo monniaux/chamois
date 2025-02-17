@@ -304,11 +304,21 @@ struct
     | Pldr(r1, r2, sa) | Pldr_a(r1, r2, sa) ->
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrd(r1, r2, r3, _, _, n) ->
-      if !Clflags.option_mthumb then
-        fprintf oc "	ldrd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
-      else if ls_double_next_reg (DR (IR r1)) = Some r2 then (* check validity of registers *)
-        fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
-      else assert false
+       let n' = Z.to_int32 n in
+       if !Clflags.option_mthumb then
+         begin
+           assert(n' >= 0l);
+           assert(n' <= 1020l);
+           assert((Int32.logand n' 3l) = 0l);
+           fprintf oc "	ldrd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
+         end
+       else
+         begin
+           assert (ls_double_next_reg (DR (IR r1)) = Some r2);
+           assert(n' >= 0l);
+           assert(n' <= 255l);
+           fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
+         end
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrh(r1, r2, sa) ->
@@ -371,11 +381,20 @@ struct
     | Pstr(r1, r2, sa) | Pstr_a(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrd(r1, r2, r3, _, _, n) ->
-      if !Clflags.option_mthumb then
-        fprintf oc "	strd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
-      else if ls_double_next_reg (DR (IR r1)) = Some r2 then (* check validity of registers *)
-        fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
-      else assert false
+       let n' = Z.to_int32 n in
+       if !Clflags.option_mthumb then
+         begin
+           assert(n' >= 0l);
+           assert(n' <= 1020l);
+           fprintf oc "	strd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
+         end
+       else
+         begin
+           assert (ls_double_next_reg (DR (IR r1)) = Some r2);
+           assert(n' >= 0l);
+           assert(n' <= 255l);
+           fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
+         end
     | Pstrb(r1, r2, sa) ->
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrh(r1, r2, sa) ->

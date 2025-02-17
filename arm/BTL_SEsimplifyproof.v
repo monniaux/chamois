@@ -21,8 +21,6 @@ Require Import Compopts.
 
 Import SvalNotations.
 
-Search Int.or.
-
 Lemma decompose_int_arm_or:
   forall N n p x, List.fold_left Int.or (decompose_int_arm N n p) x = Int.or x n.
 Proof.
