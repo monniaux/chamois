@@ -674,9 +674,9 @@ let expand_instruction instr =
   | Pmemcpy8 (r1, n1, r2, n2, tr, _) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
-        assert (n1' >= -4095l);
+        assert (n1' >= 0l);
         assert (n1' <= 4095l);
-        assert (n2' >= -4095l);
+        assert (n2' >= 0l);
         assert (n2' <= 4095l);
         emit (Pldrb (tr, r1, SOimm n1));
         emit (Pstrb (tr, r2, SOimm n2))
@@ -684,19 +684,19 @@ let expand_instruction instr =
   | Pmemcpy16 (r1, n1, r2, n2, tr, _) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
-        assert (n1' >= -255l);
-        assert (n1' <= 255l);
-        assert (n2' >= -255l);
-        assert (n2' <= 255l);
+        assert (n1' >= 0l);
+        assert (n1' <= 4095l);
+        assert (n2' >= 0l);
+        assert (n2' <= 4095l);
         emit (Pldrh (tr, r1, SOimm n1));
         emit (Pstrh (tr, r2, SOimm n2))
       end
   | Pmemcpy32 (r1, n1, r2, n2, tr, _) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
-        assert (n1' >= -4095l);
+        assert (n1' >= 0l);
         assert (n1' <= 4095l);
-        assert (n2' >= -4095l);
+        assert (n2' >= 0l);
         assert (n2' <= 4095l);
         emit (Pldr (tr, r1, SOimm n1));
         emit (Pstr (tr, r2, SOimm n2))
