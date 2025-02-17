@@ -672,14 +672,35 @@ let expand_instruction instr =
       emit instr;
       fixup_result Incoming sg
   | Pmemcpy8 (r1, n1, r2, n2, tr, _) ->
-      emit (Pldrb (tr, r1, SOimm n1));
-      emit (Pstrb (tr, r2, SOimm n2))
+      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
+      begin
+        assert (n1' >= -4095l);
+        assert (n1' <= 4095l);
+        assert (n2' >= -4095l);
+        assert (n2' <= 4095l);
+        emit (Pldrb (tr, r1, SOimm n1));
+        emit (Pstrb (tr, r2, SOimm n2))
+      end
   | Pmemcpy16 (r1, n1, r2, n2, tr, _) ->
-      emit (Pldrh (tr, r1, SOimm n1));
-      emit (Pstrh (tr, r2, SOimm n2))
+      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
+      begin
+        assert (n1' >= -255l);
+        assert (n1' <= 255l);
+        assert (n2' >= -255l);
+        assert (n2' <= 255l);
+        emit (Pldrh (tr, r1, SOimm n1));
+        emit (Pstrh (tr, r2, SOimm n2))
+      end
   | Pmemcpy32 (r1, n1, r2, n2, tr, _) ->
-      emit (Pldr (tr, r1, SOimm n1));
-      emit (Pstr (tr, r2, SOimm n2))
+      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
+      begin
+        assert (n1' >= -4095l);
+        assert (n1' <= 4095l);
+        assert (n2' >= -4095l);
+        assert (n2' <= 4095l);
+        emit (Pldr (tr, r1, SOimm n1));
+        emit (Pstr (tr, r2, SOimm n2))
+      end
   | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, _) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
      begin
@@ -703,17 +724,17 @@ let expand_instruction instr =
        emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
      end
   | Pmemcpyf64 (r1, n1, r2, n2, tr, _) ->
-     let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-     begin
-       assert(n1' >= -1020l);
-       assert(n1' <= 1020l);
-       assert((Int32.logand n1' 3l) = 0l);
-       assert(n2' >= -1020l);
-       assert(n2' <= 1020l);
-       assert((Int32.logand n2' 3l) = 0l);
-       emit (Pfldd (tr, r1, n1));
-       emit (Pfstd (tr, r2, n2))
-     end
+      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
+      begin
+        assert(n1' >= -1020l);
+        assert(n1' <= 1020l);
+        assert((Int32.logand n1' 3l) = 0l);
+        assert(n2' >= -1020l);
+        assert(n2' <= 1020l);
+        assert((Int32.logand n2' 3l) = 0l);
+        emit (Pfldd (tr, r1, n1));
+        emit (Pfstd (tr, r2, n2))
+      end
   | _ ->
       emit instr
 
