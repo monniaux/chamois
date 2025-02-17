@@ -697,10 +697,10 @@ let expand_instruction instr =
       begin
        (if !Clflags.option_mthumb then
           begin
-            assert(n1' >= 0l);
-            assert(n1' <= 62l);
-            assert(n2' >= 0l);
-            assert(n2' <= 62l);
+            assert(n1' >= -255l);
+            assert(n1' <= 4095l);
+            assert(n2' >= -255l);
+            assert(n2' <= 4095l);
             assert((Int32.logand n1' 1l) = 0l)
           end
         else
@@ -718,10 +718,10 @@ let expand_instruction instr =
       begin
        (if !Clflags.option_mthumb then
           begin
-            assert(n1' >= 0l);
-            assert(n1' <= 124l);
-            assert(n2' >= 0l);
-            assert(n2' <= 124l);
+            assert(n1' >= -255l);
+            assert(n1' <= 4095l);
+            assert(n2' >= -255l);
+            assert(n2' <= 4095l);
             assert((Int32.logand n1' 3l) = 0l)
           end
         else
@@ -739,18 +739,18 @@ let expand_instruction instr =
      begin
        (if !Clflags.option_mthumb then
          begin
-           assert(n1' >= 0l);
+           assert(n1' >= -1020l);
            assert(n1' <= 1020l);
            assert((Int32.logand n1' 3l) = 0l);
-           assert(n2' >= 0l);
+           assert(n2' >= -1020l);
            assert(n2' <= 1020l);
            assert((Int32.logand n2' 3l) = 0l)
          end
        else
          begin
-           assert(n1' >= 0l);
+           assert(n1' >= -255l);
            assert(n1' <= 255l);
-           assert(n2' >= 0l);
+           assert(n2' >= -255l);
            assert(n2' <= 255l)
          end);
        emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
