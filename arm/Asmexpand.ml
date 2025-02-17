@@ -672,34 +672,67 @@ let expand_instruction instr =
       emit instr;
       fixup_result Incoming sg
   | Pmemcpy8 (r1, n1, r2, n2, tr, _) ->
-      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-      begin
-        assert (n1' >= 0l);
-        assert (n1' <= 4095l);
-        assert (n2' >= 0l);
-        assert (n2' <= 4095l);
-        emit (Pldrb (tr, r1, SOimm n1));
-        emit (Pstrb (tr, r2, SOimm n2))
-      end
+     let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
+     begin
+       (if !Clflags.option_mthumb then
+          begin
+            assert(n1' >= 0l);
+            assert(n1' <= 31l);
+            assert(n2' >= 0l);
+            assert(n2' <= 31l);
+            assert((Int32.logand n1' 1l) = 0l);
+          end
+        else
+          begin
+            assert (n1' >= -4095l);
+            assert (n1' <= 4095l);
+            assert (n2' >= -4095l);
+            assert (n2' <= 4095l)
+          end);
+       emit (Pldrb (tr, r1, SOimm n1));
+       emit (Pstrb (tr, r2, SOimm n2))
+     end
   | Pmemcpy16 (r1, n1, r2, n2, tr, _) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
-        assert (n1' >= 0l);
-        assert (n1' <= 4095l);
-        assert (n2' >= 0l);
-        assert (n2' <= 4095l);
-        emit (Pldrh (tr, r1, SOimm n1));
-        emit (Pstrh (tr, r2, SOimm n2))
+       (if !Clflags.option_mthumb then
+          begin
+            assert(n1' >= 0l);
+            assert(n1' <= 62l);
+            assert(n2' >= 0l);
+            assert(n2' <= 62l);
+            assert((Int32.logand n1' 1l) = 0l)
+          end
+        else
+          begin
+            assert (n1' >= -4095l);
+            assert (n1' <= 4095l);
+            assert (n2' >= -4095l);
+            assert (n2' <= 4095l)
+          end);
+       emit (Pldrh (tr, r1, SOimm n1));
+       emit (Pstrh (tr, r2, SOimm n2))
       end
   | Pmemcpy32 (r1, n1, r2, n2, tr, _) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
-        assert (n1' >= 0l);
-        assert (n1' <= 4095l);
-        assert (n2' >= 0l);
-        assert (n2' <= 4095l);
-        emit (Pldr (tr, r1, SOimm n1));
-        emit (Pstr (tr, r2, SOimm n2))
+       (if !Clflags.option_mthumb then
+          begin
+            assert(n1' >= 0l);
+            assert(n1' <= 124l);
+            assert(n2' >= 0l);
+            assert(n2' <= 124l);
+            assert((Int32.logand n1' 3l) = 0l)
+          end
+        else
+          begin
+            assert (n1' >= -4095l);
+            assert (n1' <= 4095l);
+            assert (n2' >= -4095l);
+            assert (n2' <= 4095l)
+          end);
+       emit (Pldr (tr, r1, SOimm n1));
+       emit (Pstr (tr, r2, SOimm n2))
       end
   | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, _) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
