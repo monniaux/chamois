@@ -65,19 +65,31 @@ Extract Constant count_logger => "(fun () -> let count = ref 0 in { log_insert =
 WARNING: the logical equality of Coq/Rocq may be trivialised by type-erasure
 cf. [type_erasure_against_phys_eq.v]
 
-We declare an abstract predicate [phys_eq_safe A] to express that type [A] is safe
-for physical equality.
+According to Matthieu Sozeau, it may follow from https://dl.acm.org/doi/pdf/10.1145/3656379#page=12
+that equality over types in [HSet] could be preserved by extraction.
 
-Currently, we assume that all types in Set are safe (but we could avoid it with some works).
+Types in [HSet] are those that satisfies axiom K (wrt homotopic identity). See https://github.com/HoTT/Coq-HoTT/blob/master/theories/Universes/HSet.v.
+Following [Logic.Eqdep_dec], this includes all types with a decidable equality.
+
+Thus, here, we introduce an abstract predicate [phys_eq_safe] for types that are safe for physical/structural equality of OCaml.
+We assume that decidable types are safe.
 
 *)
 
 Axiom phys_eq_safe: Type -> Prop.
-Axiom phys_eq_safe_Set: forall {A: Set}, phys_eq_safe A. 
+Axiom phys_eq_safe_from_eqdec: forall A, (forall (x y: A), { x = y } + { x<>y }) -> phys_eq_safe A.
 
 Axiom phys_eq: forall {A}, A -> A -> ?? bool.
-
 Axiom phys_eq_correct: forall A (SAFE: phys_eq_safe A) (x y:A), WHEN phys_eq x y ~> b THEN b=true -> x=y.
+
+(** To simplify our life, we also assume that [Set] is phys_eq_safe.
+
+NB 1: this is incompatible with Set impredicative, i.e. [coqc -impredicative-set]
+NB 2: in practice, we could avoid this axiom by using [phys_eq_safe_from_eqdec] instead. This axiom is just for convenience.
+*)
+
+Axiom phys_eq_safe_Set: forall {A: Set}, phys_eq_safe A.
+
 
 (* We only check here that above axioms are not trivially inconsistent...
    (but this does not prove the correctness of the extraction directive below).
