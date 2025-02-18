@@ -676,7 +676,10 @@ Next Obligation.
 Qed.
 Next Obligation.
   generalize (only_representable_ofs m b0 ofs k). intros X.
-  revert H; rewrite PMap.gsspec. destruct (peq b0 b); auto. subst b0.
+  match goal with
+  | P: _ <> None |- _ => revert P
+  end.
+  rewrite PMap.gsspec. destruct (peq b0 b); auto. subst b0.
   destruct (zle lo ofs); auto. destruct (zlt ofs hi); simpl; auto.
   assert (P: perm m b ofs k Freeable) by auto using perm_cur.
   revert P; unfold perm, perm_order'. autodestruct; eauto.
