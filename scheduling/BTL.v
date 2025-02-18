@@ -91,6 +91,9 @@ Definition store_info_of_iinfo (ii : inst_info) : store_info :=
 Parameter block_info: Set.
 Extract Constant block_info => "BTLtypes.block_info".
 
+Parameter def_binfo: block_info.
+Extract Constant def_binfo => "BTLtypes.def_binfo()".
+
 (* function_info is a shadow record to provide function information through oracles *)
 Parameter function_info: Set.
 Extract Constant function_info => "BTLtypes.function_info".

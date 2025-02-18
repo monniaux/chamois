@@ -147,7 +147,7 @@ VLIB=Axioms.v Coqlib.v Intv.v Maps.v Heaps.v Lattice.v Ordered.v \
   Iteration.v Zbits.v Integers.v Archi.v IEEE754_extra.v Floats.v \
   Parmov.v UnionFind.v Wfsimpl.v \
   Postorder.v FSetAVLplus.v IntvSets.v Decidableplus.v BoolEqual.v \
-  OptionMonad.v \
+  OptionMonad.v BPSet.v\
   ImpConfig.v  ImpExtern.v  ImpIO.v     ImpMonads.v \
   ImpCore.v    ImpHCons.v   ImpLoops.v  ImpPrelude.v
 
@@ -214,7 +214,7 @@ BTL= \
 	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v \
 	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
 	BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
-	BTL_ResetAnnots.v BTL_SEsimplifyMem.v
+	BTL_ResetAnnots.v BTL_SEsimplifyMem.v BTL_XP_Monad.v BTL_XP_Monadproof.v
 
 # C front-end modules (in cfrontend/)
 

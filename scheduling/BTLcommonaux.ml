@@ -22,10 +22,8 @@ open Datatypes
 open Camlcoq
 open BTL_Invariants
 open AST
-
+    
 (** Shadowfields related functions *)
-
-let undef_node = -1
 
 let mk_iinfo_shadow _inumb _opt_info =
   {
@@ -57,16 +55,6 @@ let mk_binfo _bnumb _input_regs _s_output_regs _successors _predecessors =
     s_output_regs = _s_output_regs;
     successors = _successors;
     predecessors = _predecessors;
-  }
-
-let def_binfo () =
-  {
-    bnumb = undef_node;
-    visited = false;
-    input_regs = Regset.empty;
-    s_output_regs = Regset.empty;
-    successors = [];
-    predecessors = [];
   }
 
 let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
