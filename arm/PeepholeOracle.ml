@@ -193,7 +193,6 @@ let perform_peephole (bb: bblock) =
        (List.filter (fun (i, l) -> l = [])
         (Array.(to_list (mapi (fun i l -> (i, l)) predecessors))))) in
     let new_ready = IS.(inter no_pred (of_list (successors.(i)))) in
-
     IS.(union (remove i ready) new_ready) in
 
   let rec loop ready =
@@ -207,7 +206,7 @@ let perform_peephole (bb: bblock) =
           | Some (j, cp) ->
               (* replace instructions with transformed candidate *)
               insta.(i) <- cp;
-              insta.(j) <- Pnop false;
+              insta.(j) <- Pnop false; (* this is removed later *)
               (* j is scheduled: recompute ready instructions *)
               recompute_ready j ready
           | None -> ready

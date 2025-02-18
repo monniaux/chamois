@@ -310,14 +310,14 @@ struct
            assert(n' >= -1020l);
            assert(n' <= 1020l);
            assert((Int32.logand n' 3l) = 0l);
-           fprintf oc "	ldrd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
+           fprintf oc "	ldrd	%a, %a, [%a, #%a]\n" ireg r1 ireg r2 ireg r3 coqint n
          end
        else
          begin
            assert (ls_double_next_reg (DR (IR r1)) = Some r2);
            assert(n' >= -255l);
            assert(n' <= 255l);
-           fprintf oc "	ldrd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
+           fprintf oc "	ldrd	%a, [%a, #%a]\n" ireg r1 ireg r3 coqint n
          end
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
@@ -386,14 +386,14 @@ struct
          begin
            assert(n' >= -1020l);
            assert(n' <= 1020l);
-           fprintf oc "	strd	%a, %a, [%a, %a]\n" ireg r1 ireg r2 ireg r3 coqint n
+           fprintf oc "	strd	%a, %a, [%a, #%a]\n" ireg r1 ireg r2 ireg r3 coqint n
          end
        else
          begin
            assert (ls_double_next_reg (DR (IR r1)) = Some r2);
            assert(n' >= 0l);
            assert(n' <= 255l);
-           fprintf oc "	strd	%a, [%a, %a]\n" ireg r1 ireg r3 coqint n
+           fprintf oc "	strd	%a, [%a, #%a]\n" ireg r1 ireg r3 coqint n
          end
     | Pstrb(r1, r2, sa) ->
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
