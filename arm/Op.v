@@ -1490,3 +1490,4 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary :=Ointconst Int.zero.
 Definition canary_cmp := Ccompu Ceq.
+Definition Oaddl := Oadd. (* STUB for symbolic execution *)
