@@ -9,6 +9,9 @@ USER root
 
 # ------ Tests dependencies ------
 
+# temporary fixup, see
+# https://github.com/riscv-collab/riscv-gnu-toolchain/issues/1669
+
 RUN set -x \
   # ARMv8 \
   && apt-get install -y gcc-aarch64-linux-gnu \
@@ -25,6 +28,8 @@ RUN set -x \
   # RISC-V 32 \
   && apt-get -y install autoconf automake autotools-dev python3 libmpc-dev libmpfr-dev libgmp-dev gawk build-essential bison flex texinfo gperf libtool patchutils bc zlib1g-dev libexpat-dev ninja-build \
   && git clone $RV32_URL/$RV32_GIT && cd $RV32_GIT \
+  && sed -i '/shallow = true/d' .gitmodules \
+  && sed -i 's/--depth 1//g' Makefile.in \
   && mkdir $RV32_DIR && chown -R coq $RV32_DIR \
   && ./configure --prefix=$WD/$RV32_DIR --with-arch=rv32gc --with-abi=ilp32d && make -j $NJOBS linux && cd .. && rm -rf $RV32_GIT \
   && cd $WD \
