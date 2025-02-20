@@ -173,126 +173,127 @@ Proof.
 Qed.
 
 
-(** * Computing BPSet of nodes and registers *)
+(** * Computing BPSet of nodes and registers, through definitions in [BPSet.transfo]
+
+NB: a demo on "how to reason about these transformers" is given at the beginning of file [BTL_XP_Monadproof].
+
+*)
 Local Open Scope bnd.
 
 (** nodes of the function *)
-Definition code_ns (c: code): BPSet.t :=
-  PTree_keys_transfo c 0.
+Definition code_bns (c: code): transfo :=
+  PTree_keys_bps c.
 
 (* TODO: generalize the two following lemma in BPSet ? *)
-Lemma code_ns_nxt pc c:
-  nxt (code_ns c) <= pc <-> forall i, pc <= i -> c ! i = None.
+Lemma code_bns_nxt pc c:
+  [code_bns c] <= pc <-> forall i, pc <= i -> c ! i = None.
 Proof.
-  unfold code_ns in *. rewrite nxt_caract; split.
+  unfold code_bns in *. rewrite nxt_caract; split.
   - intros H i Hi. destruct (c ! i) eqn: X; auto.
     lapply (H i). lia.
-    rewrite PTree_keys_transfo0_get_equiv.
+    rewrite PTree_keys_bps_get_equiv.
     congruence.
-  - intros H i. rewrite PTree_keys_transfo0_get_equiv.
+  - intros H i. rewrite PTree_keys_bps_get_equiv.
     intros X. case (ple pc i); auto.
     intros; lapply (H i); auto.
     congruence.
 Qed.
 
-Lemma code_ns_nxt_pc pc c
-  (H : nxt (code_ns c) <= pc):
-   c ! pc = None.
+Lemma code_bns_nxt_pc pc c
+  (H : [code_bns c] <= pc): c ! pc = None.
 Proof.
-  rewrite code_ns_nxt in H. apply H; lia.
+  rewrite code_bns_nxt in H. apply H; lia.
 Qed.
 
-Definition function_ns (f: function) : BPSet.t :=
-  code_ns f.(fn_code).
+Definition fn_bns (f: function) : transfo :=
+  code_bns f.(fn_code).
 
-Definition inl_rs {B} (sum: reg + B): transfo :=
+Definition inl_brs {B} (sum: reg + B): transfo :=
  match sum with
  | inl r =>  add (single r)
  | _ => id
  end.
 
-Fixpoint ba_rs (arg: builtin_arg reg): transfo :=
+Fixpoint ba_brs (arg: builtin_arg reg): transfo :=
   match arg with
   | BA r => add (single r)
-  | BA_splitlong hi lo => ba_rs hi +; ba_rs lo
-  | BA_addptr ba1 ba2 => ba_rs ba1 +; ba_rs ba2
+  | BA_splitlong hi lo => ba_brs hi +; ba_brs lo
+  | BA_addptr ba1 ba2 => ba_brs ba1 +; ba_brs ba2
   | _ => id
   end.
 (* (* Test it: tail-recursive ! *)
-Extraction ba_rs.
+Extraction ba_brs.
 *)
 
-Fixpoint bargs_rs (args: list (builtin_arg reg)): transfo :=
+Fixpoint bargs_brs (args: list (builtin_arg reg)): transfo :=
   match args with
-  | a::l => ba_rs a +; bargs_rs l
+  | a::l => ba_brs a +; bargs_brs l
   | nil => id
   end.
 
 (* (* Test it: tail-recursive ! *)
-Extraction bargs_rs.
+Extraction bargs_brs.
 *)
 
-Fixpoint br_rs (res: builtin_res reg): transfo :=
+Fixpoint br_brs (res: builtin_res reg): transfo :=
   match res with
   | BR r => add (single r)
-  | BR_splitlong hi lo => br_rs hi +; br_rs lo
+  | BR_splitlong hi lo => br_brs hi +; br_brs lo
   | _ => id
   end.
 (* (* Test it: tail-recursive ! *)
-Extraction br_rs.
+Extraction br_brs.
 *)
 
-Definition final_rs (fi: final): transfo :=
+Definition final_brs (fi: final): transfo :=
   match fi with
   | Breturn (Some r) => add (single r)
   | Bcall _ fn args dst _ =>
-     inl_rs fn +; list_transfo args +; add (single dst)
-  | Btailcall _ fn args => inl_rs fn +; list_transfo args
-  | Bbuiltin _ args dst _ => bargs_rs args +; br_rs dst
-  | _ => id
+     inl_brs fn +; list_bps args +; add (single dst)
+  | Btailcall _ fn args => inl_brs fn +; list_bps args
+  | Bbuiltin _ args dst _ => bargs_brs args +; br_brs dst
+  | Bjumptable r _ => add (single r)
+  | Breturn None | Bgoto _=> id
   end.
 
-Fixpoint iblock_rs (ib: iblock): transfo :=
+Fixpoint iblock_brs (ib: iblock): transfo :=
   match ib with
-  | BF fi _ => final_rs fi +; id (* eta-expansion, necessary for tail-call extraction ! *)
+  | BF fi _ => final_brs fi +; id (* eta-expansion, necessary for tail-call extraction ! *)
   | Bnop _ => id
-  | Bop _ args aux _ | Bload _ _ _ args aux _ | Bstore _ _ args aux _ => list_transfo args +; add (single aux)
-  | Bmemcpy _ _ args _ => bargs_rs (List.map from_sbarg args) +; id (* necessary for tail-call extraction ! *)
-  | Bseq ib1 ib2 => iblock_rs ib1 +; iblock_rs ib2
-  | Bcond _ args ifso ifnot _ => list_transfo args +; iblock_rs ifso +; iblock_rs ifnot
+  | Bop _ args aux _ | Bload _ _ _ args aux _ | Bstore _ _ args aux _ => list_bps args +; add (single aux)
+  | Bmemcpy _ _ args _ => bargs_brs (List.map from_sbarg args) +; id (* necessary for tail-call extraction ! *)
+  | Bseq ib1 ib2 => iblock_brs ib1 +; iblock_brs ib2
+  | Bcond _ args ifso ifnot _ => list_bps args +; iblock_brs ifso +; iblock_brs ifnot
   end.
 
 (* (* Test it: tail-calls as expected ! *)
-Extraction iblock_rs.
+Extraction iblock_brs.
 *)
 
-Definition code_rs (c: code): transfo :=
- PTree_map_transfo (fun ib => iblock_rs (entry ib)) c.
+Definition code_brs (c: code): transfo :=
+ PTree_map_bps (fun ib => iblock_brs (entry ib)) c.
 
-Lemma code_rs_elements_incl pc ib c:
-  List.In (pc, ib) (PTree.elements c) -> (iblock_rs (entry ib) 0 =< code_rs c 0)%bnd.
+Lemma code_brs_elements_incl pc ib c:
+  List.In (pc, ib) (PTree.elements c) -> iblock_brs (entry ib) E =< code_brs c E.
 Proof.
-  intros H; eapply in_map, PTree_map_transfo0_In_elements_incl with (F:=fun ib => iblock_rs (entry ib)) in H.
+  intros H; eapply in_map, PTree_map_bps_In_elements_incl with (F:=fun ib => iblock_brs (entry ib)) in H.
   simpl in H. apply H.
 Qed.
 
 (** registers of the function *)
-Definition function_rs (f: function) : BPSet.t :=
-  (code_rs f.(fn_code) +; list_transfo f.(fn_params)) 0.
+Definition fn_brs (f: function) : transfo :=
+  code_brs f.(fn_code) +; list_bps f.(fn_params).
 
-(** Bound on the set of registers of the source function *)
-Definition nxt_rs f: positive := nxt (function_rs f).
-
-Lemma nxt_rs_elements_incl pc ib f:
-  List.In (pc, ib) (PTree.elements (fn_code f)) -> nxt (iblock_rs (entry ib) 0) <= nxt_rs f.
+Lemma nxt_brs_elements_incl pc ib f:
+  List.In (pc, ib) (PTree.elements (fn_code f)) -> [iblock_brs (entry ib)] <= [fn_brs f].
 Proof.
   intros; eapply incl_nxt, incl_trans.
-  eapply code_rs_elements_incl; eauto.
-  unfold function_rs. simpl.
+  eapply code_brs_elements_incl; eauto.
+  unfold fn_brs. simpl.
   eapply transfo_init.
 Qed.
 
-Local Close Scope bnd.
+(* Local Close Scope bnd. *)
 
 (** Auxiliary arithmetic on positive *)
 
@@ -319,6 +320,22 @@ Proof.
   replace (Z.pos p2 + (Z.pos p1 - Z.pos p2))%Z with (Z.pos p1) by ring.
   apply Pos2Z.id.
 Qed.
+
+(* does not work with Coq 8.14
+Lemma add_nat_succ n p: add_nat p (S n) = add_nat (Pos.succ p) n.
+Proof.
+ xp_lia.
+>>>>>>> memcpy_BTL
+Qed.
+
+Lemma add_nat_sub_id p1 p2: p2 <= p1 -> add_nat p2 (nat_sub p1 p2) = p1.
+Proof.
+  unfold add_nat, nat_sub. intros.
+  rewrite Z2Nat.id by lia.
+  replace (Z.pos p2 + (Z.pos p1 - Z.pos p2))%Z with (Z.pos p1) by ring.
+  apply Pos2Z.id.
+Qed.
+ *)
 
 (** * Implementation of the expanser 
 *)
@@ -363,7 +380,7 @@ Local Open Scope xp_monad_scope.
 Definition cxp_state:= (code * xp_state)%type. (* state of the expanser *)
 
 Definition init_cxp_state (f: function) : cxp_state :=
-  (PTree.Empty ,{| xpn := nxt (function_ns f); xpr := nxt (function_rs f) |}).
+  (PTree.Empty ,{| xpn := [fn_bns f]; xpr := [fn_brs f] |}).
 
 Program Definition get {A} (f: xp_state -> A): K A := {| krun := fun s => (f s, s) |}.
 Next Obligation.
@@ -427,13 +444,13 @@ Opaque apply_expanse.
 (** Describes how an original [ib] block at label [pc] has been expansed 
     in the CFG [code].
 
-    Here, [bxpr] is [nxt_rs f] where [f] is the source function.
+    Here, [fbrs] is [[fn_brs f]] where [f] is the source function.
 *)
-Inductive has_expansed bxpr pc ib c : Prop :=
+Inductive has_expansed fbrs pc ib c : Prop :=
  Build_has_expansed
   (hsi: xp_state)
   (hsf: xp_state)
-  (hbnd: nxt (iblock_rs (entry ib) 0)%bnd <= bxpr <= xpr hsi)
+  (hbnd: [iblock_brs (entry ib)] <= fbrs <= xpr hsi)
   (hxp: positive -> iblock_info)
   (hrun: XP.expanse pc ib hsi = (hxp, hsf))
   (hxp_spec: xp_spec hxp pc (xpn hsi) (xpn hsf) c).
@@ -450,20 +467,20 @@ Proof.
   destruct 2; constructor; unfold xp_aux_spec in *;  eauto.
 Qed.
 
-Definition match_code_folding bxpr (l: list (positive * iblock_info)) c : Prop :=
-  forall pc ib, List.In (pc, ib) l -> has_expansed bxpr pc ib c.
+Definition match_code_folding fbrs (l: list (positive * iblock_info)) c : Prop :=
+  forall pc ib, List.In (pc, ib) l -> has_expansed fbrs pc ib c.
 
 Definition expanse (cs:cxp_state) pc ib: cxp_state :=
   let (c,s) := cs in apply_expanse pc ib c s.
 
 (** Invariant preservation of the folding loop *)
-Lemma fold_left_expanse_correct bxpr l: forall c s c' s'
+Lemma fold_left_expanse_correct fbrs l: forall c s c' s'
   (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (c, s) = (c', s'))
-  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None /\ nxt (iblock_rs (entry ib) 0)%bnd <= bxpr)
-  (Hc: nxt (code_ns c) <= xpn s)
-  (Hbxpr: bxpr <= xpr s)
+  (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None /\ [iblock_brs (entry ib)] <= fbrs)
+  (Hc: [code_bns c] <= xpn s)
+  (Hfbrs: fbrs <= xpr s)
   (NOREP: list_norepet (map fst l)),
-     match_code_folding bxpr l c'
+     match_code_folding fbrs l c'
   /\ is_included c c'.
 Proof.
   induction l as [|(pc&ib) l]; simpl; intros until s'.
@@ -486,9 +503,9 @@ Proof.
       + intros; rewrite (UNCH pc0); auto. lia.
     }
     { (* proving Hc hypothesis *)
-       rewrite code_ns_nxt.
+       rewrite code_bns_nxt.
        intros i Hi. rewrite UNCH by lia.
-       rewrite code_ns_nxt in Hc.
+       rewrite code_bns_nxt in Hc.
        apply Hc. lia.
     }
     intros (MATCH&INCL).
@@ -500,7 +517,7 @@ Proof.
       * destruct (MATCH pc0 ib0); eauto.
     + unfold is_included, unchanged_on in *.
       case (xp_decide pc pc0 (xpn s) (xpn s0)); eauto.
-      * intros BND Hpc0; generalize Hpc0; rewrite code_ns_nxt_pc; try congruence.
+      * intros BND Hpc0; generalize Hpc0; rewrite code_bns_nxt_pc; try congruence.
         destruct BND; try lia.
         subst. exploit Hlsc; eauto.
         intros (_ & ? & ?); try congruence.
@@ -520,7 +537,7 @@ Record match_function (f f': function) : Prop := {
   preserv_fnparams: fn_params f = fn_params f';
   preserv_fnstacksize: fn_stacksize f = fn_stacksize f';
   preserv_entrypoint: fn_entrypoint f = fn_entrypoint f';
-  expanse_correct: forall pc ib, (fn_code f)!pc = Some ib -> has_expansed (nxt_rs f) pc ib (fn_code f')
+  expanse_correct: forall pc ib, (fn_code f)!pc = Some ib -> has_expansed [fn_brs f] pc ib (fn_code f')
 }.
 
 (** Invariant initialization of the folding loop + postcondition *)
@@ -532,13 +549,13 @@ Proof.
   intros pc ib H; simpl.
   set (l:=(fold_left _ _ _)).
   destruct l as (c & s) eqn: Hl; simpl.
-  exploit (fold_left_expanse_correct (nxt_rs f)); eauto.
-  + simpl; intros pc0 ib0 In; unfold function_ns, code_ns.
+  exploit (fold_left_expanse_correct [fn_brs f]); eauto.
+  + intros pc0 ib0 In. simpl. (* unfold fn_bns, code_bns. *)
     generalize In.
-    eapply in_map with (f:=fst), PTree_keys0_In_elements in In.
+    eapply in_map with (f:=fst), PTree_keys_In_elements in In.
     intros FullIn.
     (repeat split); eauto.
-    eapply nxt_rs_elements_incl; eauto.
+    lapply (nxt_brs_elements_incl pc0 ib0 f); eauto.
   + simpl. lia.
   + simpl. reflexivity.
   + apply PTree.elements_keys_norepet.
@@ -546,6 +563,8 @@ Proof.
     unfold match_code_folding in X.
     exploit PTree.elements_correct; eauto.
 Qed.
+#[global] Opaque fn_brs.
+
 
 Definition transf_fundef (f: fundef) : fundef :=
   transf_fundef transf_function f.

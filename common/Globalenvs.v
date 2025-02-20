@@ -1626,7 +1626,8 @@ Proof.
   intros m [id [f|v]]; intros; simpl.
 - destruct (Mem.alloc m 0 1) as [m1 b] eqn:ALLOC.
   destruct (Mem.range_perm_drop_2 m1 b 0 1 Nonempty) as [m2 DROP].
-  red; intros; eapply Mem.perm_alloc_2; eauto.
+  red; intros; eapply Mem.perm_alloc_2; eauto. 
+  try (cbn; generalize Ptrofs.modulus_gt_one; lia).
   exists m2; auto.
 - destruct H as (P & B & Q).
   set (sz := init_data_list_size (gvar_init v)).

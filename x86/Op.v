@@ -178,9 +178,13 @@ Inductive operation : Type :=
   | Ocmp (cond: condition)  (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
   | Osel: condition -> operation
                              (**r [rd = rs1] if condition holds, [rd = rs2] otherwise. *)
-  | Ogetcanary.
+(*c special operators: *)
+  | Ogetcanary
+  | Osymb_addl   (**r STUB for symbolic execution only *)
+  | Osymb_add   (**r STUB for symbolic execution only *)
+  .
 Definition Oaddrstack ofs := (if Archi.ptr64 then Oleal else Olea) (Ainstack ofs).
-                                
+
 (** Comparison functions (used in modules [CSE] and [Allocation]). *)
 
 Definition eq_condition (x y: condition) : {x=y} + {x<>y}.
@@ -451,6 +455,8 @@ Definition eval_operation
   | Ocmp c, _ => Some(Val.of_optbool (eval_condition c vl m))
   | Osel c, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2)
   | Ogetcanary, nil => Some (canary_val tt)
+  | Osymb_addl, v1::v2::nil => Some(Val.addl v1 v2)
+  | Osymb_add, v1::v2::nil => Some(Val.add v1 v2)
   | _, _ => None
   end.
 
@@ -629,6 +635,8 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Osingleoflong => (Tlong :: nil, Tsingle)
   | Ocmp c => (type_of_condition c, Tint)
   | Ogetcanary => (nil, canary_type)
+  | Osymb_addl => (Tlong :: Tlong :: nil, Tlong)
+  | Osymb_add => (Tint :: Tint :: nil, Tint)
   end.
 
 Inductive wt_special_op : operation -> list typ -> typ -> Prop :=
@@ -899,6 +907,8 @@ Proof with (try exact I; try reflexivity).
   destruct v0; simpl in H0; inv H0...
   destruct (eval_condition cond vl m); simpl... destruct b...
   exact I.
+  destruct v0; destruct v1...
+  destruct v0; destruct v1...
 Qed.
 
 Definition is_trapping_op (op : operation) :=
@@ -1574,6 +1584,8 @@ Proof.
   destruct (eval_condition c vl1 m1) eqn:?; auto.
   right; symmetry; eapply eval_condition_inj; eauto.
   apply canary_inject.
+  apply Val.addl_inject; auto.
+  apply Val.add_inject; auto.
 Qed.
 
 End EVAL_COMPAT.
@@ -1806,4 +1818,7 @@ Definition builtin_arg_ok
 Definition getcanary := Some Ogetcanary.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
-    
+
+Definition Oaddl := Osymb_addl. (* STUB for BTL_SE ONLY *)
+Definition Oadd := Osymb_add. (* STUB for BTL_SE ONLY *)
+

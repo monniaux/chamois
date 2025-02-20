@@ -4,6 +4,7 @@ Require Import Errors BTL_XP_Monad BTL_XP_Monadproof.
 Require Import Program BPSet.
 Require Import Maps.
 
+Local Open Scope bnd.
 Local Open Scope positive.
 Local Open Scope xp_monad_scope.
 Local Open Scope error_monad_scope.
@@ -30,13 +31,13 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     let ib' := traverse_block (entry ib) in
     ret (fun _ => mk_ibinfo ib' (binfo ib)).
 
-  Lemma basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin 
+  Definition basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin 
     (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
     (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (cxp ct, xps (cn' ct) junk))
     (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
-    (AGREE : agree (nxt_rs (sf ct)) rs0 rs0')
-    (BND: nxt (iblock_rs (entry ib) 0)%bnd <= cr ct), (* enable to apply AGREE on registers within [ib] *)
-    exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree (nxt_rs (sf ct)) rs1 rs1'.
+    (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
+    (BND: [iblock_brs (entry ib)] <= cr ct), (* enable to apply AGREE on registers within [ib] *)
+    exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree [fn_brs (sf ct)] rs1 rs1'.
   Proof.
   Admitted.
 

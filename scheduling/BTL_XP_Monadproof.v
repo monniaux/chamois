@@ -1,20 +1,146 @@
 (** Some simulation proof for the expansions built with the BTL_XP_Monad
 
-WORK IN PROGRESS !!!
-
 *)
 
-Require Import Coqlib Maps.
+Require Import Coqlib BPSet Maps.
 Require Import AST Values Events Globalenvs Smallstep.
-Require Import Registers Op OptionMonad.
-Require Import Program BPSet IPass Linking RTL BTL BTL_XP_Monad.
+Require Import Registers Memory OptionMonad.
+Require Import Program IPass Linking RTL BTL BTL_XP_Monad.
 
 Local Open Scope bnd.
 Local Open Scope positive.
 Local Open Scope xp_monad_scope.
 
-(* *****)
-(** * Big-step semantics for sub-CFG produced by XP.expanse *)
+
+(** * PRELIMINARY DEMO - reasonings on [BPSet.transfo] and [agree] 
+ (equality of register values modulo a frame of registers).
+
+*)
+
+(** a proof of set inclusion, exploiting [bps_simpl], [rewrite] (on setoid) and [bps_tauto]. *)
+Lemma iblock_istep_preserv_brs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+    final_brs fin E =< iblock_brs ib E.
+Proof.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. bps_simpl. rewrite IHib1 at 1; eauto.
+  - (* seq None *) 
+    intros. bps_simpl. rewrite IHib2 at 1; eauto.
+    bps_tauto.
+  - (* cond true *)
+    intros; bps_simpl. rewrite IHib1 at 1; eauto.
+    bps_tauto.
+  - (* cond false *)
+    intros; bps_simpl. rewrite IHib2 at 1; eauto.
+    bps_tauto.
+Qed.
+
+(** applying this lemma, exploiting [rewrite] (on setoid) and [lia] (and computations on BPSet.transfo) *)
+Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
+    [iblock_brs ib] <= n ->
+    [final_brs fin] <= n.
+Proof.
+  intros until n. intros IB NXT. 
+  rewrite iblock_istep_preserv_brs_bnd in NXT; eauto.
+  simpl in NXT; lia.
+Qed.
+
+(** a direct proof directly on [nxt] only using [bps_simpl] and [lia]. *)
+Goal forall ge sp ib, forall rs0 m0 rs1 m1 fin,
+  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
+   -> [final_brs fin] <= [iblock_brs ib].
+Proof.
+  induction ib; simplify_option; try_simplify_someHyps.
+  - (* seq Some *)
+    intros. bps_simpl. (* exploit IHib1. *)  (* NB: exploit not appliable here because of Pos.le definition *)
+    generalize (IHib1 _ _ _ _ _ EQ0).
+    simpl. lia.
+  - (* seq None *) 
+    intros. bps_simpl. generalize (IHib2 _ _ _ _ _ H).
+    simpl. lia.
+  - (* cond true *)
+    intros; bps_simpl. generalize (IHib1 _ _ _ _ _ H).
+    simpl. lia.
+  - (* cond false *)
+    intros; bps_simpl. generalize (IHib2 _ _ _ _ _ H).
+    simpl. lia.
+Qed.
+
+
+
+(** Agree relation between source registers [rs] and target register [rs'].
+
+    In our simulation proofs, [fnbrs] is [[fn_brs f]] where [f] is the source function.
+    It gives the frame on which registers coincide.
+*)
+Definition agree (fnbrs: positive) (rs rs': regset) : Prop := 
+  forall r, r < fnbrs -> rs#r = rs'#r.
+
+Lemma agree_set_in n r rs rs' v
+  (AGREE : agree n rs rs'):
+  agree n (rs # r <- v) (rs' # r <- v).
+Proof.
+  intros r0 H.
+  case (Pos.eq_dec r r0).
+  - intros ->. rewrite !Regmap.gss. auto.
+  - intros; rewrite !Regmap.gso; auto.
+Qed.
+
+Lemma agree_set_out n r rs rs' v
+  (AGREE : agree n rs rs')
+  (OUT: n <= r):
+  agree n rs (rs' # r <- v).
+Proof.
+  intros r0 H.
+  case (Pos.eq_dec r r0).
+  - intros ->. lia.
+  - intros; rewrite !Regmap.gso; auto.
+Qed.
+
+(** examples using [bps_simpl] *)
+
+Lemma listreg_agree (args: list reg) n rs rs':
+  agree n rs rs' ->
+  [list_bps args] <= n ->
+  rs##args = rs'##args.
+Proof.
+  intros AGREE.
+  induction args; simpl; auto.
+  bps_simpl; simpl.
+  intros; rewrite AGREE, IHargs by lia.
+  auto.
+Qed.
+
+Lemma ba_agree ge sp (arg: builtin_arg reg) n rs rs' m:
+  agree n rs rs' ->
+  [ba_brs arg] <= n ->
+  evalopt_builtin_arg ge (fun r => rs#r) sp m arg = evalopt_builtin_arg ge (fun r => rs'#r) sp m arg.
+Proof.
+  intros AGREE.
+  induction arg; simpl; auto.
+  - intros; rewrite AGREE by lia; auto.
+  - bps_simpl; simpl. intros; rewrite IHarg1, IHarg2 by lia; auto.
+  - bps_simpl; simpl. intros; rewrite IHarg1, IHarg2 by lia; auto.
+Qed.
+
+Lemma bargs_agree ge sp (args: list (builtin_arg reg)) n rs rs' m:
+  agree n rs rs' ->
+  [bargs_brs args] <= n ->
+  evalopt_builtin_args ge (fun r => rs#r) sp m args = evalopt_builtin_args ge (fun r => rs'#r) sp m args.
+Proof.
+  intros AGREE.
+  induction args; simpl; auto.
+  bps_simpl; simpl.
+  intros; erewrite ba_agree, IHargs; eauto. all: lia.
+Qed.
+
+
+
+(** * LOCAL SIMULATION PROOFS *)
+
+(** ** Big-step semantics for sub-CFG produced by XP.expanse *)
 
 Section XP_Big_Step.
 
@@ -22,56 +148,69 @@ Section XP_Big_Step.
 Record xp_ctx := xpc {
   cf: function;             (* currently: not useful - could be used for expansions in final instructions *)
   cstk: list stackframe;    (* currently: not useful - could be used for expansions in final instructions *)
-  cge: genv;
-  csp: val;
-  cpc: node;
-  cn: node;
-  cn': node;
-  cxp: positive -> iblock_info;
+  cge: genv;                (* target env *)
+  csp: val;                 (* stack pointer *)
+  cpc: node;                (* pc of the block under expansion *)
+  cn: node;                 (* first fresh node *)
+  cn': node;                (* successor of the last fresh node *)
+  cxp: positive -> iblock_info; (* sub-CFG resulting from the expansion *)
 }.
 
 Variable ct: xp_ctx.
 
 (* sequence of internal steps in the sub-CFG *)
-Inductive xp_istep: iblock -> regset -> Memory.mem -> regset -> Memory.mem -> final -> Prop :=
+Inductive xp_istep: iblock -> regset -> mem -> regset -> mem -> final -> Prop :=
  | xp_halt ib rs m rs' m' fin (** reach some expected [fin] *)
     (STEP: iblock_istep_run (cge ct) (csp ct) ib rs m = Some (out rs' m' (Some fin)))
     : xp_istep ib rs m rs' m' fin
  | xp_branch ib0 rs0 m0 ib1 rs1 m1 pc rs2 m2 fin (** Branching in the sub-CFG [cxp] *)
     (STEP1: iblock_istep_run (cge ct) (csp ct) ib0 rs0 m0 = Some (out rs1 m1 (Some (Bgoto pc))))
-    (FETCH:     pc = (cpc ct) /\ ib1 = (entry (cxp ct 1))
-            \/  cn ct <= pc < cn' ct /\ ib1 = (entry (cxp ct (pc+2 - (cn ct)))))
+    (FETCH:     pc = (cpc ct) /\ ib1 = entry (cxp ct 1)
+            \/  cn ct <= pc < cn' ct /\ ib1 = entry (cxp ct (pc+2 - (cn ct))))
     (STEP2: xp_istep ib1 rs1 m1 rs2 m2 fin)
     : xp_istep ib0 rs0 m0 rs2 m2 fin
  .
-
 (* NOTE: currently, this def does not support BTL annotations - this could be easily generalized! *)
+
+(** a more convenient lemma for branching to the [p]-th fresh node *)
+Lemma xp_branch_fresh (p:positive) ib0 rs0 m0 rs1 m1 rs2 m2 fin
+   (BND: p + (cn ct) <= cn' ct)
+   (STEP1: iblock_istep_run (cge ct) (csp ct) ib0 rs0 m0 = Some (out rs1 m1 (Some (Bgoto (p + (cn ct) - 1)))))
+   (STEP2: xp_istep (entry (cxp ct (Pos.succ p))) rs1 m1 rs2 m2 fin)
+   : xp_istep ib0 rs0 m0 rs2 m2 fin.
+Proof.
+  eapply xp_branch; eauto.
+  right; split; try lia.
+  do 2 f_equal. lia.
+Qed.
+
+(** only useful for expansions that reroll the source loop body (they rebranch at [cpc ct] at some point) *)
+Lemma xp_branch_back ib0 rs0 m0 rs1 m1 rs2 m2 fin
+    (STEP1: iblock_istep_run (cge ct) (csp ct) ib0 rs0 m0 = Some (out rs1 m1 (Some (Bgoto (cpc ct)))))
+    (STEP2: xp_istep (entry (cxp ct xH)) rs1 m1 rs2 m2 fin)
+     : xp_istep ib0 rs0 m0 rs2 m2 fin.
+Proof.
+   eapply xp_branch; eauto.
+Qed.
 
 End XP_Big_Step.
 
-(** Agree relation between source registers [rs] and target register [rs'].
-
-    Here, [bxpr] is [nxt_rs f] where [f] is the source function.
-    It gives the frame on which registers coincide.
-*)
-Definition agree (bxpr: positive) (rs rs': regset) : Prop := 
-  forall r, r < bxpr -> rs#r = rs'#r.
 
 Record basic_simu_ctx := bsc {
    sf: function;            (* source function - not useful here ? *)
    sge: genv;               (* source env *)
    tct:> xp_ctx;            (* context of the target function *)
-   cr: reg;                 (* first new register *)
-   cr_bnd: nxt_rs sf <= cr; (* enable to prove AGREE for fresh registers (above cr) *)
+   cr: reg;                 (* first fresh register *)
+   cr_bnd: [fn_brs sf] <= cr; (* enable to prove AGREE for fresh registers (above cr) *)
+   sge_equiv: forall s, Genv.find_symbol (cge tct) s = Genv.find_symbol sge s; (* necessary for Op.eval_operation *)
    (* currently, we probably do not need the following hypotheses 
-     - relating [sge] and [cge tct] (e.g. on symbols)
      - [match_function sf (cf tct)]
      - [list_forall2 match_stackframes sstk (cstk tct)]
    *)
 }.
 
-(* *****)
-(** * Basic interface with a local simulation proof 
+
+(** ** Basic interface with a local simulation proof 
 
 NB: Only for expansions that only change basic instructions with fresh registers.
 
@@ -89,95 +228,12 @@ Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
   (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
   (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (cxp ct, xps (cn' ct) junk))
   (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
-  (AGREE : agree (nxt_rs (sf ct)) rs0 rs0')
-  (BND: nxt (iblock_rs (entry ib) 0)%bnd <= cr ct), (* enable to apply AGREE on registers within [ib] *)
-  exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree (nxt_rs (sf ct)) rs1 rs1'.
+  (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
+  (BND: [iblock_brs (entry ib)] <= cr ct), (* enable to apply AGREE on registers within [ib] *)
+  exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree [fn_brs (sf ct)] rs1 rs1'.
 
 End BTL_BasicSimu_Expansion.
 
-(** * DEMO - reasonings on BPSet.transfo. *)
-
-(** first version with rewrite + equiv_switch. *)
-Lemma iblock_istep_preserv_rs_bnd ge sp ib: forall rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
-   (final_rs fin 0 =< iblock_rs ib 0)%bnd.
-Proof.
-  induction ib; simplify_option; try_simplify_someHyps.
-  - (* seq Some *)
-    intros. transfo_simpl. rewrite IHib1 at 1; eauto.
-  - (* seq None *) 
-    intros. transfo_simpl. rewrite IHib2 at 1; eauto.
-    equiv_switch (final_rs fin 0)%bnd.
-  - (* cond true *)
-    intros; transfo_simpl. rewrite IHib1 at 1; eauto.
-    equiv_switch (final_rs fin 0)%bnd.
-  - (* cond false *)
-    intros; transfo_simpl. rewrite IHib2 at 1; eauto.
-    equiv_switch (final_rs fin 0)%bnd.
-Qed.
-
-(** using this lemma *)
-Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
-  nxt (iblock_rs ib 0)%bnd <= n ->
-  nxt (final_rs fin 0)%bnd <= n.
-Proof.
-  intros until n. intro. rewrite iblock_istep_preserv_rs_bnd; eauto.
-  simpl; lia.
-Qed.
-
-(** using this lemma (alternative proof) *)
-Goal forall ge sp ib rs0 m0 rs1 m1 fin n,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin)) ->
-  nxt (iblock_rs ib 0)%bnd <= n ->
-  nxt (final_rs fin 0)%bnd <= n.
-Proof.
-  intros; eapply nxt_incl_nxt; eauto.
-  eapply iblock_istep_preserv_rs_bnd; eauto.
-Qed.
-
-(** an second version of the lemma based on intuition instead of equiv_switch. *)
-Goal forall ge sp ib rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
-   -> (final_rs fin 0 =< iblock_rs ib 0)%bnd.
-Proof.
-  intros; rewrite incl_iff.
-  revert rs0 m0 rs1 m1 fin H.
-  induction ib; simplify_option; try_simplify_someHyps.
-  - (* seq Some *)
-    intros. transfo_simpl. exploit IHib1; eauto.
-    simpl. intuition eauto.
-  - (* seq None *) 
-    intros. transfo_simpl. exploit IHib2; eauto.
-    simpl. intuition eauto.
-  - (* cond true *)
-    intros; transfo_simpl. exploit IHib1; eauto.
-    simpl; intuition eauto.
-  - (* cond false *)
-    intros; transfo_simpl. exploit IHib2; eauto.
-    simpl; intuition eauto.
-Qed.
-
-(** another version based on lia instead of equiv_switch. *)
-Goal forall ge sp ib, forall rs0 m0 rs1 m1 fin,
-  iblock_istep_run ge sp ib rs0 m0 = Some (out rs1 m1 (Some fin))
-   -> nxt (final_rs fin 0)%bnd <= nxt (iblock_rs ib 0)%bnd.
-Proof.
-  induction ib; simplify_option; try_simplify_someHyps.
-  - (* seq Some *)
-    intros. transfo_simpl. (* exploit IHib1. *)  (* NB: exploit not appliable here because of Pos.le definition *)
-    generalize (IHib1 _ _ _ _ _ EQ0).
-    simpl. lia.
-  - (* seq None *) 
-    intros. transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
-    simpl. lia.
-  - (* cond true *)
-    intros; transfo_simpl. generalize (IHib1 _ _ _ _ _ H).
-    simpl. lia.
-  - (* cond false *)
-    intros; transfo_simpl. generalize (IHib2 _ _ _ _ _ H).
-    simpl. lia.
-Qed.
 
 
 (** * Proving that any [xp_step] corresponds to a [plus step] *)  
@@ -224,15 +280,15 @@ Include BTL_XP_Monad.BTL_Expanser XP.
 Inductive match_stackframes: stackframe -> stackframe -> Prop :=
   | match_stackframe_intro res f sp pc rs rs' f'
       (TRANSF: match_function f f')
-      (AGREE: agree (nxt_rs f) rs rs')
-      : match_stackframes (Stackframe res f sp pc rs) (Stackframe res f' sp pc rs).
+      (AGREE: agree [fn_brs f] rs rs')
+      : match_stackframes (Stackframe res f sp pc rs) (Stackframe res f' sp pc rs').
 
 Inductive match_states: state -> state -> Prop :=
   | match_states_intro 
       st f sp pc rs rs' m bc st' f'
       (STACKS: list_forall2 match_stackframes st st')
       (TRANSF: match_function f f')
-      (AGREE: agree (nxt_rs f) rs rs')
+      (AGREE: agree [fn_brs f] rs rs')
       : match_states (State st f sp pc rs m bc) (State st' f' sp pc rs' m bc)
   | match_states_call
       st st' f f' args m bc
@@ -336,12 +392,27 @@ Proof.
     rewrite GFS. assumption.
 Qed.
 
+Lemma find_function_agree n ros rs rs':
+  agree n rs rs' ->
+  [inl_brs ros] <= n ->
+  find_function tge ros rs = find_function tge ros rs'.
+Proof.
+  destruct ros; simpl; intros AG BND.
+  - rewrite AG; auto. lia.
+  - autodestruct.
+Qed.
+
+(* Solving: [ (BND: [a] <= n) |- [b] <= n] when we know that [b =< a] *)
+Ltac bps_solve BND := eapply nxt_incl_nxt; [ apply BND | simpl; bps_tauto ].
+
+Local Hint Resolve function_sig_translated transf_fundef_correct: core.
+
 Lemma final_simu sp stk stk' f f' rs1 rs1' m1 bc fin t s
   (STACKS : list_forall2 match_stackframes stk stk')
   (TRANSF : match_function f f')
-  (AG1 : agree (nxt_rs f) rs1 rs1')
+  (AG1 : agree  [fn_brs f] rs1 rs1')
   (FS : final_step ge stk f sp rs1 m1 bc fin t s)
-  (BND: nxt (final_rs fin 0)%bnd <= nxt_rs f)
+  (BND: [final_brs fin] <= [fn_brs f])
   : exists s', final_step tge stk' f' sp rs1' m1 bc fin t s' /\ match_states s s'.
 Proof.
   destruct FS.
@@ -355,18 +426,38 @@ Proof.
     econstructor; auto.
   - (* call *)
     exploit find_function_preserved; eauto.
-    intros FIND.
-    eexists; split; try (econstructor; eauto).
-    + revert BND. destruct ros; simpl in *.
-      ++  rewrite <- AG1; auto.
-Admitted.
+    erewrite find_function_agree; eauto. 2: bps_solve BND.
+    erewrite listreg_agree; eauto. 2: bps_solve BND.
+    intros FIND; subst.
+    eexists; split; repeat (econstructor; eauto).
+  - (* tailcall *)
+    exploit find_function_preserved; eauto.
+    erewrite find_function_agree; eauto. 2: bps_solve BND.
+    erewrite listreg_agree; eauto. 2: bps_solve BND.
+    intros FIND; subst.
+    eexists; split; repeat (econstructor; eauto).
+    erewrite <- preserv_fnstacksize; eauto.
+  - (* builtins *)
+    exploit eval_builtin_args_preserved. intros; eapply symbols_preserved. eauto.
+    clear H.
+    erewrite <- evalopt_builtin_args_spec, bargs_agree; eauto. 2: bps_solve BND. 
+    erewrite evalopt_builtin_args_spec; intros.
+    eexists; split; repeat (econstructor; eauto).
+    + eapply external_call_symbols_preserved; eauto. eapply senv_preserved.
+    + revert BND; simpl. destruct res; simpl; auto.
+      intros; eapply agree_set_in.
+      auto.
+  - (* jumptable *)
+    simpl in BND. rewrite AG1 in *. 2: lia.
+    eexists; split; repeat (econstructor; eauto).
+Qed.
 
 Lemma iblock_step_simulation sp stk stk' f f' ib rs0 rs0' m0 rs1 m1 bc pc fin t s
   (STACKS: list_forall2 match_stackframes stk stk')
   (TRANSF: match_function f f')
   (PC : (fn_code f) ! pc = Some ib)
   (IBIS: iblock_istep AnnotNone ge sp bc rs0 m0 (entry ib) rs1 m1 (Some fin))
-  (AGREE : agree (nxt_rs f) rs0 rs0')
+  (AGREE : agree  [fn_brs f] rs0 rs0')
   (FS : final_step ge stk f sp rs1 m1 bc fin t s)
   : exists s' : state, plus (step AnnotNone) tge (State stk' f' sp pc rs0' m0 bc) t s' /\ match_states s s'.
 Proof.
@@ -374,16 +465,16 @@ Proof.
   destruct 1.
   set (tct := xpc f' stk' tge sp pc (xpn hsi) (xpn hsf) hxp).
   destruct hbnd as (hbnd1 & hbnd2).
-  set (ct := bsc f ge tct (xpr hsi) hbnd2).
+  set (ct := bsc f ge tct (xpr hsi) hbnd2 symbols_preserved).
   rewrite iblock_istep_run_equiv in IBIS.
   exploit (XP.basic_simu (xpr hsf) ct); simpl; eauto.
   { destruct hsi, hsf; simpl in *; eauto. }
-  { transitivity (nxt_rs f). 2: lia.
-    eapply nxt_rs_elements_incl; eauto.
+  { transitivity [fn_brs f]. 2: lia.
+    eapply nxt_brs_elements_incl; eauto.
     eapply PTree.elements_correct; eauto. }
   intros (rs1' & XISTEP & AG1).
   exploit final_simu; eauto.
-  - erewrite iblock_istep_preserv_rs_bnd in hbnd1; eauto.
+  - erewrite iblock_istep_preserv_brs_bnd in hbnd1; eauto.
     simpl in *; lia.
   - intros (? & ? & ?);
     eexists; split; eauto.
@@ -423,9 +514,8 @@ Proof.
     eexists. split.
     + eapply plus_one. constructor.
     + inv H1. econstructor; eauto.
-      constructor; auto.
+      eapply agree_set_in; eauto.
 Qed.
-
 
 Theorem transf_program_correct:
   forward_simulation (BTL.sem AnnotNone prog) (BTL.sem AnnotNone tprog).
