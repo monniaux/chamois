@@ -1,9 +1,19 @@
 (** Two Rocq values that are provably distinct are extracted on the same value in the well-typed extracted OCaml code 
 
-This is incorrect with Jourdan's Physical Equality on any A:Type, as axiomatized in:
+This file provides an example that two logically distinct values can be extracted on a single OCaml value,
+because of type erasure. Therefore, this makes incorrect Jourdan's Physical Equality on any [A:Type], as axiomatized in:
 
   https://hal.science/tel-01327023v1/preview/thesis.pdf#page=194
 
+The below example is inspired by the [any] type of Clément Allain (https://jfla.inria.fr/static/slides/jfla2025-Allain.pdf#page=17)
+which illustrates this consequence of type erasure on GADT within the OCaml compiler itself.
+
+In order to "run" this example, just do:
+ - coqc type_erasure_against_phys_eq.v
+ - ocaml type_erasure_against_phys_eq.ml
+NB: tested with coq 8.19.1 and ocaml 4.14.1
+
+See a workaround in Impure axioms for [phys_eq].
 *)
 
 Require Import Extraction.
