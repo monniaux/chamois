@@ -17,6 +17,7 @@ Require Import RTLtoBTL RTLtoBTLproof.
 Require Import BTLtoRTL BTLtoRTLproof.
 Require Import BTL_Invariants BTL_SEsimuref.
 Require Import BTL_BlockSimulation BTL_BlockSimulationproof BTL_AnalysisLib.
+Require Import BTL_XP_Monad BTL_XP_Monadproof BTL_ExpanseMemcpy.
 Require BTL_ValueAnalysis BTL_ZIntervalAnalysis.
 
 (** * RTL to BTL passes *)
@@ -44,6 +45,14 @@ Module RTLtoBTL_SuperBlocksOracle <: RTLtoBTL_TranslationOracle.
 End RTLtoBTL_SuperBlocksOracle.
 
 Module RTLtoBTL_SuperBlocks := RTLtoBTL_Translationproof RTLtoBTL_SuperBlocksOracle.
+
+(** Translate from RTL to BTL by selecting Bmemcpy blocks *)
+Module RTLtoBTL_MemcpyOracle <: RTLtoBTL_TranslationOracle.
+  Axiom rtl2btl: RTL.function -> BTL.code * node * function_info * (PTree.t node).
+  Extract Constant rtl2btl => "RTLtoBTLmemcpy.rtl2btl".
+End RTLtoBTL_MemcpyOracle.
+
+Module RTLtoBTL_Memcpy := RTLtoBTL_Translationproof RTLtoBTL_MemcpyOracle.
 
 (** * BTL to RTL passes *)
 
@@ -173,7 +182,6 @@ End BTL_IntPromotionpasses.
 
 Module BTL_IntPromotionpassesproof := IPassProofModule BTL_IntPromotionpasses.
 
-
 (** Basic-blocks transformations composed passes:
     If Compopts.btl_bb is false, the pass is not called;
     Activated if either expansions, lct or store motion are on;
@@ -239,3 +247,23 @@ Module BTL_SBpasses <: IPassModule.
 End BTL_SBpasses.
 
 Module BTL_SBpassesproof := IPassProofModule BTL_SBpasses.
+
+(** Memcpy expanser *)
+Module BTL_MemcpyExpanser := BTL_BasicSimu_Expanser BTL_MemcpyExpansion.
+
+(** Passes for Memcpy expansion
+    RTL -> BTL (with Bmemcpy) -> RTL with normalized builtin memcpy
+ *)
+Module BTL_MemcpyPasses <: IPassModule.
+  Definition ipass :=
+    RTLtoBTL_Memcpy.ipass :::
+    BTL_MemcpyExpanser.ipass :::
+    BTLtoRTL_Classic.ipass.
+
+  Definition transf_program (p : RTL.program) : res RTL.program
+    := Eval cbn in ipass_impl ipass p.
+  Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
+  Global Opaque transf_program.
+End BTL_MemcpyPasses.
+
+Module BTL_MemcpyPassesproof := IPassProofModule BTL_MemcpyPasses.

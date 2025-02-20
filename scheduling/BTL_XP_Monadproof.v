@@ -439,15 +439,12 @@ Qed.
 
 End SIMULATION_PROOF.
 
-(* TODO when switch for a partial translation...
-
 Program Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
   {|
     ipass_spec := mkpass match_prog;
-    ipass_impl := transf_program;
+    ipass_impl := (fun p => Errors.OK (transf_program p));
   |}.
-Next Obligation. apply transf_program_match;   assumption. Qed.
+Next Obligation. apply transf_program_match;  reflexivity. Qed.
 Next Obligation. apply transf_program_correct; assumption. Qed.
-*)
 
 End BTL_BasicSimu_Expanser.

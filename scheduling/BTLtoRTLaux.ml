@@ -14,6 +14,7 @@
 (** Translation from BTL to RTL and CFG factorization *)
 
 open Maps
+open AST
 open BTL
 open RTL
 open Camlcoq
@@ -66,6 +67,8 @@ let translate_function btl entry =
         add_rtl
           (Istore (chk, addr, lr, src, get_inumb2p (get_some k)))
           (inumb2p iinfo)
+    | Bmemcpy (sz, al, args, iinfo) ->
+        add_rtl (Ibuiltin (EF_memcpy (sz, al), List.map from_sbarg args, BR_none, get_inumb2p (get_some k))) (inumb2p iinfo)
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
         add_rtl (Icall (sign, fn, lr, rd, get_inumb2p_succ s)) (inumb2p iinfo)
     | BF (Btailcall (sign, fn, lr), iinfo) ->
@@ -325,21 +328,22 @@ let factorize_cfg rtl new_entry dm =
 let btl2rtl (f : BTL.coq_function) =
   let btl = f.fn_code in
   let entry = f.fn_entrypoint in
-  let (btl', new_entry), dm = renumber btl entry in
-  let rtl = translate_function btl' new_entry in
+  let btl' = regenerate_iinfos btl in
+  let (btl'', new_entry), dm = renumber btl' entry in
+  let rtl = translate_function btl'' new_entry in
   let (rtl, new_entry), dm =
     if not f.fn_info.bb_mode && !Clflags.option_factorize then
       factorize_cfg rtl new_entry dm
     else
       (rtl, new_entry), dm in
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "Entry %d\n" (p2i new_entry);
   debug "BTL Code:\n";
-  print_btl_code stderr btl';
+  print_btl_code stderr btl'';
   debug "RTL Code:";
   print_code rtl;
   debug "Dupmap:\n";
   print_ptree print_pint dm;
   debug "\n";
-  (*debug_flag := false;*)
+  debug_flag := false;
   ((rtl, new_entry), dm)

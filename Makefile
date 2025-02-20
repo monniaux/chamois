@@ -204,6 +204,7 @@ BACKEND=\
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
 	BTL_SEsimplify.v BTL_SEsimplifyproof.v \
+	BTL_ExpanseMemcpy.v \
   MultiFixpoint.v \
   IPass.v \
   $(BACKENDLIB)

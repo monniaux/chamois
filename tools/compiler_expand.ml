@@ -53,6 +53,8 @@ PARTIAL, Always, Require, (Some "Unused globals"), "Unusedglob";
 
 let btl_passes =
 [|
+  TOTAL, Always, NoRequire, (Some "Renumbering pre BTL (Memcpy)"), "Renumber";
+  PARTIAL, Always, NoRequire, (Some "BTL Memcpy passes"), "BTL_MemcpyPasses";
   TOTAL, (Option "btl_bb"), NoRequire, (Some "Renumbering pre BTL (BB)"), "Renumber";
   PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
   PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
