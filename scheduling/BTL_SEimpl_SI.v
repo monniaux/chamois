@@ -40,7 +40,7 @@ Variable sis0 : sistate.
 
 (* The [sistate] representing a partial invariant application, that is [exec_seq] without [si_restrict_alive]. *)
 Program Definition tr_sis_ext (si : fpasv) : sistate := {|
-  sis_hyp  := sis0.(sis_hyp);
+  sis_seok  := sis0.(sis_seok);
   sis_pre  := fun ctx => sis_ok ctx sis0 /\ proj1_sig (si_ok_subst sis0 si) ctx;
   sis_sreg := fun r => match si r with
                        | Some sv => Some (sis_sv_subst sis0 sv)
@@ -63,7 +63,7 @@ Qed.
 
 Lemma tr_sis_ext_rel_si si0 si1
   (SI_LE : incl si0.(fpa_ok) si1.(fpa_ok)):
-  sis_rel (tr_sis_ext si0) (tr_sis_ext si1).
+  sis_okpreserv (tr_sis_ext si0) (tr_sis_ext si1).
 Proof.
 split; auto.
   intro; rewrite !ok_tr_sis_ext; simpl; unfold incl in SI_LE.
@@ -138,7 +138,7 @@ Qed.
 (* Effect of [si_restrict_alive] on [sistate]. *)
 Program Definition sis_restrict_alive (out : reg -> bool) (sis : sistate) : sistate :=
   {|
-    sis_hyp  := sis.(sis_hyp);
+    sis_seok  := sis.(sis_seok);
     sis_pre  := fun ctx => sis_ok ctx sis;
     sis_sreg := restrict_alive out (ext sis.(sis_sreg));
     sis_smem := sis.(sis_smem);
@@ -607,7 +607,7 @@ Proof.
     unfold hrsT.
     apply (ris_refines_step RR_H).
       { rewrite <- ris_ok_set_input_init. apply REL_G. }
-      { apply tr_sis_rel. }
+      { apply tr_sis_okpreserv. }
     clear RR_H; intro RR_H.
     eapply tr_hrs_single_spec_input_init in TR_G; eauto.
   }
@@ -617,7 +617,7 @@ Proof.
     by (eapply hrs_imem_subst_strict in IMEM; exact IMEM).
   apply (ris_refines_step RR_H).
     { intro. apply REL_G, REL_S; auto. }
-    { rewrite <- sis_source_rel. apply tr_sis_rel. }
+    { rewrite <- sis_source_rel. apply tr_sis_okpreserv. }
   clear RR_H; intro RR_H.
   apply (ris_refines_step RR_T).
     { unfold hrsT; rewrite <- ris_ok_set_input_init; apply REL_S. }

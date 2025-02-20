@@ -1141,21 +1141,20 @@ End SymbValPreserved.
 
 (** * Syntax and Semantics of symbolic internal states *)
 
-(** [sis_hyp] and [sis_pre] are preconditions on the initial context with the following meaning:
-    - [sis_hyp] is a condition on the validity of the symbolic execution.
-      There is no relation between the SE and the BTL semantics if this predicate is false:
-        this corresponds to an error in the symbolic validation process, e.g. because of a missing live register in block invariants.
+(** [sis_seok] and [sis_pre] are preconditions on the initial context with the following meaning:
+    - [sis_seok] is a condition on the validity of the symbolic execution.
+      We do not prove any relation between the SE and the BTL semantics when this predicate is false:
+        this corresponds to an error in the symbolic validation process (e.g. from a BTL syntax error);
+        it is an internal error of the compiler.
     - [sis_pre] is used to defines [sis_ok] which is true if and only if there is an execution of the BTL iblock
       (that is, if the execution of the iblock does not fail).
 
-  In short: 
-   - [sis_pre] expresses absence of execution errors in BTL code 
-   - [sis_hyp] expresses some consistency of the symbolic validation process
+  NB: the correctness and completness theorems of symbolic execution assume [sis_seok]
+  because, the impure implementation raises an exception when [sis_seok] would become false.
 
-  NB: the correctness and completness theorems of symbolic execution assume [sis_hyp] (as hinted by the name).
 *)
 Record sistate := {
-  sis_hyp  :  okpred;
+  sis_seok :  okpred;
   sis_pre  :  okpred;
   sis_sreg :> reg -> option sval;
   sis_smem :  smem;
@@ -1171,7 +1170,7 @@ Record sis_ok ctx (sis: sistate): Prop := {
 (* Equivalence relation on [sistate] *)
 
 Record sistate_eq ctx (si0 si1 : sistate) : Prop := {
-  EQ_SIS_HYP : `si0.(sis_hyp) ctx <-> `si1.(sis_hyp) ctx;
+  EQ_SIS_SEOK: `si0.(sis_seok) ctx <-> `si1.(sis_seok) ctx;
   EQ_SIS_OK  : sis_ok ctx si0 <-> sis_ok ctx si1;
   EQ_SIS_SREG: sreg_eq ctx si0.(sis_sreg) si1.(sis_sreg);
   EQ_SIS_SMEM: smem_equiv ctx (si0.(sis_smem)) (si1.(sis_smem))
@@ -1186,7 +1185,7 @@ Proof.
 Qed.
 
 Lemma intro_sistate_eq_eq_pre ctx (si0 si1 : sistate)
-  (EQ_SIS_HYP : `si0.(sis_hyp) ctx <-> `si1.(sis_hyp) ctx)
+  (EQ_SIS_SEOK: `si0.(sis_seok) ctx <-> `si1.(sis_seok) ctx)
   (EQ_SIS_PRE:  `si0.(sis_pre) ctx <-> `si1.(sis_pre) ctx)
   (EQ_SIS_SREG: sreg_eq ctx si0.(sis_sreg) si1.(sis_sreg))
   (EQ_SIS_SMEM: smem_equiv ctx (si0.(sis_smem)) (si1.(sis_smem))):
@@ -1248,16 +1247,21 @@ Proof.
 Qed.
 
 
-(* Relation between the initial and resulting symbolic states of the operations. *)
-Record sis_rel (sis0 sis1 : sistate) : Prop := {
-  SRL_HY: forall ctx, `sis1.(sis_hyp) ctx -> `sis0.(sis_hyp) ctx;
-  SRL_OK: forall ctx, sis_ok ctx sis1 -> sis_ok ctx sis0;
-  SRL_HY_SIS: forall ctx, `sis0.(sis_hyp) ctx -> ~sis_ok ctx sis0 -> `sis1.(sis_hyp) ctx;
-    (* [SRL_HY_SIS] is needed for [ris_refines_step]. Intuitively, it means that the symbolic execution
-       can conclude as soon as it found an error in the BTL semantics ([~sis_ok ctx sis0]). *)
+(** Relation between the initial and resulting symbolic states of the symbolic operations.
+
+They preserve sis_ok and _seok.
+*)
+
+Record sis_okpreserv (sis0 sis1 : sistate) : Prop := {
+  SOKP_SE: forall ctx, `sis1.(sis_seok) ctx -> `sis0.(sis_seok) ctx;
+  SOKP_OK: forall ctx, sis_ok ctx sis1 -> sis_ok ctx sis0;
+  SOKP_SE_SIS: forall ctx, `sis0.(sis_seok) ctx -> ~sis_ok ctx sis0 -> `sis1.(sis_seok) ctx;
+    (* [SOKP_SE_SIS] is needed for [ris_refines_step]. Intuitively, it means that 
+       if the symbolic execution has not aborted when it found an error in the BTL semantics ([~sis_ok ctx sis0])
+       then, it does abort afterwards. *)
 }.
 
-Global Instance sis_rel_PreOrder: PreOrder sis_rel.
+Global Instance sis_okpreserv_PreOrder: PreOrder sis_okpreserv.
 Proof.
   constructor.
   - constructor; tauto.
@@ -1269,12 +1273,12 @@ Qed.
 
 Section SIS_OPERATIONS.
 
-Local Ltac sis_rel_tac :=
+Local Ltac sis_okpreserv_tac :=
   constructor; simpl; [tauto | inversion 1; try tauto; constructor; simpl in *; tauto | tauto].
 
 Definition sis_empty: sistate :=
   {|
-    sis_hyp  := okConst True;
+    sis_seok  := okConst True;
     sis_pre  := okConst True;
     sis_sreg := fun r => Some (fSinput false r);
     sis_smem := fSinit 
@@ -1301,9 +1305,9 @@ Proof.
 Qed.
 
 
-Program Definition add_hyp (hy : okpred) (sis : sistate) : sistate :=
+Program Definition add_seok (hy : okpred) (sis : sistate) : sistate :=
   {|
-    sis_hyp  := fun ctx => sis.(sis_hyp) ctx /\ (sis_ok ctx sis -> hy ctx);
+    sis_seok  := fun ctx => sis.(sis_seok) ctx /\ (sis_ok ctx sis -> hy ctx);
     sis_pre  := sis.(sis_pre);
     sis_sreg := sis.(sis_sreg);
     sis_smem := sis.(sis_smem);
@@ -1312,41 +1316,41 @@ Next Obligation.
   rewrite !okpred_preserved, sis_ok_preserved. reflexivity.
 Qed.
 
-Lemma ok_add_hyp ctx hy sis:
-  sis_ok ctx (add_hyp hy sis) <-> sis_ok ctx sis.
+Lemma ok_add_seok ctx hy sis:
+  sis_ok ctx (add_seok hy sis) <-> sis_ok ctx sis.
 Proof.
   split; intros []; constructor; simpl in *; assumption.
 Qed.
 
-Lemma sem_sistate_add_hyp ctx hy sis rs m:
-  sem_sistate ctx (add_hyp hy sis) rs m <->
+Lemma sem_sistate_add_seok ctx hy sis rs m:
+  sem_sistate ctx (add_seok hy sis) rs m <->
   sem_sistate ctx sis rs m.
 Proof.
   unfold sem_sistate; simpl; tauto.
 Qed.
 
-Lemma add_hyp_rel sis hy:
-  sis_rel sis (add_hyp hy sis).
-Proof. sis_rel_tac. Qed.
+Lemma add_seok_rel sis hy:
+  sis_okpreserv sis (add_seok hy sis).
+Proof. sis_okpreserv_tac. Qed.
 
 
-Definition abort_sis := add_hyp (okConst False).
+Definition abort_sis := add_seok (okConst False).
 
-Lemma abort_sis_not_hyp ctx sis
+Lemma abort_sis_not_seok ctx sis
   (SOK : sis_ok ctx sis):
-  ~proj1_sig (abort_sis sis).(sis_hyp) ctx.
+  ~proj1_sig (abort_sis sis).(sis_seok) ctx.
 Proof.
-  intro HYP; apply HYP; auto.
+  intro SEOK; apply SEOK; auto.
 Qed.
 
-Lemma abort_sis_rel sis:
-  sis_rel sis (abort_sis sis).
-Proof. apply add_hyp_rel. Qed.
+Lemma abort_sis_okpreserv sis:
+  sis_okpreserv sis (abort_sis sis).
+Proof. apply add_seok_rel. Qed.
 
 
 Program Definition set_sreg (r:reg) (sv:sval) (sis:sistate): sistate :=
   {|
-    sis_hyp  := sis.(sis_hyp);
+    sis_seok  := sis.(sis_seok);
     sis_pre  := fun ctx => sis_ok ctx sis;
     sis_sreg := fset Reg.eq r (Some sv) sis.(sis_sreg);
     sis_smem := sis.(sis_smem)
@@ -1380,8 +1384,8 @@ Proof.
 Qed.
 
 Lemma set_sreg_rel sis r sv:
-  sis_rel sis (set_sreg r sv sis).
-Proof. sis_rel_tac. Qed.
+  sis_okpreserv sis (set_sreg r sv sis).
+Proof. sis_okpreserv_tac. Qed.
 
 Lemma set_sreg_morph ctx r sv0 sv1 sis0 sis1
   (SIS_EQ : sistate_eq ctx sis0 sis1)
@@ -1407,7 +1411,7 @@ Qed.
 
 Program Definition set_smem (sm:smem) (sis:sistate): sistate :=
   {|
-    sis_hyp  := sis.(sis_hyp);
+    sis_seok  := sis.(sis_seok);
     sis_pre  := fun ctx => sis_ok ctx sis;
     sis_sreg := sis.(sis_sreg);
     sis_smem := sm
@@ -1434,8 +1438,8 @@ Proof.
 Qed.
 
 Lemma set_smem_rel sis sm:
-  sis_rel sis (set_smem sm sis).
-Proof. sis_rel_tac. Qed.
+  sis_okpreserv sis (set_smem sm sis).
+Proof. sis_okpreserv_tac. Qed.
 
 Lemma set_smem_morph ctx sm0 sm1 sis0 sis1
   (SIS_EQ : sistate_eq ctx sis0 sis1)
@@ -1452,7 +1456,7 @@ Qed.
 
 Program Definition add_pre (p : okpred) (sis : sistate): sistate :=
   {|
-    sis_hyp  := sis.(sis_hyp);
+    sis_seok  := sis.(sis_seok);
     sis_pre  := fun ctx => sis.(sis_pre) ctx /\ p ctx;
     sis_sreg := sis.(sis_sreg);
     sis_smem := sis.(sis_smem)
@@ -1475,8 +1479,8 @@ Proof.
 Qed.
 
 Lemma add_pre_rel sis p:
-  sis_rel sis (add_pre p sis).
-Proof. sis_rel_tac. Qed.
+  sis_okpreserv sis (add_pre p sis).
+Proof. sis_okpreserv_tac. Qed.
 
 Lemma add_pre_morph ctx (p0 p1 : okpred) (sis0 sis1 : sistate)
   (PRE_EQ : `p0 ctx <-> `p1 ctx)
@@ -1492,7 +1496,7 @@ Qed.
 
 Definition error_sis (sis : sistate) : sistate :=
   {|
-    sis_hyp  := sis.(sis_hyp);
+    sis_seok  := sis.(sis_seok);
     sis_pre  := okConst False;
     sis_sreg := sis.(sis_sreg);
     sis_smem := sis.(sis_smem);
@@ -1504,9 +1508,9 @@ Proof.
   intros [PRE _ _]. exact PRE.
 Qed.
 
-Lemma error_sis_rel sis:
-  sis_rel sis (error_sis sis).
-Proof. sis_rel_tac. Qed.
+Lemma error_sis_okpreserv sis:
+  sis_okpreserv sis (error_sis sis).
+Proof. sis_okpreserv_tac. Qed.
 
 End SIS_OPERATIONS.
 
@@ -1616,7 +1620,7 @@ Qed.
 (* The property the symbolic execution of basic instructions must satisfy:
    correctness + exactness *)
 Definition istep_correct ctx (sem0 : regset -> mem -> Prop) (sis1 : sistate) : Prop :=
-  (* `sis1.(sis_hyp) ctx -> -- We could add this condition *)
+  (* `sis1.(sis_seok) ctx -> -- We could add this condition *)
   (forall rs1 m1, sem0 rs1 m1 -> sem_sistate ctx sis1 rs1 m1) /\
   (sis_ok ctx sis1 -> exists rs1 m1, sem0 rs1 m1).
 
@@ -1689,7 +1693,7 @@ Qed.
 
 Lemma sexec_op_rel op args dst iinfo sis sis1:
   sexec_op op args dst iinfo sis = Some sis1 ->
-  sis_rel sis sis1.
+  sis_okpreserv sis sis1.
 Proof.
   unfold sexec_op; repeat autodestruct; try_simplify_someHyps; intros.
   rewrite <- set_sreg_rel, <- add_pre_rel.
@@ -1778,7 +1782,7 @@ Local Transparent root_apply.
 
 Lemma sexec_load_rel trap chk addr args dst iinfo sis sis1:
   sexec_load trap chk addr args dst iinfo sis = Some sis1 ->
-  sis_rel sis sis1.
+  sis_okpreserv sis sis1.
 Proof.
   unfold sexec_load; repeat autodestruct; try_simplify_someHyps; intros.
   apply set_sreg_rel.
@@ -1828,7 +1832,7 @@ Qed.
 
 Lemma sexec_store_rel chk addr args src iinfo sis sis1:
   sexec_store chk addr args src iinfo sis = Some sis1 ->
-  sis_rel sis sis1.
+  sis_okpreserv sis sis1.
 Proof.
   unfold sexec_store; repeat autodestruct; try_simplify_someHyps; intros.
   apply set_smem_rel.
@@ -1926,7 +1930,7 @@ Qed.
 
 Lemma sexec_memcpy_rel sz al args sis sis1:
   sexec_memcpy sz al args sis = Some sis1 ->
-  sis_rel sis sis1.
+  sis_okpreserv sis sis1.
 Proof.
   unfold sexec_memcpy; repeat autodestruct; try_simplify_someHyps; intros.
   apply set_smem_rel.
@@ -2032,24 +2036,24 @@ Definition sexec ib sinit := sexec_rec ib sinit error_sstate.
 
 Lemma sstate_cond_rel ctx cond sargs sis ifso ifnot sisf sfv
   (K  : forall (b : bool), get_soutcome ctx (if b then ifso else ifnot) = sout sisf sfv ->
-                           sis_rel sis sisf)
+                           sis_okpreserv sis sisf)
   (SE : get_soutcome ctx (sstate_cond cond sargs sis ifso ifnot) = sout sisf sfv):
-  sis_rel sis sisf.
+  sis_okpreserv sis sisf.
 Proof.
   revert SE; simpl.
   case eval_scondition as [b|].
   - specialize (K b); destruct b; exact K.
-  - injection 1 as <-. apply error_sis_rel.
+  - injection 1 as <-. apply error_sis_okpreserv.
 Qed.
 
 Lemma sexec_rec_rel ctx ib sis k sisf sfv
-  (K  : forall sis1, get_soutcome ctx (k sis1) = sout sisf sfv -> sis_rel sis1 sisf)
+  (K  : forall sis1, get_soutcome ctx (k sis1) = sout sisf sfv -> sis_okpreserv sis1 sisf)
   (SE : get_soutcome ctx (sexec_rec ib sis k) = sout sisf sfv):
-  sis_rel sis sisf.
+  sis_okpreserv sis sisf.
 Proof.
   revert sis k K SE; induction ib; do 3 intro; simpl;
   repeat autodestruct; try_simplify_someHyps; intros;
-  try (injection SE as ?; subst; auto using abort_sis_rel).
+  try (injection SE as ?; subst; auto using abort_sis_okpreserv).
   - reflexivity.
   - apply sexec_op_rel    in EQ as ->; auto.
   - apply sexec_load_rel  in EQ as ->; auto.
@@ -2064,10 +2068,10 @@ Qed.
 
 Lemma sexec_rel ctx ib sis sisf sfv:
   get_soutcome ctx (sexec ib sis) = sout sisf sfv ->
-  sis_rel sis sisf.
+  sis_okpreserv sis sisf.
 Proof.
   apply sexec_rec_rel.
-  injection 1 as <-. apply error_sis_rel.
+  injection 1 as <-. apply error_sis_okpreserv.
 Qed.
 
 Lemma sexec_rec_total_sreg ctx ib (sis : sistate) k sisf sfv
@@ -2102,13 +2106,13 @@ Qed.
 Section SEXEC_CORRECT. 
   Variables (ctx : iblock_function_context) (sisf : sistate) (sfv : sfval).
 
-  Hypothesis HYPF : `sisf.(sis_hyp) ctx.
+  Hypothesis SEOKF : `sisf.(sis_seok) ctx.
 
   Lemma sisf_not_abort sis
     (SOK : sis_ok ctx sis):
     ~get_soutcome ctx (abort_sstate sis) = sout sisf sfv.
   Proof.
-    injection 1 as SISF. rewrite <- SISF in HYPF. apply HYPF; auto.
+    injection 1 as SISF. rewrite <- SISF in SEOKF. apply SEOKF; auto.
   Qed.
 
   Local Ltac abort_absurd :=
@@ -2146,7 +2150,7 @@ Section SEXEC_CORRECT.
 
   Lemma istep_correct_elim_exact sem0 sis1
     (E  : istep_correct ctx sem0 sis1)
-    (HY : `sis1.(sis_hyp) ctx)
+    (HY : `sis1.(sis_seok) ctx)
     (OK : sis_ok ctx sis1) :
     exists rs1 m1, sem0 rs1 m1 /\ sem_sistate ctx sis1 rs1 m1.
   Proof.
@@ -2157,13 +2161,13 @@ Section SEXEC_CORRECT.
 
   Lemma sexec_specP_istep istep sis1 k_sem
     (IE : istep_correct ctx istep sis1)
-    (KS : sis_rel sis1 sisf)
+    (KS : sis_okpreserv sis1 sisf)
     (KE : forall (rs1 : regset) (m1 : mem), sexec_specP (k_sem rs1 m1) sis1 rs1 m1):
     step_correct (fun (rsf : regset) (mf : mem) (fin : final) =>
       exists (rs1 : regset) (m1 : mem),
         istep rs1 m1 /\ k_sem rs1 m1 rsf mf fin).
   Proof.
-    assert (HY: `sis1.(sis_hyp) ctx) by (apply KS; auto).
+    assert (HY: `sis1.(sis_seok) ctx) by (apply KS; auto).
     assert (OK: sis_ok ctx sisf -> sis_ok ctx sis1) by (intro; apply KS; auto).
     split.
     + intros rsf mf fin (rs1 & m1 & ISTEP & KSTEP).
@@ -2211,7 +2215,7 @@ Section SEXEC_CORRECT.
     forall (k : sistate -> sstate) k_sem sis rs m
     (K : forall sis1 (GET : get_soutcome ctx (k sis1) = sout sisf sfv) rs1 m1,
                 sexec_specP (k_sem rs1 m1) sis1 rs1 m1)
-    (K_REL: forall sis1, get_soutcome ctx (k sis1) = sout sisf sfv -> sis_rel sis1 sisf)
+    (K_REL: forall sis1, get_soutcome ctx (k sis1) = sout sisf sfv -> sis_okpreserv sis1 sisf)
     (GET : get_soutcome ctx (sexec_rec ib sis k) = sout sisf sfv),
     let m_sem := sem_cont (btl_istep ctx rs m ib) k_sem in
     sexec_specP m_sem sis rs m.
@@ -2290,7 +2294,7 @@ Section SEXEC_CORRECT.
       { intros ? ? ? [IB|(? & ? & IB & ?)]; inversion IB; inv ADP; eauto. }
       { intro SOKF. destruct eval_condition as [b|].
         - eexists; split. reflexivity.
-          eapply SRL_OK in RL as SOK2. 2:eauto.
+          eapply SOKP_OK in RL as SOK2. 2:eauto.
           apply ok_add_pre in SOK2 as (_ & SOK2).
           eapply adp_cond_okpred_correct in SOK2; eauto.
         - exfalso.
@@ -2330,7 +2334,7 @@ Section SEXEC_CORRECT.
     - split.
       + tauto.
       + intros [[]].
-    - apply error_sis_rel.
+    - apply error_sis_okpreserv.
   Qed.
 
 End SEXEC_CORRECT.
@@ -2340,7 +2344,7 @@ End SEXEC_CORRECT.
 *)
 Theorem sexec_correct (ctx: iblock_function_context) sinit ri mi ib rf mf fin sisf sfv
   (SE    : get_soutcome ctx (sexec ib sinit) = sout sisf sfv)
-  (HYP   : `sisf.(sis_hyp) ctx)
+  (SEOK  : `sisf.(sis_seok) ctx)
   (ISTEP : btl_istep ctx ri mi ib rf mf (Some fin))
   (SIS   : sem_sistate ctx sinit ri mi):
   sem_sistate ctx sisf rf mf /\
@@ -2354,7 +2358,7 @@ Qed.
 *)
 Theorem sexec_exact (ctx:iblock_function_context) ri mi ib sinit sisf sfv
   (SE  : get_soutcome ctx (sexec ib sinit) = sout sisf sfv)
-  (HYP : `sisf.(sis_hyp) ctx)
+  (SEOK: `sisf.(sis_seok) ctx)
   (SIS : sem_sistate ctx sinit ri mi)
   (OKF : sis_ok ctx sisf):
   exists rf mf fin,
@@ -2639,7 +2643,7 @@ Qed.
 *)
 Program Definition tr_sis (sis: sistate) (si: fpasv) (sis_input_init: option bool): sistate :=
   {|
-    sis_hyp := sis.(sis_hyp);
+    sis_seok := sis.(sis_seok);
     sis_pre := fun ctx => sis_ok ctx sis /\ proj1_sig (si_ok_subst sis si) ctx;
     sis_sreg := fun r => match si r with
                          | Some sv => Some (sis_sv_subst sis sv)
@@ -2650,8 +2654,8 @@ Program Definition tr_sis (sis: sistate) (si: fpasv) (sis_input_init: option boo
 Solve All Obligations with
   (cbn beta; intros; rewrite sis_ok_preserved, okpred_preserved; reflexivity).
 
-Lemma tr_sis_rel sis si sinit:
-  sis_rel sis (tr_sis sis si sinit).
+Lemma tr_sis_okpreserv sis si sinit:
+  sis_okpreserv sis (tr_sis sis si sinit).
 Proof.
   split; simpl; try tauto.
   intros ? [(? & _)]; tauto.
@@ -2813,7 +2817,7 @@ Definition sis_target :=
 Lemma sis_target_ok_sis_history:
   sis_ok ctx sis_target -> sis_ok ctx sis_history.
 Proof.
-  apply tr_sis_rel.
+  apply tr_sis_okpreserv.
 Qed.
 
 Lemma sis_target_correct m0:
@@ -2836,7 +2840,7 @@ Program Definition sis_source :=
   let sis_H  := sis_history in
   let sis_HG := sis_target  in
   {|
-    sis_hyp  := okConst True;
+    sis_seok  := okConst True;
     sis_pre  := fun ctx => sis_ok ctx sis_HG;
     sis_sreg := sis_H.(sis_sreg);
     sis_smem := sis_sm_subst_trg sis_target (imem_subst (meminv csix));
@@ -2875,7 +2879,7 @@ Qed.
 End InvariantApplication.
 
 Lemma sis_source_rel csix:
-  sis_rel (sis_target csix) (sis_source csix).
+  sis_okpreserv (sis_target csix) (sis_source csix).
 Proof.
   constructor; simpl; try tauto.
   apply sis_source_ok_sis_target.
@@ -2973,12 +2977,12 @@ Definition match_sexec_si (ctx : iblock_common_context) (gm : gluemap) ib1 ib2 p
   let ss2IE := sexec ib2 (sis_target (gm pc)) in
   (* source execution *)
   let (sis1E, sfv1E) := get_soutcome ctx ss1E in
-  `sis1E.(sis_hyp) ctx /\ (
+  `sis1E.(sis_seok) ctx /\ (
   sis_ok ctx sis1E ->
     (* target execution *)
     let (sis2IE, sfv2IE) := get_soutcome ctx ss2IE in
     let sisE := set_smem (sis_smem sis2IE) sis1E   in
-    `sis2IE.(sis_hyp) ctx     /\
+    `sis2IE.(sis_seok) ctx     /\
     sis_ok ctx sis2IE         /\
     sfv_simu ctx sfv1E sfv2IE /\
     (* history *)

@@ -356,17 +356,17 @@ Global Opaque red_PTree_set.
 
 *)
 
-(* [ris_refines_ok] asserts that [ris] refines [sis] and that [sis_hyp], [ris_ok] and [sis_ok] are
+(* [ris_refines_ok] asserts that [ris] refines [sis] and that [sis_seok], [ris_ok] and [sis_ok] are
    satisfied. *)
 Record ris_refines_ok ctx (ris: ristate) (sis: sistate): Prop := {
-  SHY: `sis.(sis_hyp) ctx;
+  SHY: `sis.(sis_seok) ctx;
   ROK: ris_ok ctx ris;
   SOK: sis_ok ctx sis;
   MEM_EQ: eval_smem ctx ris.(ris_smem) = eval_smem ctx sis.(sis_smem);
   REG_EQ: forall r, optsv_simu ctx (ris r) (sis r);
 }.
 
-(* The relation between [sis_hyp], [ris_ok] and [sis_ok], which depends on [se_ok_equiv]. *)
+(* The relation between [sis_seok], [ris_ok] and [sis_ok], which depends on [se_ok_equiv]. *)
 Inductive ok_equivp (shy : Prop) (sok : Prop) (rok : Prop) : bool -> Prop :=
   | OKequivpImp (IMP: rok  -> shy /\ sok): ok_equivp shy sok rok false
   | OKequivpEqv (SHY : shy) (EQV: rok <-> sok): ok_equivp shy sok rok true.
@@ -409,7 +409,7 @@ Qed.
 
 (* Main refinement property *)
 Record ris_refines (m : se_mode) ctx (ris: ristate) (sis: sistate): Prop := {
-  OK_EQUIV: ok_equivp (`sis.(sis_hyp) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv);
+  OK_EQUIV: ok_equivp (`sis.(sis_seok) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv);
   REF: ris_ok ctx ris -> ris_refines_ok ctx ris sis
 }.
 
@@ -443,7 +443,7 @@ Record ris_refines_ok_introT ctx ris sis : Prop := {
 }.
 
 Lemma ris_refines_intro m ctx ris sis
-  (OK_EQUIV: ok_equivp (`sis.(sis_hyp) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv))
+  (OK_EQUIV: ok_equivp (`sis.(sis_seok) ctx) (sis_ok ctx sis) (ris_ok ctx ris) m.(se_ok_equiv))
   (REF: ris_ok ctx ris -> sis_ok ctx sis -> ris_refines_ok_introT ctx ris sis):
   ris_refines m ctx ris sis.
 Proof.
@@ -456,7 +456,7 @@ Qed.
 
 Lemma ris_refines_intro_not_ok m ctx ris sis:
   ~ris_ok ctx ris ->
-  (m.(se_ok_equiv) = true -> `sis.(sis_hyp) ctx /\ ~sis_ok ctx sis) ->
+  (m.(se_ok_equiv) = true -> `sis.(sis_seok) ctx /\ ~sis_ok ctx sis) ->
   ris_refines m ctx ris sis.
 Proof.
   intros; constructor; [destruct se_ok_equiv; constructor|]; tauto.
@@ -465,9 +465,9 @@ Qed.
 Lemma ris_refines_case [m ctx ris sis]:
   ris_refines m ctx ris sis ->
   ris_refines_ok ctx ris sis \/
-  (~ris_ok ctx ris /\ (m.(se_ok_equiv) = true -> `sis.(sis_hyp) ctx /\ ~sis_ok ctx sis)).
+  (~ris_ok ctx ris /\ (m.(se_ok_equiv) = true -> `sis.(sis_seok) ctx /\ ~sis_ok ctx sis)).
 Proof.
-  intros [?]. case (Classical_Prop.classic (ris_ok ctx ris)); [|inversion OK_EQUIV0]; intuition.
+  intros [?]. case (Classical_Prop.classic (ris_ok ctx ris)); [|inversion OK_EQUIV0]; intuition (congruence || auto).
 Qed.
 
 (**
@@ -493,14 +493,14 @@ Qed.
 Lemma ris_refines_step [m ctx hrs0 hrs1 sis0 sis1]
   (H : ris_refines m ctx hrs0 sis0)
   (R : ris_ok ctx hrs1 -> ris_ok ctx hrs0)
-  (S : sis_rel sis0 sis1)
+  (S : sis_okpreserv sis0 sis1)
   (P : forall (RR : ris_refines_ok ctx hrs0 sis0), ris_refines m ctx hrs1 sis1):
   ris_refines m ctx hrs1 sis1.
 Proof.
   apply ris_refines_case in H as [RR | (RKO & SRCM)]; auto.
   constructor.
   - destruct se_ok_equiv.
-    + case SRCM as (HYP & SKO); auto.
+    + case SRCM as (SEOK & SKO); auto.
       constructor.
       * apply S; auto.
       * split. tauto.
@@ -517,7 +517,7 @@ Lemma ris_refines_ok_morph [ctx ri si0 si1]:
 Proof.
   revert si0 si1; symmetric_iff.
   intros si0 si1 EQ []; inversion EQ; constructor; auto.
-  - apply EQ_SIS_HYP; auto.
+  - apply EQ_SIS_SEOK; auto.
   - apply (sis_ok_morph EQ); auto.
   - rewrite <- EQ_SIS_SMEM; assumption.
   - intros r.
@@ -666,7 +666,7 @@ Lemma ris_refines_step_rst [m : se_mode] [ctx : iblock_common_context]
           [hrs0 : ristate] [rst1 : rstate] [sis0 : sistate] [ss1 : sstate]
   (H : ris_refines m ctx hrs0 sis0)
   (R : ris_ok ctx (get_routcome ctx rst1).(_sis) -> ris_ok ctx hrs0)
-  (S : sis_rel sis0 (get_soutcome ctx ss1).(_sis))
+  (S : sis_okpreserv sis0 (get_soutcome ctx ss1).(_sis))
   (P : ris_refines_ok ctx hrs0 sis0 -> rst_refines m ctx rst1 ss1):
   rst_refines m ctx rst1 ss1.
 Proof.
@@ -682,7 +682,7 @@ Proof.
 Qed.
 
 Lemma rout_refines_error m ctx sis
-  (HY : `sis.(sis_hyp) ctx):
+  (HY : `sis.(sis_seok) ctx):
   rout_refines ctx (ris_refines m ctx) error_routcome (error_soutcome sis).
 Proof.
   constructor.
