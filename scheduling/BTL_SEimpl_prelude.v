@@ -85,7 +85,7 @@ Lemma sval_hash_eq_correct x y:
   WHEN sval_hash_eq x y ~> b THEN 
   b = true -> sval_set_hid x unknown_hid = sval_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition auto; subst; try congruence.
 Qed.
 Global Opaque sval_hash_eq.
 Global Hint Resolve sval_hash_eq_correct: wlp.
@@ -105,7 +105,7 @@ Lemma list_sval_hash_eq_correct x y:
   WHEN list_sval_hash_eq x y ~> b THEN 
   b = true -> list_sval_set_hid x unknown_hid = list_sval_set_hid y unknown_hid.
 Proof.
-  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition; subst; try congruence.
+  destruct x, y; wlp_simplify; rewrite ?andb_true_iff in *; intuition auto; subst; try congruence.
 Qed.
 Global Opaque list_sval_hash_eq.
 Global Hint Resolve list_sval_hash_eq_correct: wlp.
@@ -833,20 +833,27 @@ Qed.
 
 Global Opaque hrs_lr_get.
 
-(* TODO: rewriting rules here ? Or do we let them for memcpy ?
-   Currently, we generate fake values -
-   hence, rewriting rules can recover the arguments of the memcpy.
+(* TODO: rewriting rules here ??
+   Currently, we generate fully hashed values..
+   Do we need to let rewriting rules recover the arguments of the memcpy ??
    FIXME: do we need to change this ??
 *)
 Fixpoint hrs_sbarg hrs (sba: BTL.sbarg) : ?? sval :=
   match sba with
   | SBA r => hrs_sreg_get hrs r
-  | SBA_int n => RET (fSint n)
-  | SBA_addrstack ofs => RET (fSaddrstack ofs)
+  | SBA_int n => 
+     DO hl <~ hSnil ();;
+     hSop (Ointconst n) hl
+  | SBA_addrstack ofs => 
+     DO hl <~ hSnil ();;
+     hSop (Oaddrstack ofs) hl
   | SBA_addptr sba1 sba2 =>
-      DO sv1 <~ hrs_sbarg hrs sba1;;
-      DO sv2 <~ hrs_sbarg hrs sba2;;
-      RET (fSaddptr sv1 sv2)
+     DO hl <~ hSnil ();;
+     DO sv2 <~ hrs_sbarg hrs sba2;;
+     DO hl2 <~ hScons sv2 hl;;
+     DO sv1 <~ hrs_sbarg hrs sba1;;
+     DO hl1 <~ hScons sv1 hl2;;
+     hSop Oaddptr hl1
   end.
 
 Lemma hrs_sbarg_spec hrs sba
@@ -859,11 +866,16 @@ Lemma hrs_sbarg_spec hrs sba
 Proof.
   generalize hrs_sreg_get_spec; intros GET.
   induction sba; wlp_simplify.
-  clear GET.
-  feapply H; try_simplify_someHyps.
+  - eexists; split; eauto. erewrite H0; eauto. erewrite H; eauto.
+  - eexists; split; eauto. erewrite H0; eauto. erewrite H; eauto.
+  - clear GET Hexta0 Hexta1 Hexta2.
   feapply H0; try_simplify_someHyps.
-  econstructor; intuition eauto.
-  cbn. simplify_option.
+  feapply H2; try_simplify_someHyps.
+  eexists; split; eauto.
+  erewrite H4; eauto.
+  erewrite H3; eauto.
+  erewrite H1; eauto.
+  erewrite H; eauto.
 Qed.
 
 Global Opaque hrs_sbarg.
@@ -921,7 +933,6 @@ Program Fixpoint exists_forall_imp [A : Type] [P Q : A -> Prop] (t : forall (x :
       if b0 then RET (left _)
       else DO b1 <~ exists_forall_imp t xs;;
            RET (if b1 then left _ else right _)
-           
   end.
 
 Local Transparent OKset.pred.
