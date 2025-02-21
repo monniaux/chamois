@@ -295,7 +295,8 @@ Separate Extraction
    Compopts.optim_postpass
    Archi.has_notrap_loads
    BTL_Invariants.input
-   BTL.make_def_inst_info BTL.copy_inst_info BTL.store_info_of_iinfo BTL_Invariants.list_sval
+   BTL.make_def_inst_info BTL.copy_inst_info BTL.store_info_of_iinfo BTL.to_sbarg
+   BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    BTL_ZIntervalAnalysis.analyze
    ZIntervalDomain.AE.elements
