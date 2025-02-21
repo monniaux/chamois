@@ -49,12 +49,12 @@ Definition sval_hash_eq (sv1 sv2: sval): ?? bool :=
   | Sinput trg1 r1 _, Sinput trg2 r2 _ =>
       DO b1 <~ struct_eq trg1 trg2;;
       if b1
-      then struct_eq r1 r2 (* NB: really need a struct_eq here ? *)
+      then struct_eq r1 r2
       else RET false
   | Sop op1 lsv1 _, Sop op2 lsv2 _  =>
      DO b1 <~ phys_eq lsv1 lsv2;;
      if b1
-     then struct_eq op1 op2 (* NB: really need a struct_eq here ? *)
+     then struct_eq op1 op2
      else RET false
   | Sload sm1 trap1 chk1 addr1 lsv1 _, Sload sm2 trap2 chk2 addr2 lsv2 _ =>
      DO b1 <~ phys_eq lsv1 lsv2;;

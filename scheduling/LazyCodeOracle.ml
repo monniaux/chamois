@@ -264,6 +264,7 @@ let bb_analysis (ckey : ckey_t) (cand : cand_t) (tf : int -> int -> int -> bb_tf
             | _, _ -> false
           in
           if not disjoint then update_smashing E_smash
+    | Bmemcpy (_, _, _, _) -> update_smashing E_smash (* TODO: could we do better - like Bstore above ? *)
     | BF (Bcall (_, _, _, dst, _), _) -> if is_smashing dst true then update_smashing E_smash
     | BF (Bbuiltin (_, _, bdst, _), _) ->
         if
@@ -274,7 +275,7 @@ let bb_analysis (ckey : ckey_t) (cand : cand_t) (tf : int -> int -> int -> bb_tf
         find_exit_part_border ib1;
         find_exit_part_border ib2
     | Bcond (_, _, _, _, _) -> offset := !offset - 2
-    | _ -> ()
+    | Bnop _ | BF _ -> ()
   in
   find_exit_part_border ib;
   tf !offset !border !first_smash E_end
@@ -1012,6 +1013,7 @@ let forward_replace (pc : P.t) (offset_target : int) (ckey : ckey_t) (vaux : P.t
               if Option.is_some !orig_dst then
                 Bstore (chk, addr, tsubst_arg_list args, tsubst_arg src, iinfo)
               else ib
+          | Bmemcpy (_, _, _, _) -> Bseq (build_move (), ib)  (* TODO: could we do better - like Bstore above ? *)
           | Bseq (Bcond (_, _, _, _, _), ib2) -> Bseq (build_move (), ib)
           | Bseq (ib1, ib2) ->
               let ib1' = forward_replace_rec ib1 and ib2' = forward_replace_rec ib2 in
