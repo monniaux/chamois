@@ -15,6 +15,7 @@
 open Op
 open Camlcoq
 open LazyCodeCore
+open Maps
 
 (** Functions of the LCT oracle that are specific to the underlying
 architecture. We only define SR-related functions here. *)
@@ -121,6 +122,10 @@ let is_sr_candidate_op (op : operation) (args : P.t list) (dst : P.t) (o_pc : P.
      (!btl', !gm)
 *)
 
+(* STUBS (for compat with aarch64 version) *)
+let simplify_trivial_ops btl id2blk = (btl, PTree.empty)
+let refold_ops btl id2blk lcandidates = (btl, PTree.empty)
+  
 (** Returns true for multiplicative SR operations working with immediates. *)
 let is_immediate_sr_op : operation -> bool = function Oshllimm _ -> true | _ -> false
 

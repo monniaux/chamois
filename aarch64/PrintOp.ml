@@ -117,8 +117,8 @@ let print_operation reg pp = function
   | Osub, [r1;r2] -> fprintf pp "%a - %a" reg r1 reg r2
   | Osubshift(s, a), [r1;r2] -> fprintf pp "%a - %a %a" reg r1 reg r2 shift (s,a)
   | Omul, [r1;r2] -> fprintf pp "%a * %a" reg r1 reg r2
-  | Omuladd, [r1;r2;r3] -> fprintf pp "%a + %a * %a" reg r3 reg r1 reg r2
-  | Omulsub, [r1;r2;r3] -> fprintf pp "%a - %a * %a" reg r3 reg r1 reg r2
+  | Omuladd, [r1;r2;r3] -> fprintf pp "%a + %a * %a" reg r1 reg r2 reg r3
+  | Omulsub, [r1;r2;r3] -> fprintf pp "%a - %a * %a" reg r1 reg r2 reg r3
   | Odiv, [r1;r2] -> fprintf pp "%a /s %a" reg r1 reg r2
   | Odivu, [r1;r2] -> fprintf pp "%a /u %a" reg r1 reg r2
   | Oand, [r1;r2] -> fprintf pp "%a & %a" reg r1 reg r2
@@ -164,8 +164,8 @@ let print_operation reg pp = function
   | Osublext(x, a), [r1;r2] -> fprintf pp "%a +l %s(%a) << %ld" reg r1 (extend_name x) reg r2 (camlint_of_coqint a)
   | Osublshift(s, a), [r1;r2] -> fprintf pp "%a -l %a %a" reg r1 reg r2 shiftl (s,a)
   | Omull, [r1;r2] -> fprintf pp "%a *l %a" reg r1 reg r2
-  | Omulladd, [r1;r2;r3] -> fprintf pp "%a +l %a *l %a" reg r3 reg r1 reg r2
-  | Omullsub, [r1;r2;r3] -> fprintf pp "%a -l %a *l %a" reg r3 reg r1 reg r2
+  | Omulladd, [r1;r2;r3] -> fprintf pp "%a +l %a *l %a" reg r1 reg r2 reg r3
+  | Omullsub, [r1;r2;r3] -> fprintf pp "%a -l %a *l %a" reg r1 reg r2 reg r3
   | Omullhs, [r1;r2] -> fprintf pp "%a *hls %a" reg r1 reg r2
   | Omullhu, [r1;r2] -> fprintf pp "%a *hlu %a" reg r1 reg r2
   | Odivl, [r1;r2] -> fprintf pp "%a /ls %a" reg r1 reg r2
