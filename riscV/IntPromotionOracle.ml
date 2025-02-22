@@ -396,9 +396,9 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
                  end
              | _ -> false, instr
       in (Some (PTree.set dst pres regs), instr)
-  | Bload (_, _, _, _, dst, _) | Bstore (_, _, _, dst, _) ->
+  | Bload (_, _, _, _, dst, _) ->
        (Some (PTree.set dst false regs), ib)
-  | Bmemcpy (_, _, _, _) -> failwith "Bmemcpy not yet supported in IntPromotionOracle"
+  | Bstore (_, _, _, _, _) | Bmemcpy (_, _, _, _) -> (Some regs, ib)
   | Bseq (ib0, ib1) ->
       begin match promote_iblock regs ib0 with
       | (Some regs1, ib0') -> let (regs2, ib1') = promote_iblock regs1 ib1 in
