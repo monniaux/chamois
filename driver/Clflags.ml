@@ -77,7 +77,7 @@ let option_flct_nlimit = ref 64
 let option_flct_tun = ref false
 let option_flct_promote = ref true
 let get_flct_promote () : bool =
-    if Configuration.arch = "riscV" then !option_flct_promote
+    if Configuration.arch = "riscV" || Configuration.arch = "aarch64" then !option_flct_promote
     else false (* not implemented *)
 let option_flct_alias_abs = ref true
 

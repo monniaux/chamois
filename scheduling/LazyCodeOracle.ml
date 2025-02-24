@@ -229,6 +229,7 @@ type bb_tf_event_t = E_matchN | E_matchX | E_smash | E_injure | E_end
     {- E_end: we reached the end of the basic-block.}} *)
 let bb_analysis (ckey : ckey_t) (cand : cand_t) (tf : int -> int -> int -> bb_tf_event_t -> unit)
     (ib : iblock) : unit =
+  print_cand stderr (ckey, cand);
   let offset = ref 0 and border = ref 0 and first_smash = ref 0 in
   let inc_offset () = offset := !offset + 1 and cargs = extract_ckey_args ckey in
   let is_smashing dst w_mem = (cand.memdep && w_mem) || List.exists (P.( = ) dst) cargs
@@ -245,10 +246,10 @@ let bb_analysis (ckey : ckey_t) (cand : cand_t) (tf : int -> int -> int -> bb_tf
     inc_offset ();
     match ib with
     | Bop (op, args, dst, _) ->
-        if is_smashing dst false then
+        if is_smashing dst false then (
           if is_sr_ckey ckey && match_injuring_op op args dst cargs |> Option.is_some then
             update_smashing E_injure
-          else update_smashing E_smash;
+          else update_smashing E_smash);
         if match_op_ckey op args ckey then apply_tf ()
     | Bload (trap, chk, addr, args, dst, iinfo) ->
         if is_smashing dst false then update_smashing E_smash;
@@ -1245,7 +1246,8 @@ let build_invariants (btl : code) (gm : gluemap) (entry : P.t) (blk_tools : blk_
                 (match ckey with
                 | CSR (SRmul, op, args) ->
                     if (not (is_immediate_sr_op op)) && cand.was_reduced then (
-                      let r = List.find is_constant_reg args in
+                      let rl = List.find_all is_constant_reg args in
+                      List.iter (fun r -> 
                       let constop, cpc = Hashtbl.find constants r in
                       llog 3 "want to add a constant in blk_target %d and cpc %d\n" (p2i blk_target)
                         (p2i cpc);
@@ -1255,7 +1257,7 @@ let build_invariants (btl : code) (gm : gluemap) (entry : P.t) (blk_tools : blk_
                       then (
                         let hiv = Iop (Rop constop, []) in
                         gm := add_aseq_in_gm blk_target !gm r hiv History;
-                        gm := add_outputs_in_gm blk_target !gm (Regset.singleton r) History))
+                        gm := add_outputs_in_gm blk_target !gm (Regset.singleton r) History) ) rl)
                 | _ -> ());
                 if b then
                   let input = false in
@@ -1305,9 +1307,9 @@ let initialize () : unit =
   Hashtbl.clear candidates;
   Hashtbl.clear affine_int64;
   stats.tcounter <- 0;
-  let open Machine in
+  (*let open Machine in*)
   flags.ok_trap <- !Clflags.option_flct_trap;
-  flags.ok_sr <- !Clflags.option_flct_sr && !config.name = "rv64";
+  flags.ok_sr <- !Clflags.option_flct_sr; (*&& !config.name = "rv64";*)
   flags.tlimit <- !Clflags.option_flct_tlimit;
   flags.nlimit <- !Clflags.option_flct_nlimit;
   stats.tstart <- (if flags.tlimit > 0 then Unix.gettimeofday () else 0.);
@@ -1327,8 +1329,8 @@ let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ck
       llog 1 "detect_constants...\n";
       detect_constants elts;
       if log_lvl >= 2 then print_constants ();
-      (*simplify_trivial_ops btl _id2blk*)
-      (btl, PTree.empty))
+      simplify_trivial_ops btl _id2blk)
+     (* (btl, PTree.empty))*)
     else (btl, PTree.empty)
   in
   llog 1 "detect_candidates...\n";
@@ -1413,8 +1415,17 @@ let rec lazy_optim (btl : code ref) (entry : P.t) (blk_tools : blk_tools_t) :
         rewrite_graph btl blk_tools ckey cand;
         (ckey, cand) :: lazy_optim btl entry blk_tools l)
 
+let liveness_and_dce (btl : code) : code =
+  let need_dce = update_liveness_btl btl in
+  if need_dce then btl_simple_dead_code_elimination btl else btl
+
+(*let clone bi = {bi with bnumb = bi.bnumb}*)
+
 (** Launch according to cli args. *)
 let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
+  let open DebugPrint in
+  debug_flag := false;
+  print_btl_code stderr btl;
   (*let open LazyCodeExamples in*)
   (*let btl, entry = example_sr in*)
   initialize ();
@@ -1429,13 +1440,23 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
       llog 1 "TimeLimitReached exception! LCT aborted!\n";
       (btl, lcandidates, false)
   in
+  (*PrintBTL.print_btl_code stderr btl_optim;*)
+  let btl_optrefold, gm = refold_ops btl_optim gm lcandidates in
+  (*PrintBTL.print_btl_code stderr btl_optrefold;*)
+  (* ---------------- *)
+  
   llog 1 "Start build_invariants...\n";
-  let btl_dce = btl_dead_code_elim btl_optim in
+  let btl_dce = liveness_and_dce btl_optrefold in (*let btl_dce = liveness_and_dce btl_optim in*)
+  (*debug_flag := true;
+  debug "btl_live :\n";
+  print_btl_code stderr btl;
+  debug_flag := false;*)
+  (* ---------------- *)
   let gm_seq =
     if ok_lazy_optim then build_invariants btl_dce gm entry blk_tools lcandidates else gm
   in
   let gm_full = build_liveness_invariants (PTree.elements btl_dce) gm_seq in
-
+  
   (*let open DebugPrint in*)
   (*debug_flag := true;*)
   if btl != btl_dce then (

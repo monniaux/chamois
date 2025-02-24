@@ -32,6 +32,7 @@ let mk_iinfo_shadow _inumb _opt_info =
     inumb = _inumb;
     opt_info = _opt_info;
     visited = false;
+    unfolded = 0;
     liveins = Regset.empty;
   }
 
@@ -43,6 +44,25 @@ let def_iinfo_shadow () =
     inumb = undef_node;
     opt_info = None;
     visited = false;
+    unfolded = 0;
+    liveins = Regset.empty;
+  }
+
+let def_iinfo_visited () =
+  {
+    inumb = undef_node;
+    opt_info = None;
+    visited = true;
+    unfolded = 0;
+    liveins = Regset.empty;
+  }
+
+let def_iinfo_unfolded n =
+  {
+    inumb = undef_node;
+    opt_info = None;
+    visited = false;
+    unfolded = n;
     liveins = Regset.empty;
   }
 

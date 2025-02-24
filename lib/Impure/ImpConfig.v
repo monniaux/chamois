@@ -75,7 +75,7 @@ For example, it may lead to extract the following code as "true" (instead of an 
 *)
 
 Extract Inlined Constant bind => "(|>)".
-Extract Inlined Constant has_returned => "(fun k -> k; true)".
+Extract Inlined Constant has_returned => "(fun k -> let _ = k in true)".
 
 Extract Constant t "" => "". (* This weird directive extracts [t] as "'a" instead of "'a t" *)
 Extraction Inline t.

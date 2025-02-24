@@ -47,8 +47,9 @@ let recompute_inumbs btl entry =
       | Bstore (_, _, _, _, iinfo) ->
           continue ();
           iinfo.iinfo_shadow.inumb <- ipos ()
-      | Bcond (_, _, ib1, Bnop None, iinfo) ->
-          let s1 = get_inumb false ib1 and ib2 = get_some @@ k in
+      | Bcond (_, _, ib1, ib2, iinfo) ->
+          let s1 = get_inumb false ib1 in
+          let ib2 = match ib2 with Bnop None -> get_some @@ k | _ -> ib2 in
           let s2 = get_inumb false ib2 in
           if s1 <= s2 then (
             walk ib1 None;
@@ -57,7 +58,6 @@ let recompute_inumbs btl entry =
             walk ib2 None;
             walk ib1 None);
           iinfo.iinfo_shadow.inumb <- ipos ()
-      | Bcond (_, _, _, _, _) -> failwith "recompute_inumbs: unsupported Bcond"
       | BF (Bcall (_, _, _, _, s), iinfo)
       | BF (Bbuiltin (_, _, _, s), iinfo)
       | BF (Bgoto s, iinfo) ->

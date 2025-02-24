@@ -1,1 +1,1 @@
-../aarch64/BTL_SEsimplifyproof.v
+../powerpc/BTL_SEsimplifyproof.v
