@@ -240,14 +240,14 @@ let memcpy_2tri_rec cp ras rad tr1 tr2 = {
   inst = cp; write_locs = [ Mem; tr1; tr2 ]; read_locs = [ Mem; ras; rad; tr1; tr2 ]; is_control = false
 }
 
-let memcpy_rec i ras rad ns nd al =
+let memcpy_rec i ras rad ns nd =
   match i with
   | Pmemcpy8 tr | Pmemcpy16 tr | Pmemcpy32 tr ->
-      memcpy_tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr)
+      memcpy_tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr)
   | Pmemcpy64 (tr1, tr2) ->
-      memcpy_2tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr1) (reg_of_ireg tr2)
+      memcpy_2tri_rec (PBasic (PMemcpy (i, ras, rad, ns, nd))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_ireg tr1) (reg_of_ireg tr2)
   | Pmemcpyf64 tr ->
-      memcpy_trf_rec (PBasic (PMemcpy (i, ras, rad, ns, nd, al))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_freg tr)
+      memcpy_trf_rec (PBasic (PMemcpy (i, ras, rad, ns, nd))) (reg_of_ireg ras) (reg_of_ireg rad) (reg_of_freg tr)
 
 let allocframe_rec i = {
   inst = i; write_locs = [ Mem; reg_of_ireg Asm.IR12; reg_of_ireg Asm.IR13 ];
@@ -287,7 +287,7 @@ let basic_rec i =
   | PArith i' -> arith_rec i'
   | PLoad ld -> load_rec ld
   | PStore st -> store_rec st
-  | PMemcpy (cp, ras, rad, ns, nd, al) -> memcpy_rec cp ras rad ns nd al
+  | PMemcpy (cp, ras, rad, ns, nd) -> memcpy_rec cp ras rad ns nd
   | Pallocframe _ -> allocframe_rec (PBasic i)
   | Pfreeframe _ -> freeframe_rec (PBasic i)
   | Ploadsymbol (rd, _, _) -> loadsymbol_rec (PBasic i) (reg_of_ireg rd)

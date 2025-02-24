@@ -11,17 +11,32 @@ Local Open Scope error_monad_scope.
 
 Module BTL_MemcpyExpansion <: BTL_Expansion.
 
-  Fixpoint split_memcpy (n: nat) (al sz: Z) (args: list sbarg) (iinfo: inst_info) (fi: iblock): iblock :=
-    match n with
-    | O => fi
-    | S n => Bseq (Bmemcpy al al args iinfo) (split_memcpy n al sz args iinfo fi)
+  Definition apply_offset (sba: sbarg) (i: Z): sbarg :=
+    match sba with
+    | SBA r => SBA_addptr (SBA r) (SBA_int (Int.repr i))
+    | SBA_addrstack ofs => SBA_addrstack (Ptrofs.add ofs (Ptrofs.repr i))
+    | SBA_addptr (SBA r) (SBA_int j) => SBA_addptr (SBA r) (SBA_int (Int.add (Int.repr i) j))
+    | _ => sba (* TODO: error monad *)
+    end.
+
+  Fixpoint split_memcpy (n: nat) (al: Z) (args: list sbarg) (iinfo: inst_info) (fi: iblock): iblock :=
+    match n, args with
+    | S O, sba1 :: sba2 :: nil =>
+        Bseq (Bmemcpy al al args iinfo) fi
+    | S n, sba1 :: sba2 :: nil =>
+        let i := Z.mul (Z.of_nat n) al in
+        let sba1' := apply_offset sba1 i in
+        let sba2' := apply_offset sba2 i in
+        let args' := sba1' :: sba2' :: nil in
+        Bseq (Bmemcpy al al args' iinfo) (split_memcpy n al args iinfo fi)
+    | _, _ => fi
     end.
 
   Fixpoint traverse_block (ib: iblock): iblock :=
     match ib with
     | Bseq (Bmemcpy sz al args iinfo) fi =>
         let n := Z.to_nat (sz / al) in
-        split_memcpy n al sz args iinfo (traverse_block fi)
+        split_memcpy n al args iinfo (traverse_block fi)
     | Bseq ib1 ib2 =>
         Bseq (traverse_block ib1) (traverse_block ib2)
     | _ => ib

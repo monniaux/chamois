@@ -298,11 +298,11 @@ Inductive instruction : Type :=
   | Pstack_chk_fail
 
   (* Instructions for __builtin_memcpy substitution *)
-  | Pmemcpy8: ireg -> int -> ireg -> int -> ireg -> Z -> instruction           (**r byte memory copy *)
-  | Pmemcpy16: ireg -> int -> ireg -> int -> ireg -> Z -> instruction          (**r halfword memory copy *)
-  | Pmemcpy32: ireg -> int -> ireg -> int -> ireg -> Z -> instruction          (**r word memory copy *)
-  | Pmemcpy64: ireg -> int -> ireg -> int -> ireg -> ireg -> Z -> instruction  (**r doubleword memory copy *)
-  | Pmemcpyf64: ireg -> int -> ireg -> int -> freg -> Z -> instruction.        (**r doubleword memory copy *)
+  | Pmemcpy8: ireg -> int -> ireg -> int -> ireg -> instruction           (**r byte memory copy *)
+  | Pmemcpy16: ireg -> int -> ireg -> int -> ireg -> instruction          (**r halfword memory copy *)
+  | Pmemcpy32: ireg -> int -> ireg -> int -> ireg -> instruction          (**r word memory copy *)
+  | Pmemcpy64: ireg -> int -> ireg -> int -> ireg -> ireg -> instruction  (**r doubleword memory copy *)
+  | Pmemcpyf64: ireg -> int -> ireg -> int -> freg -> instruction.        (**r doubleword memory copy *)
 
 (** The pseudo-instructions are the following:
 
@@ -560,11 +560,11 @@ Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
   end.
 
 (** Memcpy *)
-Definition exec_memcpy (addr1 addr2: val) (tr: list dreg) (al: Z) (sz: Z)
+Definition exec_memcpy (addr1 addr2: val) (tr: list dreg) (sz: Z)
                        (rs: regset) (m: mem) :=
   match addr1, addr2 with
   | Vptr bsrc osrc, Vptr bdst odst =>
-      if decide (memcpy_args_ok true sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
+      if decide (memcpy_args_ok true sz sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
       match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
           match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with
@@ -963,31 +963,31 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr rs) m
   | Pnop _ => Next (nextinstr rs) m
   | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
-  | Pmemcpy8 r1 n1 r2 n2 tr al =>
+  | Pmemcpy8 r1 n1 r2 n2 tr =>
       if PregEq.eq r2 tr then Stuck else
       let v1 := Val.add rs#r1 (Vint n1) in
       let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr :: nil) al 1 rs m
-  | Pmemcpy16 r1 n1 r2 n2 tr al =>
+      exec_memcpy v1 v2 (IR tr :: nil) 1 rs m
+  | Pmemcpy16 r1 n1 r2 n2 tr =>
       if PregEq.eq r2 tr then Stuck else
       let v1 := Val.add rs#r1 (Vint n1) in
       let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr :: nil) al 2 rs m
-  | Pmemcpy32 r1 n1 r2 n2 tr al =>
+      exec_memcpy v1 v2 (IR tr :: nil) 2 rs m
+  | Pmemcpy32 r1 n1 r2 n2 tr =>
       if PregEq.eq r2 tr then Stuck else
       let v1 := Val.add rs#r1 (Vint n1) in
       let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr :: nil) al 4 rs m
-  | Pmemcpy64 r1 n1 r2 n2 tr1 tr2 al =>
+      exec_memcpy v1 v2 (IR tr :: nil) 4 rs m
+  | Pmemcpy64 r1 n1 r2 n2 tr1 tr2 =>
       if PregEq.eq r2 tr1 || PregEq.eq r2 tr2 ||
          negb (thumb tt || ls_valid_regs tr1 tr2) then Stuck else
       let v1 := Val.add rs#r1 (Vint n1) in
       let v2 := Val.add (undef_regs (DR tr1 :: DR tr2 :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr1 :: IR tr2 :: nil) al 8 rs m
-  | Pmemcpyf64 r1 n1 r2 n2 tr al =>
+      exec_memcpy v1 v2 (IR tr1 :: IR tr2 :: nil) 8 rs m
+  | Pmemcpyf64 r1 n1 r2 n2 tr =>
       let v1 := Val.add rs#r1 (Vint n1) in
       let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (FR tr :: nil) al 8 rs m
+      exec_memcpy v1 v2 (FR tr :: nil) 8 rs m
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)

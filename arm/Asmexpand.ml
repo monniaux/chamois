@@ -671,7 +671,7 @@ let expand_instruction instr =
       fixup_arguments Outgoing sg;
       emit instr;
       fixup_result Incoming sg
-  | Pmemcpy8 (r1, n1, r2, n2, tr, _) ->
+  | Pmemcpy8 (r1, n1, r2, n2, tr) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
      begin
        (if !Clflags.option_mthumb then
@@ -692,7 +692,7 @@ let expand_instruction instr =
        emit (Pldrb (tr, r1, SOimm n1));
        emit (Pstrb (tr, r2, SOimm n2))
      end
-  | Pmemcpy16 (r1, n1, r2, n2, tr, _) ->
+  | Pmemcpy16 (r1, n1, r2, n2, tr) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
        (if !Clflags.option_mthumb then
@@ -713,7 +713,7 @@ let expand_instruction instr =
        emit (Pldrh (tr, r1, SOimm n1));
        emit (Pstrh (tr, r2, SOimm n2))
       end
-  | Pmemcpy32 (r1, n1, r2, n2, tr, _) ->
+  | Pmemcpy32 (r1, n1, r2, n2, tr) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
        (if !Clflags.option_mthumb then
@@ -734,7 +734,7 @@ let expand_instruction instr =
        emit (Pldr (tr, r1, SOimm n1));
        emit (Pstr (tr, r2, SOimm n2))
       end
-  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, _) ->
+  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
      begin
        (if !Clflags.option_mthumb then
@@ -756,7 +756,7 @@ let expand_instruction instr =
        emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
        emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
      end
-  | Pmemcpyf64 (r1, n1, r2, n2, tr, _) ->
+  | Pmemcpyf64 (r1, n1, r2, n2, tr) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
         assert(n1' >= -1020l);

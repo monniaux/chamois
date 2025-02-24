@@ -929,7 +929,7 @@ Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) 
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
       assertion (valid_memcpy_transl sz al);
       do inst <- select_memcpy_inst sz rad;
-      OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
+      OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) :: k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.
 

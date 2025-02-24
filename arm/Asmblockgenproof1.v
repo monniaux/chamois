@@ -1525,7 +1525,7 @@ Lemma exec_memcpy_aux_general:
   exec_memcpy_aux
     (Val.add (rs x1) (Vint (Ptrofs.to_int x2)))
     (Val.add (rs x3) (Vint (Ptrofs.to_int x4)))
-    l sz sz rs m = Next (undef_regs (map DR l) rs) m'.
+    l sz rs m = Next (undef_regs (map DR l) rs) m'.
 Proof.
 Local Opaque DecidableClass.decide.
   intros.
