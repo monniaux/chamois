@@ -4,6 +4,7 @@
 (*                                                             *)
 (*           Léo Gourdin        UGA, VERIMAG                   *)
 (*           Alexandre Berard   UGA, VERIMAG                   *)
+(*           Sylvain Boulmé     UGA, VERIMAG                   *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
@@ -24,48 +25,49 @@ open BTLcommonaux
 open BTLtypes
 open BTL_Renumber
 
+(* Translation of arbitrary BTL functions to RTL.
+   it assumes that BTL instruction have been correctly re-numbered through the iinfo.
+*)
 let translate_function btl entry =
   let rtl_code = ref PTree.empty
   and inumb2p iinfo = P.of_int iinfo.iinfo_shadow.inumb
   and get_inumb2p ib = P.of_int (get_inumb true ib)
   and get_inumb2p_succ s = P.of_int (get_inumb_succ btl true s) in
   let add_rtl inst inumb =
-    rtl_code := PTree.set inumb inst !rtl_code
+    rtl_code := PTree.set inumb inst !rtl_code;
+    Some inumb
   in
-  let rec translate_btl_block ib k =
-    (*debug "Entering translate_btl_block...\n";*)
-    (*print_btl_inst stderr ib;*)
+  let rec translate_btl_block ib (k: P.t option): P.t option =
+    debug "Entering translate_btl_block...\n";
+    print_btl_inst stderr ib;
     match ib with
-    | Bcond (cond, lr, ib1, Bnop None, iinfo) ->
-        translate_btl_block ib1 None;
+    | Bcond (cond, lr, ib1, ib2, iinfo) ->
+        let opc1 = translate_btl_block ib1 k in
+        let opc2 = translate_btl_block ib2 k in
         add_rtl
           (Icond
-             ( cond,
-               lr,
-               get_inumb2p ib1,
-               get_inumb2p (get_some k),
-               iinfo.iinfo_shadow.opt_info ))
+             (cond,
+              lr,
+              (get_some opc1),
+              (get_some opc2),
+              iinfo.iinfo_shadow.opt_info))
           (inumb2p iinfo)
-    | Bcond (_, _, _, _, _) -> failwith "translate_function: unsupported Bcond"
     | Bseq (ib1, ib2) ->
-        translate_btl_block ib1 (Some ib2);
-        translate_btl_block ib2 k
+        translate_btl_block ib1 (translate_btl_block ib2 k)
     | Bnop (Some iinfo) ->
-        add_rtl (Inop (get_inumb2p (get_some k))) (inumb2p iinfo)
-    | Bnop None ->
-        failwith
-          "translate_function: Bnop None can only be in the right child of \
-           Bcond"
+        add_rtl (Inop (get_some k)) (inumb2p iinfo) (* we keep the Inop for RTL - but, we could remove it like below ! *)
+    | Bnop None -> k  (* we remove the instruction *)
     | Bop (op, lr, rd, iinfo) ->
-        add_rtl (Iop (op, lr, rd, get_inumb2p (get_some k))) (inumb2p iinfo)
+        add_rtl (Iop (op, lr, rd, get_some k)) (inumb2p iinfo)
     | Bload (trap, chk, addr, lr, rd, iinfo) ->
         add_rtl
-          (Iload (trap, chk, addr, lr, rd, get_inumb2p (get_some k)))
+          (Iload (trap, chk, addr, lr, rd, get_some k))
           (inumb2p iinfo)
     | Bstore (chk, addr, lr, src, iinfo) ->
         add_rtl
-          (Istore (chk, addr, lr, src, get_inumb2p (get_some k)))
+          (Istore (chk, addr, lr, src, get_some k))
           (inumb2p iinfo)
+    | BF (Bgoto pc, _) -> Some pc  (* NB: the info is lost ? Is it an issue ? *)
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
         add_rtl (Icall (sign, fn, lr, rd, get_inumb2p_succ s)) (inumb2p iinfo)
     | BF (Btailcall (sign, fn, lr), iinfo) ->
@@ -76,14 +78,15 @@ let translate_function btl entry =
         let trtbl = List.map get_inumb2p_succ tbl in
         add_rtl (Ijumptable (arg, trtbl)) (inumb2p iinfo)
     | BF (Breturn oreg, iinfo) -> add_rtl (Ireturn oreg) (inumb2p iinfo)
-    | _ -> ()
   in
   List.iter
     (fun (n, ibf) ->
       let ib = ibf.entry in
-      translate_btl_block ib None)
+      assert (translate_btl_block ib None = Some (get_inumb2p ib))) (* defensive check: should be otherwise raised by the verified validator ! *)
     (PTree.elements btl);
   !rtl_code
+
+(*---- Factorisation of the RTL CFG ----*)
 
 module Mapnode = Map.Make(Int)
 
