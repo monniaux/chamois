@@ -604,12 +604,6 @@ Local Hint Resolve op_strength_reduction_correct: core.
 
 Local Open Scope impure_scope.
 
-<<<<<<< HEAD
-(* Trivial proofs for expansions and pruning *)
-=======
->>>>>>> chamois
-
-
 (** Rewriting promotions *)
 
 Lemma promote_sval_correct ctx sgn sv:
