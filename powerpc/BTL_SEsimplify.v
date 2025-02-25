@@ -16,6 +16,7 @@ Require Import Op Registers.
 Require Import BTL_SEtheory.
 Require Import BTL_SEsimuref.
 
+Import Notations.
 Import SvalNotations.
 
 (** Target op simplifications using "fake" values *)
@@ -27,3 +28,10 @@ Definition rewrite_ops (RRULES: rrules_set) (op: operation) (lsv: list sval) (ii
 Definition rewrite_cbranches (RRULES: rrules_set)
   (cond: condition) (args: list sval) (iinfo : BTL.inst_info) : option (condition * list_sval * list okclause) :=
   None.
+
+(** * Branch pruning *)
+
+Local Open Scope impure_scope.
+
+Definition branch_pruning (cond: condition) (lsv: list_sval): ?? (option bool) := RET None.
+ 
