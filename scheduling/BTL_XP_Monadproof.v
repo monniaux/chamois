@@ -11,6 +11,7 @@ Local Open Scope bnd.
 Local Open Scope positive.
 Local Open Scope xp_monad_scope.
 
+#[global] Opaque fn_brs.
 
 (** * PRELIMINARY DEMO - reasonings on [BPSet.transfo] and [agree] 
  (equality of register values modulo a frame of registers).
@@ -67,8 +68,6 @@ Proof.
     intros; bps_simpl. generalize (IHib2 _ _ _ _ _ H).
     simpl. lia.
 Qed.
-
-
 
 (** Agree relation between source registers [rs] and target register [rs'].
 
@@ -209,6 +208,62 @@ Record basic_simu_ctx := bsc {
    *)
 }.
 
+Local Hint Resolve agree_set_in: core.
+
+Section SIMU_CTX.
+
+Variable ct: basic_simu_ctx.
+
+Lemma iblock_step_preserv ib: forall rs0 rs0' m0 rs1 m1 ofin
+  (IBIS: iblock_istep_run (sge ct) (csp ct) ib rs0 m0 = Some {| _rs := rs1; _m := m1; _fin := ofin |})
+  (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
+  (BND: [iblock_brs ib] <= [fn_brs (sf ct)])
+  , exists rs1', iblock_istep_run (cge ct) (csp ct) ib rs0' m0 = Some {| _rs := rs1'; _m := m1; _fin := ofin |} /\ agree [fn_brs (sf ct)] rs1 rs1'.
+Proof.
+  induction ib; simpl; intros until ofin; bps_simpl; simpl; intros; inv IBIS.
+  1-2: eexists; split; eauto.
+  - erewrite Op.eval_operation_preserved by eapply sge_equiv; eauto.
+    erewrite <- listreg_agree; eauto. 2: lia.
+    revert H0; simplify_option.
+  - erewrite !Op.eval_addressing_preserved by eapply sge_equiv; eauto.
+    erewrite <- listreg_agree; eauto. 2: lia.
+    revert H0; simplify_option.
+  - erewrite !Op.eval_addressing_preserved by eapply sge_equiv; eauto.
+    erewrite <- listreg_agree; eauto. 2: lia.
+    erewrite <- AGREE; eauto. 2:lia.
+    revert H0; simplify_option.
+  - erewrite <- bargs_agree; eauto.
+    erewrite <- evalopt_builtin_args_preserved by eapply sge_equiv; eauto.
+    revert H0; simplify_option.
+  - intros; destruct (iblock_istep_run (sge ct) (csp ct) ib1 rs0 m0) as [ [ ? ? []] |] eqn: EQ; simpl in *; try_simplify_someHyps.
+    + intros. exploit IHib1; eauto. lia.
+      intros (rs1' & -> & AG1); simpl; eauto.
+    + intros. exploit IHib1; eauto. lia.
+      intros (rs1' & -> & AG1); simpl; eauto.
+      exploit IHib2; eauto. lia.
+  - erewrite <- listreg_agree; eauto. 2: lia.
+    revert H0; do 2 autodestruct.
+    + intros. exploit IHib1; eauto. lia.
+    + intros. exploit IHib2; eauto. lia.
+Qed.
+
+(** Proof that trivial expansion satisfies the basic simu property below ! *)
+Lemma identity_basic_simu: forall ib rs0 rs0' m0 rs1 m1 fin
+  (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
+  (ID_XP: entry (cxp ct 1) = entry ib) (* trivial expansion *)
+  (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
+  (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
+  (BND: [iblock_brs (entry ib)] <= [fn_brs (sf ct)]),
+  exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree [fn_brs (sf ct)] rs1 rs1'.
+Proof.
+  intros; exploit iblock_step_preserv; eauto.
+  intros (rs1' & IBIS' & AGREE').
+  eexists; split.
+  - eapply xp_halt. rewrite ID_XP; eauto.
+  - eauto.
+Qed.
+
+End SIMU_CTX.
 
 (** ** Basic interface with a local simulation proof 
 
@@ -224,12 +279,12 @@ Module Type BTL_BasicSimu_Expansion.
 
 Include BTL_Expansion.
 
-Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin 
+Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
   (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
   (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (cxp ct, xps (cn' ct) junk))
   (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
   (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
-  (BND: [iblock_brs (entry ib)] <= cr ct), (* enable to apply AGREE on registers within [ib] *)
+  (BND: [iblock_brs (entry ib)] <= [fn_brs (sf ct)]), (* enable to apply AGREE on registers within [ib] *)
   exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree [fn_brs (sf ct)] rs1 rs1'.
 
 End BTL_BasicSimu_Expansion.
@@ -445,8 +500,6 @@ Proof.
     eexists; split; repeat (econstructor; eauto).
     + eapply external_call_symbols_preserved; eauto. eapply senv_preserved.
     + revert BND; simpl. destruct res; simpl; auto.
-      intros; eapply agree_set_in.
-      auto.
   - (* jumptable *)
     simpl in BND. rewrite AG1 in *. 2: lia.
     eexists; split; repeat (econstructor; eauto).
@@ -469,9 +522,6 @@ Proof.
   rewrite iblock_istep_run_equiv in IBIS.
   exploit (XP.basic_simu (xpr hsf) ct); simpl; eauto.
   { destruct hsi, hsf; simpl in *; eauto. }
-  { transitivity [fn_brs f]. 2: lia.
-    eapply nxt_brs_elements_incl; eauto.
-    eapply PTree.elements_correct; eauto. }
   intros (rs1' & XISTEP & AG1).
   exploit final_simu; eauto.
   - erewrite iblock_istep_preserv_brs_bnd in hbnd1; eauto.
@@ -514,7 +564,6 @@ Proof.
     eexists. split.
     + eapply plus_one. constructor.
     + inv H1. econstructor; eauto.
-      eapply agree_set_in; eauto.
 Qed.
 
 Theorem transf_program_correct:
