@@ -4,12 +4,13 @@
 
 Require Import Coqlib BPSet Maps.
 Require Import AST Values Events Globalenvs Smallstep.
-Require Import Registers Memory OptionMonad.
+Require Import Registers Memory OptionMonad Errors.
 Require Import Program IPass Linking RTL BTL BTL_XP_Monad.
 
 Local Open Scope bnd.
 Local Open Scope positive.
 Local Open Scope xp_monad_scope.
+Local Open Scope error_monad_scope.
 
 
 (** * PRELIMINARY DEMO - reasonings on [BPSet.transfo] and [agree] 
@@ -226,7 +227,7 @@ Include BTL_Expansion.
 
 Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin 
   (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
-  (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (cxp ct, xps (cn' ct) junk))
+  (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (OK (cxp ct), xps (cn' ct) junk))
   (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
   (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
   (BND: [iblock_brs (entry ib)] <= cr ct), (* enable to apply AGREE on registers within [ib] *)
@@ -311,12 +312,7 @@ Hypothesis TRANSL: match_prog prog tprog.
 Let ge := Genv.globalenv prog.
 Let tge := Genv.globalenv tprog.
 
-(* TODO: when switching to a partial translation, reuse proof scripts from BTLtoRTLproof !
-
-The proofs below are a "simplification" of the BTLtoRTLproof scripts for a total translation.
-
-*)
-
+(* The proofs below are analogous to the BTLtoRTLproof scripts for partial translation. *)
 
 Lemma symbols_preserved s: Genv.find_symbol tge s = Genv.find_symbol ge s.
 Proof.
@@ -330,7 +326,8 @@ Qed.
 
 Lemma functions_translated (v: val) (f: fundef):
   Genv.find_funct ge v = Some f ->
-  exists cunit, Genv.find_funct tge v = Some (transf_fundef f) /\ linkorder cunit prog.
+  exists tf cunit,
+  transf_fundef f = OK tf /\ Genv.find_funct tge v = Some tf /\ linkorder cunit prog.
 Proof.
   intros. exploit (Genv.find_funct_match TRANSL); eauto.
   intros (cu & tf & A & B & C). subst.
@@ -341,17 +338,17 @@ Qed.
 
 Lemma function_ptr_translated v f:
   Genv.find_funct_ptr ge v = Some f ->
-  Genv.find_funct_ptr tge v = Some (transf_fundef f).
+  exists tf,
+  Genv.find_funct_ptr tge v = Some tf /\ transf_fundef f = OK tf.
 Proof.
   intros.
-  exploit (Genv.find_funct_ptr_transf TRANSL); eauto.
+  exploit (Genv.find_funct_ptr_transf_partial TRANSL); eauto.
 Qed.
 
-Lemma function_sig_translated f: funsig (transf_fundef f) = funsig f.
+Lemma function_sig_translated f tf: transf_fundef f = OK tf -> funsig tf = funsig f.
 Proof.
-  generalize (transf_fundef_correct f).
-  destruct 1 as [f f' H|]; simpl; auto.
-  eapply preserv_fnsig in H; eauto.
+  intros H; apply transf_fundef_correct in H; destruct H; simpl; eauto.
+  symmetry. erewrite preserv_fnsig; eauto.
 Qed.
 
 Lemma transf_initial_states s1:
@@ -359,10 +356,10 @@ Lemma transf_initial_states s1:
   exists s2, initial_state tprog s2 /\ match_states s1 s2.
 Proof.
   intros. inv H.
-  exploit function_ptr_translated; eauto. intros FIND.
+  exploit function_ptr_translated; eauto. intros (tf & FIND & TRANSF).
   eexists. split.
   - econstructor; eauto.
-    + eapply (Genv.init_mem_transf TRANSL); eauto.
+    + eapply (Genv.init_mem_transf_partial TRANSL); eauto.
     + replace (prog_main tprog) with (prog_main prog). rewrite symbols_preserved. eauto.
       symmetry. eapply match_program_main. eauto.
     + erewrite function_sig_translated; eauto.
@@ -379,13 +376,13 @@ Qed.
 
 Lemma find_function_preserved ri rs0 fd
   (FIND : find_function ge ri rs0 = Some fd)
-  : find_function tge ri rs0 = Some (transf_fundef fd).
+  : exists fd', find_function tge ri rs0 = Some fd' /\ transf_fundef fd = OK fd'.
 Proof.
   pose symbols_preserved as SYMPRES.
   destruct ri.
   + simpl in FIND; apply functions_translated in FIND.
-    destruct FIND as (cunit & GFIND & LO).
-    assumption.
+    destruct FIND as (tf & cunit & TFUN & GFIND & LO).
+    eexists; split. eauto. assumption.
   + simpl in FIND. destruct (Genv.find_symbol _ _) eqn:GFS; try discriminate.
     apply function_ptr_translated in FIND.
     simpl. rewrite symbols_preserved.
@@ -428,13 +425,13 @@ Proof.
     exploit find_function_preserved; eauto.
     erewrite find_function_agree; eauto. 2: bps_solve BND.
     erewrite listreg_agree; eauto. 2: bps_solve BND.
-    intros FIND; subst.
+    intros (fdd & FIND & TRANSFU); subst.
     eexists; split; repeat (econstructor; eauto).
   - (* tailcall *)
     exploit find_function_preserved; eauto.
     erewrite find_function_agree; eauto. 2: bps_solve BND.
     erewrite listreg_agree; eauto. 2: bps_solve BND.
-    intros FIND; subst.
+    intros (fd' & FIND & TRANSFU); subst.
     eexists; split; repeat (econstructor; eauto).
     erewrite <- preserv_fnstacksize; eauto.
   - (* builtins *)
@@ -532,9 +529,9 @@ End SIMULATION_PROOF.
 Program Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
   {|
     ipass_spec := mkpass match_prog;
-    ipass_impl := (fun p => Errors.OK (transf_program p));
+    ipass_impl := (fun p => transf_program p);
   |}.
-Next Obligation. apply transf_program_match;  reflexivity. Qed.
+Next Obligation. apply transf_program_match; assumption. Qed.
 Next Obligation. apply transf_program_correct; assumption. Qed.
 
 End BTL_BasicSimu_Expanser.
