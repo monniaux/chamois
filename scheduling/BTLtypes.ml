@@ -18,6 +18,7 @@ type inst_info_shadow = {
   mutable inumb : int;
   mutable opt_info : bool option;
   mutable visited : bool;
+  mutable unfolded : int;
   mutable liveins : Regset.t;
 }
 (** This struct is a shadow field attached to each BTL instruction

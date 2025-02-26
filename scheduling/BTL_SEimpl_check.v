@@ -355,7 +355,7 @@ Global Opaque HashConsing.
 (* Performs the symbolic execution of the BTL blocks and the invariants and checks that
    [match_sexec_si] holds. *)
 Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
-  (ibf1 ibf2: iblock_info) (gm: gluemap) pc: ?? unit :=
+  (ibf1 ibf2: iblock_info) (gm: gluemap) (pc:node): ?? unit :=
   (** creating the hash-consing tables *)
   DO HCF_HC <~ HashConsing tt;;
   let (HCF, HC) := HCF_HC in
@@ -388,12 +388,13 @@ Definition simu_check_single (RRULES: rrules_set) (f1 f2: function)
       phys_check (ris_smem end1) mI "simu_check_single: memory invariant"
     ) ims
   ) ends1 ends2.
+  (** RET tt.*)
 
 Lemma simu_check_single_correct (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_info)
   (gm: gluemap) pc:
   WHEN simu_check_single RRULES f1 f2 ibf1 ibf2 gm pc ~> _ THEN
   match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
-Proof.
+Proof. 
   unfold simu_check_single; wlp_seq.
   intros [HCF HC] _; wlp_seq.
   intros (ini1, ini2) INI; wlp_seq.
@@ -491,7 +492,7 @@ Program Definition trapped_simu_check (RRULES: rrules_set) (f1 f2: function) (ib
        ENSURE (fun b => b=true ->
          match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc));;
    RET (`r).
-Next Obligation.
+Next Obligation. 
   split; wlp_simplify; discriminate.
 Qed.
 
@@ -540,7 +541,7 @@ Definition simu_check (RRULES: rrules_set) (f1 f2: function) (ibf1 ibf2: iblock_
 Lemma simu_check_correct RRULES f1 f2 ibf1 ibf2 gm pc:
   simu_check RRULES f1 f2 ibf1 ibf2 gm pc = OK tt ->
   match_sexec_si_all_ctx gm ibf1.(entry) ibf2.(entry) pc.
-Proof.
+Proof. 
   unfold simu_check.
   destruct (has_returned _) eqn:Hres; try discriminate.
   intros _.

@@ -418,7 +418,7 @@ Lemma hrexec_rec_spec m ctx ib hrs sis:
     ris_ok ctx hrs)
   (STRICT_S: forall sis sisf sfv,
     get_soutcome ctx (k sis) = sout sisf sfv ->
-    sis_rel sis sisf)
+    sis_okpreserv sis sisf)
   (CONT: forall hrs sis,
     ris_refines m ctx hrs sis ->
     WHEN rk hrs ~> rst THEN
@@ -524,7 +524,7 @@ Proof.
         | apply ris_error_not_ok in ROK as [ ] ];
         destruct get_routcome eqn:GET in ROK;
         eapply hrexec_rec_okpreserv in RECb; eauto. }
-      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
+      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_okpreserv.
         all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
     clear RR1 RR2; intro RR2.
     eapply cbranch_expanse_spec in BRANCH; eauto.
@@ -548,10 +548,10 @@ Proof.
   - injection 1 as ?; subst.
     apply ris_error_not_ok in H as [ ].
   - injection H as ?; subst.
-    apply error_sis_rel.
+    apply error_sis_okpreserv.
   - apply (ris_refines_step_rst H).
     + intro OK. apply ris_error_not_ok in OK as [ ].
-    + apply error_sis_rel.
+    + apply error_sis_okpreserv.
     + intro RR1. apply rout_refines_error. apply RR1.
 Qed.
 Global Opaque hrexec.

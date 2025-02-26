@@ -2288,21 +2288,6 @@ Proof.
   auto.
 Qed.
 
-
-Remark exec_store_offset_8_sign rs m x base ofs:
-  exec_store_offset Mint8unsigned rs m x base ofs = exec_store_offset Mint8signed rs m x base ofs.
-Proof.
-  unfold exec_store_offset. unfold parexec_store_offset. unfold eval_offset; auto. unfold Mem.storev.
-  destruct (Val.offset_ptr _ _); auto. erewrite <- Mem.store_signed_unsigned_8. reflexivity.
-Qed.
-
-Remark exec_store_offset_16_sign rs m x base ofs:
-  exec_store_offset Mint16unsigned rs m x base ofs = exec_store_offset Mint16signed rs m x base ofs.
-Proof.
-  unfold exec_store_offset. unfold parexec_store_offset. unfold eval_offset; auto. unfold Mem.storev.
-  destruct (Val.offset_ptr _ _); auto. erewrite <- Mem.store_signed_unsigned_16. reflexivity.
-Qed.
-
 Lemma transl_store_memory_access_ok:
   forall addr chunk args src k c rs a m m',
   (match addr with Aindexed2XS _ | Aindexed2 => False | _ => True end) ->
@@ -2322,8 +2307,6 @@ Proof.
     all: ArgsInv; eexists; eexists; eexists; split; try split; [
       repeat (destruct args; try discriminate); eassumption
     | split; eauto; intros; simpl; try reflexivity].
-    eapply exec_store_offset_8_sign.
-    eapply exec_store_offset_16_sign.
 
   - monadInv TR. destruct chunk; inv EQ; unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
     all: repeat (destruct args; try discriminate); cbn in EQ2; inv EQ2.
@@ -2331,44 +2314,12 @@ Proof.
     all: split; [repeat f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
     all: split; [idtac | reflexivity].
     all: intros ; try reflexivity.
-    eapply exec_store_offset_8_sign; fail.
-    eapply exec_store_offset_16_sign; fail.
   - monadInv TR. destruct chunk; inv EQ; unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
     all: repeat (destruct args; try discriminate); cbn in EQ2; inv EQ2.
     all: eexists; eexists; eexists; split; [reflexivity | cbn].
     all: split; [repeat f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
     all: split; [idtac | reflexivity].
     all: intros ; try reflexivity.
-    eapply exec_store_offset_8_sign; fail.
-    eapply exec_store_offset_16_sign; fail.
-Qed.
-
-Remark exec_store_reg_8_sign rs m x base ofs:
-  exec_store_reg Mint8unsigned rs m x base ofs = exec_store_reg Mint8signed rs m x base ofs.
-Proof.
-  unfold exec_store_reg. unfold parexec_store_reg. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_8. reflexivity.
-Qed.
-
-Remark exec_store_reg_16_sign rs m x base ofs:
-  exec_store_reg Mint16unsigned rs m x base ofs = exec_store_reg Mint16signed rs m x base ofs.
-Proof.
-  unfold exec_store_reg. unfold parexec_store_reg. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_16. reflexivity.
-Qed.
-
-Remark exec_store_regxs_8_sign rs m x base ofs:
-  exec_store_regxs Mint8unsigned rs m x base ofs = exec_store_regxs Mint8signed rs m x base ofs.
-Proof.
-  unfold exec_store_regxs. unfold parexec_store_regxs. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_8. reflexivity.
-Qed.
-
-Remark exec_store_regxs_16_sign rs m x base ofs:
-  exec_store_regxs Mint16unsigned rs m x base ofs = exec_store_regxs Mint16signed rs m x base ofs.
-Proof.
-  unfold exec_store_regxs. unfold parexec_store_regxs. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_16. reflexivity.
 Qed.
 
 Lemma transl_store_memory_access2_ok:
@@ -2400,8 +2351,6 @@ Proof.
   all: cbn; unfold ireg_of; rewrite M0; rewrite M1; split; [cbn; f_equal; f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
   all: split; [idtac | reflexivity].
   all: intros; try reflexivity.
-  eapply exec_store_reg_8_sign; fail.
-  eapply exec_store_reg_16_sign; fail.
 Qed.
 
 Lemma transl_store_memory_access2XS_ok:
@@ -2432,8 +2381,6 @@ Proof.
   all: cbn; unfold ireg_of; rewrite M0; rewrite M1; split; [cbn; f_equal; f_equal ; f_equal; match goal with Heqb : (zscale_of_chunk ?chunk =? _) = true |- _ => instantiate (2 := chunk) end; rewrite Heqb; f_equal; f_equal; match goal with |- ?l ?x1 ?x2 = PStore (?r ?a ?b ?x1 ?x2) => instantiate (1 := r a b) end; reflexivity | idtac ].
   all: intros; split ; [idtac | reflexivity].
   all: intros; simpl; try reflexivity.
-  - eapply exec_store_regxs_8_sign; fail.
-  - eapply exec_store_regxs_16_sign; fail.
 Qed.
 
 Lemma transl_store_correct:

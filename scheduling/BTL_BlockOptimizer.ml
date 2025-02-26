@@ -143,7 +143,16 @@ let btl_int_promotion_oracle (f : BTL.coq_function)
 
 let btl_lazy_code_oracle f =
   let btl = f.fn_code in
+  (*let _ = update_liveness_btl btl in*)
   let btl_optim, gm = lazy_code_oracle btl f.fn_entrypoint in
+  (*debug_flag := true;
+  debug "btl:\n";
+  print_btl_code stderr btl;
+  debug "btl_optim:\n";
+  print_btl_code stderr btl_optim;
+  debug "glue_map:\n";
+  print_gluemap gm;
+  debug_flag := false;*)
   let btl_nosynth = eliminate_synthetic_nodes btl_optim in
   ((btl_nosynth, f.fn_info), gm)
 

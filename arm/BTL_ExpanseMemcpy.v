@@ -3,55 +3,81 @@ Require Import AST RTL BTL Linking IPass.
 Require Import Errors BTL_XP_Monad BTL_XP_Monadproof.
 Require Import Program BPSet.
 Require Import Maps.
+Require Import Machregs Compopts.
 
 Local Open Scope bnd.
-Local Open Scope positive.
+Local Open Scope Z_scope.
 Local Open Scope xp_monad_scope.
 Local Open Scope error_monad_scope.
 
 Module BTL_MemcpyExpansion <: BTL_Expansion.
 
-  Definition apply_offset (sba: sbarg) (i: Z): sbarg :=
-    match sba with
-    | SBA r => SBA_addptr (SBA r) (SBA_int (Int.repr i))
-    | SBA_addrstack ofs => SBA_addrstack (Ptrofs.add ofs (Ptrofs.repr i))
-    | SBA_addptr (SBA r) (SBA_int j) => SBA_addptr (SBA r) (SBA_int (Int.add (Int.repr i) j))
-    | _ => sba (* TODO: error monad *)
+  Definition is_valid_offset (al: Z) (n: Z) :=
+    match Z_to_memcpy_typ al with
+    | Some SZ1 =>
+        if thumb tt
+        then (n >=? 0) && (n <=? 31)
+        else (n >=? -4095) && (n <=? 4095)
+    | Some SZ2 | Some SZ4 =>
+        if thumb tt
+        then (n >=? -255) && (n <=? 4095)
+        else (n >=? -4095) && (n <=? 4095)
+    | Some SZ8 =>
+        if fpu tt || thumb tt
+        then ((n mod 4) =? 0) && (n >=? -1020) && (n <=? 1020)
+        else (n >=? -255) && (n <=? 255)
+    | None => false
     end.
 
-  Fixpoint split_memcpy (n: nat) (al: Z) (args: list sbarg) (iinfo: inst_info) (fi: iblock): iblock :=
+  Definition apply_offset (sba: sbarg) (i: Z): res sbarg :=
+    match sba with
+    | SBA r =>
+        OK (SBA_addptr (SBA r) (SBA_int (Int.repr i)))
+    | SBA_addrstack ofs =>
+        OK (SBA_addrstack (Ptrofs.add ofs (Ptrofs.repr i)))
+    | SBA_addptr (SBA r) (SBA_int j) =>
+        OK (SBA_addptr (SBA r) (SBA_int (Int.add (Int.repr i) j)))
+    | _ => Error (msg "apply_offset: given sbarg is invalid!")
+    end.
+
+  Fixpoint split_memcpy (n: nat) (al: Z) (args: list sbarg) (iinfo: inst_info) (fi: iblock): res iblock :=
     match n, args with
     | S O, sba1 :: sba2 :: nil =>
-        Bseq (Bmemcpy al al args iinfo) fi
+        OK (Bseq (Bmemcpy al al args iinfo) fi)
     | S n, sba1 :: sba2 :: nil =>
-        let i := Z.mul (Z.of_nat n) al in
-        let sba1' := apply_offset sba1 i in
-        let sba2' := apply_offset sba2 i in
-        let args' := sba1' :: sba2' :: nil in
-        Bseq (Bmemcpy al al args' iinfo) (split_memcpy n al args iinfo fi)
-    | _, _ => fi
+        let i := (Z.of_nat n) * al in
+        do sba1' <- apply_offset sba1 i;
+        do sba2' <- apply_offset sba2 i;
+        do ib' <- split_memcpy n al args iinfo fi;
+        OK (Bseq (Bmemcpy al al (sba1' :: sba2' :: nil) iinfo) ib')
+    | _, _ => OK fi
     end.
 
-  Fixpoint traverse_block (ib: iblock): iblock :=
+Local Open Scope positive_scope.
+
+  Fixpoint traverse_block (ib: iblock): res iblock :=
     match ib with
     | Bseq (Bmemcpy sz al args iinfo) fi =>
         let n := Z.to_nat (sz / al) in
-        split_memcpy n al args iinfo (traverse_block fi)
+        do ib' <- traverse_block fi;
+        split_memcpy n al args iinfo ib'
     | Bseq ib1 ib2 =>
-        Bseq (traverse_block ib1) (traverse_block ib2)
-    | _ => ib
+        do ib1' <- traverse_block ib1;
+        do ib2' <- traverse_block ib2;
+        OK (Bseq ib1' ib2')
+    | _ => OK ib
     end.
 
-  Definition expanse (pc0: RTL.node) (ib: iblock_info): K (positive -> iblock_info) :=
-    let ib' := traverse_block (entry ib) in
-    ret (fun _ => mk_ibinfo ib' (binfo ib)).
+  Definition expanse (pc0: RTL.node) (ib: iblock_info): K (res (positive -> iblock_info)) :=
+    ret (do ib' <- traverse_block (entry ib);
+         OK (fun _ => mk_ibinfo ib' (binfo ib))).
 
-  Definition basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin 
+  Definition basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
     (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
-    (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (cxp ct, xps (cn' ct) junk))
+    (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (OK (cxp ct), xps (cn' ct) junk))
     (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
     (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
-    (BND: [iblock_brs (entry ib)] <= cr ct), (* enable to apply AGREE on registers within [ib] *)
+    (BND: [iblock_brs (entry ib)] <= [fn_brs (sf ct)]), (* enable to apply AGREE on registers within [ib] *)
     exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree [fn_brs (sf ct)] rs1 rs1'.
   Proof.
   Admitted.
