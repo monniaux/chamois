@@ -841,7 +841,7 @@ Qed.
 Remark destroyed_by_store_caller_save:
   forall chunk addr, no_callee_saves (destroyed_by_store chunk addr).
 Proof.
-  intros; destruct addr; ByCases.
+  intros; destruct chunk, addr; ByCases.
 Qed.
 
 Remark destroyed_by_cond_caller_save:
