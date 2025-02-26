@@ -42,7 +42,7 @@ Record K A := { (** type of computations *)
    Use [eapply inject_kmono_n] instead of [exploit kmono_n].
 *)
 Lemma inject_kmono_n (P: Prop) A (k: K A) s r:
-k s = r ->
+ k s = r ->
  (forall (MON: xpn s <= xpn (snd r)), P) -> P.
 Proof.
   intros RUN H; generalize (kmono_n _ k s). rewrite RUN. auto.
@@ -417,7 +417,7 @@ Definition apply_expanse pc (ib: iblock_info) (c: code): K (res code) :=
   XPBIND xp <- XP.expanse pc ib;;
   match xp with
   | OK xp' => set_xp ns xp' (PTree.set pc (xp' 1) c)
-  | Error _ => ret (Error (msg "apply_expanse: error during expansion"))
+  | Error m => ret (Error m)
   end.
 
 Lemma apply_expanse_correct pc ib c s c' s'

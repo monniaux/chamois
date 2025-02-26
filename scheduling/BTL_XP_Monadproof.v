@@ -580,9 +580,9 @@ End SIMULATION_PROOF.
 Program Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
   {|
     ipass_spec := mkpass match_prog;
-    ipass_impl := (fun p => transf_program p);
+    ipass_impl := transf_program;
   |}.
-Next Obligation. apply transf_program_match; assumption. Qed.
+Next Obligation. apply transf_program_match;   assumption. Qed.
 Next Obligation. apply transf_program_correct; assumption. Qed.
 *)
 
