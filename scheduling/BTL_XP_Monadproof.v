@@ -1,6 +1,17 @@
-(** Some simulation proof for the expansions built with the BTL_XP_Monad
+(* *************************************************************)
+(*                                                             *)
+(*             The Compcert verified compiler                  *)
+(*                                                             *)
+(*           Alexandre Bérard   Framatome, UGA, VERIMAG        *)
+(*           Sylvain Boulmé     UGA, VERIMAG                   *)
+(*                                                             *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
+(*  This file is distributed under the terms of the INRIA      *)
+(*  Non-Commercial License Agreement.                          *)
+(*                                                             *)
+(* *************************************************************)
 
-*)
+(** Some simulation proof for the expansions built with the BTL_XP_Monad *)
 
 Require Import Coqlib BPSet Maps.
 Require Import AST Values Events Globalenvs Smallstep.
@@ -575,8 +586,6 @@ Qed.
 
 End SIMULATION_PROOF.
 
-(* TODO when switch for a partial translation...
-
 Program Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
   {|
     ipass_spec := mkpass match_prog;
@@ -584,6 +593,5 @@ Program Definition ipass : IPass (BTL.sem AnnotNone) (BTL.sem AnnotNone) :=
   |}.
 Next Obligation. apply transf_program_match;   assumption. Qed.
 Next Obligation. apply transf_program_correct; assumption. Qed.
-*)
 
 End BTL_BasicSimu_Expanser.

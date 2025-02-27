@@ -1,3 +1,16 @@
+(* *************************************************************)
+(*                                                             *)
+(*             The Compcert verified compiler                  *)
+(*                                                             *)
+(*           Alexandre Bérard   Framatome, UGA, VERIMAG        *)
+(*           Sylvain Boulmé     UGA, VERIMAG                   *)
+(*                                                             *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
+(*  This file is distributed under the terms of the INRIA      *)
+(*  Non-Commercial License Agreement.                          *)
+(*                                                             *)
+(* *************************************************************)
+
 (** A monad for expansion of BTL blocks with (sub)CFG of basic instructions.
 
 This file only specifies and proves the syntactic structure of the CFG produced by such expansions.
