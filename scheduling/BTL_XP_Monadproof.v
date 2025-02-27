@@ -282,7 +282,7 @@ Include BTL_Expansion.
 
 Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
   (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
-  (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (OK (cxp ct), xps (cn' ct) junk))
+  (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = OK (cxp ct, xps (cn' ct) junk))
   (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
   (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
   (BND: [iblock_brs (entry ib)] <= [fn_brs (sf ct)]), (* enable to apply AGREE on registers within [ib] *)
