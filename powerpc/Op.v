@@ -1602,3 +1602,25 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := None.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
+
+
+(** * Links between addressing and builtin_arg *)
+Require Import OptionMonad.
+
+Definition addressing_to_ba {A:Type} (addr: addressing) (l: list A): option (builtin_arg A) :=
+  match addr, l with
+  | Aindexed n, r :: nil => Some (BA_addptr (BA r) (BA_int n))
+  | Aindexed2, r1 :: r2 :: nil => Some (BA_addptr (BA r1) (BA r2))
+  | Ainstack ofs, nil => Some (BA_addrstack ofs)
+  | Aglobal s ofs, nil => Some (BA_addrglobal s ofs)
+  | Abased s ofs, r::nil => Some (BA_addptr (BA_addrglobal s ofs) (BA r))
+  | _, _ => None
+  end.
+
+Lemma addressing_to_ba_correct (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m:
+  addressing_to_ba addr l = Some ba ->
+  eval_addressing genv sp addr (List.map sem l) = evalopt_builtin_arg genv sem sp m ba.
+Proof.
+  destruct addr; cbn; simplify_option.
+Qed.
+

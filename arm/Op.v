@@ -36,6 +36,7 @@ Require Import Events.
 Require Import ExtValues.
 Require Import Errors.
 Require Import Unityping.
+
 Open Scope error_monad_scope.
 
 Set Implicit Arguments.
@@ -1485,9 +1486,31 @@ Definition builtin_arg_ok
   match ba with
   | (BA _ | BA_splitlong (BA _) (BA _)) => true
   | _ => builtin_arg_ok_1 ba c
-  end.  
+  end.
 
 Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary :=Ointconst Int.zero.
 Definition canary_cmp := Ccompu Ceq.
 Definition Oaddl := Oadd. (* STUB for symbolic execution *)
+
+
+(** * Links between addressing and builtin_arg *)
+Require Import OptionMonad.
+
+Definition addressing_to_ba {A:Type} (addr: addressing) (l: list A): option (builtin_arg A) :=
+  match addr, l with
+  | Aindexed n, r :: nil => Some (BA_addptr (BA r) (BA_int n))
+  | Aindexed2, r1 :: r2 :: nil => Some (BA_addptr (BA r1) (BA r2))
+  | Ainstack ofs, nil => Some (BA_addrstack ofs)
+(*  | Aindexed2shift s, r1 :: r2 :: nil => Some (Val.add v1 (eval_shift s v2))  TODO ? *)
+  | _, _ => None
+  end.
+
+Lemma addressing_to_ba_correct (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m:
+  addressing_to_ba addr l = Some ba ->
+  eval_addressing genv sp addr (List.map sem l) = evalopt_builtin_arg genv sem sp m ba.
+Proof.
+  destruct addr; cbn; simplify_option.
+Qed.
+
+

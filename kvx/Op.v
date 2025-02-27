@@ -2199,3 +2199,38 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := None.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
+
+(** * Links between addressing and builtin_arg *)
+Require Import OptionMonad.
+
+Definition addressing_to_ba {A:Type} (addr: addressing) (l: list A): option (builtin_arg A) :=
+  match addr, l with
+  | Aindexed n, r :: nil => Some (BA_addptr (BA r) (BA_long (Ptrofs.to_int64 n)))
+  | Aindexed2, r1 :: r2 :: nil => Some (BA_addptr (BA r1) (BA r2))
+  | Ainstack ofs, nil => Some (BA_addrstack ofs)
+  | Aglobal s ofs, nil => Some (BA_addrglobal s ofs)
+(*    | Aindexed2XS scale, v1 :: v2 :: nil => Some (Val.addl v1 (Val.shll v2 (Vint (Int.repr scale)))) TODO ? *)
+  | _, _ => None
+  end.
+
+Local Transparent Archi.ptr64.
+
+Lemma addressing_to_ba_lessdef_1 (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m v1:
+  addressing_to_ba addr l = Some ba ->
+  eval_addressing genv sp addr (List.map sem l) = Some v1 ->
+  exists v2, evalopt_builtin_arg genv sem sp m ba = Some v2 /\ Val.lessdef v1 v2.
+Proof.
+  destruct addr; cbn; simplify_option.
+  unfold Val.offset_ptr, val_addptr, Val.addl, Archi.ptr64; cbn; eexists; split; eauto.
+  rewrite Ptrofs.of_int64_to_int64 by auto; autodestruct.
+Qed.
+
+Lemma addressing_to_ba_lessdef_2 (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m v2:
+  addressing_to_ba addr l = Some ba ->
+  evalopt_builtin_arg genv sem sp m ba = Some v2 ->
+  exists v1, eval_addressing genv sp addr (List.map sem l) = Some v1 /\ Val.lessdef v1 v2.
+Proof.
+  destruct addr; cbn; simplify_option.
+  unfold Val.offset_ptr, val_addptr, Val.addl, Archi.ptr64; eexists; split; eauto.
+  rewrite Ptrofs.of_int64_to_int64 by auto; autodestruct.
+Qed.
