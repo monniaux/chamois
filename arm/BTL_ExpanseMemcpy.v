@@ -29,14 +29,16 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     | None => false
     end.
 
-  Definition apply_offset (sba: sbarg) (i: Z): res sbarg :=
+  Definition apply_offset (sba: sbarg) (i: Z) (al: Z) (iinfo: inst_info): res (sbarg * option iblock) :=
     match sba with
     | SBA r =>
-        OK (SBA_addptr (SBA r) (SBA_int (Int.repr i)))
+        if is_valid_offset al i
+        then OK (SBA_addptr (SBA r) (SBA_int (Int.repr i)), None)
+        else OK (SBA_addptr (SBA r) (SBA_int (Int.repr i)), None)
     | SBA_addrstack ofs =>
-        OK (SBA_addrstack (Ptrofs.add ofs (Ptrofs.repr i)))
+        OK (SBA_addrstack (Ptrofs.add ofs (Ptrofs.repr i)), None)
     | SBA_addptr (SBA r) (SBA_int j) =>
-        OK (SBA_addptr (SBA r) (SBA_int (Int.add (Int.repr i) j)))
+        OK (SBA_addptr (SBA r) (SBA_int (Int.add (Int.repr i) j)), None)
     | _ => Error (msg "apply_offset: given sbarg is invalid!")
     end.
 
@@ -46,35 +48,42 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         OK (Bseq (Bmemcpy al al args iinfo) fi)
     | S n, sba1 :: sba2 :: nil =>
         let i := (Z.of_nat n) * al in
-        do sba1' <- apply_offset sba1 i;
-        do sba2' <- apply_offset sba2 i;
+        do (sba1', b1) <- apply_offset sba1 i al iinfo;
+        do (sba2', b2) <- apply_offset sba2 i al iinfo;
         do ib' <- split_memcpy n al args iinfo fi;
-        OK (Bseq (Bmemcpy al al (sba1' :: sba2' :: nil) iinfo) ib')
+        match b1, b2 with
+        | Some b1, Some b2 => OK (Bseq b1 (Bseq b2 (Bseq (Bmemcpy al al (sba1' :: sba2' :: nil) iinfo) ib')))
+        | Some b, _ | _, Some b => OK (Bseq b (Bseq (Bmemcpy al al (sba1' :: sba2' :: nil) iinfo) ib'))
+        | _, _ => OK (Bseq (Bmemcpy al al (sba1' :: sba2' :: nil) iinfo) ib')
+        end
     | _, _ => OK fi
     end.
 
 Local Open Scope positive_scope.
 
-  Fixpoint traverse_block (ib: iblock): res iblock :=
+  Fixpoint traverse_block (ib: iblock): K iblock :=
     match ib with
     | Bseq (Bmemcpy sz al args iinfo) fi =>
         let n := Z.to_nat (sz / al) in
-        do ib' <- traverse_block fi;
-        split_memcpy n al args iinfo ib'
+        XPBIND ib' <- traverse_block fi;;
+        match split_memcpy n al args iinfo ib' with
+        | OK r => ret r
+        | _ => ret_err (msg "error")
+        end
     | Bseq ib1 ib2 =>
-        do ib1' <- traverse_block ib1;
-        do ib2' <- traverse_block ib2;
-        OK (Bseq ib1' ib2')
-    | _ => OK ib
+        XPBIND ib1' <- traverse_block ib1;;
+        XPBIND ib2' <- traverse_block ib2;;
+        ret (Bseq ib1' ib2')
+    | _ => ret ib
     end.
 
-  Definition expanse (pc0: RTL.node) (ib: iblock_info): K (res (positive -> iblock_info)) :=
-    ret (do ib' <- traverse_block (entry ib);
-         OK (fun _ => mk_ibinfo ib' (binfo ib))).
+  Definition expanse (pc0: RTL.node) (ib: iblock_info): K (positive -> iblock_info) :=
+    XPBIND ib' <- traverse_block (entry ib);;
+    ret ((fun _ => mk_ibinfo ib' (binfo ib))).
 
   Definition basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
     (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
-    (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = (OK (cxp ct), xps (cn' ct) junk))
+    (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = OK (cxp ct, xps (cn' ct) junk))
     (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
     (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
     (BND: [iblock_brs (entry ib)] <= [fn_brs (sf ct)]), (* enable to apply AGREE on registers within [ib] *)

@@ -18,11 +18,7 @@ Require Import Registers BTL Op OptionMonad Errors.
 Require Import Program BPSet Linking.
 
 
-(** * [BTL_Expansion] (see below) is based on the following state monad 
-
-TODO: encapsulate in [res] monad to allow expansions to fail !
-
-*)
+(** * [BTL_Expansion] (see below) is based on the following state monad *)
 
 
 Local Open Scope positive.
@@ -33,16 +29,16 @@ Record xp_state: Set := xps { (** type of states in the expansion *)
 }.
 
 Record K A := { (** type of computations *)
-  krun :> xp_state -> A * xp_state;
-  kmono_n: forall x, xpn x <= xpn (snd (krun x));
-  kmono_r: forall x, xpr x <= xpr (snd (krun x))
+  krun :> xp_state -> res (A * xp_state);
+  kmono_n: forall x x', krun x = OK x' -> xpn x <= xpn (snd x');
+  kmono_r: forall x x', krun x = OK x' -> xpr x <= xpr (snd x')
 }.
 
 (* Technical lemma to fix the weird behavior with [exploit kmono_n].
    Use [eapply inject_kmono_n] instead of [exploit kmono_n].
 *)
 Lemma inject_kmono_n (P: Prop) A (k: K A) s r:
- k s = r ->
+ k s = OK r ->
  (forall (MON: xpn s <= xpn (snd r)), P) -> P.
 Proof.
   intros RUN H; generalize (kmono_n _ k s). rewrite RUN. auto.
@@ -50,36 +46,45 @@ Qed.
 
 (* Idem for [kmono_r] *)
 Lemma inject_kmono_r (P: Prop) A (k: K A) s r:
-k s = r ->
+ k s = OK r ->
  (forall (MON: xpr s <= xpr (snd r)), P) -> P.
 Proof.
   intros RUN H; generalize (kmono_r _ k s). rewrite RUN. auto.
 Qed.
 
+Local Hint Resolve kmono_n kmono_r: core.
 
 Program Definition ret {A} (a:A) : K A := 
- {| krun := fun s => (a, s) |}.
+ {| krun := fun s => OK (a, s) |}.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Extraction Inline ret.
 
-Local Hint Resolve kmono_n kmono_r: core.
+Program Definition ret_err {A} (m: errmsg) : K A :=
+ {| krun := fun s => Error m |}.
+Extraction Inline ret_err.
 
 Program Definition bind {A B} (k1: K A) (k2: A -> K B): K B := 
- {| krun := fun s0 => let r1 := k1 s0 in k2 (fst r1) (snd r1) |}.
+  {| krun := fun s0 => do (r1, r2) <- k1 s0; k2 r1 r2 |}.
 Next Obligation.
+  monadInv H.
+  destruct (k1 x) eqn:K1; try congruence. inversion EQ.
+  assert (x2 = snd p) by (rewrite H0; auto).
   eapply Pos.le_trans. 2: eauto.
-  eapply Pos.le_trans. 2: eauto.
-  lia.
+  eapply Pos.le_trans. 2: rewrite H; eauto.
+  reflexivity.
 Qed.
 Next Obligation.
+  monadInv H.
+  destruct (k1 x) eqn:K1; try congruence. inversion EQ.
+  assert (x2 = snd p) by (rewrite H0; auto).
   eapply Pos.le_trans. 2: eauto.
-  eapply Pos.le_trans. 2: eauto.
-  lia.
+  eapply Pos.le_trans. 2: rewrite H; eauto.
+  reflexivity.
 Qed.
 Extraction Inline bind.
 
@@ -93,26 +98,25 @@ Notation "A ';;' B" := (bind A (fun _ => B))
          (at level 55, right associativity)
          : xp_monad_scope.
 
-
 (** returns a fresh pc *)
 Program Definition fresh_pc: K RTL.node :=
- {| krun := fun s => let ns := xpn s in (ns, {| xpn := Pos.succ ns; xpr := xpr s |}) |}.
+ {| krun := fun s => let ns := xpn s in OK (ns, {| xpn := Pos.succ ns; xpr := xpr s |}) |}.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Extraction Inline fresh_pc.
 
 (** returns a fresh register *)
 Program Definition fresh_reg: K RTL.node := 
- {| krun := fun s => let rs := xpr s in (rs, {| xpn := xpn s; xpr := Pos.succ rs |}) |}.
+ {| krun := fun s => let rs := xpr s in OK (rs, {| xpn := xpn s; xpr := Pos.succ rs |}) |}.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Extraction Inline fresh_reg.
 
@@ -139,7 +143,7 @@ Module Type BTL_Expansion.
    Predicate [xp_spec] below formalizes this idea.
 *)
 
-Parameter expanse: RTL.node -> iblock_info -> K (res (positive -> iblock_info)).
+Parameter expanse: RTL.node -> iblock_info -> K (positive -> iblock_info).
 
 (** No extra property required for [transf_program_match] lemma ! *)
 
@@ -377,27 +381,27 @@ Qed.
 
 Local Open Scope xp_monad_scope.
 
-Definition cxp_state:= (res code * xp_state)%type. (* state of the expanser *)
+Definition cxp_state:= res (code * xp_state)%type. (* state of the expanser *)
 
 Definition init_cxp_state (f: function) : cxp_state :=
-  (OK PTree.Empty ,{| xpn := [fn_bns f]; xpr := [fn_brs f] |}).
+  OK (PTree.Empty ,{| xpn := [fn_bns f]; xpr := [fn_brs f] |}).
 
-Program Definition get {A} (f: xp_state -> A): K A := {| krun := fun s => (f s, s) |}.
+Program Definition get {A} (f: xp_state -> A): K A := {| krun := fun s => OK (f s, s) |}.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 Next Obligation.
-  lia.
+  simpl. lia.
 Qed.
 
 Extraction Inline get.
 
-Definition set_xp (pc: RTL.node) (xp: positive -> iblock_info) (c: code): K (res code) :=
+Definition set_xp (pc: RTL.node) (xp: positive -> iblock_info) (c: code): K code :=
   XPBIND ns <- get xpn ;;
-  ret (OK (setrec_xp xp (nat_sub ns pc) xH pc c)).
+  ret (setrec_xp xp (nat_sub ns pc) xH pc c).
 
 Lemma set_xp_correct pc xp c s c' s'
-  (RUN: set_xp pc xp c s = (OK c', s'))
+  (RUN: set_xp pc xp c s = OK (c', s'))
   (Hpc: 1 < pc)
   (Hnxt: pc <= xpn s):
   setrec_xp_spec xp pc (xpn s) c c' /\ s=s'.
@@ -416,25 +420,22 @@ Opaque set_xp.
 (** The functor ! *)
 Module BTL_Expanser (XP: BTL_Expansion).
 
-Definition apply_expanse pc (ib: iblock_info) (c: code): K (res code) :=
+Definition apply_expanse pc (ib: iblock_info) (c: code): K code :=
   XPBIND ns <- get xpn;;
   XPBIND xp <- XP.expanse pc ib;;
-  match xp with
-  | OK xp' => set_xp ns xp' (PTree.set pc (xp' 1) c)
-  | Error m => ret (Error m)
-  end.
+  set_xp ns xp (PTree.set pc (xp 1) c).
 
 Lemma apply_expanse_correct pc ib c s c' s'
-  (RUN: apply_expanse pc ib c s = (OK c', s'))
+  (RUN: apply_expanse pc ib c s = OK (c', s'))
   (Hpc: pc < xpn s):
   exists xp,
-     XP.expanse pc ib s = (OK xp, s')
+     XP.expanse pc ib s = OK (xp, s')
   /\ unchanged_on (fun i => i<>pc /\ ~(xpn s <= i < xpn s')) c c'
   /\ xp_spec xp pc (xpn s) (xpn s') c'.
 Proof.
-  revert RUN; cbn; destruct (XP.expanse _ _ _) as (xp&sf) eqn:Hexpanse; cbn.
-  eapply inject_kmono_n; eauto. cbn. intros MONO.
-  destruct xp; try discriminate.
+  revert RUN; cbn; destruct (XP.expanse _ _ _) eqn:Hexpanse; cbn;
+  try congruence. destruct p.
+  eapply inject_kmono_n; eauto. intros MONO.
   intros SET; exploit set_xp_correct; eauto; try lia.
   intros ([In Exp] & ?). subst. do 2 eexists; repeat (split; auto); unfold unchanged_on in *.
   - intros i0 (? & ?). rewrite In by lia.
@@ -456,7 +457,7 @@ Inductive has_expansed fbrs pc ib c : Prop :=
   (hsf: xp_state)
   (hbnd: [iblock_brs (entry ib)] <= fbrs <= xpr hsi)
   (hxp: positive -> iblock_info)
-  (hrun: XP.expanse pc ib hsi = (OK hxp, hsf))
+  (hrun: XP.expanse pc ib hsi = OK (hxp, hsf))
   (hxp_spec: xp_spec hxp pc (xpn hsi) (xpn hsf) c).
 
 Definition is_included (c c': code): Prop :=
@@ -475,16 +476,14 @@ Definition match_code_folding fbrs (l: list (positive * iblock_info)) c : Prop :
   forall pc ib, List.In (pc, ib) l -> has_expansed fbrs pc ib c.
 
 Definition expanse (cs:cxp_state) pc ib: cxp_state :=
-  let (c,s) := cs in
-  match c with
-  | OK c => apply_expanse pc ib c s
-  | Error _ => cs
-  end.
+  do cs' <- cs;
+  let (c,s) := cs' in
+  apply_expanse pc ib c s.
 
-Lemma fold_left_expanse_error e s0 l:
+Lemma fold_left_expanse_error e l:
   fold_left
     (fun (cs : cxp_state) (p : RTL.node * iblock_info) =>
-      expanse cs (fst p) (snd p)) l (Error e, s0) = (Error e, s0).
+      expanse cs (fst p) (snd p)) l (Error e) = Error e.
 Proof.
   induction l.
   - auto.
@@ -493,7 +492,7 @@ Qed.
 
 (** Invariant preservation of the folding loop *)
 Lemma fold_left_expanse_correct fbrs l: forall c s c' s'
-  (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (OK c, s) = (OK c', s'))
+  (RUN: List.fold_left (fun (cs:cxp_state) p => expanse cs (fst p) (snd p)) l (OK (c, s)) = OK (c', s'))
   (Hlsc: forall pc ib, List.In (pc, ib) l -> pc < xpn s /\ c!pc = None /\ [iblock_brs (entry ib)] <= fbrs)
   (Hc: [code_bns c] <= xpn s)
   (Hfbrs: fbrs <= xpr s)
@@ -503,8 +502,9 @@ Lemma fold_left_expanse_correct fbrs l: forall c s c' s'
 Proof.
   induction l as [|(pc&ib) l]; simpl; intros until s'.
   - intros; inv RUN. split; intros pc ib; simpl; tauto.
-  - destruct (apply_expanse pc ib c s) as (c0&s0) eqn:EXP. intros.
-    destruct c0; try (rewrite fold_left_expanse_error in RUN; discriminate).
+  - destruct (apply_expanse pc ib c s) eqn:EXP;
+    try (rewrite fold_left_expanse_error; congruence).
+    intros. destruct p as (c0&s0).
     eapply inject_kmono_n; eauto. cbn. intros MONOn.
     eapply inject_kmono_r; eauto. cbn. intros MONOr.
     exploit (Hlsc pc ib); eauto.
@@ -544,10 +544,11 @@ Proof.
 Qed.
 
 Definition transf_code (f: function) : res code :=
-  fst (PTree.fold expanse (fn_code f) (init_cxp_state f)).
+  do c <- (PTree.fold expanse (fn_code f) (init_cxp_state f));
+  OK (fst c).
 
 Definition transf_function (f: function): res function :=
-  do c <- (transf_code f) ;
+  do c <- (transf_code f);
   OK (mkfunction (fn_sig f) (fn_params f) (fn_stacksize f)
                  c (fn_entrypoint f)
                  (fn_gm f) (fn_info f)).
@@ -568,9 +569,10 @@ Proof.
   unfold transf_function, transf_code; constructor; auto;
   monadInv H; rewrite PTree.fold_spec in EQ; simpl; auto.
   intros pc ib H; simpl.
-  set (l:=(fold_left _ _ _)) in EQ.
-  destruct l as (c & s) eqn: Hl; simpl.
-  simpl in EQ. inv EQ.
+  monadInv EQ.
+  set (l:=(fold_left _ _ _)) in EQ0.
+  destruct l eqn:Hl; try congruence. destruct p as (c & s); simpl.
+  inv EQ0. simpl.
   exploit (fold_left_expanse_correct [fn_brs f]); eauto.
   + intros pc0 ib0 In. simpl. (* unfold fn_bns, code_bns. *)
     generalize In.
