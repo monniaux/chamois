@@ -507,7 +507,7 @@ Definition eval_addressing
   match addr, vl with
   | Aindexed2XS scale, v1 :: v2 :: nil => Some (Val.addl v1 (Val.shll v2 (Vint (Int.repr scale))))
   | Aindexed2, v1 :: v2 :: nil => Some (Val.addl v1 v2)
-  | Aindexed n, v1 :: nil => Some (Val.offset_ptr v1 n)
+  | Aindexed n, v1 :: nil => Some (Val.addptr v1 (Val.of_ptrofs n))
   | Aglobal s ofs, nil => Some (Genv.symbol_address genv s ofs)
   | Ainstack n, nil => Some (Val.offset_ptr sp n)
   | _, _ => None
@@ -1337,6 +1337,8 @@ Definition offset_addressing (addr: addressing) (delta: Z) : option addressing :
   | Ainstack n => Some(Ainstack (Ptrofs.add n (Ptrofs.repr delta)))
   end.
 
+Local Transparent Archi.ptr64.
+
 Lemma eval_offset_addressing:
   forall (F V: Type) (ge: Genv.t F V) sp addr args delta addr' v,
   offset_addressing addr delta = Some addr' ->
@@ -1344,17 +1346,7 @@ Lemma eval_offset_addressing:
   Archi.ptr64 = false ->
   eval_addressing ge sp addr' args = Some(Val.add v (Vint (Int.repr delta))).
 Proof.
-  intros.
-  assert (A: forall x n,
-             Val.offset_ptr x (Ptrofs.add n (Ptrofs.repr delta)) =
-             Val.add (Val.offset_ptr x n) (Vint (Int.repr delta))).
-  { intros; destruct x; cbn; auto. rewrite H1. 
-    rewrite Ptrofs.add_assoc. f_equal; f_equal; f_equal. symmetry; auto with ptrofs. }
-  destruct addr; cbn in H; inv H; cbn in *; FuncInv; subst.
-- rewrite A; auto.
-- unfold Genv.symbol_address. destruct (Genv.find_symbol ge q); auto.
-  cbn. rewrite H1. f_equal; f_equal; f_equal. symmetry; auto with ptrofs.
-- rewrite A; auto.
+  unfold Archi.ptr64. congruence.
 Qed.
 
 (** Operations that are so cheap to recompute that CSE should not factor them out. *)
@@ -1938,7 +1930,7 @@ Proof.
     destruct v0; destruct v'0; cbn; trivial; destruct (Int.ltu _ _); cbn; trivial; inv H3.
     apply Val.inject_long.
   - apply Val.addl_inject; auto.
-  - apply Val.offset_ptr_inject; auto.
+  - apply Val.addl_inject; auto.
   - apply H; cbn; auto.
   - apply Val.offset_ptr_inject; auto. 
 Qed.
@@ -2215,22 +2207,9 @@ Definition addressing_to_ba {A:Type} (addr: addressing) (l: list A): option (bui
 
 Local Transparent Archi.ptr64.
 
-Lemma addressing_to_ba_lessdef_1 (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m v1:
+Lemma addressing_to_ba_correct (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m:
   addressing_to_ba addr l = Some ba ->
-  eval_addressing genv sp addr (List.map sem l) = Some v1 ->
-  exists v2, evalopt_builtin_arg genv sem sp m ba = Some v2 /\ Val.lessdef v1 v2.
+  eval_addressing genv sp addr (List.map sem l) = evalopt_builtin_arg genv sem sp m ba.
 Proof.
   destruct addr; cbn; simplify_option.
-  unfold Val.offset_ptr, val_addptr, Val.addl, Archi.ptr64; cbn; eexists; split; eauto.
-  rewrite Ptrofs.of_int64_to_int64 by auto; autodestruct.
-Qed.
-
-Lemma addressing_to_ba_lessdef_2 (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m v2:
-  addressing_to_ba addr l = Some ba ->
-  evalopt_builtin_arg genv sem sp m ba = Some v2 ->
-  exists v1, eval_addressing genv sp addr (List.map sem l) = Some v1 /\ Val.lessdef v1 v2.
-Proof.
-  destruct addr; cbn; simplify_option.
-  unfold Val.offset_ptr, val_addptr, Val.addl, Archi.ptr64; eexists; split; eauto.
-  rewrite Ptrofs.of_int64_to_int64 by auto; autodestruct.
 Qed.

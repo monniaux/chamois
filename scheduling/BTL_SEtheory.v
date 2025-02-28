@@ -1863,9 +1863,9 @@ Definition fSaddptr sv1 sv2: sval := fSop Oaddptr (fScons sv1 (fScons sv2 fSnil)
 Lemma fSaddrptr_eval ctx sv1 sv2: eval_sval ctx (fSaddptr sv1 sv2) = 
   SOME v1 <- eval_sval ctx sv1 IN
   SOME v2 <- eval_sval ctx sv2 IN
-  Some (val_addptr v1 v2).
+  Some (Val.addptr v1 v2).
 Proof.
-  cbn. unfold Oaddptr, val_addptr. simplify_option.
+  cbn. unfold Oaddptr, Val.addptr. simplify_option.
 Qed.
 
 Fixpoint sexec_sbarg (sis: sistate) (sba: sbarg) : option sval :=

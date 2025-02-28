@@ -3011,6 +3011,53 @@ Proof.
   apply Float32.of_to_bits.
 Qed.
 
+(** Slight generalization of Val.offset_ptr *)
+
+Definition addptr (v1 v2: val): val := if Archi.ptr64 then Val.addl v1 v2 else Val.add v1 v2.
+Definition of_ptrofs (ofs:ptrofs): val := if Archi.ptr64 then Vlong (Ptrofs.to_int64 ofs) else Vint (Ptrofs.to_int ofs).
+
+Lemma addptr_ptrofs b i ofs:
+  Val.addptr (Vptr b i) (Val.of_ptrofs ofs) = Vptr b (Ptrofs.add i ofs).
+Proof.
+  unfold Val.addptr, Val.of_ptrofs; simpl. destruct Archi.ptr64 eqn: X.
+  - rewrite Ptrofs.of_int64_to_int64; auto.
+  - rewrite Ptrofs.of_int_to_int; auto.
+Qed.
+
+Lemma addptr_ptrofs_lessdef v ofs:
+  Val.lessdef (Val.offset_ptr v ofs) (Val.addptr v (Val.of_ptrofs ofs)).
+Proof.
+  case (Val.eq (Val.offset_ptr v ofs) Vundef).
+  + intros ->; econstructor.
+  + destruct v; simpl; try congruence.
+    rewrite Val.addptr_ptrofs; auto.
+Qed.
+
+Lemma addptr_ptrofs_inv v b i ofs:
+  Val.addptr v (Val.of_ptrofs ofs) = Vptr b i -> exists i', v = Vptr b i' /\ i = Ptrofs.add i' ofs.
+Proof.
+  unfold Val.addptr, Val.of_ptrofs; destruct v; simpl; destruct Archi.ptr64 eqn: X; try discriminate;
+  rewrite ?Ptrofs.of_int64_to_int64, ?Ptrofs.of_int_to_int; auto; injection 1; intros; subst; eexists; eauto.
+Qed.
+
+Lemma addptr_ptrofs_alt v b i ofs:
+ Val.addptr v (Val.of_ptrofs ofs) = Vptr b i -> Val.addptr v (Val.of_ptrofs ofs) = Val.offset_ptr v ofs.
+Proof.
+  intros; feapply Val.addptr_ptrofs_inv; subst; simpl; auto.
+Qed.
+
+Remark addptr_inject:
+  forall f v1 v1' v2 v2',
+  inject f v1 v1' ->
+  inject f v2 v2' ->
+  inject f (Val.addptr v1 v2) (Val.addptr v1' v2').
+Proof.
+  intros. unfold Val.addptr. destruct Archi.ptr64 eqn:SF.
+  - apply Val.addl_inject; auto.
+  - apply Val.add_inject; auto.
+Qed.
+
+
 End Val.
 
 Notation meminj := Val.meminj.

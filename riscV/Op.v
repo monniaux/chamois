@@ -520,7 +520,7 @@ Definition eval_addressing
     (F V: Type) (genv: Genv.t F V) (sp: val)
     (addr: addressing) (vl: list val) : option val :=
   match addr, vl with
-  | Aindexed n, v1 :: nil => Some (Val.offset_ptr v1 n)
+  | Aindexed n, v1 :: nil => Some (Val.addptr v1 (Val.of_ptrofs n))
   | Aglobal s ofs, nil => Some (Genv.symbol_address genv s ofs)
   | Ainstack n, nil => Some (Val.offset_ptr sp n)
   | _, _ => None
@@ -1381,15 +1381,16 @@ Lemma eval_offset_addressing:
 Proof.
   intros.
   assert (A: forall x n,
-             Val.offset_ptr x (Ptrofs.add n (Ptrofs.repr delta)) =
-             Val.add (Val.offset_ptr x n) (Vint (Int.repr delta))).
-  { intros; destruct x; simpl; auto. rewrite H1. 
-    rewrite Ptrofs.add_assoc. f_equal; f_equal; f_equal. symmetry; auto with ptrofs. }
-  destruct addr; simpl in H; inv H; simpl in *; FuncInv; subst.
-- rewrite A; auto.
+             Val.addptr x (Val.of_ptrofs (Ptrofs.add n (Ptrofs.repr delta))) =
+             Val.add (Val.addptr x (Val.of_ptrofs n)) (Vint (Int.repr delta))).
+  { unfold Val.addptr, Val.of_ptrofs; intros. rewrite H1.
+    rewrite Val.add_assoc; simpl. do 2 f_equal; auto with ptrofs.
+  }
+  destruct addr; simpl in H; inv H; simpl in *; FuncInv; subst; f_equal; auto.
 - unfold Genv.symbol_address. destruct (Genv.find_symbol ge q); auto.
-  simpl. rewrite H1. f_equal; f_equal; f_equal. symmetry; auto with ptrofs.
-- rewrite A; auto.
+  simpl. rewrite H1. do 2 f_equal. symmetry; auto with ptrofs.
+- generalize (A sp i). destruct sp; simpl; auto;
+  rewrite !Val.addptr_ptrofs; simpl; rewrite H1; auto.
 Qed.
 
 (** Operations that are so cheap to recompute that CSE should not factor them out. *)
@@ -2067,9 +2068,9 @@ Lemma eval_addressing_inj:
   exists v2, eval_addressing ge2 sp2 addr vl2 = Some v2 /\ Val.inject f v1 v2.
 Proof.
   intros. destruct addr; simpl in H2; simpl; FuncInv; InvInject; TrivialExists.
-  apply Val.offset_ptr_inject; auto.
-  apply H; simpl; auto.
-  apply Val.offset_ptr_inject; auto. 
+  + apply Val.addptr_inject; auto.
+  + apply H; simpl; auto.
+  + apply Val.offset_ptr_inject; auto. 
 Qed.
 
 Lemma eval_addressing_inj_none:
@@ -2328,25 +2329,9 @@ Definition addressing_to_ba {A:Type} (addr: addressing) (l: list A): option (bui
   | _, _ => None
   end.
 
-Lemma addressing_to_ba_lessdef_1 (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m v1:
+Lemma addressing_to_ba_correct (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m:
   addressing_to_ba addr l = Some ba ->
-  eval_addressing genv sp addr (List.map sem l) = Some v1 ->
-  exists v2, evalopt_builtin_arg genv sem sp m ba = Some v2 /\ Val.lessdef v1 v2.
+  eval_addressing genv sp addr (List.map sem l) = evalopt_builtin_arg genv sem sp m ba.
 Proof.
-  destruct addr; cbn; simplify_option;
-  unfold Val.offset_ptr, val_addptr, Val.addl, Val.add; intros H; rewrite H; eexists; split; eauto.
-  - rewrite Ptrofs.of_int64_to_int64 by auto; autodestruct.
-  - rewrite Ptrofs.of_int_to_int by auto; autodestruct.
+  destruct addr; cbn; unfold Val.of_ptrofs; simplify_option.
 Qed.
-
-Lemma addressing_to_ba_lessdef_2 (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m v2:
-  addressing_to_ba addr l = Some ba ->
-  evalopt_builtin_arg genv sem sp m ba = Some v2 ->
-  exists v1, eval_addressing genv sp addr (List.map sem l) = Some v1 /\ Val.lessdef v1 v2.
-Proof.
-  destruct addr; cbn; simplify_option;
-  unfold Val.offset_ptr, val_addptr, Val.addl, Val.add; intros H; rewrite H; intros X; inv X; eexists; split; eauto.
-  - rewrite Ptrofs.of_int64_to_int64 by auto; autodestruct.
-  - rewrite Ptrofs.of_int_to_int by auto; autodestruct.
-Qed.
-

@@ -98,7 +98,7 @@ Definition eval_static_condition (cond: condition) (vl: list aval): abool :=
 
 Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
   match addr, vl with
-  | Aindexed n, v1::nil => offset_ptr v1 n
+  | Aindexed n, v1::nil => if Archi.ptr64 then addl v1 (L (Ptrofs.to_int64 n)) else add v1 (I (Ptrofs.to_int n))
   | Aglobal s ofs, nil => Ptr (Gl s ofs)
   | Ainstack ofs, nil => Ptr (Stk ofs)
   | _, _ => Vbot
@@ -386,7 +386,8 @@ Theorem eval_static_addressing_sound:
 Proof.
   unfold eval_addressing, eval_static_addressing; intros;
   destruct addr; InvHyps; eauto with va.
-  rewrite Ptrofs.add_zero_l; eauto with va.
+  + unfold Val.addptr, Val.of_ptrofs; destruct Archi.ptr64; InvHyps; eauto with va.
+  + rewrite Ptrofs.add_zero_l; eauto with va.  
 Qed.
 
 Lemma of_optbool_maketotal_sound:

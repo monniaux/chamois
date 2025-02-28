@@ -60,8 +60,9 @@ Section IsIndexedAddr.
       unfold Val.offset_ptr, Val.add, Val.addl;
       intros.
     split.
-    2:intros [bofs [-> ->]]; reflexivity.
-    repeat autodestruct; repeat first [injection 1 as <- <- | intro]; eauto.
+    + repeat autodestruct. repeat first [injection 1 as <- <- | intro]; eauto; 
+      try (injection H; clear H; intros H; feapply Val.addptr_ptrofs_inv; subst; eauto).
+    + intros (? & -> & ->). try (rewrite Val.addptr_ptrofs); simpl; reflexivity.
   Qed.
   Local Opaque Archi.ptr64.
   Global Opaque test_is_indexed.

@@ -141,11 +141,13 @@ Theorem combine_addr_sound:
 Proof.
   intros. functional inversion H; subst.
 - (* indexed - addimm *)
-  UseGetSound. simpl. rewrite <- H0. destruct v; auto. simpl; rewrite H7; simpl.
-  rewrite Ptrofs.add_assoc. auto.
+  UseGetSound. simpl. rewrite <- H0. unfold Val.addptr, Val.of_ptrofs; rewrite H7. destruct v; simpl; auto.
+  + rewrite Int.add_assoc. do 3 f_equal. auto with ptrofs.
+  + rewrite ?H7; simpl; rewrite ?H7, Ptrofs.add_assoc, ?Ptrofs.of_int_to_int; auto.
 - (* indexed - addimml *)
-  UseGetSound. simpl. rewrite <- H0. destruct v; auto. simpl; rewrite H7; simpl.
-  rewrite Ptrofs.add_assoc. auto.
+  UseGetSound. simpl. rewrite <- H0. unfold Val.addptr, Val.of_ptrofs; rewrite H7. destruct v; simpl; auto.
+  + rewrite Int64.add_assoc. do 3 f_equal. auto with ptrofs.
+  + rewrite ?H7; simpl; rewrite ?H7, Ptrofs.add_assoc, ?Ptrofs.of_int64_to_int64; auto.
 Qed.
 
 Theorem combine_op_sound:

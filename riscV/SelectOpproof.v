@@ -1038,15 +1038,17 @@ Proof.
   - exists (@nil val);  split. eauto with evalexpr. simpl. auto.
   - destruct (Archi.pic_code tt).
   + exists (Vptr b ofs0 :: nil); split.
-    constructor. EvalOp. simpl. congruence. constructor. simpl. rewrite Ptrofs.add_zero. congruence.
+    constructor. EvalOp. simpl. congruence. constructor. simpl.
+    rewrite Val.addptr_ptrofs, Ptrofs.add_zero. congruence.
   + exists (@nil val); split. constructor. simpl; auto.
   - exists (v1 :: nil); split. eauto with evalexpr. simpl.
-    destruct v1; simpl in H; try discriminate. destruct Archi.ptr64 eqn:SF; inv H. 
-    simpl. auto.
+    destruct v1; simpl in H; try discriminate. destruct Archi.ptr64 eqn:SF; inv H.
+    rewrite Val.addptr_ptrofs; auto.
   - exists (v1 :: nil); split. eauto with evalexpr. simpl.
     destruct v1; simpl in H; try discriminate. destruct Archi.ptr64 eqn:SF; inv H. 
-    simpl. auto.
-  - exists (v :: nil);  split. eauto with evalexpr. subst. simpl. rewrite Ptrofs.add_zero; auto.
+    rewrite Val.addptr_ptrofs;  auto.
+  - exists (v :: nil);  split. eauto with evalexpr. subst.
+    simpl. rewrite Val.addptr_ptrofs, Ptrofs.add_zero; auto.
 Qed.
 
 Theorem eval_builtin_arg:

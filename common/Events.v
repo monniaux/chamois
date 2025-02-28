@@ -2488,8 +2488,6 @@ Definition eval_builtin_args (al: list (builtin_arg A)) (vl: list val) : Prop :=
 
 Local Open Scope option_monad_scope.
 
-Definition val_addptr (v1 v2: val): val := if Archi.ptr64 then Val.addl v1 v2 else Val.add v1 v2.
-
 Fixpoint evalopt_builtin_arg (arg: builtin_arg A): option val :=
   match arg with
   | BA x => Some (e x)
@@ -2508,7 +2506,7 @@ Fixpoint evalopt_builtin_arg (arg: builtin_arg A): option val :=
   | BA_addptr a1 a2 =>
       SOME v1 <- evalopt_builtin_arg a1 IN
       SOME v2 <- evalopt_builtin_arg a2 IN
-      Some (val_addptr v1 v2)
+      Some (Val.addptr v1 v2)
   end.
 
 Lemma evalopt_builtin_arg_spec a v:

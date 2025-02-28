@@ -1513,18 +1513,19 @@ Proof.
 Qed.
 
 Lemma transl_memory_access_correct:
-  forall mk_instr addr args k c (rs: regset) m v,
+  forall mk_instr addr args k c (rs: regset) m b i,
   transl_memory_access mk_instr addr args k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some (Vptr b i) ->
   exists base ofs rs',
      exec_straight_opt ge fn c rs m (mk_instr base ofs :: k) rs' m
-  /\ Val.offset_ptr rs'#base (eval_offset ge ofs) = v
+  /\ Val.offset_ptr rs'#base (eval_offset ge ofs) = Vptr b i
   /\ forall r, r <> PC -> r <> X31 -> rs'#r = rs#r.
 Proof.
-  intros until v; intros TR EV. 
+  intros until i; intros TR EV.
   unfold transl_memory_access in TR; destruct addr; ArgsInv.
 - (* indexed *)
-  inv EV. apply indexed_memory_access_correct; eauto with asmgen.
+  generalize EV; erewrite Val.addptr_ptrofs_alt by (inv EV; eauto). clear EV; injection 1 as <-.
+  apply indexed_memory_access_correct; eauto with asmgen.
 - (* global *)
   simpl in EV. inv EV. inv TR.  econstructor; econstructor; econstructor; split.
   constructor. apply exec_straight_one. simpl; eauto. auto. 
@@ -1534,19 +1535,20 @@ Proof.
 Qed.
 
 Lemma transl_load_access_correct:
-  forall chunk (mk_instr: ireg -> offset -> instruction) addr args k c rd (rs: regset) m v v',
+  forall chunk (mk_instr: ireg -> offset -> instruction) addr args k c rd (rs: regset) m a v',
   (forall base ofs rs,
      exec_instr ge fn (mk_instr base ofs) rs m = exec_load ge chunk rs m rd base ofs) ->
   transl_memory_access mk_instr addr args k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
-  Mem.loadv chunk m v = Some v' ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some a ->
+  Mem.loadv chunk m a = Some v' ->
   rd <> PC ->
   exists rs',
      exec_straight ge fn c rs m k rs' m
   /\ rs'#rd = v'
   /\ forall r, r <> PC -> r <> X31 -> r <> rd -> rs'#r = rs#r.
 Proof.
-  intros until v'; intros INSTR TR EV LOAD NOTPC. 
+  intros until v'; intros INSTR TR EV LOAD NOTPC.
+  destruct a; try (simpl in *; congruence).
   exploit transl_memory_access_correct; eauto.
   intros (base & ofs & rs' & A & B & C).
   econstructor; split.
@@ -1556,18 +1558,19 @@ Proof.
 Qed.
 
 Lemma transl_store_access_correct:
-  forall chunk (mk_instr: ireg -> offset -> instruction) addr args k c r1 (rs: regset) m v m',
+  forall chunk (mk_instr: ireg -> offset -> instruction) addr args k c r1 (rs: regset) m a m',
   (forall base ofs rs,
      exec_instr ge fn (mk_instr base ofs) rs m = exec_store ge chunk rs m r1 base ofs) ->
   transl_memory_access mk_instr addr args k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
-  Mem.storev chunk m v rs#r1 = Some m' ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some a ->
+  Mem.storev chunk m a rs#r1 = Some m' ->
   r1 <> PC -> r1 <> X31 ->
   exists rs',
      exec_straight ge fn c rs m k rs' m'
   /\ forall r, r <> PC -> r <> X31 -> rs'#r = rs#r.
 Proof.
-  intros until m'; intros INSTR TR EV STORE NOTPC NOT31. 
+  intros until m'; intros INSTR TR EV STORE NOTPC NOT31.
+  destruct a; try (simpl in *; congruence).
   exploit transl_memory_access_correct; eauto.
   intros (base & ofs & rs' & A & B & C).
   econstructor; split.
