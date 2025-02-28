@@ -1847,5 +1847,5 @@ Lemma addressing_to_ba_correct (A F V: Type) (genv: Genv.t F V) (sem: A -> val) 
   addressing_to_ba addr l = Some ba ->
   eval_addressing genv sp addr (List.map sem l) = evalopt_builtin_arg genv sem sp m ba.
 Proof.
-  destruct addr; cbn; simplify_option; unfold eval_addressing, val_addptr; cbn; autodestruct.
+  destruct addr; cbn; simplify_option; unfold eval_addressing, Val.addptr; cbn; autodestruct.
 Qed.
