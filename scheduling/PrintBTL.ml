@@ -126,7 +126,7 @@ let rec print_iblock pp is_rec pref ib =
       print_pref pp pref;
       fprintf pp "%d: Bmemcpy: (%s,%s)[%a])\n" iinfo.iinfo_shadow.inumb
         (Z.to_string sz) (Z.to_string al)
-        (print_builtin_args reg) (List.map from_sbarg args)
+        (print_builtin_args reg) (List.map Op.from_abarg args)
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.iinfo_shadow.inumb reg res ros fn regs args;
@@ -317,9 +317,12 @@ and print_smem pp = function
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv print_sval src
         print_store_info sinfo
-  | Smemcpy (sm, sz, al, lsv, hc) ->
-      fprintf pp "Smemcpy %a (%a, %s, %s, %a)" print_sval_hc hc print_smem sm (Z.to_string sz) (Z.to_string al)
-        print_lsval lsv
+  | Smemcpy (sm, sz, al, da, dv, sa, sv, hc) ->
+      fprintf pp "Smemcpy %a (%a, %s, %s, (%a, %a), (%a, %a))" print_sval_hc hc print_smem sm (Z.to_string sz) (Z.to_string al)
+        (print_addressing reg) (da, fake_args dv)
+        print_lsval dv
+        (print_addressing reg) (sa, fake_args sv)
+        print_lsval sv
 
 and print_okclause pp = function
   | OKfalse hc ->
@@ -354,11 +357,14 @@ and print_okclause pp = function
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args args)
         print_lsval args
-  | OKvalidMemcpy (sz, al, args, hc) ->
-      fprintf pp "OKmemcpy%a (%s, %s, %a)"
+  | OKvalidMemcpy (sz, al, da, dv, sa, sv, hc) ->
+      fprintf pp "OKmemcpy%a (%s, %s, (%a, %a), (%a, %a))"
         print_sval_hc hc
         (Z.to_string sz) (Z.to_string al)
-        print_lsval args
+        (print_addressing reg) (da, fake_args dv)
+        print_lsval dv
+        (print_addressing reg) (sa, fake_args sv)
+        print_lsval sv
 
 
 let rec print_list_sval pp = function

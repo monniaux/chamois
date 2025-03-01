@@ -164,7 +164,7 @@ Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :
   | Bstore chunk addr args src _ =>
       binary_tree_leaf (transfer_store pi chunk addr args src s, None)
   | Bmemcpy sz sl args _ =>
-      binary_tree_leaf (transfer_memcpy pi sz sl (map from_sbarg args) s, None)
+      binary_tree_leaf (transfer_memcpy pi sz sl (map from_abarg args) s, None)
   | Bseq b1 b2 =>
       apply_on_outcomes (transfer_iblock pi b2)
                         (transfer_iblock pi b1 s)
@@ -769,7 +769,7 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
        transfer_store pi chunk addr args src aa)
   | Bmemcpy sz al args _ =>
       (ib, (* FIXME *)
-       transfer_memcpy pi sz al (map from_sbarg args) aa)
+       transfer_memcpy pi sz al (map from_abarg args) aa)
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock pi b1 (Astate aa) in
       let (b2', s2) := transf_iblock pi b2 s1          in

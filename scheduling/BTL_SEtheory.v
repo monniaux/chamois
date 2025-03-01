@@ -104,10 +104,13 @@ with eval_smem ctx (sm: smem): option mem :=
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
-  | Smemcpy sm sz al lsv _ =>
-     SOME vargs <- eval_list_sval ctx lsv IN
+  | Smemcpy sm sz al daddr dargs saddr sargs _ =>
+     SOME dv <- eval_list_sval ctx dargs IN
+     SOME da <- eval_addressing (cge ctx) (csp ctx) daddr dv IN
+     SOME sv <- eval_list_sval ctx sargs IN
+     SOME sa <- eval_addressing (cge ctx) (csp ctx) saddr sv IN
      SOME m <- eval_smem ctx sm IN
-     memcpy_run true sz al vargs m
+     memcpy_run true sz al (da::sa::nil) m
   end
 with eval_okclauseb ctx (okc : okclause) : bool :=
   match okc with
@@ -139,9 +142,12 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
       | Vptr b ofs => Mem.valid_access_dec (cm1 ctx) chk b (Ptrofs.unsigned ofs) perm
       | _ => right (fun f => f)
       end))
-  | OKvalidMemcpy sz al lsv _ =>
-     ex_Some_dec (eval_list_sval ctx lsv) (fun vargs =>
-     alive_dec (memcpy_run true sz al vargs (cm1 ctx)))
+  | OKvalidMemcpy sz al daddr dargs saddr sargs _ =>
+     ex_Some_dec (eval_list_sval ctx dargs) (fun dv =>
+     ex_Some_dec (eval_addressing (cge ctx) (csp ctx) daddr dv) (fun da =>
+     ex_Some_dec (eval_list_sval ctx sargs) (fun sv =>
+     ex_Some_dec (eval_addressing (cge ctx) (csp ctx) saddr sv) (fun sa =>
+     alive_dec (memcpy_run true sz al (da::sa::nil) (cm1 ctx))))))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -219,9 +225,12 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
       ex_Some (eval_list_sval ctx lsv) (fun args =>
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
       mem_valid_accessv (cm1 ctx) chk a perm))
-  | OKvalidMemcpy sz al lsv _ =>
-      ex_Some (eval_list_sval ctx lsv) (fun args =>
-      alive (memcpy_run true sz al args (cm1 ctx)))
+  | OKvalidMemcpy sz al daddr dargs saddr sargs _ =>
+     ex_Some (eval_list_sval ctx dargs) (fun dv =>
+     ex_Some (eval_addressing (cge ctx) (csp ctx) daddr dv) (fun da =>
+     ex_Some (eval_list_sval ctx sargs) (fun sv =>
+     ex_Some (eval_addressing (cge ctx) (csp ctx) saddr sv) (fun sa =>
+     alive (memcpy_run true sz al (da::sa::nil) (cm1 ctx))))))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -488,6 +497,7 @@ Definition eval_scondition ctx (cond: condition) (lsv: list_sval): option bool :
   SOME args <- eval_list_sval ctx lsv IN
   eval_condition cond args (cm1 ctx).
 
+
 (** The symbolic memory preserves [Mem.perm] with respect to initial memory. 
     Hence, arithmetic operations, boolean conditions and success of the loads do not depend on the
     current memory of the block (their semantics only depends on the initial memory of the block).
@@ -499,6 +509,7 @@ Lemma mem_perm_preserv ctx sm m b ofs k p
   (EVAL : eval_smem ctx sm = Some m):
   Mem.perm (cm1 ctx) b ofs k p <-> Mem.perm m b ofs k p.
 Proof.
+  Local Opaque memcpy_run.
   revert m EVAL; induction sm; simpl; try_simplify_someHyps.
   - reflexivity.
   - unfold Mem.storev; repeat autodestruct; intros.
@@ -1840,70 +1851,32 @@ Qed.
 
 (* Memcpy *)
 
-(** Conversion of builtin_args in symbolic value: we expect the following definitions in the target Op *) 
+Definition sexec_abarg (sis: sistate) (aba: abarg reg) : option (addressing * list_sval) :=
+  let (addr, lr) := addr_of_abarg aba in
+  SOME lsv <- lmap_sv sis lr IN
+  Some (addr, lsv).
 
-Definition fSint n: sval := fSop (Ointconst n) fSnil.
-
-Lemma fSint_eval ctx n: eval_sval ctx (fSint n) = Some (Vint n). 
-  reflexivity.
-Qed.
-
-Definition fSaddrstack ofs: sval := fSop (Oaddrstack ofs) fSnil.
-
-Lemma fSaddrstack_eval ctx ofs: eval_sval ctx (fSaddrstack ofs) = Some (Val.offset_ptr (csp ctx) ofs).
-Proof.
-  reflexivity.
-Qed.
-
-(* TODO: move this in Op ?? *)
-Definition Oaddptr := if Archi.ptr64 then Oaddl else Oadd.
-
-Definition fSaddptr sv1 sv2: sval := fSop Oaddptr (fScons sv1 (fScons sv2 fSnil)).
-
-Lemma fSaddrptr_eval ctx sv1 sv2: eval_sval ctx (fSaddptr sv1 sv2) = 
-  SOME v1 <- eval_sval ctx sv1 IN
-  SOME v2 <- eval_sval ctx sv2 IN
-  Some (Val.addptr v1 v2).
-Proof.
-  cbn. unfold Oaddptr, Val.addptr. simplify_option.
-Qed.
-
-Fixpoint sexec_sbarg (sis: sistate) (sba: sbarg) : option sval :=
-  match sba with
-  | SBA r => sis_sreg sis r
-  | SBA_int n => Some (fSint n)
-  | SBA_addrstack ofs => Some (fSaddrstack ofs)
-  | SBA_addptr sba1 sba2 => 
-      SOME sv1 <- sexec_sbarg sis sba1 IN
-      SOME sv2 <- sexec_sbarg sis sba2 IN
-      Some (fSaddptr sv1 sv2)
-  end.
-
-Lemma sexec_sbarg_correct sis sba ctx rs m
-  (SIS : sem_sistate ctx sis rs m): forall sv,
-  sexec_sbarg sis sba = Some sv ->
-  eval_sval ctx sv = evalopt_builtin_arg (cge ctx) (fun r => rs#r) (csp ctx) m (from_sbarg sba).
+Lemma sexec_abarg_correct sis aba ctx rs m
+  (SIS : sem_sistate ctx sis rs m): forall lsv addr,
+  sexec_abarg sis aba = Some (addr, lsv) ->
+  (SOME args <- eval_list_sval ctx lsv IN eval_addressing (cge ctx) (csp ctx) addr args)
+  = SOME v <- evalopt_builtin_arg (cge ctx) (fun r => rs#r) (csp ctx) m (from_abarg aba) IN Some (Val.addnull v).
 Proof.
   case SIS as (OK & MEM & REG).
-  induction sba; try (cbn; try_simplify_someHyps; fail).
-  intros sv X; cbn in X; revert X; do 2 autodestruct.
-  intros X1 X2 X3; inv X3.
-  rewrite fSaddrptr_eval.
-  rewrite IHsba1, IHsba2; auto.
+  unfold sexec_abarg; intros lsv addr.
+  destruct (addr_of_abarg aba) eqn: ABA.
+  autodestruct. intros LSV X; inv X.
+  erewrite eval_lmap_sv, addr_of_abarg_correct; eauto.
 Qed.
 
-Lemma sexec_sbargs_correct sis args ctx rs m
-  (SIS : sem_sistate ctx sis rs m): forall lsv,
-  lmap_sv (sexec_sbarg sis) args = Some lsv ->
-  eval_list_sval ctx lsv = evalopt_builtin_args (cge ctx) (fun r => rs#r) (csp ctx) m (map from_sbarg args).
-Proof.
-  induction args; cbn; (try do 2 autodestruct); try_simplify_someHyps.
-  intros; erewrite sexec_sbarg_correct, IHargs; eauto.
-Qed.
-
-Definition sexec_memcpy (sz al: Z) (args: list sbarg) (sis: sistate): option sistate :=
-   SOME lsv <- lmap_sv (sexec_sbarg sis) args IN
-   Some (set_smem (fSmemcpy sis.(sis_smem) sz al lsv) sis).
+Definition sexec_memcpy (sz al: Z) (args: list (abarg reg)) (sis: sistate): option sistate :=
+   match args with
+   | dst::src:: nil =>
+      SOME dst <- sexec_abarg sis dst IN
+      SOME src <- sexec_abarg sis src IN
+      Some (set_smem (fSmemcpy sis.(sis_smem) sz al (fst dst) (snd dst) (fst src) (snd src)) sis)
+   | _ => None
+   end.
 
 Lemma sexec_memcpy_correct sz al args iinfo ctx sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
@@ -1912,20 +1885,30 @@ Lemma sexec_memcpy_correct sz al args iinfo ctx sis rs m sis1
     (fun rs1 m1 => btl_istep ctx rs m (Bmemcpy sz al args iinfo) rs1 m1 None)
     sis1.
 Proof.
+  Local Opaque DecidableClass.decide.
   pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
-  unfold sexec_memcpy.
-  destruct lmap_sv   as [sargs|] eqn:ARGS; [|discriminate 1].
-  intros X; inv X.
-  eapply sexec_sbargs_correct in ARGS; eauto.
+  unfold sexec_memcpy. simplify_option.
+  destruct p0 as (src & saddr), p as (dst & daddr).
+  intros ESRC EDST EMEM.
+  eapply sexec_abarg_correct in ESRC; eauto.
+  eapply sexec_abarg_correct in EDST; eauto.
   split.
-  - inversion 1. subst. 
+  - inversion 1. subst. simpl in *.
     eapply set_smem_correct; eauto. 
-    cbn; try_simplify_someHyps.
+    simplify_option; simpl.
+    intros.
+    Local Transparent memcpy_run.
+    revert MEMCPY; cbn.
+    do 2 (autodestruct; rewrite Val.addnull_Vptr); auto.
   - rewrite ok_set_smem.
     intros (_ & MEMCPY).
     apply elim_alive in MEMCPY as (m1 & MEMCPY).
     simplify_option.
-    do 3 econstructor; eauto.
+    revert ESRC EDST.
+    do 2 autodestruct; try_simplify_someHyps.
+    erewrite (Val.addnull_Vptr_inv v2); eauto.
+    erewrite (Val.addnull_Vptr_inv v1); eauto.
+    do 3 econstructor; eauto; try_simplify_someHyps.
 Qed.
 
 Lemma sexec_memcpy_rel sz al args sis sis1:
@@ -2479,10 +2462,11 @@ with sm_subst substm subst (sm0: smem): smem :=
      let lsv' := lsv_subst substm subst lsv in
      let sv'  := sv_subst  substm subst sv  in
      fSstore sm' chunk addr lsv' sinfo sv'
-  | Smemcpy sm sz al lsv _ =>
+  | Smemcpy sm sz al daddr dst saddr src _ =>
      let sm'  := sm_subst  substm subst sm  in
-     let lsv' := lsv_subst substm subst lsv in
-     fSmemcpy sm' sz al lsv'
+     let dst' := lsv_subst substm subst dst in
+     let src' := lsv_subst substm subst src in
+     fSmemcpy sm' sz al daddr dst' saddr src'
   end
 with okclause_subst substm subst ok : okclause :=
   let sv_subst  := sv_subst  substm subst in
@@ -2505,9 +2489,10 @@ with okclause_subst substm subst ok : okclause :=
   | OKvalidAccess perm chk addr lsv hid =>
       let lsv' := lsv_subst lsv in
       OKvalidAccess perm chk addr lsv' hid
-  | OKvalidMemcpy sz al lsv hid =>
-      let lsv' := lsv_subst lsv in
-      OKvalidMemcpy sz al lsv' hid
+  | OKvalidMemcpy sz al daddr dst saddr src hid =>
+      let dst' := lsv_subst dst in
+      let src' := lsv_subst src in
+      OKvalidMemcpy sz al daddr dst' saddr src' hid
   end.
 
 Lemma lsv_subst_eq sm sv lsv:
@@ -2554,13 +2539,10 @@ Proof.
   - apply rew_proj_sumbool_dec.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
     eapply mem_valid_accessv_preserv; eauto.
-  - unfold ex_Some_dec; autodestruct.
-    exploit (memcpy_perm_preserv_valid_equiv true sz al l (cm1 ctx) m).
-    { intros; eapply mem_perm_preserv; eauto. }
-    intros X; destruct (alive_dec _) as [H1|H1]; destruct (alive_dec _) as [H2|H2]; 
-    try reflexivity.
-    + destruct H2; intuition.
-    + destruct H1; intuition.
+  - apply rew_proj_sumbool_dec.
+    unfold ex_Some; repeat autodestruct; try reflexivity; intros.
+    exploit memcpy_perm_preserv_valid_equiv; eauto.
+    intros; eapply mem_perm_preserv; eauto.
 Qed.
 
 Lemma sv_subst_correct sv:

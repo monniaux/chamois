@@ -358,7 +358,6 @@ Definition two_address_op (op: operation) : bool :=
   | Ocmp c => false
   | Osel c => true
   | Ogetcanary => false
-  | Osymb_add | Osymb_addl => false
   end.
 
 (* Constraints on constant propagation for builtins *)

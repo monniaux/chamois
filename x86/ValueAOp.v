@@ -176,8 +176,6 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Ocmp c, _ => of_optbool (eval_static_condition c vl)
   | Osel c, v1::v2::vl => select (eval_static_condition c vl) v1 v2
   | Ogetcanary, nil => canary_aval
-  | Osymb_addl, v1::v2::nil => addl v1 v2
-  | Osymb_add, v1::v2::nil => add v1 v2
   | _, _ => Vbot
   end.
 

@@ -3059,23 +3059,44 @@ Qed.
 
 Definition addnull (v: val):= Val.addptr v Vnullptr.
 
-Lemma addnull_add v n: Archi.ptr64 = false -> addnull (Val.add v (Vint n)) = Val.add v (Vint n).
+Lemma addnull_lessdef v: Val.lessdef (addnull v) v.
 Proof.
-  unfold addnull, addptr, Vnullptr, add; destruct v; simpl; intros ->; auto.
+  unfold addnull, addptr, Vnullptr; destruct v; simpl; destruct Archi.ptr64 eqn: X; simpl; auto.
   - rewrite Int.add_commut, Int.add_zero_l; auto.
+  - rewrite Int64.add_commut, Int64.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
   - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
 Qed.
 
-Lemma addnull_addl v n: Archi.ptr64 = true -> addnull (Val.addl v (Vlong n)) = Val.addl v (Vlong n).
+Lemma addnull_add v1 v2: Archi.ptr64 = false -> addnull (Val.add v1 v2) = Val.add v1 v2.
 Proof.
-  unfold addnull, addptr, Vnullptr, addl; destruct v; simpl; intros ->; auto.
+  unfold addnull, addptr, Vnullptr, addl; destruct v1; simpl; intros EQ; rewrite EQ; auto;
+  destruct v2; simpl; rewrite ?EQ; auto.
+  - rewrite Int.add_commut, Int.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_addl v1 v2: Archi.ptr64 = true -> addnull (Val.addl v1 v2) = Val.addl v1 v2.
+Proof.
+  unfold addnull, addptr, Vnullptr, addl; destruct v1; simpl; intros EQ; rewrite EQ; auto;
+  destruct v2; simpl; rewrite ?EQ; auto.
   - rewrite Int64.add_commut, Int64.add_zero_l; auto.
   - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_addptr v1 v2: addnull (Val.addptr v1 v2) = Val.addptr v1 v2.
+Proof.
+  unfold addnull, addptr at 2 3. destruct Archi.ptr64 eqn: X.
+  - apply addnull_addl; auto.
+  - apply addnull_add; auto.
 Qed.
 
 Lemma addnull_offset_ptr v ofs: addnull (Val.offset_ptr v ofs) = Val.offset_ptr v ofs.
 Proof.
-  unfold addnull, addptr, Vnullptr; destruct v; simpl; destruct Archi.ptr64 eqn: X; simpl; auto;
+  unfold addnull, addptr, Vnullptr; destruct v; simpl; destruct Archi.ptr64 eqn: X; simpl; 
+  auto;
   rewrite ?Ptrofs.agree64_of_int_eq with (a:=Ptrofs.zero), ?Ptrofs.agree32_of_int_eq with (a:=Ptrofs.zero) by auto with ptrofs;
   rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
 Qed.
@@ -3087,6 +3108,10 @@ Proof.
   rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
 Qed.
 
+Lemma addnull_Vptr_inv v b ofs: addnull v = Vptr b ofs -> v = Vptr b ofs.
+Proof.
+  destruct (addnull_lessdef v); congruence.
+Qed.
 
 End Val.
 

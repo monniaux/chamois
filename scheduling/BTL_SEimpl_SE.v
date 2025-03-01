@@ -165,9 +165,14 @@ Global Opaque hrexec_store.
 
 (** ** Copy of memory *)
 
-Definition hrexec_memcpy m sz al args hrs: ?? ristate :=
-  DO hargs <~ @hrs_lba_get HCF hrs args;;
-  @hrs_set_memcpy HCF HC m (ris_smem hrs) sz al hargs hrs.
+Definition hrexec_memcpy m sz al (args: list (abarg reg)) hrs: ?? ristate :=
+   match args with
+   | dst::src:: nil =>
+      DO dst <~ @hrs_abarg HCF hrs dst;;
+      DO src <~ @hrs_abarg HCF hrs src;;
+      @hrs_set_memcpy HCF HC m (ris_smem hrs) sz al (fst dst) (snd dst) (fst src) (snd src) hrs
+   | _ => FAILWITH "hrexec_memcpy args"
+   end.
 
 Lemma hrexec_memcpy_spec ctx sis m sz al args hrs
   (RR: ris_refines_ok ctx hrs sis):
@@ -176,25 +181,30 @@ Lemma hrexec_memcpy_spec ctx sis m sz al args hrs
     sexec_memcpy sz al args sis = Some sis' /\
     ris_refines m ctx hrs' sis'.
 Proof.
-  unfold hrexec_memcpy, sexec_memcpy; wlp_seq.
-  intros hargs GARGS hsrc MEMCPY.
-  eapply hrs_lba_get_spec   in GARGS as (sargs & -> & EQA); eauto.
+  unfold hrexec_memcpy, sexec_memcpy. 
+  do 2 (autodestruct; [ wlp_simplify | idtac ]).
+  intros; autodestruct; [ idtac | wlp_simplify].
+  intros; wlp_seq.
+  intros dst DST src SRC hrs' MEMCPY.
+  eapply hrs_abarg_spec  in DST as (dargs & -> & EQD & LIVED); eauto.
+  eapply hrs_abarg_spec  in SRC as (sargs & -> & EQS & LIVES); eauto.
   eexists; split. reflexivity.
   eapply hrs_set_memcpy_spec in MEMCPY; eauto using ris_refines_ok_rmem.
   refine (ris_refines_morph _ MEMCPY).
   apply set_smem_morph. reflexivity.
-  simpl; rewrite EQA; apply MEM_EQ in RR as ->; reflexivity.
+  simpl; rewrite EQD, EQS; apply MEM_EQ in RR as ->; reflexivity.
 Qed.
 
 Lemma hrexec_memcpy_rel m sz al args hrs:
   WHEN hrexec_memcpy m sz al args hrs ~> rst THEN
   ris_rel m hrs rst.
 Proof.
-  unfold hrexec_memcpy; wlp_seq; intros.
+  unfold hrexec_memcpy. do 2 (autodestruct; [ wlp_simplify | idtac ]).
+  intros; autodestruct; [ idtac | wlp_simplify].
+  intros; wlp_seq; intros.
   apply hrs_set_memcpy_rel.
 Qed.
 Global Opaque hrexec_memcpy.
-
 
 (** ** Evaluation of builtins *)
 
