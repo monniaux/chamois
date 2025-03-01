@@ -3057,6 +3057,36 @@ Proof.
   - apply Val.add_inject; auto.
 Qed.
 
+Definition addnull (v: val):= Val.addptr v Vnullptr.
+
+Lemma addnull_add v n: Archi.ptr64 = false -> addnull (Val.add v (Vint n)) = Val.add v (Vint n).
+Proof.
+  unfold addnull, addptr, Vnullptr, add; destruct v; simpl; intros ->; auto.
+  - rewrite Int.add_commut, Int.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_addl v n: Archi.ptr64 = true -> addnull (Val.addl v (Vlong n)) = Val.addl v (Vlong n).
+Proof.
+  unfold addnull, addptr, Vnullptr, addl; destruct v; simpl; intros ->; auto.
+  - rewrite Int64.add_commut, Int64.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_offset_ptr v ofs: addnull (Val.offset_ptr v ofs) = Val.offset_ptr v ofs.
+Proof.
+  unfold addnull, addptr, Vnullptr; destruct v; simpl; destruct Archi.ptr64 eqn: X; simpl; auto;
+  rewrite ?Ptrofs.agree64_of_int_eq with (a:=Ptrofs.zero), ?Ptrofs.agree32_of_int_eq with (a:=Ptrofs.zero) by auto with ptrofs;
+  rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_Vptr b ofs: addnull (Vptr b ofs) = Vptr b ofs.
+Proof.
+  unfold addnull, addptr, Vnullptr; simpl; destruct Archi.ptr64 eqn: X; simpl; auto;
+  rewrite ?Ptrofs.agree64_of_int_eq with (a:=Ptrofs.zero), ?Ptrofs.agree32_of_int_eq with (a:=Ptrofs.zero) by auto with ptrofs;
+  rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
 
 End Val.
 

@@ -1497,20 +1497,84 @@ Definition Oaddl := Oadd. (* STUB for symbolic execution *)
 (** * Links between addressing and builtin_arg *)
 Require Import OptionMonad.
 
-Definition addressing_to_ba {A:Type} (addr: addressing) (l: list A): option (builtin_arg A) :=
-  match addr, l with
-  | Aindexed n, r :: nil => Some (BA_addptr (BA r) (BA_int n))
-  | Aindexed2, r1 :: r2 :: nil => Some (BA_addptr (BA r1) (BA r2))
-  | Ainstack ofs, nil => Some (BA_addrstack ofs)
-(*  | Aindexed2shift s, r1 :: r2 :: nil => Some (Val.add v1 (eval_shift s v2))  TODO ? *)
+(** Addressing [builtin_arg reg]: a subset of builtin_arg corresponding to an addressing mode *)
+
+Inductive abarg {A:Type} : Type :=
+  | ABA (r: A)
+  | ABA_indexed (r: A) (n: int)
+  | ABA_addrstack (ofs: ptrofs)
+(*| ABAindexed2 (r1 r2: A)  TODO ? *)
+(*| Aindexed2shift (s: shift), r1 :: r2 TODO ? *)
+  .
+Arguments abarg: clear implicits.
+
+Definition from_abarg {A} (aba: abarg A) : builtin_arg A :=
+  match aba with
+  | ABA r => BA r
+  | ABA_indexed r n => BA_addptr (BA r) (BA_int n)
+  | ABA_addrstack ofs => BA_addrstack ofs
+  end
+  .
+
+Coercion from_abarg: abarg >-> builtin_arg.
+
+Definition to_abarg {A} (ba: builtin_arg A): option (abarg A) :=
+  match ba with
+  | BA r => Some (ABA r)
+  | BA_addptr (BA r) (BA_int n) => Some (ABA_indexed r n)
+  | BA_addrstack ofs => Some (ABA_addrstack ofs)
+  | _ => None
+  end.
+
+Lemma from_abarg_injection {A} (aba: abarg A): to_abarg (from_abarg aba) = Some aba.
+Proof.
+  induction aba; simplify_option.
+Qed.
+
+Import ListNotations.
+Open Scope list_scope.
+Open Scope option_monad_scope.
+
+Definition addr_of_abarg {A} (aba: abarg A) : (list A)*addressing :=
+  match aba with
+  | ABA r => ([r], Aindexed Int.zero)
+  | ABA_indexed r n => ([r], Aindexed n)
+  | ABA_addrstack ofs => ([], Ainstack ofs)
+  end
+  .
+
+Local Opaque Val.addnull.
+
+Lemma addr_of_abarg_correct {A} (aba: abarg A) {F V: Type} (genv: Genv.t F V) (sem: A -> val) sp m l addr:
+  addr_of_abarg aba = (l, addr) ->
+  eval_addressing genv sp addr (List.map sem l) = SOME v <- evalopt_builtin_arg genv sem sp m (from_abarg aba) IN Some (Val.addnull v).
+Proof.
+  destruct aba; injection 1 as <- <-; cbn; simplify_option;
+  rewrite ?Val.addnull_add, ?Val.addnull_offset_ptr; auto.
+Qed.
+
+Definition addr_to_abarg {A:Type} (laddr: (list A) * addressing) : option (abarg A) :=
+  match snd laddr, fst laddr with
+  | Aindexed n, [r] => Some (ABA_indexed r n)
+  | Ainstack ofs, nil => Some (ABA_addrstack ofs)
+(*  | Aindexed2, r1 :: r2 :: nil => Some (BA_addptr (BA r1) (BA r2))
+  | Aindexed2shift s, r1 :: r2 :: nil => Some (Val.add v1 (eval_shift s v2))  TODO ? *)
   | _, _ => None
   end.
 
-Lemma addressing_to_ba_correct (A F V: Type) (genv: Genv.t F V) (sem: A -> val) addr l ba sp m:
-  addressing_to_ba addr l = Some ba ->
-  eval_addressing genv sp addr (List.map sem l) = evalopt_builtin_arg genv sem sp m ba.
+Lemma addr_to_abarg_correct {A} (aba: abarg A) {F V: Type} (genv: Genv.t F V) (sem: A -> val) sp m l addr:
+  addr_to_abarg (l, addr) = Some aba ->
+  eval_addressing genv sp addr (List.map sem l) = SOME v <- evalopt_builtin_arg genv sem sp m (from_abarg aba) IN Some (Val.addnull v).
 Proof.
-  destruct addr; cbn; simplify_option.
+  destruct addr; cbn; simplify_option;
+  rewrite ?Val.addnull_add, ?Val.addnull_offset_ptr; auto.
 Qed.
 
+(* TODO
 
+- dans [BTL.iblock], remplacer [sbarg] par [abarg].
+- dans [sval], utiliser des [list sval * addressing] pour représenter les opérandes. 
+  => Ça évitera les STUBS dans "Op" ajoutés pour [sval].
+
+
+*)
