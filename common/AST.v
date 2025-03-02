@@ -702,6 +702,44 @@ Parameter profiling_id : Set.
 Axiom profiling_id_eq : forall (x y : profiling_id), {x=y} + {x<>y}.
 Definition profiling_kind := Z.t.
 
+(** Chunk for memcpy operations *)
+
+Record cpychunk: Set := cpy {
+  cpy_mode: option bool;   (** [None] => no strict overlap
+                               [Some true/Some false] => potential overlap in the same bloc with increasing/decreasing indices 
+                            *)
+  cpy_sz: positive; (** number of bytes to copy *)
+  cpy_al: Z;        (** alignment *)
+  (* TODO: when merging cpychunks of different alignment (i.e. according to minimum alignment)
+           it would be useful to keep extra infos for later split with realignments.
+  *)
+}.
+
+Definition cpychunk_eq (x y: cpychunk): { x = y } + { x<>y }.
+  generalize option_eq bool_dec peq zeq; intros. decide equality.
+Defined.
+
+Definition ocpy (sz al: Z) : option cpychunk :=
+  if zlt 0 sz then Some (cpy None (Z.to_pos sz) al) else None.
+
+Definition ocpy_sz (ochk: option cpychunk) :=
+  match ochk with 
+  | None => 0
+  | Some chk => Zpos (cpy_sz chk)
+  end.
+
+Definition ocpy_al (ochk: option cpychunk) :=
+  match ochk with 
+  | None => 1
+  | Some chk => cpy_al chk
+  end.
+
+Definition ocpy_mode (ochk: option cpychunk) :=
+  match ochk with 
+  | None => None
+  | Some chk => cpy_mode chk
+  end.
+
 (** For most languages, the functions composing the program are either
   internal functions, defined within the language, or external functions,
   defined outside.  External functions include system calls but also
@@ -736,8 +774,8 @@ Inductive external_function : Type :=
          allocated by an [EF_malloc] external call and frees the
          corresponding block.
          Produces no observable event. *)
-  | EF_memcpy (sz: Z) (al: Z)
-     (** Block copy, of [sz] bytes, between addresses that are [al]-aligned. *)
+  | EF_memcpy (chunk: option cpychunk)
+     (** Block copy or move according to chunk.  [None] skips (ie size o).  *)
   | EF_annot (kind: positive) (text: string) (targs: list typ)
      (** A programmer-supplied annotation.  Takes zero, one or several arguments,
          produces an event carrying the text and the values of these arguments,
@@ -771,7 +809,7 @@ Definition ef_sig (ef: external_function): signature :=
   | EF_vstore chunk => [Xptr; xtype_of_chunk chunk ---> Xvoid]
   | EF_malloc => [Xsize_t ---> Xptr]
   | EF_free => [Xptr ---> Xvoid]
-  | EF_memcpy sz al => [Xptr; Xptr ---> Xvoid]
+  | EF_memcpy _ => [Xptr; Xptr ---> Xvoid]
   | EF_annot kind text targs => mksignature (List.map inj_type targs) Xvoid cc_default
   | EF_annot_val kind text targ => [inj_type targ ---> inj_type targ]
   | EF_inline_asm text sg clob => sg
@@ -790,7 +828,7 @@ Definition ef_inline (ef: external_function) : bool :=
   | EF_vstore chunk => true
   | EF_malloc => false
   | EF_free => false
-  | EF_memcpy sz al => true
+  | EF_memcpy _ => true
   | EF_annot kind text targs => true
   | EF_annot_val kind text rg => true
   | EF_inline_asm text sg clob => true
@@ -811,7 +849,7 @@ Definition ef_reloads (ef: external_function) : bool :=
 
 Definition external_function_eq: forall (ef1 ef2: external_function), {ef1=ef2} + {ef1<>ef2}.
 Proof.
-  generalize profiling_id_eq ident_eq string_dec signature_eq chunk_eq typ_eq xtype_eq list_eq_dec zeq Int.eq_dec; intros.
+  generalize profiling_id_eq ident_eq string_dec signature_eq chunk_eq typ_eq xtype_eq list_eq_dec zeq Int.eq_dec (option_eq cpychunk_eq); intros.
   decide equality.
 Defined.
 Global Opaque external_function_eq.

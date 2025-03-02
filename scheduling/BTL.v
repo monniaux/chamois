@@ -56,36 +56,61 @@ Inductive inst_promotion_info :=
      with both unsigned and signed promotion set to [None]. *)
 
 (* To reorder the stores, we need to annotate the memory invariants at the exit of the block
-   (which are determined b the entry invariants of the successors) with a numbering specific to
+   (which are determined by the entry invariants of the successors) with a numbering specific to
    the current block. *)
 Definition meminv_annot_t := option (list store_num_t).
+
+Record memcpy_args {A: Set} : Set := mk_mcpy {
+    mcpy_chk:   cpychunk;
+    mcpy_daddr: addressing;
+    mcpy_dargs: A;
+    mcpy_saddr: addressing;
+    mcpy_sargs: A;
+    mcpy_info:  memcpy_info;
+}.
+Arguments memcpy_args: clear implicits.
+Arguments mk_mcpy [A].
 
 Record inst_info := mk_iinfo {
   addr_aval : option aval;
     (* For the loads and stores: abstract value associated to the address. *)
+    (* For memcpy: abstract value of the output address. *)
   istore_num : store_num_t;
-    (* Numbering of the stores. *)
+    (* Numbering of the stores. relevant for memcpy only if memcpy_from_merge = false *)
   inst_promotion : inst_promotion_info;
     (* Asserts the promotability of some instructions and marks the promoted instructions. *)
   meminv_annot : meminv_annot_t;
     (* For final instructions: annotation about the memory invariant. *)
+  memcpy_saval: option aval; (* aval of the input address. *)
+  memcpy_merge: list (memcpy_args (list reg));  (* merge of this sequence of source memcpies: empty list means no merge! *)
+
   iinfo_shadow : inst_info_shadow;
 }.
 
 Definition make_def_inst_info (gh : inst_info_shadow) : inst_info :=
-  mk_iinfo None SNumNone IPromNone None gh.
+  mk_iinfo None SNumNone IPromNone None None nil gh.
 
-Definition set_addr_aval (a : option aval) (ii : inst_info) :=
-  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(iinfo_shadow).
+Definition set_addr_aval (a : option aval) (ii : inst_info) : inst_info :=
+  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(iinfo_shadow).
 
-Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(iinfo_shadow).
+Definition set_memcpy_avals (dst src : option aval) (ii : inst_info) : inst_info :=
+  mk_iinfo dst ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) src ii.(memcpy_merge) ii.(iinfo_shadow).
+
+Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) : inst_info :=
+  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(iinfo_shadow).
 
 Definition copy_inst_info (ii : inst_info) (gh : inst_info_shadow) : inst_info :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) gh.
+  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) gh.
 
 Definition store_info_of_iinfo (ii : inst_info) : store_info :=
   {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.
+
+Coercion store_info_of_iinfo:  inst_info >-> store_info.
+
+Definition memcpy_info_of_iinfo (ii : inst_info) : memcpy_info :=
+  {| memcpy_num := ii.(istore_num); memcpy_daaddr := ii.(addr_aval); memcpy_saaddr := ii.(memcpy_saval) |}.
+
+Coercion memcpy_info_of_iinfo:  inst_info >-> memcpy_info.
 
 (* block_info is a shadow record to provide block information through oracles *)
 Parameter block_info: Set.
@@ -147,8 +172,8 @@ Inductive iblock: Type :=
       (** stores the value of register [src] in the [chunk] quantity at the
           the address determined by the addressing mode [addr] and the
           values of the [args] registers. *)
-  | Bmemcpy (sz: Z) (al: Z) (args: list (abarg reg)) (iinfo: inst_info)
-     (** similar to [Bbuiltin (EF_memcpy sz al) args BR_none] but in the middle of a block *)
+  | Bmemcpy (chk: cpychunk) (args: list (abarg reg)) (iinfo: inst_info)
+     (** similar to [Bbuiltin (EF_memcpy (Some chk)) args BR_none] but in the middle of a block *)
 (* composed instructions *)
   | Bseq (b1 b2: iblock)
       (** starts by running [b1] and stops here if execution of [b1] has reached a final instruction or aborted
@@ -347,10 +372,17 @@ Definition udp_load (bc : block_classification) (sp : val) (addr:addressing) (ar
 
 (* Bstore *)
 
-(* We could directly consider the computed address ? *)
-Definition adp_store (bc : block_classification) (sp : val) (addr : addressing) (args : list val)
-                     (iinfo: inst_info) : Prop :=
-  if_Some iinfo.(addr_aval) (adp_addr_match bc sp addr args).
+Definition adp_store (bc : block_classification) (addr: val) (info: store_info) : Prop :=
+  if_Some info.(store_aaddr) (vmatch bc addr).
+
+(* Bmemcpy *)
+
+Definition adp_memcpy (bc : block_classification) (vargs: list val) (info: memcpy_info) : Prop :=
+  match vargs with
+  | dst::src::nil =>
+    if_Some info.(memcpy_daaddr) (vmatch bc dst) /\ if_Some info.(memcpy_saaddr) (vmatch bc src)
+  | _ => True
+  end.
 
 (* Bcond *)
 
@@ -574,12 +606,21 @@ Proof.
   apply adp_addr_match_dec.
 Qed.
 
-Lemma adp_store_dec bc sp addr args iinfo:
-  let P := adp_store bc sp addr args iinfo in {P}+{~P}.
+Lemma adp_store_dec bc addr iinfo:
+  let P := adp_store bc addr iinfo in {P}+{~P}.
 Proof.
   apply if_Some_dec; intro.
-  apply adp_addr_match_dec.
-Qed.
+  apply vmatch_dec.
+Defined.
+
+Lemma adp_memcpy_dec bc vargs iinfo:
+  let P := adp_memcpy bc vargs iinfo in {P}+{~P}.
+Proof.
+  unfold adp_memcpy.
+  repeat (autodestruct; try (left; trivial; fail)).
+  intros; subst.
+  apply and_decidable; intros; apply if_Some_dec, vmatch_dec.
+Defined.
 
 End Decidability.
 
@@ -649,13 +690,14 @@ Inductive iblock_istep sp (bc : block_classification):
      : iblock_istep sp bc rs m (Bload trap chunk addr args dst iinfo) (rs#dst <- v') m None
   | exec_store rs m chunk addr args src a m' (iinfo : inst_info)
      (EVAL: eval_addressing ge sp addr rs##args = Some a)
-     (ADP : assert_prop (adp_store bc sp addr rs##args iinfo) annot)
+     (ADP : assert_prop (adp_store bc a iinfo) annot)
      (STORE: Mem.storev chunk m a rs#src = Some m')
      : iblock_istep sp bc rs m (Bstore chunk addr args src iinfo) rs m' None
-  | exec_memcpy rs m sz al (args: list (abarg reg)) vargs m' (iinfo : inst_info)
+  | exec_memcpy rs m chk (args: list (abarg reg)) vargs m' (iinfo : inst_info)
      (ARGS: evalopt_builtin_args ge (fun r => rs#r) sp m (map from_abarg args) = Some vargs)
-     (MEMCPY: memcpy_run true sz al vargs m = Some m')
-     : iblock_istep sp bc rs m (Bmemcpy sz al args iinfo) rs m' None
+     (ADP : assert_prop (adp_memcpy bc vargs iinfo) annot)
+     (MEMCPY: memcpy_run chk vargs m = Some m')
+     : iblock_istep sp bc rs m (Bmemcpy chk args iinfo) rs m' None
   | exec_seq_stop rs m b1 b2 rs' m' fin
      (EXEC: iblock_istep sp bc rs m b1 rs' m' (Some fin))
      : iblock_istep sp bc rs m (Bseq b1 b2) rs' m' (Some fin)
@@ -785,9 +827,9 @@ Fixpoint iblock_istep_run (ge : genv) sp ib rs m: option outcome :=
       SOME a <- eval_addressing ge sp addr rs##args IN
       SOME m' <- Mem.storev chunk m a rs#src IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
-  | Bmemcpy sz al args _ =>
+  | Bmemcpy chk args _ =>
       SOME vargs <- evalopt_builtin_args ge (fun r => rs#r) sp m (map from_abarg args) IN
-      SOME m' <- memcpy_run true sz al vargs m IN
+      SOME m' <- memcpy_run chk vargs m IN
       Some {| _rs := rs; _m:= m'; _fin := None |}
  (* composed instructions *)
   | Bseq b1 b2 =>
@@ -1175,14 +1217,6 @@ Qed.
 Lemma udp_load_preserved bc sp addr args iinfo:
   udp_load ge2 bc sp addr args iinfo <->
   udp_load ge1 bc sp addr args iinfo.
-Proof.
-  apply if_Some_morph.
-  apply adp_addr_match_preserved.
-Qed.
-
-Lemma adp_store_preserved bc sp addr args iinfo:
-  adp_store ge2 bc sp addr args iinfo <->
-  adp_store ge1 bc sp addr args iinfo.
 Proof.
   apply if_Some_morph.
   apply adp_addr_match_preserved.

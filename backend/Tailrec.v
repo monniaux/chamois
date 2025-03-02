@@ -85,7 +85,7 @@ Definition transf_function' (id: qualident) (f: function) :=
                         start)).
   
 Definition transf_function (ge: Genv.t fundef unit) (id : qualident) (f : function) :=
-  if option_eq_dec eq_fundef (find_function ge (inr id) (Regmap.init Vundef)) (Some (Internal f))
+  if option_eq eq_fundef (find_function ge (inr id) (Regmap.init Vundef)) (Some (Internal f))
   then
     if successors_inside f
     then transf_function' id f

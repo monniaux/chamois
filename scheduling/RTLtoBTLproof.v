@@ -809,7 +809,7 @@ Proof.
       inv STEP; try_simplify_someHyps.
       rename H12 into EVAL; rename H13 into MEMT.
       replace t with E0 by (inv MEMT; auto).
-      eapply memcpy_run_complete in MEMT.
+      eapply memcpy_run_Some_complete in MEMT.
       generalize MEMT;
       eapply memcpy_run_sound in MEMT.
       replace rs with (Registers.regmap_setres BR_none Vundef rs) by reflexivity.

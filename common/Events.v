@@ -29,6 +29,7 @@ Require Import Builtins.
 Require Import Lia.
 Require Import Decidableplus.
 Require Import OptionMonad.
+Require Export Memcpy.
 Local Open Scope asttyp_scope.
 
 (** Backwards compatibility for Hint Rewrite locality attributes. *)
@@ -1171,879 +1172,175 @@ Qed.
 
 (** ** Semantics of [memcpy] operations. *)
 
-Inductive extcall_memcpy_sem (sz al: Z) (ge: Senv.t):
+Inductive extcall_memcpy_sem (ochk: option cpychunk) (ge: Senv.t):
                         list val -> mem -> trace -> val -> mem -> Prop :=
-  | extcall_memcpy_sem_intro: forall bdst odst bsrc osrc m bytes m',
-      al = 1 \/ al = 2 \/ al = 4 \/ al = 8 -> sz >= 0 -> (al | sz) ->
-      (sz > 0 -> (al | Ptrofs.unsigned osrc)) ->
-      (sz > 0 -> (al | Ptrofs.unsigned odst)) ->
-      bsrc <> bdst \/ Ptrofs.unsigned osrc = Ptrofs.unsigned odst
-                   \/ Ptrofs.unsigned osrc + sz <= Ptrofs.unsigned odst
-                   \/ Ptrofs.unsigned odst + sz <= Ptrofs.unsigned osrc ->
-      Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz = Some bytes ->
+  | extcall_memcpy_sem_None: forall bdst odst bsrc osrc m, 
+     ochk = None -> extcall_memcpy_sem ochk ge (Vptr bdst odst :: Vptr bsrc osrc :: nil) m E0 Vundef m
+  | extcall_memcpy_sem_Some: forall chk bdst odst bsrc osrc m bytes m',
+      ochk = Some chk ->
+      memcpy_args_ok chk bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) ->
+      Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) (Zpos (cpy_sz chk)) = Some bytes ->
       Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes = Some m' ->
-      extcall_memcpy_sem sz al ge (Vptr bdst odst :: Vptr bsrc osrc :: nil) m E0 Vundef m'.
+      extcall_memcpy_sem ochk ge (Vptr bdst odst :: Vptr bsrc osrc :: nil) m E0 Vundef m'
+      .
+
+Local Opaque Decidable_witness.
+
+Lemma memcpy_run_sound chk args m m':
+  memcpy_run chk args m = Some m' -> forall ge, extcall_memcpy_sem (Some chk) ge args m E0 Vundef m'.
+Proof.
+  unfold memcpy_run, memcpy, memmove. repeat autodestruct; cbn in *.
+  set (P:=memcpy_args_ok _ _ _ _ _).
+  destruct (decide P) eqn: DEC; [ exploit (Decidable_sound P); eauto | try_simplify_someHyps ].
+  unfold P; clear DEC P.
+  intros OK. intros; subst.
+  econstructor; eauto.
+Qed.
+
+Lemma extcall_memcpy_sem_0 m' ge vargs m t v:
+  extcall_memcpy_sem None ge vargs m t v m' -> m' = m.
+Proof.
+  destruct 1; congruence || auto.
+Qed.
+
+Lemma memcpy_run_Some_complete m' chk ge vargs m t v:
+  extcall_memcpy_sem (Some chk) ge vargs m t v m' ->
+  memcpy_run chk vargs m = Some m'.
+Proof.
+  intros [|]; try_simplify_someHyps.
+  intros; rewrite memcpy_Some_equiv.
+  unfold memmove.
+  try_simplify_someHyps.
+Qed.
+
+Lemma extcall_memcpy_sem_trace_vres t v chk ge vargs m m':
+  extcall_memcpy_sem chk ge vargs m t v m' -> t = E0 /\ v = Vundef.
+Proof.
+  destruct 1; split; auto.
+Qed.
+
+Lemma extcall_memcpy_sem_vargs vargs chk ge t v m m':
+  extcall_memcpy_sem chk ge vargs m t v m' -> exists bdst odst bsrc osrc, vargs = (Vptr bdst odst :: Vptr bsrc osrc :: nil).
+Proof.
+  destruct 1; eauto.
+Qed.
 
 Lemma extcall_memcpy_ok:
-  forall sz al,
-  extcall_properties (extcall_memcpy_sem sz al)
+  forall ochk,
+  extcall_properties (extcall_memcpy_sem ochk)
                      [Xptr; Xptr ---> Xvoid].
 Proof.
   intros. constructor.
 - (* return type *)
-  intros. inv H. exact I.
+  destruct 1; exact I.
 - (* change of globalenv *)
-  intros. inv H0. econstructor; eauto.
+  destruct 2; econstructor; eauto.
 - (* valid blocks *)
-  intros. inv H. eauto with mem.
+  destruct 1; eauto with mem.
 - (* perms *)
-  intros. inv H. eapply Mem.perm_storebytes_2; eauto.
+  destruct 1; eauto with mem.
 - (* readonly *)
-  intros. inv H. eapply unchanged_on_readonly; eauto. 
+  destruct 1; eauto with mem.
+  eapply unchanged_on_readonly; eauto.
   eapply Mem.storebytes_unchanged_on; eauto.
-  intros; red; intros. elim H11.
+  intros i ? [ ].
   apply Mem.perm_cur_max. eapply Mem.storebytes_range_perm; eauto.
 - (* extensions *)
-  intros. inv H.
-  inv H1. inv H13. inv H14. inv H10. inv H11.
+  destruct 1. { (* None case *) 
+    intros EXT LESS. inv LESS. inv H2. inv H4. inv H1. inv H3.
+    do 2 eexists. do 3 (econstructor; eauto with mem). }
+  intros EXT LESS. inv LESS. inv H5. inv H7. inv H4. inv H6.
   exploit Mem.loadbytes_length; eauto. intros LEN.
   exploit Mem.loadbytes_extends; eauto. intros [bytes2 [A B]].
   exploit Mem.storebytes_within_extends; eauto. intros [m2' [C D]].
-  exists Vundef; exists m2'.
+  exists Vundef, m2'.
   split. econstructor; eauto.
   split. constructor.
   split. auto.
   eapply Mem.storebytes_unchanged_on; eauto. unfold loc_out_of_bounds; intros.
-  assert (Mem.perm m1 bdst i Max Nonempty).
+  intros [ ].
   apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
   eapply Mem.storebytes_range_perm; eauto.
   erewrite list_forall2_length; eauto.
-  tauto.
 - (* injections *)
-  intros. inv H0. inv H2. inv H14. inv H15. inv H11. inv H12.
-  destruct (zeq sz 0).
-+ (* special case sz = 0 *)
-  assert (bytes = nil).
-  { exploit (Mem.loadbytes_empty m1 bsrc (Ptrofs.unsigned osrc) sz). lia. congruence. }
-  subst.
-  destruct (Mem.range_perm_storebytes m1' b0 (Ptrofs.unsigned (Ptrofs.add odst (Ptrofs.repr delta0))) nil)
-  as [m2' SB].
-  simpl. red; intros; extlia.
-  exists f, Vundef, m2'.
-  split. econstructor; eauto.
-  intros; extlia.
-  intros; extlia.
-  right; lia.
-  apply Mem.loadbytes_empty. lia.
-  split. auto.
-  split. eapply Mem.storebytes_empty_inject; eauto.
-  split. eapply Mem.storebytes_unchanged_on; eauto. unfold loc_unmapped; intros.
-  congruence.
-  split. eapply Mem.storebytes_unchanged_on; eauto.
-  simpl; intros; extlia.
-  split. apply inject_incr_refl.
-  red; intros; congruence.
-+ (* general case sz > 0 *)
-  exploit Mem.loadbytes_length; eauto. intros LEN.
-  assert (RPSRC: Mem.range_perm m1 bsrc (Ptrofs.unsigned osrc) (Ptrofs.unsigned osrc + sz) Cur Nonempty).
+  destruct 2. { (* None case *)
+    intros EXT LESS. inv LESS. inv H3. inv H5. inv H3. inv H6.
+    intros; subst.
+    exists f, Vundef, m1'.
+    split. econstructor; eauto.
+    split. auto.
+    split. auto.
+    split. eapply Mem.unchanged_on_refl.
+    split. eapply Mem.unchanged_on_refl.
+    split. apply inject_incr_refl.
+    red; intros; congruence.
+  }
+  (* general case  *)
+  intros EXT LESS. inv LESS. inv H6. inv H8. inv H6. inv H9.
+  exploit Mem.loadbytes_length; eauto. set (sz:=Z.pos (cpy_sz chk)). intros LEN.
+  assert (RPSRC: Mem.range_perm m bsrc (Ptrofs.unsigned osrc) (Ptrofs.unsigned osrc + sz) Cur Nonempty).
     eapply Mem.range_perm_implies. eapply Mem.loadbytes_range_perm; eauto. auto with mem.
-  assert (RPDST: Mem.range_perm m1 bdst (Ptrofs.unsigned odst) (Ptrofs.unsigned odst + sz) Cur Nonempty).
+  assert (RPDST: Mem.range_perm m bdst (Ptrofs.unsigned odst) (Ptrofs.unsigned odst + sz) Cur Nonempty).
     replace sz with (Z.of_nat (length bytes)).
     eapply Mem.range_perm_implies. eapply Mem.storebytes_range_perm; eauto. auto with mem.
     rewrite LEN. apply Z2Nat.id. lia.
-  assert (PSRC: Mem.perm m1 bsrc (Ptrofs.unsigned osrc) Cur Nonempty).
+  assert (PSRC: Mem.perm m bsrc (Ptrofs.unsigned osrc) Cur Nonempty).
     apply RPSRC. lia.
-  assert (PDST: Mem.perm m1 bdst (Ptrofs.unsigned odst) Cur Nonempty).
+  assert (PDST: Mem.perm m bdst (Ptrofs.unsigned odst) Cur Nonempty).
     apply RPDST. lia.
   exploit Mem.address_inject.  eauto. eexact PSRC. eauto. intros EQ1.
   exploit Mem.address_inject.  eauto. eexact PDST. eauto. intros EQ2.
   exploit Mem.loadbytes_inject; eauto. intros [bytes2 [A B]].
   exploit Mem.storebytes_mapped_inject; eauto. intros [m2' [C D]].
   exists f; exists Vundef; exists m2'.
-  split. econstructor; try rewrite EQ1; try rewrite EQ2; eauto.
-  intros; eapply Mem.aligned_area_inject with (m := m1); eauto.
-  intros; eapply Mem.aligned_area_inject with (m := m1); eauto.
-  eapply Mem.disjoint_or_equal_inject with (m := m1); eauto.
-  apply Mem.range_perm_max with Cur; auto.
-  apply Mem.range_perm_max with Cur; auto. lia.
+  split. { (* OK args *)
+    econstructor; try rewrite EQ1; try rewrite EQ2; eauto.
+    destruct H1 as (? & ? & ? & ? & NOOV & MOV).
+    assert (sz > 0) by lia.
+    repeat (split; auto).
+    - eapply Mem.aligned_area_inject with (m := m); eauto.
+    - eapply Mem.aligned_area_inject with (m := m); eauto.
+    - unfold noover in *; intros; eapply Mem.disjoint_or_equal_inject with (m := m); eauto with mem.
+    - feapply MOV. congruence.
+    - feapply MOV. destruct b; eapply Mem.over_lt_inject with (m := m); eauto with mem.
+  }
   split. constructor.
   split. auto.
-  split. eapply Mem.storebytes_unchanged_on; eauto. unfold loc_unmapped; intros.
-  congruence.
-  split. eapply Mem.storebytes_unchanged_on; eauto. unfold loc_out_of_reach; intros. red; intros.
-  eelim H2; eauto.
-  apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
-  eapply Mem.storebytes_range_perm; eauto.
-  erewrite list_forall2_length; eauto.
-  lia.
+  split. {
+    eapply Mem.storebytes_unchanged_on; eauto. unfold loc_unmapped; intros.
+    congruence.
+  }
+  split. {
+    eapply Mem.storebytes_unchanged_on; eauto. 
+    unfold loc_out_of_reach; intros.
+    red; intros X. eelim X; eauto.
+    apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
+    eapply Mem.storebytes_range_perm; eauto.
+    erewrite list_forall2_length; eauto.
+    lia.
+  }
   split. apply inject_incr_refl.
   red; intros; congruence.
 - (* trace length *)
-  intros; inv H. simpl; lia.
+  destruct 1; simpl; lia.
 - (* receptive *)
   intros.
   assert (t1 = t2). inv H; inv H0; auto. subst t2.
   exists vres1; exists m1; auto.
 - (* determ *)
-  intros; inv H; inv H0. split. constructor. intros; split; congruence.
-Qed.
-
-Section MEMCPY_OPTIM_THEORY.
-
-Local Open Scope list_scope.
-Local Open Scope option_monad_scope.
-
-(** a raw version of memmove without alignment and size checks *)
-Definition memmove_raw (sz: Z) bdst odst bsrc osrc m : option mem :=
-   SOME bytes <- Mem.loadbytes m bsrc osrc sz IN
-   Mem.storebytes m bdst odst bytes.
-
-Lemma memmove_extends sz bdst odst bsrc osrc m1 m2 m1'
-  (MOVE: memmove_raw sz bdst odst bsrc osrc m1 = Some m2)
-  (MEMEXT: Mem.extends m1 m1'):
-  exists (m2' : mem),
-    memmove_raw sz bdst odst bsrc osrc m1' = Some m2' /\
-    Mem.extends m2 m2'.
-Proof.
-  revert MOVE; unfold memmove_raw. autodestruct.
-  intros; feapply Mem.loadbytes_extends.
-  feapply Mem.storebytes_within_extends.
-  eexists; simplify_option.
-Qed.
-
-Lemma memmove_perm_preserv sz bdst odst bsrc osrc m1 m2
-  (MEMCPY: memmove_raw sz bdst odst bsrc osrc m1 = Some m2)
-  b ofs k p:
-  Mem.perm m1 b ofs k p <-> Mem.perm m2 b ofs k p.
-Proof.
-  revert MEMCPY; unfold memmove_raw. simplify_option.
-  intros _ STORE; split.
-  - eapply Mem.perm_storebytes_1; eauto.
-  - eapply Mem.perm_storebytes_2; eauto.
-Qed.
-
-Lemma memmove_range_perm sz bdst odst bsrc osrc m1 m2
-  (MEMCPY: memmove_raw sz bdst odst bsrc osrc m1 = Some m2):
-     Mem.range_perm m1 bsrc osrc (osrc + sz) Cur Readable
-  /\ Mem.range_perm m1 bdst odst (odst + sz) Cur Writable.
-Proof.
-  revert MEMCPY; unfold memmove_raw. simplify_option.
-  destruct (zle 0 sz).
-  * split.
-    - eapply Mem.loadbytes_range_perm; eauto.
-    - intros ofs RANGE. exploit Mem.storebytes_range_perm; eauto.
-      erewrite Mem.loadbytes_length, Z2Nat.id by eauto.
-      auto.
-  * unfold Mem.range_perm. intros _ _; split; intros ofs H; try lia.
-Qed.
-
-Lemma range_perm_memmove sz bdst odst bsrc osrc m1
-  (H: 0 <= sz)
-  (READ: Mem.range_perm m1 bsrc osrc (osrc + sz) Cur Readable)
-  (WRITE: Mem.range_perm m1 bdst odst (odst + sz) Cur Writable):
-  exists m2, memmove_raw sz bdst odst bsrc osrc m1 = Some m2.
-Proof.
-  unfold memmove_raw.
-  exploit Mem.range_perm_loadbytes; eauto.
-  intros (bytes & LOAD); rewrite LOAD.
-  destruct (Mem.range_perm_storebytes m1 bdst odst bytes) as [m2 EQ2]; eauto.
-  erewrite Mem.loadbytes_length, Z2Nat.id by eauto.
-  auto.
-Qed.
-
-Lemma memmove_max_size sz bdst odst bsrc osrc m1 m2
-  (SIZE: 0 < sz)
-  (MEMCPY: memmove_raw sz bdst odst bsrc osrc m1 = Some m2):
-  sz <= Ptrofs.modulus - Z.max osrc odst.
-Proof.
-  exploit memmove_range_perm; eauto.
-  intros (PERM1 & PERM2).
-  lapply (PERM1 (osrc + sz - 1)); try lia.
-  lapply (PERM2 (odst + sz - 1)); try lia.
-  unfold Mem.perm, Mem.perm_order'.
-  do 2 autodestruct.
-  intros BND1 BND2.
-  lapply (Mem.only_representable_ofs m1 bsrc (osrc + sz - 1) Cur). 2: { intro X; simplify_option. }
-  lapply (Mem.only_representable_ofs m1 bdst (odst + sz - 1) Cur). 2: { intro X; simplify_option. }
-  unfold Ptrofs.max_unsigned; try lia.
-Qed.
-
-Lemma memmove_zero_skip sz bdst odst bsrc osrc m
-  (SIZE: sz <= 0):
-  memmove_raw sz bdst odst bsrc osrc m = Some m.
-Proof.
-  unfold memmove_raw.
-  rewrite Mem.loadbytes_empty; eauto.
-  eapply Mem.storebytes_empty.
-Qed.
-
-Lemma memmove_skip (sz: Z) b o m1 m2:
-  memmove_raw sz b o b o m1 = Some m2 -> m2 = m1.
-Proof.
-  unfold memmove_raw; autodestruct.
-  Local Transparent Mem.loadbytes Mem.storebytes.
-  unfold Mem.storebytes. autodestruct. intros _.
-  intros LOAD. exploit Mem.loadbytes_length; eauto.
-  intros SIZE. revert LOAD.
-  unfold Mem.loadbytes. rewrite pred_dec_true.
-  2: { intros ofs RANGE; eapply Mem.perm_implies.
-       - eapply r.
-         rewrite SIZE, Z2Nat.id by lia. eauto.
-       - econstructor.
-     }
-  intros X; inv X.
-  intros X; inv X.
-  destruct m1; apply Mem.mem_same_proof_irr; cbn in *; auto.
-  rewrite Mem.setN_getN_same, Maps.PXMap.set_get_id. auto.
-Qed.
-
-Lemma memmove_split_forward_aux (sz1 sz2: Z) bdst odst bsrc osrc m
- (H1: sz1 >= 0)
- (H2: sz2 >= 0)
- (OK: bsrc <> bdst \/ odst < osrc \/ osrc + sz1 + sz2 <= odst):
-   memmove_raw (sz1 + sz2) bdst odst bsrc osrc m =
-     SOME m1 <- memmove_raw sz1 bdst odst bsrc osrc m IN
-     memmove_raw sz2 bdst (odst+sz1) bsrc (osrc+sz1) m1.
-Proof.
-  unfold memmove_raw.
-  assert (DISJ: bsrc <> bdst \/ Intv.disjoint (osrc + sz1, osrc + sz1 + sz2) (odst, odst + sz1)). {
-    intuition idtac; right; intros i; unfold Intv.In; cbn; lia.
+  intros. 
+  feapply (@extcall_memcpy_sem_trace_vres t1 vres1); subst.
+  feapply (@extcall_memcpy_sem_trace_vres t2 vres2); subst.
+  repeat (split; auto). constructor.
+  destruct ochk as [chk|]. 2: {
+    feapply (@extcall_memcpy_sem_0 m1).
+    feapply (@extcall_memcpy_sem_0 m2).
+    congruence.
   }
-  clear OK.
-  autodestruct; intros BIGLD.
-  + exploit Mem.loadbytes_split; eauto.
-    intros (bytes1 & bytes2 & LD1 & LD2 & EQ); subst.
-    exploit Mem.loadbytes_length. eapply LD1.
-    rewrite LD1. intros L1.
-    destruct (Mem.storebytes _ _ _) eqn: BIGST.
-    * exploit Mem.storebytes_split; eauto.
-      rewrite L1, Z2Nat.id by lia.
-      intros (m1 & ST1 & ST2).
-      rewrite ST1.
-      erewrite Mem.loadbytes_storebytes_disjoint; eauto.
-      2: { rewrite L1, Z2Nat.id by lia; apply DISJ. }
-      rewrite LD2; auto.
-    * destruct (Mem.storebytes m bdst odst bytes1) eqn: ST1; auto.
-      erewrite Mem.loadbytes_storebytes_disjoint; eauto.
-      2: { rewrite L1, Z2Nat.id by lia; apply DISJ. }
-      rewrite LD2; auto.
-      destruct (Mem.storebytes _ bdst (odst + sz1) bytes2) eqn: ST2; auto.
-      exploit Mem.storebytes_concat.
-      - eapply ST1.
-      - rewrite L1, Z2Nat.id by lia. eapply ST2.
-      - simplify_option.
-  + autodestruct; intros LD1.
-    exploit Mem.loadbytes_length. eapply LD1.
-    intros L1; autodestruct; intros ST1.
-    erewrite Mem.loadbytes_storebytes_disjoint; eauto.
-    2: { rewrite L1, Z2Nat.id by lia; apply DISJ. }
-    autodestruct; intros LD2.
-    exploit Mem.loadbytes_concat.
-    { eapply LD1. }
-    1-3: eauto.
-    simplify_option.
-Qed.
-
-
-Lemma memmove_split_forward (sz1 sz2: Z) bdst odst bsrc osrc m
- (H1: sz1 >= 0)
- (H2: sz2 >= 0)
- (OK: bsrc <> bdst \/ odst <= osrc \/ osrc + sz1 + sz2 <= odst):
-   memmove_raw (sz1 + sz2) bdst odst bsrc osrc m =
-     SOME m1 <- memmove_raw sz1 bdst odst bsrc osrc m IN
-      memmove_raw sz2 bdst (odst+sz1) bsrc (osrc+sz1) m1.
-Proof.
-  destruct OK as [OK|OK]. 1: { apply memmove_split_forward_aux; auto. }
-  destruct (Z.eq_dec osrc odst).
-  + subst. destruct (Pos.eq_dec bsrc bdst).
-    * (* A TEDIOUS CASE for proving SKIP ! *)
-      subst. intros.
-      destruct (memmove_raw (sz1+sz2) _ _ _ _) eqn: BIG.
-      -- feapply memmove_skip.
-         intros; subst. 
-         exploit memmove_range_perm; eauto.
-         intros (READ & WRITE).
-         exploit range_perm_memmove.
-         4: { intros (? & C1). rewrite C1.
-              feapply memmove_skip.
-              intros; subst.
-              exploit range_perm_memmove.
-              4: { intros (? & C2). rewrite C2.
-                   feapply memmove_skip.
-                   congruence.
-              }
-              ++ lia.
-              ++ intros ? ?; apply READ; try lia.
-              ++ intros ? ?; apply WRITE; try lia.
-           }
-        ++ lia.
-        ++ intros ? ?; apply READ; try lia.
-        ++ intros ? ?; apply WRITE; try lia.
-     -- destruct (memmove_raw sz1 _ _ _ _) eqn: C1; auto.
-        exploit memmove_range_perm; eauto.
-        intros (READ1 & WRITE1).
-        feapply memmove_skip. intros; subst.
-        destruct (memmove_raw sz2 _ _ _ _) eqn: C2; auto.
-        exploit memmove_range_perm; eauto.
-        intros (READ2 & WRITE2).
-        exploit memmove_range_perm; eauto.
-        exploit range_perm_memmove.
-        4: { intros (? & C). rewrite C in BIG. congruence. }
-        ++ lia.
-        ++ intros ofs ?. destruct (ofs <? odst + sz1) eqn: CASE.
-           ** apply READ1; try lia.
-           ** apply READ2; try lia.
-        ++ intros ofs ?; destruct (ofs <? odst + sz1) eqn: CASE.
-           ** apply WRITE1; try lia.
-           ** apply WRITE2; try lia.
-    * intros; apply memmove_split_forward_aux; auto.
-  + intros; apply memmove_split_forward_aux; auto.
-    lia.
-Qed.
-
-Lemma memmove_split_backward (sz1 sz2: Z) bdst odst bsrc osrc m
- (H1: sz1 >= 0)
- (H2: sz2 >= 0)
- (H: osrc < odst):
-   memmove_raw (sz1 + sz2) bdst odst bsrc osrc m =
-     SOME m1 <- memmove_raw sz2 bdst (odst+sz1) bsrc (osrc+sz1) m IN
-     memmove_raw sz1 bdst odst bsrc osrc m1.
-Proof.
-  unfold memmove_raw.
-  assert (DISJ1: Intv.disjoint (odst + sz1, odst + sz1 + sz2) (odst, odst + sz1)). {
-    intros i. unfold Intv.In; cbn. lia.
-  }
-  assert (DISJ2: bsrc <> bdst \/ Intv.disjoint (osrc, osrc + sz1) (odst + sz1, odst + sz1 + sz2)). {
-    intuition idtac. right.
-    intros i. unfold Intv.In; cbn. lia.
-  }
-  clear H.
-  autodestruct; intros BIGLD.
-  + exploit Mem.loadbytes_split; eauto.
-    intros (bytes1 & bytes2 & LD1 & LD2 & EQ); subst.
-    exploit Mem.loadbytes_length. eapply LD1.
-    exploit Mem.loadbytes_length. eapply LD2.
-    rewrite LD2. intros L2 L1.
-    destruct (Mem.storebytes _ _ _) eqn: BIGST.
-    * exploit Mem.storebytes_split; eauto.
-      rewrite L1, Z2Nat.id by lia.
-      intros (m1 & ST1 & ST2).
-      exploit Mem.storebytes_storebytes_disjoint.
-      - eapply ST1.
-      - eapply ST2.
-      - rewrite L1, L2, !Z2Nat.id by lia. right. eapply DISJ1.
-      - intros (m2 & ST1' & ST2'). rewrite ST1'.
-        erewrite Mem.loadbytes_storebytes_disjoint; eauto.
-        ++ erewrite LD1; eauto.
-        ++ rewrite L2, Z2Nat.id by lia. apply DISJ2.
-    * destruct (Mem.storebytes m bdst _ bytes2) eqn: ST1'; auto.
-      erewrite Mem.loadbytes_storebytes_disjoint; eauto.
-      2: { rewrite L2, Z2Nat.id by lia. apply DISJ2. }
-      rewrite LD1; auto.
-      destruct (Mem.storebytes _ bdst _ bytes1) eqn: ST2'; auto.
-      exploit Mem.storebytes_storebytes_disjoint.
-      - eapply ST1'.
-      - eapply ST2'.
-      - rewrite L1, L2, !Z2Nat.id by lia. right. eapply Intv.disjoint_sym, DISJ1.
-      - intros (m2 & ST1 & ST2).
-        exploit Mem.storebytes_concat.
-        ++ eapply ST1.
-        ++ rewrite L1, Z2Nat.id by lia. eapply ST2.
-        ++ simplify_option.
-  + autodestruct; intros LD1.
-    exploit Mem.loadbytes_length. eapply LD1.
-    intros L1; autodestruct; intros ST1.
-    erewrite Mem.loadbytes_storebytes_disjoint; eauto.
-    2: { rewrite L1, Z2Nat.id by lia. apply DISJ2. }
-    autodestruct; intros LD2.
-    exploit Mem.loadbytes_concat.
-    2: apply LD1.
-    1-3: eauto.
-    simplify_option.
-Qed.
-
-Lemma Z_divide_bound_eq a b: (a | b) -> 0 < b <= a -> a = b.
-Proof.
-  intros; assert (X: a <= b). { apply Z.divide_pos_le; auto with zarith. }
-  lia.
-Qed.
-
-Lemma Z_divide_le_reduce a b c x:
-  0 < a <= x ->
-  (x | a) ->
-  (x | b) ->
-  (x | c) ->
-  b < c ->
-  b + a <= c.
-Proof.
-  intros H Ha Hb Hc H0; exploit (@Z_divide_bound_eq x a); eauto.
-  intros; subst. clear Ha.
-  destruct Hb as (x & Hb).
-  destruct Hc as (y & Hc). subst.
-  replace (x * a + a) with ((x+1)*a). 2: lia.
-  exploit Zmult_lt_reg_r; eauto. 1: lia.
-  intros; apply Zmult_le_compat_r. 2: lia.
-  lia.
-Qed.
-
-Definition memcpy_disjoint_ok (sz: Z) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
-  (bsrc <> bdst \/ osrc = odst \/ osrc + sz <= odst \/ odst + sz <= osrc).
-
-Lemma memcpy_disjoint_ok_zero bdst odst bsrc osrc:
-   memcpy_disjoint_ok 0 bdst odst bsrc osrc.
-Proof.
-  unfold memcpy_disjoint_ok. right; destruct (Z.compare osrc odst) eqn: CMP;
-  intuition (try lia).
-Qed.
-
-Lemma memcpy_disjoint_ok_trivial sz al bdst odst bsrc osrc:
-   0 <= sz <= al ->
-   (al | sz) ->
-   (sz > 0 -> (al | osrc)) ->
-   (sz > 0 -> (al | odst)) ->
-   memcpy_disjoint_ok sz bdst odst bsrc osrc.
-Proof.
-  intros.
-  destruct (Z.eq_dec sz 0) as [X|X]. { subst; apply memcpy_disjoint_ok_zero. }
-  assert (sz > 0) by lia. clear X.
-  unfold memcpy_disjoint_ok. right. destruct (Z.compare osrc odst) eqn: CMP.
-  - left; apply Z.compare_eq; auto.
-  - right; left. eapply Z_divide_le_reduce; eauto. lia.
-  - right; right. eapply Z_divide_le_reduce; eauto. lia. 
-    apply Z.compare_gt_iff. auto.
-Qed.
-
-Definition memcpy_args_ok (md: bool) (sz al: Z) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
-      (al = 1 \/ al = 2 \/ al = 4 \/ al = 8)
-   /\ sz >= 0 /\ (al | sz)
-   /\ (sz > 0 -> (al | osrc))
-   /\ (sz > 0 -> (al | odst))
-   /\ (md = true -> sz > al -> memcpy_disjoint_ok sz bdst odst bsrc osrc).
-
-Lemma memcpy_args_ok_true_disjoint sz al bdst odst bsrc osrc:
-  memcpy_args_ok true sz al bdst odst bsrc osrc ->
-  memcpy_disjoint_ok sz bdst odst bsrc osrc.
-Proof.
-  unfold memcpy_args_ok; intros (? & ? & ? & ? & ? & DISJ).
-  destruct (sz <=? al) eqn: DEC; auto with zarith.
-  eapply memcpy_disjoint_ok_trivial; eauto. lia.
-Qed.
-
-Lemma memcpy_args_ok_false md sz al bdst odst bsrc osrc:
-  memcpy_args_ok md sz al bdst odst bsrc osrc ->
-  memcpy_args_ok false sz al bdst odst bsrc osrc.
-Proof.
-  unfold memcpy_args_ok; intros (? & ? & ? & ? & ? & DISJ).
-  repeat (split; auto).
+  feapply (@memcpy_run_Some_complete m1).
+  feapply (@memcpy_run_Some_complete m2).
   congruence.
 Qed.
-
-Lemma memcpy_args_ok_false_true sz md al bdst odst bsrc osrc:
-  (sz > al -> memcpy_disjoint_ok sz bdst odst bsrc osrc) ->
-  memcpy_args_ok false sz al bdst odst bsrc osrc ->
-  memcpy_args_ok md sz al bdst odst bsrc osrc.
-Proof.
-  unfold memcpy_args_ok; intros X (? & ? & ? & ? & ? & _).
-  repeat (split; auto).
-Qed.
-
-(** [memcpy_run true] specifies [memcpy]  and  [memcpy_run false] specifies [memmove] *)
-Definition memcpy_run (md: bool) (sz al: Z) (args: list val) (m: mem) : option mem :=
-  match args with
-  | Vptr bdst odst::Vptr bsrc osrc::nil => 
-      ASSERT decide (memcpy_args_ok md sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN
-      memmove_raw sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) m
-  | _ => None
-  end.
-
-Lemma memcpy_run_true_false md sz al args m m':
-  memcpy_run md sz al args m = Some m' -> memcpy_run false sz al args m = Some m'.
-Proof.
-  unfold memcpy_run; do 6 autodestruct.
-  set (P:=memcpy_args_ok md _ _ _ _ _ _).
-  destruct (decide P) eqn: DEC; [ exploit (Decidable_sound P); eauto | try_simplify_someHyps ].
-  unfold P; clear DEC P.
-  intros; subst.
-  set (P:=memcpy_args_ok false _ _ _ _ _ _).
-  rewrite (Decidable_complete P); auto.
-  eapply memcpy_args_ok_false; eauto.
-Qed.
-
-Lemma memcpy_run_sound sz al args m m':
-  memcpy_run true sz al args m = Some m' -> forall ge, extcall_memcpy_sem sz al ge args m E0 Vundef m'.
-Proof.
-  unfold memcpy_run, memmove_raw. repeat autodestruct.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  destruct (decide P) eqn: DEC; [ exploit (Decidable_sound P); eauto | try_simplify_someHyps ].
-  unfold P; clear DEC P.
-  intros P. exploit memcpy_args_ok_true_disjoint; eauto.
-  unfold memcpy_args_ok in P; decompose [and] P; clear P.
-  unfold memcpy_disjoint_ok; intros; subst.
-  econstructor; eauto.
-Qed.
-
-Lemma memcpy_run_complete md sz al ge vargs m t v m':
-  extcall_memcpy_sem sz al ge vargs m t v m' ->
-  memcpy_run md sz al vargs m = Some m'.
-Proof.
-  unfold memcpy_run, memmove_raw. 
-  destruct 1.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  rewrite (Decidable_complete P).
-  + simplify_option.
-  + unfold P, memcpy_args_ok. split; auto.
-Qed.
-
-Lemma memcpy_extends md sz al vargs m1 m2 m1' vargs'
-  (MEMCPY: memcpy_run md sz al vargs m1 = Some m2)
-  (MEMEXT: Mem.extends m1 m1')
-  (ARGLESS: Val.lessdef_list vargs vargs'):
-  exists (m2' : mem),
-    memcpy_run md sz al vargs' m1' = Some m2' /\
-    Mem.extends m2 m2'.
-Proof.
-  revert MEMCPY; unfold memcpy_run; do 6 autodestruct.
-  intros; subst.
-  inv ARGLESS. inv H1. inv H3. inv H1. inv H4.
-  rewrite EQ.
-  feapply memmove_extends.
-Qed.
-
-Lemma memcpy_perm_preserv md sz al vargs m1 m2
-  (MEMCPY: memcpy_run md sz al vargs m1 = Some m2)
-  b ofs k p:
-  Mem.perm m1 b ofs k p <-> Mem.perm m2 b ofs k p.
-Proof.
-  revert MEMCPY; unfold memcpy_run; repeat autodestruct.
-  intros; eapply memmove_perm_preserv; eauto.
-Qed.
-
-Lemma memcpy_perm_preserv_valid md sz al vargs m1 m2
-  (MEMCPY: memcpy_run md sz al vargs m2 = None)
-  (PERM_PRESERV: forall b ofs k p, Mem.perm m1 b ofs k p -> Mem.perm m2 b ofs k p):
-  memcpy_run md sz al vargs m1 = None.
-Proof.
-  revert MEMCPY; unfold memcpy_run. repeat autodestruct.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  intros DEC; exploit (Decidable_sound P); eauto.
-  unfold P, memcpy_args_ok; clear DEC P.
-  intros H. decompose [and] H; clear H.
-  intros; subst.
-  destruct (memmove_raw _ _ _ _ _ m1) eqn: C1; auto.
-  exploit memmove_range_perm; eauto.
-  intros (READ & WRITE).
-  exploit range_perm_memmove.
-  4: { intros (? & C). rewrite C in MEMCPY. congruence. }
-  all: ((intros ? ?; eauto) || lia).
-Qed.
-
-Lemma memcpy_perm_preserv_valid_equiv md sz al vargs m1 m2
-  (PERM_PRESERV: forall b ofs k p, Mem.perm m1 b ofs k p <-> Mem.perm m2 b ofs k p):
-  memcpy_run md sz al vargs m1 <> None <-> memcpy_run md sz al vargs m2 <> None.
-Proof.
-  destruct (memcpy_run md sz al vargs m1) eqn: H1.
-  + destruct (memcpy_run md sz al vargs m2) eqn: H2; intuition try congruence.
-    erewrite memcpy_perm_preserv_valid in H1; eauto.
-    eapply PERM_PRESERV.
-  + erewrite memcpy_perm_preserv_valid; eauto; intuition try congruence.
-    eapply PERM_PRESERV; auto.
-Qed.
-
-Lemma memmove_args_ok_merge_pos md1 md2 sz1 sz2 al bdst odst bsrc osrc
-  (H1: sz1 > 0) (H2: sz2 > 0):
-  memcpy_args_ok md1 sz1 al bdst odst bsrc osrc ->
-  memcpy_args_ok md2 sz2 al bdst (odst+sz1) bsrc (osrc + sz1) ->
-  memcpy_args_ok false (sz1 + sz2) al bdst odst bsrc osrc.
-Proof.
-  intros (H1a & _ & H3a & H4a & H5a & _).
-  intros (H1b & _ & H3b & H4b & H5b & _).
-  repeat (split; auto with zarith).
-  congruence.
-Qed.
-
-Lemma memcpy_args_ok_merge md1 md2 sz1 sz2 al bdst odst bsrc osrc:
-  memcpy_args_ok md1 sz1 al bdst odst bsrc osrc ->
-  memcpy_args_ok md2 sz2 al bdst (odst+sz1) bsrc (osrc + sz1) ->
-  memcpy_args_ok false (sz1 + sz2) al bdst odst bsrc osrc.
-Proof.
-  intros H1 H2.
-  generalize H2 H1.
-  destruct H1 as (_ & H1 & _).
-  destruct H2 as (_ & H2 & _).
-  intros.
-  destruct (Z.eq_dec sz1 0).
-  - intros; subst; simpl. rewrite !Z.add_0_r in *.
-    eapply memcpy_args_ok_false; eauto.
-  - destruct (Z.eq_dec sz2 0).
-    + intros; subst. rewrite Z.add_0_r. 
-      eapply memcpy_args_ok_false; eauto.
-    + exploit memmove_args_ok_merge_pos; eauto. 
-      all: lia.
-Qed.
-
-Lemma Z_divide_add_lr n m p: (n | m + p) -> (n | m) -> (n | p).
-Proof.
-  intros.
-  replace p with (m + p - m).
-  - auto with zarith.
-  - lia.
-Qed.
-
-Lemma Z_divide_add_ll n m p: (n | p + m) -> (n | m) ->  (n | p).
-Proof.
-  intros.
-  replace p with (p + m - m).
-  - auto with zarith.
-  - lia.
-Qed.
-
-Local Hint Resolve Z_divide_add_lr Z_divide_add_ll: zarith.
-
-Lemma memmove_args_ok_split sz1 sz2 al bdst odst bsrc osrc
-  (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) :
-  memcpy_args_ok false (sz1 + sz2) al bdst odst bsrc osrc ->
-  memcpy_args_ok false sz1 al bdst odst bsrc osrc /\
-  memcpy_args_ok false sz2 al bdst (odst+sz1) bsrc (osrc + sz1).
-Proof.
-  intros (H1a & _ & H3a & H4a & H5a & _).
-  repeat (split; congruence || auto with zarith).
-  eauto with zarith.
-Qed.
-
-Lemma size_offset_representable sz ofs:
-   (0 <= sz <= Ptrofs.max_unsigned - Ptrofs.unsigned ofs)
-   -> Ptrofs.unsigned (Ptrofs.add ofs (Ptrofs.repr sz)) = Ptrofs.unsigned ofs + sz.
-Proof.
-  generalize (Ptrofs.unsigned_range ofs). intros.
-  unfold Ptrofs.add.
-  rewrite (Ptrofs.unsigned_repr sz), Ptrofs.unsigned_repr; auto.
-  all: lia.
-Qed.
-
-Import ListNotations.
-
-Lemma memcpy_zero md al bdst odst bsrc osrc m
-  (ALIGN: al = 1 \/ al = 2 \/ al = 4 \/ al = 8):
-  memcpy_run md 0 al [Vptr bdst odst;Vptr bsrc osrc] m = Some m.
-Proof.
-  unfold memcpy_run.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  rewrite (Decidable_complete P).
-  - apply memmove_zero_skip; auto with zarith.
-  - unfold P, memcpy_args_ok. repeat (split; lia || auto with zarith).
-Qed.
-
-Lemma memcpy_size_align md sz al bdst odst bsrc osrc m1 m2
-  (MEMCPY: memcpy_run md sz al [Vptr bdst odst;Vptr bsrc osrc] m1 = Some m2):
-      (sz = 0 \/
-          (0 < sz <= Ptrofs.modulus - (Ptrofs.unsigned osrc)
-            /\ 0 < sz <= Ptrofs.modulus - (Ptrofs.unsigned odst)))
-   /\ (al = 1 \/ al = 2 \/ al = 4 \/ al = 8).
-Proof.
-  revert MEMCPY.
-  unfold memcpy_run.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  autodestruct.
-  intros; exploit (Decidable_sound P); eauto.
-  unfold P, memcpy_args_ok; intros (AL & SIZE & _). split; auto.
-  destruct (Z.eq_dec sz 0); auto.
-  right.
-  apply memmove_max_size in MEMCPY; try lia.
-Qed.
-
-Lemma memcpy_run_false_true sz al bdst odst bsrc osrc m:
- (sz > al -> memcpy_disjoint_ok sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) ->
-  memcpy_run false sz al [Vptr bdst odst;Vptr bsrc osrc] m = memcpy_run true sz al [Vptr bdst odst;Vptr bsrc osrc] m.
-Proof.
-  intros.
-  destruct (memcpy_run true _ _ _ _) eqn: X. 1: eapply memcpy_run_true_false; eauto.
-  revert X; unfold memcpy_run.
-  set (P:=memcpy_args_ok false _ _ _ _ _ _).
-  destruct (decide P) eqn: DEC; [ exploit (Decidable_sound P); eauto | try_simplify_someHyps ].
-  unfold P; clear DEC P.
-  intros OK.
-  set (P:=memcpy_args_ok true _ _ _ _ _ _).
-  rewrite (Decidable_complete P); auto.
-  apply memcpy_args_ok_false_true; auto.
-Qed.
-
-(** Split/Merge on memcpy *)
-
-Lemma memcpy_run_al_equiv al args m:
-  memcpy_run false al al args m = memcpy_run true al al args m.
-Proof.
-  destruct args as [ | [ ] [ | [ ] [ ] ] ]; try reflexivity.
-  apply memcpy_run_false_true. lia.
-Qed.
-
-Lemma memcpy_false_split_forward sz1 sz2 al bdst odst bsrc osrc m m'
-   (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst <= Ptrofs.unsigned osrc \/ Ptrofs.unsigned osrc + (sz1 + sz2) <= Ptrofs.unsigned odst) 
-   :
-   memcpy_run false (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
-       Some m' = SOME m1 <- memcpy_run false sz1 al [Vptr bdst odst; Vptr bsrc osrc] m IN
-                 memcpy_run false sz2 al [Vptr bdst (Ptrofs.add odst (Ptrofs.repr sz1)); Vptr bsrc (Ptrofs.add osrc (Ptrofs.repr sz1))] m1.
-Proof.
-  intros MEMCPY; exploit memcpy_size_align; eauto.
-  intros ([SUM|(REP1&REP2)]&AL).
-  - assert (sz1 = 0) by lia.
-    subst; simpl in SUM; subst. 
-    replace (0 + 0) with 0 in MEMCPY by lia.
-    rewrite! memcpy_zero in *; auto.
-  - destruct (Z.eq_dec sz2 0).
-    { subst. 
-      replace (sz1 + 0) with sz1 in MEMCPY by lia.
-      rewrite MEMCPY, memcpy_zero; auto.
-    }
-    revert MEMCPY.
-    unfold memcpy_run at 1; autodestruct.
-    set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-    intros DEC. exploit (Decidable_sound P); eauto.
-    unfold P; clear P DEC. intros P.
-    exploit (@size_offset_representable sz1 osrc). { unfold Ptrofs.max_unsigned; lia. }
-    clear REP1; intros REP1.
-    exploit (@size_offset_representable sz1 odst). { unfold Ptrofs.max_unsigned; lia. }
-    clear REP2; intros REP2.
-    exploit memmove_args_ok_split. 4: eapply P. 1-3: auto with zarith.
-    intros (? & ?).
-    unfold memcpy_run. rewrite REP1, REP2.
-    rewrite! Decidable_complete; eauto.
-    intros <-.
-    rewrite memmove_split_forward; eauto.
-    clear AL; lia.
-Qed.
-
-Lemma memcpy_true_split_forward sz1 sz2 al dst src m m'
-   (H: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1))
-   :
-   memcpy_run true (sz1 + sz2) al [dst;src] m = Some m' ->
-       Some m' = SOME m1 <- memcpy_run true sz1 al [dst;src] m IN
-                 memcpy_run true sz2 al [Val.offset_ptr dst (Ptrofs.repr sz1); Val.offset_ptr src (Ptrofs.repr sz1)] m1.
-Proof.
-  destruct dst as [| | | | |bdst odst]; try (cbn; congruence).
-  destruct src as [| | | | |bsrc osrc]; try (cbn; congruence).
-  unfold Val.offset_ptr.
-  intros MEMCPY; exploit memcpy_run_true_false; eauto.
-  intros MEMMOVE. revert MEMCPY. unfold memcpy_run at 1; autodestruct.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  intros DEC. exploit (Decidable_sound P); eauto.
-  unfold P; clear P DEC. intros P _.
-  exploit memcpy_args_ok_true_disjoint; eauto.
-  unfold memcpy_disjoint_ok; intros DISJ. 
-  exploit memcpy_false_split_forward. 5: eapply MEMMOVE.
-  1-3: eauto.
-  { lia. }
-  exploit memcpy_size_align; eauto. clear MEMMOVE. intros (BNDS&AL).
-  assert (ALabs: 1 <= al) by lia.
-  clear AL.
-  autodestruct.
-  intros MEMMOVE1.
-  rewrite memcpy_run_false_true in MEMMOVE1.
-  + rewrite MEMMOVE1, memcpy_run_false_true; eauto.
-    intros; unfold memcpy_disjoint_ok.
-    destruct BNDS as [X|(REP1x&REP2x)]; try lia.
-    exploit (@size_offset_representable sz1 osrc). { unfold Ptrofs.max_unsigned; lia. }
-    intros REP1.
-    exploit (@size_offset_representable sz1 odst). { unfold Ptrofs.max_unsigned; lia. }
-    intros REP2.
-    rewrite !REP1, !REP2. lia.
-  + intros; unfold memcpy_disjoint_ok.
-    lia.
-Qed.
-
-Lemma memcpy_false_split_backward sz1 sz2 al bdst odst bsrc osrc m m'
-   (H1: sz1 >= 0) (H2: sz2 >= 0) (H3: (al | sz1)) (DISJ: Ptrofs.unsigned osrc < Ptrofs.unsigned odst)
-   :
-   memcpy_run false (sz1 + sz2) al [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
-       Some m' = SOME m1 <- memcpy_run false sz2 al [Vptr bdst (Ptrofs.add odst (Ptrofs.repr sz1)); Vptr bsrc (Ptrofs.add osrc (Ptrofs.repr sz1))] m IN
-                 memcpy_run false sz1 al [Vptr bdst odst; Vptr bsrc osrc] m1.
-Proof.
-  intros MEMCPY; exploit memcpy_size_align; eauto.
-  intros ([SUM|(REP1&REP2)]&AL).
-  - assert (sz1 = 0) by lia.
-    subst; simpl in SUM; subst. 
-    replace (0 + 0) with 0 in MEMCPY by lia.
-    rewrite! memcpy_zero in *; auto.
-  - destruct (Z.eq_dec sz2 0).
-    { subst. 
-      replace (sz1 + 0) with sz1 in MEMCPY by lia.
-      rewrite memcpy_zero; auto.
-    }
-    revert MEMCPY.
-    unfold memcpy_run at 1; autodestruct.
-    set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-    intros DEC. exploit (Decidable_sound P); eauto.
-    unfold P; clear P DEC. intros P.
-    exploit (@size_offset_representable sz1 osrc). { unfold Ptrofs.max_unsigned; lia. }
-    clear REP1; intros REP1.
-    exploit (@size_offset_representable sz1 odst). { unfold Ptrofs.max_unsigned; lia. }
-    clear REP2; intros REP2.
-    exploit memmove_args_ok_split. 4: eapply P. 1-3: auto with zarith.
-    intros (? & ?).
-    unfold memcpy_run. rewrite REP1, REP2.
-    rewrite! Decidable_complete; eauto.
-    intros <-.
-    rewrite memmove_split_backward; eauto.
-Qed.
-
-(* TODO: EQ1 and EQ2 too strong ? *)
-Lemma memcpy_merge_forward md1 md2 sz1 sz2 al bdst odst1 odst2 bsrc osrc1 osrc2 m m1 m'
-   (DISJ: bsrc <> bdst \/ Ptrofs.unsigned odst1 <= Ptrofs.unsigned osrc1)
-   (EQ1: Ptrofs.unsigned osrc2 = Ptrofs.unsigned osrc1 + sz1)
-   (EQ2: Ptrofs.unsigned odst2 = Ptrofs.unsigned odst1 + sz1)
-   : memcpy_run md1 sz1 al [Vptr bdst odst1; Vptr bsrc osrc1] m = Some m1 ->
-     memcpy_run md2 sz2 al [Vptr bdst odst2; Vptr bsrc osrc2] m1 = Some m' ->
-       Some m' = memcpy_run false (sz1 + sz2) al [Vptr bdst odst1; Vptr bsrc osrc1] m.
-Proof.
-  unfold memcpy_run at 1; autodestruct.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  intros DEC. exploit (Decidable_sound P); eauto.
-  unfold P; clear P DEC. intros P1.
-  unfold memcpy_run at 1; autodestruct.
-  set (P:=memcpy_args_ok _ _ _ _ _ _ _).
-  intros DEC. exploit (Decidable_sound P); eauto.
-  unfold P; clear P DEC. intros P2.
-  rewrite! EQ1, EQ2 in *.
-  exploit memcpy_args_ok_merge. eapply P1. eapply P2.
-  unfold memcpy_run.
-  intros OK MOVE1 MOVE2; rewrite! Decidable_complete; eauto.
-  assert (sz1 >= 0 /\ sz2 >= 0). { destruct P1 as (_ & ? & _). destruct P2 as (_ & ? & _). lia. }
-  destruct H as (H1 & H2). 
-  rewrite memmove_split_forward; eauto.
-  - rewrite MOVE1, MOVE2; auto.
-  - lia.
-Qed.
-
-(* TODO: memcpy_merge_backward when we know exactly what we need! *)
-
-Lemma memcpy_realign sz al1 al2 bdst odst bsrc osrc m:
-  (al1 | al2) ->
-  1 <= al1 ->
-  memcpy_args_ok false sz al2 bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) ->
-  memcpy_run false sz al1 [Vptr bdst odst; Vptr bsrc osrc] m = memcpy_run false sz al2 [Vptr bdst odst; Vptr bsrc osrc] m.
-Proof.
-  intros AL H OK.
-  unfold memcpy_run. rewrite !Decidable_complete; auto.
-  destruct OK as (AL2 & ? & ? & ? & ? & ?).
-  repeat (split; discriminate || auto).
-  {
-    lapply (Z.divide_pos_le al1 al2). 2: lia. 
-    intros A; lapply A; auto. clear A.
-    intros A.
-    exploit Zdivide_Zdiv_eq. 2: apply AL. lia.
-    clear AL; intros AL.
-    destruct AL2 as [X|[X|[X|X]]]; subst; try lia.
-    * assert (al1 <> 3) by (intro; subst; discriminate).
-      lia.
-    * assert (al1 <> 3) by (intro; subst; discriminate).
-      assert (al1 <> 5) by (intro; subst; discriminate).
-      assert (al1 <> 6) by (intro; subst; discriminate).
-      assert (al1 <> 7) by (intro; subst; discriminate).
-      lia.
-  }
-  all: intros; transitivity al2; auto.
-Qed.
-
-End MEMCPY_OPTIM_THEORY.
 
 (** ** Semantics of annotations. *)
 
@@ -2328,7 +1625,7 @@ Definition external_call (ef: external_function): extcall_sem :=
   | EF_vstore chunk      => volatile_store_sem chunk
   | EF_malloc            => extcall_malloc_sem
   | EF_free              => extcall_free_sem
-  | EF_memcpy sz al      => extcall_memcpy_sem sz al
+  | EF_memcpy chk      => extcall_memcpy_sem chk
   | EF_annot kind txt targs   => extcall_annot_sem txt targs
   | EF_annot_val kind txt targ => extcall_annot_val_sem txt targ
   | EF_inline_asm txt sg clb => inline_assembly_sem txt sg

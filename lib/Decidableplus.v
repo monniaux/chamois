@@ -70,6 +70,14 @@ Next Obligation.
   eapply Decidable_complete. apply H. eapply Decidable_sound; eauto.
 Qed.
 
+Global Program Instance Decidable_ifbool (b: bool) (P Q: Prop) (dP: Decidable P) (dQ: Decidable Q) : Decidable (if b then P else Q) := {
+  Decidable_witness := if b then @Decidable_witness P dP else @Decidable_witness Q dQ
+}.
+Next Obligation.
+  destruct b; rewrite !Decidable_spec; reflexivity.
+Qed.
+
+
 (** Deciding equalities. *)
 
 Program Definition Decidable_eq {A: Type} (eqdec: forall (x y: A), {x=y} + {x<>y}) (x y: A) : Decidable (eq x y) := {|
@@ -85,6 +93,13 @@ Global Program Instance Decidable_eq_bool : forall (x y : bool), Decidable (eq x
 Next Obligation.
   apply eqb_true_iff.
 Qed.
+
+Global Program Instance Decidable_eq_option_bool : forall (x y : option bool), Decidable (eq x y) := Decidable_eq _.
+Next Obligation.
+  generalize bool_dec.
+  decide equality.
+Defined.
+
 
 Global Program Instance Decidable_eq_nat : forall (x y : nat), Decidable (eq x y) := {
   Decidable_witness := Nat.eqb x y
@@ -105,6 +120,36 @@ Global Program Instance Decidable_eq_Z : forall (x y : Z), Decidable (eq x y) :=
 }.
 Next Obligation.
   apply Z.eqb_eq.
+Qed.
+
+(** Deciding order on positive *)
+
+Global Program Instance Decidable_le_pos : forall x y, Decidable (x <= y)%positive := {
+  Decidable_witness := Pos.leb x y
+}.
+Next Obligation.
+  apply Pos.leb_le.
+Qed.
+
+Global Program Instance Decidable_lt_pos : forall x y, Decidable (x < y)%positive := {
+  Decidable_witness := Pos.ltb x y
+}.
+Next Obligation.
+  apply Pos.ltb_lt.
+Qed.
+
+Global Program Instance Decidable_ge_pos : forall x y, Decidable (x >= y)%positive := {
+  Decidable_witness := Pos.leb y x
+}.
+Next Obligation.
+  rewrite Pos.leb_le. intuition lia.
+Qed.
+
+Global Program Instance Decidable_gt_pos : forall x y, Decidable (x > y)%positive := {
+  Decidable_witness := Pos.ltb y x
+}.
+Next Obligation.
+  rewrite Pos.ltb_lt. intuition lia.
 Qed.
 
 (** Deciding order on Z *)

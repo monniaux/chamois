@@ -623,7 +623,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
              then (res.stats.nb_moved <- res.stats.nb_moved + 1;
                    Bop (Omove, [src], c.c_aux, def_iinfo ()))
              else ib))
-      | Bmemcpy (_, _, _, _) ->  (* TODO: plus fin avec analyse d'alias *)
+      | Bmemcpy (_, _, _) ->  (* TODO: plus fin avec analyse d'alias *)
           let s1, sb_f = St.smash_all s in
           BBcont s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bseq (ib1, ib2) ->

@@ -34,8 +34,8 @@ let regenerate_iinfos btl =
         Bload (a, b, c, d, e, new_iinfo iinfo undef_node None)
     | Bstore (a, b, c, d, iinfo) ->
         Bstore (a, b, c, d, new_iinfo iinfo undef_node None)
-    | Bmemcpy (a, b, c, iinfo) ->
-        Bmemcpy (a, b, c, new_iinfo iinfo undef_node None)
+    | Bmemcpy (a, b, iinfo) ->
+        Bmemcpy (a, b, new_iinfo iinfo undef_node None)
     | Bcond (a, b, c, d, iinfo) ->
         Bcond (a, b, c, d, new_iinfo iinfo undef_node None)
     | BF (e, iinfo) ->
@@ -69,7 +69,7 @@ let recompute_inumbs btl entry =
       | Bop (_, _, _, iinfo)
       | Bload (_, _, _, _, _, iinfo)
       | Bstore (_, _, _, _, iinfo)
-      | Bmemcpy (_, _, _, iinfo)
+      | Bmemcpy (_, _, iinfo)
         ->
           continue ();
           iinfo.iinfo_shadow.inumb <- ipos ()

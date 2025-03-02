@@ -252,9 +252,10 @@ let rec expr p (prec, e) =
       fprintf p "%a,@ %a" expr (prec1, a1) expr (prec2, a2)
   | Ecall(a1, al, _) ->
       fprintf p "%a@[<hov 1>(%a)@]" expr (prec', a1) exprlist (true, al)
-  | Ebuiltin(EF_memcpy(sz, al), _, args, _) ->
+  | Ebuiltin(EF_memcpy(ochk), _, args, _) ->
+      assert (ocpy_mode ochk = None); (* overlapping memcpy unsupported ! *)
       fprintf p "__builtin_memcpy_aligned@[<hov 1>(%ld,@ %ld,@ %a)@]"
-                (camlint_of_coqint sz) (camlint_of_coqint al)
+                (camlint_of_coqint (ocpy_sz ochk)) (camlint_of_coqint (ocpy_al ochk))
                 exprlist (true, args)
   | Ebuiltin(EF_annot(_,txt, _), _, args, _) ->
       fprintf p "__builtin_annot@[<hov 1>(%S%a)@]"

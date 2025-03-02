@@ -126,18 +126,6 @@ Proof.
   induction ba1; repeat decide equality.
 Defined.
 
-Definition bool_eq_dec: forall a b: bool, {a=b}+{a<>b}.
-Proof.
-  decide equality.
-Defined.
-  
-Definition option_eq_dec: forall {T : Type}
-  (T_eq_dec : forall a b : T, {a=b}+{a<>b}),
-  forall x y : option T, {x=y}+{x<>y}.
-Proof.
-  decide equality.
-Defined.
-
 Definition eq_instruction : forall i1 i2 : instruction,
     { i1 = i2 } + { i1 <> i2 }.
 Proof.
@@ -154,8 +142,8 @@ Proof.
   generalize (list_eq_dec eq_builtin_arg).
   generalize (list_eq_dec eq_assert_arg).
   generalize external_function_eq.
-  generalize (option_eq_dec bool_eq_dec).
-  generalize (option_eq_dec peq).
+  generalize (option_eq bool_dec). 
+  generalize (option_eq peq).
   decide equality.
 Qed.
 
@@ -545,7 +533,7 @@ Definition successors_map (f: function) : PTree.t (list node) :=
 
 (** The registers used by an instruction *)
 
-Fixpoint params_of_assert_arg (a: assert_arg) : list reg :=
+Definition params_of_assert_arg (a: assert_arg) : list reg :=
   match a with
   | AA_reg x => x :: nil
   | AA_load _ _ args => args

@@ -55,7 +55,7 @@ Lemma transf_function_successors:
     (pc' <= max_pc_function f)%positive.
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f) eqn:TEST. 2: discriminate.
   clear TRANSF.
   apply successors_inside_sound with (pc := pc) (instr := instr); trivial.
@@ -464,7 +464,7 @@ Lemma transf_function_preserves: forall ge id f tf pc
     (fn_code tf) ! pc = (fn_code f) ! pc.
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f). 2: discriminate.
   inv TRANSF. cbn.
   rewrite PTree.fold_spec.
@@ -648,7 +648,7 @@ Lemma transf_function_tail_rec: forall ge sig id f tf pc args
                   (fn_code tf).
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct successors_inside. 2: discriminate.
   eapply transf_function'_tail_rec; eassumption.
 Qed.
@@ -1028,7 +1028,7 @@ Lemma sig_function_translated:
   forall ge id f f', transf_function ge id f = OK f' -> fn_sig f' = fn_sig f.
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f). 2: discriminate.
   inv H. reflexivity.
 Qed.
@@ -1040,7 +1040,7 @@ Proof.
   intros. destruct f; cycle 1; inv H.
   reflexivity.
   unfold transf_function in H1.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f). 2: discriminate.
   inv H1. reflexivity.
 Qed.
@@ -1049,7 +1049,7 @@ Lemma stacksize_function_translated:
   forall ge id f f', transf_function ge id f = OK f' -> fn_stacksize f' = fn_stacksize f.
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f). 2: discriminate.
   inv H. reflexivity.
 Qed.
@@ -1058,7 +1058,7 @@ Lemma entrypoint_function_translated:
   forall ge id f f', transf_function ge id f = OK f' -> fn_entrypoint f' = fn_entrypoint f.
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f). 2: discriminate.
   inv H. reflexivity.
 Qed.
@@ -1067,7 +1067,7 @@ Lemma params_function_translated:
   forall ge id f f', transf_function ge id f = OK f' -> fn_params f' = fn_params f.
 Proof.
   unfold transf_function. intros.
-  destruct option_eq_dec. 2: discriminate.
+  destruct option_eq. 2: discriminate.
   destruct (successors_inside f). 2: discriminate.
   inv H. reflexivity.
 Qed.
@@ -1990,7 +1990,7 @@ Proof.
         apply (Mem.perm_alloc_4 _ _ _ _ _ ALLOC); assumption.
   - unfold meminj_subst. intros.
     destruct (peq b1 (Mem.nextblock mfree)).
-    + assert ((Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus) \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus)) as CASES by lia.
+    + assert ((Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned) \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned)) as CASES by lia.
       destruct CASES as [IN_RANGE | OUT_OF_RANGE].
       * left. apply Mem.perm_implies with (p1 := Freeable).
         2: apply perm_F_any.
@@ -2446,7 +2446,7 @@ Proof.
             exists b; auto. }
           destruct g. 2: discriminate. inv H1.
           unfold transf_function in *.
-          destruct option_eq_dec as [EQ2 | ]. 2: discriminate.
+          destruct option_eq as [EQ2 | ]. 2: discriminate.
           clear MATCH_FUNCTIONS.
           unfold find_function in *.
           destruct (Genv.find_symbol (Genv.globalenv cu) id) as [b2 | ] eqn:SYMBOL2. 2: discriminate.
@@ -2804,7 +2804,7 @@ Proof.
     cbn in TRANSF2. inv TRANSF2.
     unfold transf_fundef, transf_function in *.
     rename f0 into f1.
-    destruct (option_eq_dec eq_fundef
+    destruct (option_eq eq_fundef
                   (find_function (Genv.globalenv cu1) 
                      (inr id1) (Regmap.init Vundef)) 
                   (Some (Internal f1))) as [EQ1 | NEQ1 ] eqn:FIND1; [idtac | discriminate].
@@ -2822,7 +2822,7 @@ Proof.
       unfold transf_fundef in H3.
       monadInv H3.
       unfold transf_function in EQ.
-      destruct (option_eq_dec eq_fundef
+      destruct (option_eq eq_fundef
                   (find_function (Genv.globalenv cu2) 
                      (inr id2) (Regmap.init Vundef)) 
                   (Some (Internal f2))) as [EQ2 | NEQ2 ] eqn:FIND2; [idtac | discriminate].

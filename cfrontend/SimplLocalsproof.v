@@ -778,10 +778,11 @@ Proof.
   destruct (peq id0 id).
   - inv H2. eapply Mem.load_alloc_same'; eauto.
     + unfold min_ofs; lia.
-    + unfold Ptrofs.modulus, Ptrofs.wordsize, Wordsize_Ptrofs.wordsize, two_power_nat; simpl.
-      generalize (max_size_chunk chunk).
+    + generalize (max_size_chunk chunk).
       apply sizeof_by_value in H3.
-      intros; eapply Z.min_case; eauto. destruct Archi.ptr64; simpl; lia.
+      intros; eapply Z.min_case; eauto. 
+      unfold Ptrofs.max_unsigned, Ptrofs.modulus, Ptrofs.wordsize, Wordsize_Ptrofs.wordsize, two_power_nat; simpl.
+      destruct Archi.ptr64; simpl; lia.
     + apply Z.divide_0_r.
   - eapply Mem.load_alloc_other; eauto.
 Qed.

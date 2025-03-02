@@ -602,7 +602,18 @@ Opaque builtin_strength_reduction.
     eapply exec_Iop; eauto.
     eapply match_states_succ; eauto.
     apply set_reg_lessdef; auto.
-  + destruct (Compopts.optim_reduce_memcpy tt). 2: auto; fail.
+  + (* EF_memcpy *)
+    destruct chunk as [chk|]. 2: { (* Inop translation *)
+       inv H1; simpl in *; try congruence.
+       destruct res; auto.
+       TransfInstr; intros.
+       left; econstructor; econstructor; split.
+       eapply exec_Inop; eauto.
+       eapply match_states_succ; eauto.
+    }
+    set (sz := Zpos (cpy_sz chk)).
+    set (al := cpy_al chk).
+    destruct (Compopts.optim_reduce_memcpy tt). 2: auto; fail.
     destruct args as [ | dst args1] eqn:STR. { auto. }
     destruct args1 as [ | src args2]. { auto. }
     destruct args2. 2: auto; fail.
@@ -612,8 +623,10 @@ Opaque builtin_strength_reduction.
                         (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
                            (al_of_aval (abuiltin_arg ae am rm src))) sz)))) in *.
     rename H0 into EVAL.
-    assert (external_call (EF_memcpy sz al') ge vargs m t vres m') as EXTCALL.
-    { assert (forall x y, Z.max x y = x \/ Z.max x y = y) as MAX_CASES by lia.
+    assert (external_call (EF_memcpy (Some (change_al chk al'))) ge vargs m t vres m') as EXTCALL.
+    { (* TODO: try to refactorise the proof using a lemma such as [Memcpy.memcpy_realign] *)
+      destruct chk as [? ?]; unfold change_al; simpl.
+      assert (forall x y, Z.max x y = x \/ Z.max x y = y) as MAX_CASES by lia.
       pose proof (MAX_CASES al
                    (two_power_nat
                      (Z_power2_min
@@ -625,7 +638,10 @@ Opaque builtin_strength_reduction.
         (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
                  (al_of_aval (abuiltin_arg ae am rm src))) sz) as MIN.
       inv EVAL. inv H6. inv H8.
-      inv H1. econstructor; eauto.
+      inv H1; try congruence.
+      inv H6.
+      unfold memcpy_args_ok in H7. destruct H7 as (? & ? & ? & ? & ?). simpl in *.
+      econstructor; eauto. do 5 try (split; simpl; eauto).
       - set (k := (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
                            (al_of_aval (abuiltin_arg ae am rm src)))) in *.
         assert (k <= 3)%nat as RANGE.
@@ -638,15 +654,13 @@ Opaque builtin_strength_reduction.
         assert (mk=0 \/ mk=1 \/ mk=2 \/ mk=3)%nat as POSSIBLE by lia.
         repeat (destruct POSSIBLE as [REW | POSSIBLE]; [rewrite REW; left; reflexivity | right]). rewrite POSSIBLE. reflexivity.
       - apply Z_power2_min_div.
-      - intro SZ.
-        apply Z.divide_trans with
+      - apply Z.divide_trans with
           (m := (two_power_nat
                    (al_of_aval (abuiltin_arg ae am rm src)))).
         + apply power2_less. lia.
         + eapply al_of_aval_sound.
           eapply abuiltin_arg_sound; eassumption.
-      - intro SZ.
-        apply Z.divide_trans with
+      - apply Z.divide_trans with
           (m := (two_power_nat
                    (al_of_aval (abuiltin_arg ae am rm dst)))).
         + apply power2_less. lia.

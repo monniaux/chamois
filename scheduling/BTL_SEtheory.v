@@ -46,6 +46,8 @@ Local Open Scope option_monad_scope.
 
 Import ListNotations.
 
+Local Opaque memcpyv.
+
 (** Semantics *)
 
 Definition mem_valid_accessv (m : mem) (chk : memory_chunk) (a : val) (p : permission) : Prop :=
@@ -100,17 +102,20 @@ with eval_smem ctx (sm: smem): option mem :=
   | Sstore sm chunk addr lsv sinfo srce _ =>
      SOME args <- eval_list_sval ctx lsv IN
      SOME a <- eval_addressing (cge ctx) (csp ctx) addr args IN
-     ASSERT (if_Some_dec (store_aaddr sinfo) (vmatch_dec (cbc ctx) a)) IN
+     ASSERT adp_store_dec (cbc ctx) a sinfo IN
      SOME m <- eval_smem ctx sm IN
      SOME sv <- eval_sval ctx srce IN
      Mem.storev chunk m a sv
-  | Smemcpy sm sz al daddr dargs saddr sargs _ =>
+  | Smemcpy sm chk daddr dargs saddr sargs rom minfo _ =>
      SOME dv <- eval_list_sval ctx dargs IN
      SOME da <- eval_addressing (cge ctx) (csp ctx) daddr dv IN
      SOME sv <- eval_list_sval ctx sargs IN
      SOME sa <- eval_addressing (cge ctx) (csp ctx) saddr sv IN
-     SOME m <- eval_smem ctx sm IN
-     memcpy_run true sz al (da::sa::nil) m
+     let lv := da::sa::nil in
+     ASSERT adp_memcpy_dec (cbc ctx) lv minfo IN
+     SOME rm <- eval_smem ctx rom IN
+     SOME wm <- eval_smem ctx sm IN
+     memcpyv chk lv rm wm
   end
 with eval_okclauseb ctx (okc : okclause) : bool :=
   match okc with
@@ -142,12 +147,13 @@ with eval_okclauseb ctx (okc : okclause) : bool :=
       | Vptr b ofs => Mem.valid_access_dec (cm1 ctx) chk b (Ptrofs.unsigned ofs) perm
       | _ => right (fun f => f)
       end))
-  | OKvalidMemcpy sz al daddr dargs saddr sargs _ =>
+  | OKvalidMemcpy chk daddr dargs saddr sargs minfo _ =>
      ex_Some_dec (eval_list_sval ctx dargs) (fun dv =>
      ex_Some_dec (eval_addressing (cge ctx) (csp ctx) daddr dv) (fun da =>
      ex_Some_dec (eval_list_sval ctx sargs) (fun sv =>
      ex_Some_dec (eval_addressing (cge ctx) (csp ctx) saddr sv) (fun sa =>
-     alive_dec (memcpy_run true sz al (da::sa::nil) (cm1 ctx))))))
+     and_decidable (adp_memcpy_dec (cbc ctx) (da::sa::nil)  minfo)
+                   (alive_dec (memcpy_run chk (da::sa::nil) (cm1 ctx)))))))
   end.
 
 Lemma eval_list_sval_eq ctx lsv:
@@ -225,12 +231,13 @@ Definition eval_okclause ctx (c : okclause) : Prop :=
       ex_Some (eval_list_sval ctx lsv) (fun args =>
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr args) (fun a =>
       mem_valid_accessv (cm1 ctx) chk a perm))
-  | OKvalidMemcpy sz al daddr dargs saddr sargs _ =>
+  | OKvalidMemcpy chk daddr dargs saddr sargs minfo _ =>
      ex_Some (eval_list_sval ctx dargs) (fun dv =>
      ex_Some (eval_addressing (cge ctx) (csp ctx) daddr dv) (fun da =>
      ex_Some (eval_list_sval ctx sargs) (fun sv =>
      ex_Some (eval_addressing (cge ctx) (csp ctx) saddr sv) (fun sa =>
-     alive (memcpy_run true sz al (da::sa::nil) (cm1 ctx))))))
+         adp_memcpy (cbc ctx) (da::sa::nil)  minfo
+      /\ alive (memcpy_run chk (da::sa::nil) (cm1 ctx))))))
   end.
 
 Lemma proj_sumbool_true_iff [P] (p : {P}+{~P}):
@@ -509,15 +516,15 @@ Lemma mem_perm_preserv ctx sm m b ofs k p
   (EVAL : eval_smem ctx sm = Some m):
   Mem.perm (cm1 ctx) b ofs k p <-> Mem.perm m b ofs k p.
 Proof.
-  Local Opaque memcpy_run.
+  Local Opaque memcpyv.
   revert m EVAL; induction sm; simpl; try_simplify_someHyps.
   - reflexivity.
   - unfold Mem.storev; repeat autodestruct; intros.
     erewrite IHsm by reflexivity.
     split; [eapply Mem.perm_store_1|eapply Mem.perm_store_2]; eassumption.
   - repeat autodestruct; intros.
-    erewrite IHsm by reflexivity.
-    eapply memcpy_perm_preserv; eauto.
+    erewrite IHsm1 by reflexivity.
+    eapply memcpyv_perm_preserv; eauto.
 Qed.
 
 Lemma valid_pointer_preserv ctx sm m b ofs
@@ -656,7 +663,7 @@ Lemma svdep_preserv_comb:
 Proof.
   apply sval_mut_comb;
     intros; simpl in *; auto;
-    try solve [rewrite ?H, ?H0, ?H1 by (intros; apply EQREGS; auto); reflexivity].
+    try solve [rewrite ?H, ?H0, ?H1, ?H2 by (intros; apply EQREGS; auto); reflexivity].
   - (* Sinput *)
     f_equal; apply EQREGS; auto.
 Qed.
@@ -1801,10 +1808,10 @@ Qed.
 
 (* Store *)
 
-Definition sexec_store chunk addr args src iinfo (sis: sistate): option sistate :=
+Definition sexec_store chunk addr args src (iinfo: inst_info) (sis: sistate): option sistate :=
    SOME args <- lmap_sv sis args IN
    SOME src  <- sis src IN
-   Some (set_smem (fSstore sis.(sis_smem) chunk addr args (store_info_of_iinfo iinfo) src) sis).
+   Some (set_smem (fSstore sis.(sis_smem) chunk addr args iinfo src) sis).
 
 Lemma sexec_store_correct ctx chk addr args src iinfo sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
@@ -1823,11 +1830,10 @@ Proof.
   assert (ESV : forall m1,
       eval_smem ctx sm = Some m1 <->
       ex_Some (eval_addressing (cge ctx) (csp ctx) addr rs##args) (fun a =>
-        adp_store (cge ctx) (cbc ctx) (csp ctx) addr rs##args iinfo /\
-        Mem.storev chk m a rs#src = Some m1)). {
-    intro; unfold sm, adp_store, adp_addr_match; simpl.
-    rewrite ARGS, EMEM, SRC; autodestruct; simpl. 2: { intuition auto with *. }
-    case if_Some_dec; intuition auto with *.
+        adp_store (cbc ctx) a iinfo /\ Mem.storev chk m a rs#src = Some m1)). {
+    intro; unfold sm; simpl.
+    rewrite ARGS, EMEM, SRC; autodestruct; simpl. 2: { intuition congruence. }
+    case adp_store_dec; intuition congruence.
   }
   setoid_rewrite ex_Some_iff in ESV.
   split.
@@ -1869,50 +1875,71 @@ Proof.
   erewrite eval_lmap_sv, addr_of_abarg_correct; eauto.
 Qed.
 
-Definition sexec_memcpy (sz al: Z) (args: list (abarg reg)) (sis: sistate): option sistate :=
+Definition sexec_memcpy chk (args: list (abarg reg)) (iinfo: inst_info) (sis: sistate): option sistate :=
    match args with
    | dst::src:: nil =>
       SOME dst <- sexec_abarg sis dst IN
       SOME src <- sexec_abarg sis src IN
-      Some (set_smem (fSmemcpy sis.(sis_smem) sz al (fst dst) (snd dst) (fst src) (snd src)) sis)
+      Some (set_smem (fSmemcpy sis.(sis_smem) chk (fst dst) (snd dst) (fst src) (snd src) sis.(sis_smem) iinfo) sis)
    | _ => None
    end.
 
-Lemma sexec_memcpy_correct sz al args iinfo ctx sis rs m sis1
+Local Opaque adp_memcpy_dec.
+
+Lemma sexec_memcpy_correct chk args iinfo ctx sis rs m sis1
   (SIS : sem_sistate ctx sis rs m):
-  sexec_memcpy sz al args sis = Some sis1 ->
+  sexec_memcpy chk args iinfo sis = Some sis1 ->
   istep_correct ctx
-    (fun rs1 m1 => btl_istep ctx rs m (Bmemcpy sz al args iinfo) rs1 m1 None)
+    (fun rs1 m1 => btl_istep ctx rs m (Bmemcpy chk args iinfo) rs1 m1 None)
     sis1.
 Proof.
-  Local Opaque DecidableClass.decide.
   pose proof (SIS' := SIS); case SIS' as (_ & EMEM & EREG).
   unfold sexec_memcpy. simplify_option.
   destruct p0 as (src & saddr), p as (dst & daddr).
   intros ESRC EDST EMEM.
   eapply sexec_abarg_correct in ESRC; eauto.
   eapply sexec_abarg_correct in EDST; eauto.
+  rename a into adst.
+  rename a0 into asrc.
+  cbn in *.
+  set (sm := fSmemcpy _ _ _ _ _ _ _ _).
+  assert (ESV : forall m1,
+      eval_smem ctx sm = Some m1 <->
+      ex_Some (evalopt_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m adst) (fun da => 
+      ex_Some (evalopt_builtin_arg (cge ctx) (fun r => rs # r) (csp ctx) m asrc) (fun sa =>
+      let lv := (Val.addnull da)::(Val.addnull sa)::nil in
+      adp_memcpy (cbc ctx) lv iinfo /\ memcpy_run chk lv m = Some m1))). {
+    intro; unfold sm; simpl.
+    unfold ex_Some.
+    autodestruct. 2: { autodestruct; intuition congruence. }
+    rewrite EDST.
+    autodestruct. 2: { intuition congruence. }
+    autodestruct. 2: { autodestruct; intuition congruence. }
+    rewrite ESRC, EMEM.
+    autodestruct. 2: { intuition congruence. }
+    case adp_memcpy_dec; simpl; intuition congruence.
+  }
+  do 2 (setoid_rewrite ex_Some_iff in ESV). clear ESRC EDST.
   split.
   - inversion 1. subst. simpl in *.
-    eapply set_smem_correct; eauto. 
-    simplify_option; simpl.
-    intros.
+    eapply set_smem_correct; eauto.
     Local Transparent memcpy_run.
-    revert MEMCPY; cbn.
-    do 2 (autodestruct; rewrite Val.addnull_Vptr); auto.
+    revert MEMCPY ARGS. unfold memcpy_run; cbn; do 7 autodestruct. intros; subst.
+    inv ARGS. inv ADP. destruct A_TRUE as (AD & AS).
+    apply ESV.
+    repeat (econstructor; (rewrite ?Val.addnull_Vptr; eauto)).
   - rewrite ok_set_smem.
     intros (_ & MEMCPY).
     apply elim_alive in MEMCPY as (m1 & MEMCPY).
-    simplify_option.
-    revert ESRC EDST.
-    do 2 autodestruct; try_simplify_someHyps.
-    erewrite (Val.addnull_Vptr_inv v2); eauto.
-    erewrite (Val.addnull_Vptr_inv v1); eauto.
+    apply ESV in MEMCPY as (? & ? & ? & ? & ? & MEMCPY). clear ESV.
+    revert MEMCPY; unfold memcpy_run.
+    do 2 autodestruct.
+    intros EQ1 EQ2; eapply Val.addnull_Vptr_inv in EQ1, EQ2. subst.
     do 3 econstructor; eauto; try_simplify_someHyps.
 Qed.
 
-Lemma sexec_memcpy_rel sz al args sis sis1:
-  sexec_memcpy sz al args sis = Some sis1 ->
+Lemma sexec_memcpy_rel chk args sis sis1 info:
+  sexec_memcpy chk args info sis = Some sis1 ->
   sis_okpreserv sis sis1.
 Proof.
   unfold sexec_memcpy; repeat autodestruct; try_simplify_someHyps; intros.
@@ -2000,8 +2027,8 @@ Fixpoint sexec_rec ib (sis:sistate) (k: sistate -> sstate): sstate :=
   | Bstore chunk addr args src iinfo => 
      STBIND sis' IN sis <- sexec_store chunk addr args src iinfo sis IN
      k sis'
-  | Bmemcpy sz al args _ => 
-     STBIND sis' IN sis <- sexec_memcpy sz al args sis IN
+  | Bmemcpy chk args iinfo => 
+     STBIND sis' IN sis <- sexec_memcpy chk args iinfo sis IN
      k sis'
   (** composed instructions *)
   | Bseq ib1 ib2 =>
@@ -2462,11 +2489,12 @@ with sm_subst substm subst (sm0: smem): smem :=
      let lsv' := lsv_subst substm subst lsv in
      let sv'  := sv_subst  substm subst sv  in
      fSstore sm' chunk addr lsv' sinfo sv'
-  | Smemcpy sm sz al daddr dst saddr src _ =>
+  | Smemcpy sm chk daddr dst saddr src rm info _ =>
      let sm'  := sm_subst  substm subst sm  in
+     let rm'  := sm_subst  substm subst rm  in
      let dst' := lsv_subst substm subst dst in
      let src' := lsv_subst substm subst src in
-     fSmemcpy sm' sz al daddr dst' saddr src'
+     fSmemcpy sm' chk daddr dst' saddr src' rm' info
   end
 with okclause_subst substm subst ok : okclause :=
   let sv_subst  := sv_subst  substm subst in
@@ -2489,10 +2517,10 @@ with okclause_subst substm subst ok : okclause :=
   | OKvalidAccess perm chk addr lsv hid =>
       let lsv' := lsv_subst lsv in
       OKvalidAccess perm chk addr lsv' hid
-  | OKvalidMemcpy sz al daddr dst saddr src hid =>
+  | OKvalidMemcpy chk daddr dst saddr src minfo hid =>
       let dst' := lsv_subst dst in
       let src' := lsv_subst src in
-      OKvalidMemcpy sz al daddr dst' saddr src' hid
+      OKvalidMemcpy chk daddr dst' saddr src' minfo hid
   end.
 
 Lemma lsv_subst_eq sm sv lsv:
@@ -2509,6 +2537,8 @@ Lemma subst_ctx_self ctx:
 Proof.
   destruct ctx; reflexivity.
 Qed.
+
+Local Opaque memcpy_run.
 
 Section SV_SUBST_CORRECT.
   Variables  (rs0 rs1 : regset) (m : mem) (ctx : iblock_common_context)
@@ -2532,7 +2562,7 @@ Proof.
     intros; destruct y; auto.
     eapply op_valid_pointer_eq; eauto.
   - rewrite EVAL_MEM; reflexivity.
-  - autodestruct; intro; apply rew_proj_sumbool_dec.
+  - autodestruct; intro. apply rew_proj_sumbool_dec.
     apply adp_op_promotable_valid_pointer_eq; eauto.
   - autodestruct; intro; apply rew_proj_sumbool_dec.
     apply adp_cond_promotable_valid_pointer_eq; eauto.
@@ -2541,8 +2571,11 @@ Proof.
     eapply mem_valid_accessv_preserv; eauto.
   - apply rew_proj_sumbool_dec.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
-    exploit memcpy_perm_preserv_valid_equiv; eauto.
-    intros; eapply mem_perm_preserv; eauto.
+    assert (SIMPL: memcpy_run chk [v; v0] (cm1 ctx) <> None <-> memcpy_run chk [v; v0] m <> None). {
+      exploit memcpy_perm_preserv_valid_equiv; eauto.
+      intros; eapply mem_perm_preserv; eauto.
+    }
+    rewrite SIMPL. reflexivity.
 Qed.
 
 Lemma sv_subst_correct sv:

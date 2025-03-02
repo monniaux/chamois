@@ -663,7 +663,7 @@ Definition alloc_global (m: mem) (idg: qualident * globdef F V): option mem :=
   | (id, Gvar v) =>
       let init := v.(gvar_init) in
       let sz := init_data_list_size init in
-      ASSERT (zle sz Ptrofs.modulus) IN
+      ASSERT (zle sz Ptrofs.max_unsigned) IN
       let (m1, b) := Mem.alloc m 0 sz in
       SOME m2 <- store_zeros m1 b 0 sz IN
       SOME m3 <- store_init_data_list m2 b 0 init IN
@@ -1536,7 +1536,7 @@ Theorem init_mem_inversion:
   init_mem p = Some m ->
   In (id, Gvar v) p.(prog_defs) ->
   init_data_list_aligned 0 v.(gvar_init)
-  /\ init_data_list_size v.(gvar_init) <= Ptrofs.modulus 
+  /\ init_data_list_size v.(gvar_init) <= Ptrofs.max_unsigned
   /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol (globalenv p) i = Some b.
 Proof.
   intros until v. unfold init_mem. set (ge := globalenv p).
@@ -1618,7 +1618,7 @@ Lemma alloc_global_exists:
   | (id, Gfun f) => True
   | (id, Gvar v) =>
         init_data_list_aligned 0 v.(gvar_init)
-     /\ init_data_list_size (gvar_init v) <= Ptrofs.modulus
+     /\ init_data_list_size (gvar_init v) <= Ptrofs.max_unsigned
      /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol ge i = Some b
   end ->
   exists m', alloc_global ge m idg = Some m'.
@@ -1626,8 +1626,8 @@ Proof.
   intros m [id [f|v]]; intros; simpl.
 - destruct (Mem.alloc m 0 1) as [m1 b] eqn:ALLOC.
   destruct (Mem.range_perm_drop_2 m1 b 0 1 Nonempty) as [m2 DROP].
-  red; intros; eapply Mem.perm_alloc_2; eauto. 
-  try (cbn; generalize Ptrofs.modulus_gt_one; lia).
+  red; intros; (eapply Mem.perm_alloc_2; eauto); cbn;
+  unfold min_ofs, Ptrofs.wordsize, Wordsize_Ptrofs.wordsize; cbn; destruct Archi.ptr64; cbn; try lia.
   exists m2; auto.
 - destruct H as (P & B & Q).
   set (sz := init_data_list_size (gvar_init v)).
@@ -1654,7 +1654,7 @@ Theorem init_mem_exists:
   forall p,
   (forall id v, In (id, Gvar v) (prog_defs p) ->
         init_data_list_aligned 0 v.(gvar_init)
-     /\ init_data_list_size (gvar_init v) <= Ptrofs.modulus
+     /\ init_data_list_size (gvar_init v) <= Ptrofs.max_unsigned
      /\ forall i o, In (Init_addrof i o) v.(gvar_init) -> exists b, find_symbol (globalenv p) i = Some b) ->
   exists m, init_mem p = Some m.
 Proof.

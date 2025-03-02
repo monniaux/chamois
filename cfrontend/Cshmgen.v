@@ -433,7 +433,7 @@ Definition make_store_bitfield (sz: intsize) (sg: signedness) (pos width: Z)
 
 Definition make_memcpy (ce: composite_env) (dst src: expr) (ty: type) :=
   do sz <- sizeof ce ty;
-  OK (Sbuiltin None (EF_memcpy sz (Ctypes.alignof_blockcopy ce ty))
+  OK (Sbuiltin None (EF_memcpy (ocpy sz (Ctypes.alignof_blockcopy ce ty)))
                     (dst :: src :: nil)).
 
 (** [make_store addr ty bf rhs] stores the value of the

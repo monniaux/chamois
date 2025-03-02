@@ -134,7 +134,7 @@ Global Opaque cbranch_expanse.
 Definition hrexec_store m chk addr args src iinfo hrs: ?? ristate :=
   DO hargs <~ @hrs_lr_get HCF hrs args;;
   DO hsrc  <~ @hrs_sreg_get HCF hrs src;;
-  @hrs_set_store HCF HC RRULES m (ris_smem hrs) chk addr hargs hsrc (BTL.store_info_of_iinfo iinfo) hrs.
+  @hrs_set_store HCF HC RRULES m chk addr hargs hsrc (BTL.store_info_of_iinfo iinfo) hrs.
 
 Lemma hrexec_store_spec ctx sis m chunk addr args src iinfo hrs
   (RR: ris_refines_ok ctx hrs sis):
@@ -165,20 +165,20 @@ Global Opaque hrexec_store.
 
 (** ** Copy of memory *)
 
-Definition hrexec_memcpy m sz al (args: list (abarg reg)) hrs: ?? ristate :=
+Definition hrexec_memcpy m chk (args: list (abarg reg)) (iinfo:inst_info) hrs: ?? ristate :=
    match args with
-   | dst::src:: nil =>
+   | dst::src::nil =>
       DO dst <~ @hrs_abarg HCF hrs dst;;
       DO src <~ @hrs_abarg HCF hrs src;;
-      @hrs_set_memcpy HCF HC m (ris_smem hrs) sz al (fst dst) (snd dst) (fst src) (snd src) hrs
+      @hrs_set_memcpy HCF HC RRULES m chk (fst dst) (snd dst) (fst src) (snd src) iinfo hrs
    | _ => FAILWITH "hrexec_memcpy args"
    end.
 
-Lemma hrexec_memcpy_spec ctx sis m sz al args hrs
+Lemma hrexec_memcpy_spec ctx sis m chk args iinfo hrs
   (RR: ris_refines_ok ctx hrs sis):
-  WHEN hrexec_memcpy m sz al args hrs ~> hrs' THEN
+  WHEN hrexec_memcpy m chk args iinfo hrs ~> hrs' THEN
   exists sis',
-    sexec_memcpy sz al args sis = Some sis' /\
+    sexec_memcpy chk args iinfo sis = Some sis' /\
     ris_refines m ctx hrs' sis'.
 Proof.
   unfold hrexec_memcpy, sexec_memcpy. 
@@ -192,11 +192,11 @@ Proof.
   eapply hrs_set_memcpy_spec in MEMCPY; eauto using ris_refines_ok_rmem.
   refine (ris_refines_morph _ MEMCPY).
   apply set_smem_morph. reflexivity.
-  simpl; rewrite EQD, EQS; apply MEM_EQ in RR as ->; reflexivity.
+  simpl. rewrite EQD, EQS; apply MEM_EQ in RR as ->; reflexivity.
 Qed.
 
-Lemma hrexec_memcpy_rel m sz al args hrs:
-  WHEN hrexec_memcpy m sz al args hrs ~> rst THEN
+Lemma hrexec_memcpy_rel m chk args iinfo hrs:
+  WHEN hrexec_memcpy m chk args iinfo hrs ~> rst THEN
   ris_rel m hrs rst.
 Proof.
   unfold hrexec_memcpy. do 2 (autodestruct; [ wlp_simplify | idtac ]).
@@ -364,8 +364,8 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bstore chunk addr args src iinfo =>
       DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
       k next
-  | Bmemcpy sz al args _ =>
-      DO next <~ hrexec_memcpy m sz al args hrs;;
+  | Bmemcpy chk args iinfo =>
+      DO next <~ hrexec_memcpy m chk args iinfo hrs;;
       k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>

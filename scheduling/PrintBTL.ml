@@ -16,6 +16,7 @@
 open Printf
 open Camlcoq
 open Datatypes
+open AST
 open Maps
 open BTL
 open PrintAST
@@ -77,6 +78,21 @@ let print_store_info pp sinfo =
     fprintf pp ")"
   end
 
+let print_memcpy_info pp info =
+  if !print_aaddr_annot_opt
+  then begin
+    fprintf pp " (%a" print_store_num info.memcpy_num;
+    begin match info.memcpy_daaddr with
+    | None -> ()
+    | Some aaddr -> fprintf pp " adst=%a" print_aval aaddr
+    end;
+    begin match info.memcpy_saaddr with
+    | None -> ()
+    | Some aaddr -> fprintf pp " asrc=%a" print_aval aaddr
+    end;
+    fprintf pp ")"
+  end
+
 let print_sgn pp sgn =
   if sgn then fprintf pp "s" else fprintf pp "u"
 
@@ -122,11 +138,12 @@ let rec print_iblock pp is_rec pref ib =
       fprintf pp "%d: Bstore: %s[%a%a] = %a\n" iinfo.iinfo_shadow.inumb (name_of_chunk chunk)
         (print_addressing reg) (addr, args)
         print_store_info (BTL.store_info_of_iinfo iinfo) reg src
-  | Bmemcpy (sz, al, args,  iinfo) ->
+  | Bmemcpy (chk, args,  iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bmemcpy: (%s,%s)[%a])\n" iinfo.iinfo_shadow.inumb
-        (Z.to_string sz) (Z.to_string al)
+      fprintf pp "%d: Bmemcpy: (%d,%s)[%a] %a\n" iinfo.iinfo_shadow.inumb
+        (P.to_int chk.cpy_sz) (Z.to_string chk.cpy_al)
         (print_builtin_args reg) (List.map Op.from_abarg args)
+        print_memcpy_info (BTL.memcpy_info_of_iinfo iinfo)
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->
       print_pref pp pref;
       fprintf pp "%d: Bcall: %a = %a(%a)\n" iinfo.iinfo_shadow.inumb reg res ros fn regs args;
@@ -317,12 +334,14 @@ and print_smem pp = function
         (print_addressing reg) (addr, fake_args lsv)
         print_lsval lsv print_sval src
         print_store_info sinfo
-  | Smemcpy (sm, sz, al, da, dv, sa, sv, hc) ->
-      fprintf pp "Smemcpy %a (%a, %s, %s, (%a, %a), (%a, %a))" print_sval_hc hc print_smem sm (Z.to_string sz) (Z.to_string al)
+  | Smemcpy (sm, chk, da, dv, sa, sv, rm, minfo, hc) ->
+      fprintf pp "Smemcpy %a (%d, %s, %a <- (%a, %a), (%a, %a) <- %a, %a)" print_sval_hc hc (P.to_int chk.cpy_sz) (Z.to_string chk.cpy_al) print_smem sm 
         (print_addressing reg) (da, fake_args dv)
         print_lsval dv
         (print_addressing reg) (sa, fake_args sv)
         print_lsval sv
+        print_smem rm
+        print_memcpy_info minfo
 
 and print_okclause pp = function
   | OKfalse hc ->
@@ -357,14 +376,15 @@ and print_okclause pp = function
         (name_of_chunk chk)
         (print_addressing reg) (addr, fake_args args)
         print_lsval args
-  | OKvalidMemcpy (sz, al, da, dv, sa, sv, hc) ->
-      fprintf pp "OKmemcpy%a (%s, %s, (%a, %a), (%a, %a))"
+  | OKvalidMemcpy (chk, da, dv, sa, sv, minfo, hc) ->
+      fprintf pp "OKmemcpy%a (%d, %s, (%a, %a), (%a, %a), %a)"
         print_sval_hc hc
-        (Z.to_string sz) (Z.to_string al)
+        (P.to_int chk.cpy_sz) (Z.to_string chk.cpy_al)
         (print_addressing reg) (da, fake_args dv)
         print_lsval dv
         (print_addressing reg) (sa, fake_args sv)
         print_lsval sv
+        print_memcpy_info minfo
 
 
 let rec print_list_sval pp = function

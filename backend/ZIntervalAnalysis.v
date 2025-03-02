@@ -137,7 +137,7 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
                             (src : reg) (ae : astate): VA.t :=
     Some ae.
 
-  Definition transfer_memcpy (_ : prog_info) (sz al : Z) (args : list (builtin_arg reg))
+  Definition transfer_memcpy (_ : prog_info) (_:cpychunk) (args : list (builtin_arg reg))
                             (ae : astate): VA.t :=
     Some ae.
 
@@ -202,7 +202,7 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
         Some (set_builtin_res res Itop ae)
     | EF_vstore chunk, addr :: v :: nil =>
         Some (set_builtin_res res Itop ae)
-    | EF_memcpy sz al, dst :: src :: nil =>
+    | EF_memcpy _, dst :: src :: nil =>
         Some (set_builtin_res res Itop ae)
     | (EF_annot _ _ _ | EF_debug _ _ _), _ =>
         Some (set_builtin_res res Itop ae)
@@ -444,12 +444,12 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     eexists; repeat split. assumption.
   Qed.
 
-  Lemma transfer_memcpy_correct sz al args m' vargs
+  Lemma transfer_memcpy_correct chk args m' vargs
     (MATCH : asmatch pi ge gh sp rs m s0)
     (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
-    (MEMCPY : memcpy_run true sz al vargs m = Some m'):
+    (MEMCPY : memcpy_run chk vargs m = Some m'):
     exists s1,
-      transfer_memcpy pi sz al args s0 = Astate s1 /\
+      transfer_memcpy pi chk args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\
       succ_state pi ge sp gh m gh m'.
   Proof.

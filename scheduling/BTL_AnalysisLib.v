@@ -14,7 +14,7 @@
 Require Import ZArith List Maps Coqlib Lattice Smallstep.
 Require Import AST BTL Registers Op.
 Require Import Linking IPass Values Integers Memory Events Globalenvs.
-Require Import AnalysisDomain.
+Require Import AnalysisDomain  OptionMonad.
 Require RTL ValueDomain.
 Require Kildall MultiFixpoint.
 
@@ -62,9 +62,9 @@ Lemma In_rev_append:
 Proof.
   induction l1; intros; cbn.
   tauto.
-  split; intro IN.
-  { apply IHl1 in IN.
-    cbn in IN.
+  split; intro INL.
+  { apply IHl1 in INL.
+    cbn in INL.
     tauto.
   }
   pose proof (IHl1 (a :: l2) x) as Z.
@@ -163,8 +163,8 @@ Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :
       binary_tree_leaf (transfer_load pi trap chunk addr args dst s, None)
   | Bstore chunk addr args src _ =>
       binary_tree_leaf (transfer_store pi chunk addr args src s, None)
-  | Bmemcpy sz sl args _ =>
-      binary_tree_leaf (transfer_memcpy pi sz sl (map from_abarg args) s, None)
+  | Bmemcpy chk args _ =>
+      binary_tree_leaf (transfer_memcpy pi chk (map from_abarg args) s, None)
   | Bseq b1 b2 =>
       apply_on_outcomes (transfer_iblock pi b2)
                         (transfer_iblock pi b1 s)
@@ -273,7 +273,7 @@ Qed.
 Lemma analyze_successor [pi f n s ibi n' s']
   (ANALYZE : (analyze pi f)!!n = Astate s)
   (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', s') (flat_transfer_block pi ibi s)):
+  (INL : In (n', s') (flat_transfer_block pi ibi s)):
   VA.ge (analyze pi f)!!n' s'.
 Proof.
   unfold analyze in *; intros.
@@ -283,7 +283,7 @@ Proof.
   apply STABLE with (n := n).
   unfold transfer.
   rewrite ANALYZE, AT, Astate_filter.
-  exact IN.
+  exact INL.
 Qed.
 
 Lemma analyze_entrypoint [pi ge gh sp e m f s0]
@@ -314,14 +314,14 @@ Qed.
 Lemma analyze_succ [pi ge gh sp e m f n s0 ibi n' s1]
   (ANALYZE : (analyze pi f)!!n = Astate s0)
   (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', Astate s1) (flat_transfer_block pi ibi s0))
+  (INL : In (n', Astate s1) (flat_transfer_block pi ibi s0))
   (MATCH : asmatch pi ge gh sp e m s1):
   exists s2,
      (analyze pi f)!!n' = Astate s2 /\
      asmatch pi ge gh sp e m s2.
 Proof.
   intros.
-  pose proof (analyze_successor ANALYZE AT IN) as SUCC.
+  pose proof (analyze_successor ANALYZE AT INL) as SUCC.
   destruct (filter_astate (analyze pi f) # n') as [s2|] eqn:ANALYZE'.
   2:{ exfalso.
       exploit filter_ge; eauto.
@@ -495,7 +495,7 @@ Qed.
 Lemma sound_succ_state gh pc s0 ibi s1  stk f sp pc' e' m' _bc
   (ANALYZE : (analyze pi f)!!pc = Astate s0)
   (AT : f.(fn_code)!pc = Some ibi)
-  (IN : In (pc', Astate s1) (flat_transfer_block pi ibi s0))
+  (INL : In (pc', Astate s1) (flat_transfer_block pi ibi s0))
   (MATCH : amatch gh sp e' m' s1)
   (STACK : sound_stack gh stk m' sp):
   sound_state_base gh (State stk f (Vptr sp Ptrofs.zero) pc' e' m' _bc).
@@ -537,8 +537,8 @@ Proof.
   inv SOUND.
   eapply transfer_iblock_correct in ISTEP as (MATCH_ISTEP & SUCC); eauto.
   rewrite match_outcomes_iff_exists in MATCH_ISTEP.
-  case MATCH_ISTEP as (aa' & IN' & MATCH').
-  unfold In_tree in IN'.
+  case MATCH_ISTEP as (aa' & INL' & MATCH').
+  unfold In_tree in INL'.
   eapply sound_stack_succ in STK; eauto. clear SUCC.
   clear MATCH.
   inversion FINAL; subst; simpl; try rename bc' into _bc'.
@@ -554,14 +554,14 @@ Proof.
     eapply sound_stack_succ; eauto.
   
   - (* call *)
-    eapply propagate_to_final in IN'.
+    eapply propagate_to_final in INL'.
       2:{ cbn. left. reflexivity. }
     ecase transfer_call_correct as (gh_ce0 & VCS & RT); eauto.
     exists gh_ce0; constructor; eauto.
     econstructor.
     intros gh_ce1 m_ce1 vres VRS SUCC.
     ecase RT as (s1 & gh_cr1 & TR & MATH_CR1 & SUCC1); eauto.
-    rewrite TR in IN'.
+    rewrite TR in INL'.
     eapply (sound_stack_succ SUCC1) in STK.
     ecase analyze_succ as (s1' & -> & MATCH_CR1'); eauto.
 
@@ -572,23 +572,23 @@ Proof.
     exact (sound_stack_succ_imp STK IMP).
 
   - (* builtin *)
-    eapply propagate_to_final in IN'.
+    eapply propagate_to_final in INL'.
       2:{ simpl. left. reflexivity. }
     ecase transfer_builtin_correct as (aa2 & gh' & TR & MATCH2 & SUCC); eauto.
-    rewrite TR in IN'.
+    rewrite TR in INL'.
     ecase analyze_succ as (s2 & ? & ?); eauto.
     exists gh'; econstructor; eauto.
     eapply sound_stack_succ; eauto.
 
   - (* jumptable *)
-    eapply propagate_to_final in IN'.
+    eapply propagate_to_final in INL'.
       2:{ simpl.
           eapply list_nth_z_in.
           eapply list_nth_z_mapi.
           eassumption. }
-    rewrite Int.repr_unsigned in IN'.
+    rewrite Int.repr_unsigned in INL'.
     ecase transfer_jumpi_correct as (aa2 & TR & MATCH2); eauto.
-    rewrite TR in IN'.
+    rewrite TR in INL'.
     ecase analyze_succ as (s2 & ? & ?); eauto.
     econstructor; eauto.
 Qed.
@@ -739,14 +739,16 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bload trap chunk addr args dst (set_addr_aval unreachable_addr_aval iinfo)
   | Bstore chunk addr args src iinfo =>
       Bstore chunk addr args src (set_addr_aval unreachable_addr_aval iinfo)
-  | Bmemcpy sz al args iinfo =>
-      Bmemcpy sz al args iinfo (* FIXME *)
+  | Bmemcpy chk args iinfo =>
+      Bmemcpy chk args (set_memcpy_avals unreachable_addr_aval unreachable_addr_aval iinfo)
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
       Bcond cond args (transf_iblock_bot ifso) (transf_iblock_bot ifnot)
         (set_inst_promotion (unreachable_inst_promotable (inr cond) args) iinfo)
   end.
+
+Import ListNotations.
 
 Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   iblock * VA.t :=
@@ -767,9 +769,14 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   | Bstore chunk addr args src iinfo =>
       (Bstore chunk addr args src (set_addr_aval (get_addr_aval pi aa addr args) iinfo),
        transfer_store pi chunk addr args src aa)
-  | Bmemcpy sz al args _ =>
-      (ib, (* FIXME *)
-       transfer_memcpy pi sz al (map from_abarg args) aa)
+  | Bmemcpy chk ([daba;saba] as args) info =>
+      let (daddr, dargs) := addr_of_abarg daba in
+      let daaddr := get_addr_aval pi aa daddr dargs in
+      let (saddr, sargs) := addr_of_abarg saba in
+      let saaddr := get_addr_aval pi aa saddr sargs in
+      (Bmemcpy chk args (set_memcpy_avals daaddr saaddr info),
+       transfer_memcpy pi chk (map from_abarg args) aa)
+  | Bmemcpy chk args _ => (ib, transfer_memcpy pi chk (map from_abarg args) aa)
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock pi b1 (Astate aa) in
       let (b2', s2) := transf_iblock pi b2 s1          in
@@ -859,20 +866,35 @@ Proof.
        erewrite eval_addressing_preserved; eauto.
  - (* exec_store *)
    pose proof (EVAL1 := EVAL).
-   rewrite eval_addressing_preserved with (ge1 := ge1) in EVAL1 by auto.
+   erewrite eval_addressing_preserved with (ge1 := ge1) in EVAL1 by auto.
    split.
    + ecase transfer_store_correct as (aa1 & ? & ? & _); eauto.
    + econstructor; simpl; eauto.
-     apply AssertTrue.
-     unfold adp_store, adp_addr_match; rewrite EVAL1; simpl.
-     apply if_Some_iff; intros ? ?.
+     apply AssertTrue, if_Some_iff. intros ? ?.
      eapply get_addr_aval_correct; eauto.
+     destruct (get_addr_aval pi aa addr args); simpl in *; congruence.
  - (* exec_memcpy *)
    pose proof (ARGS1 := ARGS).
    erewrite evalopt_builtin_args_preserved with (ge2 := ge1) in ARGS1 by auto.
+   revert MEMCPY.
+   unfold memcpy_run.
+   do 5 autodestruct. intros; subst.
+   revert ARGS1.
+   repeat (autodestruct; cbn; try (intros; subst; congruence)).
+   try_simplify_someHyps.
    split.
    + ecase transfer_memcpy_correct as (aa1 & ? & ? & _); eauto.
+     ** try_simplify_someHyps.
+     ** simpl; eauto.
    + econstructor; simpl; eauto.
+     ** try_simplify_someHyps.
+     ** simpl; unfold reg in *.
+        apply AssertTrue; split;
+        apply if_Some_iff; intros; eapply get_addr_aval_correct; eauto;
+        erewrite eval_addressing_preserved with (ge1 := ge1) by auto;
+        erewrite addr_of_abarg_correct; eauto;
+        erewrite ?EQ3, ?EQ6, Val.addnull_Vptr; auto.
+     ** simpl; eauto.
  - (* exec_seq_stop *)
    specialize (IHSTEP aa).
    destruct (transf_iblock _ b1) as [b1' s1];

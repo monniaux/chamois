@@ -321,7 +321,7 @@ Qed.
 
 Program Definition range (b: block) (lo hi: Z) : massert := {|
   m_pred := fun m =>
-       0 <= lo /\ hi <= Ptrofs.modulus
+       0 <= lo /\ hi <= Ptrofs.max_unsigned
     /\ (forall i k p, lo <= i < hi -> Mem.perm m b i k p);
   m_footprint := fun b' ofs' => b' = b /\ lo <= ofs' < hi
 |}.
@@ -335,7 +335,7 @@ Qed.
 Lemma alloc_rule:
   forall m lo hi b m' P,
   Mem.alloc m lo hi = (m', b) ->
-  0 <= lo -> hi <= Ptrofs.modulus ->
+  0 <= lo -> hi <= Ptrofs.max_unsigned ->
   m |= P ->
   m' |= range b lo hi ** P.
 Proof.
@@ -495,7 +495,7 @@ Proof.
   split; [|split].
 - assert (Mem.valid_access m chunk b ofs Freeable).
   { split; auto. red; auto. }
-  split. generalize (size_chunk_pos chunk). unfold Ptrofs.max_unsigned. lia.
+  split. generalize (size_chunk_pos chunk). lia.
   split. auto.
 + destruct (Mem.valid_access_load m chunk b ofs) as [v LOAD].
   eauto with mem.
