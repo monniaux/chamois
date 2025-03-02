@@ -122,7 +122,7 @@ Definition smem_hash_eq (sm1 sm2: smem): ?? bool :=
      if b1 && b2 && b3 && b4 && b5
      then struct_eq addr1 addr2
      else RET false
-  | Smemcpy sm1 sz1 al1 dv1 da1 sv1 sa1 _, Smemcpy sm2 sz2 al2 dv2 da2 sv2 sa2 _ =>
+  | Smemcpy sm1 sz1 al1 da1 dv1 sa1 sv1 _, Smemcpy sm2 sz2 al2 da2 dv2 sa2 sv2 _ =>
      DO b1 <~ phys_eq dv1 dv2;;
      DO b2 <~ phys_eq sv1 sv2;;
      DO b3 <~ phys_eq sm1 sm2;;
@@ -175,7 +175,7 @@ Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
       if b0 && b1 && b2
       then phys_eq args0 args1
       else RET false
-  | OKvalidMemcpy sz0 al0 dv0 da0 sv0 sa0 _, OKvalidMemcpy sz1 al1 dv1 da1 sv1 sa1 _ =>
+  | OKvalidMemcpy sz0 al0 da0 dv0 sa0 sv0 _, OKvalidMemcpy sz1 al1 da1 dv1 sa1 sv1 _ =>
       DO b0 <~ struct_eq sz0 sz1;;
       DO b1 <~ phys_eq dv0 dv1;;
       DO b2 <~ phys_eq sv0 sv1;;
