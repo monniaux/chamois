@@ -676,11 +676,10 @@ let expand_instruction instr =
      begin
        (if !Clflags.option_mthumb then
           begin
-            assert(n1' >= 0l);
-            assert(n1' <= 31l);
-            assert(n2' >= 0l);
-            assert(n2' <= 31l);
-            assert((Int32.logand n1' 1l) = 0l);
+            assert(n1' >= -255l);
+            assert(n1' <= 4095l);
+            assert(n2' >= -255l);
+            assert(n2' <= 4095l);
           end
         else
           begin
@@ -701,14 +700,13 @@ let expand_instruction instr =
             assert(n1' <= 4095l);
             assert(n2' >= -255l);
             assert(n2' <= 4095l);
-            assert((Int32.logand n1' 1l) = 0l)
           end
         else
           begin
-            assert (n1' >= -4095l);
-            assert (n1' <= 4095l);
-            assert (n2' >= -4095l);
-            assert (n2' <= 4095l)
+            assert (n1' >= -255l);
+            assert (n1' <= 255l);
+            assert (n2' >= -255l);
+            assert (n2' <= 255l)
           end);
        emit (Pldrh (tr, r1, SOimm n1));
        emit (Pstrh (tr, r2, SOimm n2))
