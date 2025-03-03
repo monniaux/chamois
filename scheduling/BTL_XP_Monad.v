@@ -94,6 +94,10 @@ Notation "'XPBIND' X <- A ';;' B" := (bind A (fun X => B))
          (at level 55, X name, A at level 53, right associativity)
          : xp_monad_scope.
 
+Notation "'XPBIND' '(' X ',' Y ')' <- A ';;' B" := (bind A (fun Z => let (X, Y) := Z in B))
+         (at level 55, X name, Y name, A at level 53, right associativity)
+         : xp_monad_scope.
+
 Notation "A ';;' B" := (bind A (fun _ => B))
          (at level 55, right associativity)
          : xp_monad_scope.
