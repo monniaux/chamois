@@ -30,6 +30,8 @@ Require Stacklayout.
 Require Import Mach.
 Require Import Linking.
 Require Import Lia.
+Require Import OptionMonad.
+Require Import MemcpyTypes.
 
 (** * Abstract Syntax *)
 

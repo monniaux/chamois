@@ -1172,6 +1172,7 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
       end
   | MBstore chunk addr args src =>
       transl_store chunk addr args src k
+  | MBmemcpy _ _ _ => Error (msg ("transl_instr_basic: MBmemcpy cannot be translated"))
   end.
 
 (** Translation of a code sequence *)

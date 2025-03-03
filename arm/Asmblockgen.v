@@ -21,6 +21,7 @@ Require Import Coqlib.
 Require Import Errors AST Integers Floats Op.
 Require Import Locations Compopts.
 Require Import Machblock Asm Asmblock.
+Require Import MemcpyTypes.
 
 Local Open Scope list_scope.
 Local Open Scope error_monad_scope.
@@ -927,7 +928,7 @@ Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) 
   | ba1 :: ba2 :: nil =>
       do (rad, nd) <- extract_memcpy_builtin_arg ba1;
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
-      assertion (valid_memcpy_transl sz al);
+      assertion (sz =? al);
       do inst <- select_memcpy_inst sz rad;
       OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) al :: k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")

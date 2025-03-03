@@ -174,6 +174,8 @@ Inductive operation : Type :=
   | OEmvnimm: int -> operation          (**r [rd = ~r1] *)
   .
 
+Definition Oaddptr := Oadd.
+
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
 

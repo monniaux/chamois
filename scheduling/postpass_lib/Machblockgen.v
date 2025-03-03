@@ -43,7 +43,7 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
   | Mbuiltin ef args BR_none => (* special case for builtin *)
       match ef with
       | EF_memcpy sz al =>
-          if valid_memcpy_transl sz al
+          if sz =? al
           then MB_basic (MBmemcpy sz al args)
           else MB_cfi (MBbuiltin ef args BR_none)
       | _ => MB_cfi (MBbuiltin ef args BR_none)
@@ -162,7 +162,7 @@ Proof.
   - remember (trans_inst i) as ti.
     destruct ti as [l|bi|cfi].
     + intros; eapply Tr_add_label; eauto. destruct i; cbn in * |- *;
-      try (destruct e, b; try destruct (valid_memcpy_transl _ _)); congruence.
+      try (destruct e, b; try destruct (sz =? al)); congruence.
     + intros. remember (header bh0) as hbh0. destruct hbh0 as [|b].
       * eapply Tr_add_basic; eauto.
       * replace (add_basic bi empty_bblock) with (add_to_new_bblock (MB_basic bi)); auto.

@@ -13,6 +13,7 @@
 Require Import String.
 Require Import Coqlib Decidableplus Maps.
 Require Import AST Globalenvs Values Op.
+Require Import MemcpyTypes.
 
 (** ** Machine registers *)
 
@@ -153,6 +154,9 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
       | None   => destroyed_by_clobber cl
       end
   end.
+
+(* unimplemented memcpy functions for Aarch64 *)
+Definition destroyed_by_memcpy (m: memcpy_typ): list mreg := R14 :: R15 :: R17 :: nil.
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with

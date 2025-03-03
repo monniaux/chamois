@@ -19,7 +19,7 @@ Require Import Globalenvs.
 Require Import Values.
 Require Import Op.
 Require Import Compopts.
-Require Import OptionMonad.
+Require Import MemcpyTypes.
 
 (** ** Machine registers *)
 
@@ -157,39 +157,6 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
       end
   end.
 
-Inductive memcpy_typ: Set :=
-  | SZ1: memcpy_typ | SZ2: memcpy_typ
-  | SZ4: memcpy_typ | SZ8: memcpy_typ.
-
-Local Open Scope Z_scope.
-
-Definition Z_to_memcpy_typ (n: Z) :=
-  match n with
-  | 1 => Some SZ1
-  | 2 => Some SZ2
-  | 4 => Some SZ4
-  | 8 => Some SZ8
-  | _ => None
-  end.
-
-Definition memcpy_typ_to_Z (m: memcpy_typ) :=
-  match m with
-  | SZ1 => 1
-  | SZ2 => 2
-  | SZ4 => 4
-  | SZ8 => 8
-  end.
-
-Lemma memcpy_typ_Z: forall n x,
-  Z_to_memcpy_typ n = Some x <->
-  memcpy_typ_to_Z x = n.
-Proof.
-  split; intros.
-  unfold memcpy_typ_to_Z, Z_to_memcpy_typ in *.
-  repeat (revert H; autodestruct; intros; try (inversion H; reflexivity)).
-  destruct x; simpl in H; rewrite <- H; simpl; reflexivity.
-Qed.
-
 (** For most cases, scratch R14 is destroyed but not present in Machregs *)
 Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
   match m with
@@ -200,13 +167,12 @@ Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
       else                  R8 :: R9 :: R10 :: R11 :: nil
   end.
 
-Definition valid_memcpy_transl (sz al: Z): bool :=
-  sz =? al.
+Local Open Scope Z_scope.
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
   | EF_memcpy sz al =>
-      match valid_memcpy_transl sz al, Z_to_memcpy_typ sz with
+      match (sz =? al), Z_to_memcpy_typ sz with
       | true, Some sz => destroyed_by_memcpy sz
       | _, _ => R2 :: R3 :: R12 :: F7 :: nil
       end

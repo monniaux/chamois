@@ -1851,10 +1851,7 @@ Proof.
   reflexivity.
 Qed.
 
-(* FIXME: only work for 32 bits 
-   TODO: introduce  Oaddptr := if Archi.ptr64 then Oaddl else Oadd.
-*)
-Definition fSaddptr sv1 sv2: sval := fSop Oadd (fScons sv1 (fScons sv2 fSnil)).
+Definition fSaddptr sv1 sv2: sval := fSop Oaddptr (fScons sv1 (fScons sv2 fSnil)).
 
 Lemma fSaddrptr_eval ctx sv1 sv2: eval_sval ctx (fSaddptr sv1 sv2) = 
   SOME v1 <- eval_sval ctx sv1 IN
