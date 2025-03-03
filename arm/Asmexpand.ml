@@ -700,7 +700,6 @@ let expand_instruction instr =
             assert(n1' <= 4095l);
             assert(n2' >= -255l);
             assert(n2' <= 4095l);
-            assert((Int32.logand n1' 1l) = 0l)
           end
         else
           begin

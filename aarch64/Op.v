@@ -234,6 +234,8 @@ Inductive operation : Type :=
   | Ofloat_of_bits
   | Ogetcanary.
 
+Definition Oaddptr := if Archi.ptr64 then Oaddl else Oadd.
+
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the addressing. *)
 
 Inductive addressing: Type :=

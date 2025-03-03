@@ -31,6 +31,7 @@ Require Import Machblock.
 Require Import Machblockgen.
 Require Import ForwardSimulationBlock.
 Require Import Lia.
+Require Import MemcpyTypes.
 
 Ltac subst_is_trans_code H :=
   rewrite is_trans_code_inv in H;
@@ -192,7 +193,7 @@ Proof.
   remember (is_label l _) as b.
   replace b with false; auto.
   subst; unfold is_label.
-  destruct i; cbn in * |- *; try (destruct e, b; try destruct (valid_memcpy_transl _ _));
+  destruct i; cbn in * |- *; try (destruct e, b; try destruct (sz =? al)%Z);
   cbn in * |- *; try (destruct (in_dec l nil); intuition).
   inversion H.
   destruct (in_dec l (l0::nil)) as [H6|H6]; auto.
@@ -416,7 +417,7 @@ Proof.
   destruct (trans_inst i) eqn : H1. 
   + exists lbl. 
     unfold trans_inst in H1. 
-    destruct i; try (destruct e, b; try destruct (valid_memcpy_transl _ _)); congruence.
+    destruct i; try (destruct e, b; try destruct (sz =? al)%Z); congruence.
   + unfold add_basic in H; cbn in H; congruence.
   + unfold cfi_bblock in H; cbn in H; congruence.
 Qed.
@@ -438,7 +439,7 @@ Proof.
     inversion H1; subst. inversion H0; subst.
     assert (X:i=Mlabel lbl).
     { destruct i; cbn in Heqti;
-      generalize Heqti; try (destruct e, b; try destruct (valid_memcpy_transl _ _)); congruence. }
+      generalize Heqti; try (destruct e, b; try destruct (sz =? al)%Z); congruence. }
     subst. repeat econstructor; eauto.
   + (* label at mid block *)
     exploit IHc; eauto.
@@ -481,7 +482,7 @@ Proof.
 Qed.
 
 Lemma valid_memcpy_transl_size sz al vargs m m':
-    valid_memcpy_transl sz al = true ->
+    (sz =? al)%Z = true ->
     memcpy_run true sz al vargs m = Some m' ->
     exists sz', Z_to_memcpy_typ sz = Some sz'.
 Proof.
@@ -506,7 +507,7 @@ Proof.
   Local Transparent destroyed_by_builtin.
   destruct i; cbn in * |-; try discriminate;
    (discriminate
-   || (intro H; try (destruct e, b; simpl in *; try destruct (valid_memcpy_transl _ _) eqn:HVAL); inversion_clear H;
+   || (intro H; try (destruct e, b; simpl in *; try destruct ((sz =? al)%Z) eqn:HVAL); inversion_clear H;
        intro X; inversion_clear X; eexists; eexists; intuition)).
   - eapply exec_MBgetparam; eauto. exploit (functions_translated); eauto. intro.
     destruct H3 as (tf & A & B). subst. eapply A.
@@ -522,14 +523,13 @@ Proof.
   - eapply exec_MBstore; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
   - inv H0. auto.
-  - simpl in *. rewrite HVAL in H1.
+  - simpl in *. try rewrite HVAL in H1.
     replace t with E0 in * by (inv H0; auto).
     replace vres with Vundef in * by (inv H0; auto).
     apply memcpy_run_complete with (md := true) in H0. inv H0.
     apply evalopt_builtin_args_spec in H. erewrite evalopt_builtin_args_preserved in H; eauto.
     exploit valid_memcpy_transl_size; eauto. intros (sz' & HTYP).
-    eapply exec_MBmemcpy; eauto.
-    rewrite HTYP. auto.
+    eapply exec_MBmemcpy; try rewrite HTYP; eauto.
 Qed.
 
 Lemma star_step_simu_body_step s f sp c bdy c':
@@ -577,7 +577,7 @@ Lemma step_simu_cfi_step (i: Mach.instruction) (cfi: control_flow_inst) (c: Mach
   exists s2, cfi_step rao tge cfi (State (trans_stack stk) f sp (b::blc) rs m) t s2 /\ match_states s' s2.
 Proof.
   destruct i; cbn in * |-;
-  (try (destruct e, b0; simpl in *; try destruct (valid_memcpy_transl _ _));
+  (try (destruct e, b0; simpl in *; try destruct (sz =? al)%Z);
    intro H; intro Htc; apply is_trans_code_inv in Htc; rewrite Htc; inversion_clear H; intro X; inversion_clear X);
   try (eexists; split; eauto; repeat eexists; auto; fail).
   * eapply ex_intro.
@@ -713,7 +713,7 @@ Proof.
   remember (trans_code _) as bl;
   rewrite <- is_trans_code_inv in Heqbl;
   inversion Heqbl; subst; cbn in * |- *;
-  try (destruct e, b; try destruct (valid_memcpy_transl _ _)); cbn; try congruence.
+  try (destruct e, b; try destruct (sz =? al)%Z); cbn; try congruence.
 Qed.
 
 Theorem transf_program_correct: 
@@ -758,7 +758,7 @@ Proof.
   remember (trans_inst i) as ti.
   destruct ti as [lbl|bi|cfi].
   - (*i=lbl *) replace (i ) with (Mlabel lbl). 2: destruct i; cbn in * |- *;
-    try (destruct e, b0; try destruct (valid_memcpy_transl _ _)); try congruence.
+    try (destruct e, b0; try destruct (sz =? al)%Z); try congruence.
     exists nil; cbn; eexists. eapply Tr_add_label; eauto.
   - (*i=basic*)
     destruct i'.
@@ -770,7 +770,7 @@ Proof.
       eapply End_basic. inversion H; try(cbn; congruence).
       cbn in H5; congruence. }
     all: exists nil; cbn; eexists; eapply Tr_add_basic; eauto; inversion H;
-    try (destruct e, b0; try destruct (valid_memcpy_transl _ _)); try (eauto || congruence).
+    try (destruct e, b0; try destruct (sz =? al)%Z); try (eauto || congruence).
   - (*i=cfi*)
     destruct i; try(cbn in Heqti; congruence).
     all: exists (add_to_new_bblock (MB_cfi cfi)::nil);  exists b; 

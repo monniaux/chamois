@@ -20,6 +20,7 @@ Require Import AST Integers Floats Values Memory Globalenvs Linking Compopts Eve
 Require Import Op Locations Machblock Conventions Lia.
 Require Import Asmblock Asmblockgen Asmblockgenproof0 Asmblockprops.
 Require Import OptionMonad.
+Require Import MemcpyTypes.
 
 Module MB := Machblock.
 Module AB := Asmblock.

@@ -1855,9 +1855,6 @@ Proof.
   reflexivity.
 Qed.
 
-(* TODO: move this in Op ?? *)
-Definition Oaddptr := if Archi.ptr64 then Oaddl else Oadd.
-
 Definition fSaddptr sv1 sv2: sval := fSop Oaddptr (fScons sv1 (fScons sv2 fSnil)).
 
 Lemma fSaddrptr_eval ctx sv1 sv2: eval_sval ctx (fSaddptr sv1 sv2) = 

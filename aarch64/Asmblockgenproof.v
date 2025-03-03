@@ -542,6 +542,7 @@ Proof.
   - simpl in TIB. unfold transl_store in TIB. exploreInst; try discriminate;
     unfold transl_addressing in *; exploreInst; try discriminate.
     all: try apply loadimm64_nonil; try apply arith_extended_nonil; try apply loadsymbol_nonil.
+  - simpl in TIB. discriminate.
 Qed.
 
 Lemma transl_basic_code_nonil:
@@ -1214,6 +1215,8 @@ Local Transparent destroyed_by_op.
     eapply match_codestate_intro; eauto.
     eapply agree_undef_regs; eauto with asmgen.
     intro Hep. simpl in Hep. discriminate.
+  - (* MBmemcpy *)
+    simpl in *. discriminate.
 Qed.
 
 Lemma exec_body_trans:

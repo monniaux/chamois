@@ -4,6 +4,7 @@ Require Import Errors BTL_XP_Monad BTL_XP_Monadproof.
 Require Import Program BPSet.
 Require Import Maps.
 Require Import Machregs Compopts.
+Require Import MemcpyTypes.
 
 Local Open Scope bnd.
 Local Open Scope Z_scope.
@@ -21,7 +22,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
 
   Definition split_offset (al: Z) (n: Z): K (Z * option Z) :=
     match Z_to_memcpy_typ al with
-    | Some SZ1 | SOme SZ4 =>
+    | Some SZ1 | Some SZ4 =>
         if thumb tt
         then ret (split_range n (-255) 4095)
         else ret (split_range n (-4095) 4095)
