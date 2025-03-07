@@ -149,7 +149,9 @@ let detect_candidates (pc : P.t) (ibf : iblock_info) : unit =
     | Bop (Omove, [ a ], dst, _) -> (
         match Hashtbl.find_opt affine_int64 (pc, a) with
         | Some aff -> Hashtbl.replace affine_int64 (pc, dst) aff
-        | None -> ())
+        | None -> match Hashtbl.find_opt affine_int32 (pc, a) with
+                  | Some aff -> Hashtbl.replace affine_int32 (pc, dst) aff
+                  | None -> ())
     | Bop (op, args, dst, _) ->
         let is_trap = is_trapping_op op in
         if candidate_op_filter op && ((is_trap && flags.ok_trap) || not is_trap) then
@@ -972,11 +974,14 @@ let forward_replace (pc : P.t) (offset_target : int) (ckey : ckey_t) (vaux : P.t
             llog 2 "Replaced (%d, %d) with (%d, %d)!\n" (p2i pc) (p2i dst) (p2i pc) (p2i vaux);
             if is_constant_reg dst then Hashtbl.find constants dst |> Hashtbl.add constants vaux;
             (if is_affine_op op then
-               match Hashtbl.find_opt affine_int64 (pc, dst) with
-               | Some aff ->
-                   (*print_affine_form stderr (Camlcoq.camlint64_of_coqint, aff);*)
-                   Hashtbl.replace affine_int64 (pc, vaux) aff
-               | None -> ());
+               (match Hashtbl.find_opt affine_int64 (pc, dst) with
+                | Some aff ->
+                    Hashtbl.replace affine_int64 (pc, vaux) aff
+                | None ->
+                    match Hashtbl.find_opt affine_int32 (pc, dst) with
+                    | Some aff ->
+                        Hashtbl.replace affine_int32 (pc, vaux) aff
+                    | None -> ()));
             build_bnop ())
           else ib
         else if
@@ -1050,17 +1055,29 @@ let build_inst_from_ckey (vaux : P.t) (ckey : ckey_t) : iblock =
 
 let sr_update_mul (replace_pts : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) : iblock =
   llog 2 "sr_update_mul: pc=%d vaux=%d\n" (p2i pc) (p2i vaux);
-  let oaff = aff_find_update_int64 (pc :: replace_pts) vaux in
-  let upd = aff_inj_update_int64 pc vaux (get_some oaff) true in
-  llog 2 "sr_update_mul: upd=%Ld\n" (Camlcoq.camlint64_of_coqint upd);
-  Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
+  let oaff64 = aff_find_update_int64 (pc :: replace_pts) vaux in
+  let oaff32 = aff_find_update_int32 (pc :: replace_pts) vaux in
+  match oaff64, oaff32 with
+  | Some oaff, _ ->
+      let upd = aff_inj_update_int64 pc vaux oaff true in
+      llog 2 "sr_update_mul(64): upd=%Ld\n" (Camlcoq.camlint64_of_coqint upd);
+      Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
+  | _, Some oaff ->
+      let upd = aff_inj_update_int32 pc vaux oaff true in
+      llog 2 "sr_update_mul(32): upd=%d\n" (Camlcoq.Z.to_int upd);
+      Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
+  | _, _ -> failwith "sr_update_mul: couldn't find key"
 
-let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock)
+let sr_update_add (replace_pts : P.t list) (cargs : P.t list) (pc : P.t) (vaux : P.t) (ib : iblock) (typ: sr_size)
     : iblock =
   llog 2 "sr_update_add: add_may_sr\n";
-  let upd = aff_cargs_update_int64 replace_pts pc cargs in
-  Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
-  (*Bseq (ib, Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()))*)
+  match typ with
+  | SR32 ->
+      let upd = aff_cargs_update_int32 replace_pts pc cargs in
+      Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
+  | SR64 ->
+      let upd = aff_cargs_update_int64 replace_pts pc cargs in
+      Bseq (Bop (mk_sr_update_op upd, [ vaux ], vaux, def_iinfo ()), ib)
 
 (** Insert update assignments for strength reduction candidates *)
 let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (pc : P.t)
@@ -1080,13 +1097,18 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
           match match_injuring_op op args dst cargs with
           | Some (iarg, _) ->
               assert (iarg = dst);
-              print_affine_map affine_int64 Camlcoq.camlint64_of_coqint;
+              Printf.eprintf "affine_int64:\n";
+              print_affine_map64 affine_int64 Camlcoq.camlint64_of_coqint;
+              Printf.eprintf "affine_int32:\n";
+              print_affine_map32 affine_int32 Camlcoq.Z.to_int;
               if save_stats then stats.nb_upd_sr <- stats.nb_upd_sr + 1;
               was_reduced := true;
               (* Either the candidate is a multiplication, or an immediate addition: *)
               if is_sr_mul_ckey ckey then sr_update_mul replace_pts pc vaux ib
-              else if is_sr_update_op op then sr_update_add replace_pts cargs pc vaux ib
-              else ib (* default case *)
+              else
+                (match is_sr_update_op op with
+                 | Some typ -> sr_update_add replace_pts cargs pc vaux ib typ
+                 | None -> ib)
           | None -> ib
         else ib
     | Bseq (ib1, ib2) ->
@@ -1308,6 +1330,7 @@ let initialize () : unit =
   Hashtbl.clear constants;
   Hashtbl.clear candidates;
   Hashtbl.clear affine_int64;
+  Hashtbl.clear affine_int32;
   stats.tcounter <- 0;
   (*let open Machine in*)
   flags.ok_trap <- !Clflags.option_flct_trap;
@@ -1317,8 +1340,7 @@ let initialize () : unit =
   stats.tstart <- (if flags.tlimit > 0 then Unix.gettimeofday () else 0.);
   reset_stats ()
 
-let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ckey_t * cand_t) list
-    =
+let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ckey_t * cand_t) list =
   let elts = PTree.elements btl in
   find_last_node elts;
   find_last_reg_btl elts;
@@ -1332,7 +1354,6 @@ let prepare_data (btl : code) (entry : P.t) : code * gluemap * blk_tools_t * (ck
       detect_constants elts;
       if log_lvl >= 2 then print_constants ();
       simplify_trivial_ops btl _id2blk)
-     (* (btl, PTree.empty))*)
     else (btl, PTree.empty)
   in
   llog 1 "detect_candidates...\n";
@@ -1426,10 +1447,7 @@ let liveness_and_dce (btl : code) : code =
 (** Launch according to cli args. *)
 let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
   let open DebugPrint in
-  debug_flag := false;
-  print_btl_code stderr btl;
-  (*let open LazyCodeExamples in*)
-  (*let btl, entry = example_sr in*)
+  (*debug_flag := true;*)
   initialize ();
   llog 1 "Start Lazy Code Oracle...\n";
   let btl_prep, gm, blk_tools, lcandidates = prepare_data btl entry in
@@ -1469,10 +1487,10 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
     llog 2 "trans code (lazy_optim + simple dce)\n";
     print_btl_code stderr btl_dce;
     print_gluemap gm_full);
-
   (*debug_flag := false;*)
   if flags.tlimit > 0 then stats.lct_exec_time <- Unix.gettimeofday () -. stats.tstart;
   if save_stats then write_stats ();
   if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
   llog 1 "End Lazy Code Oracle...\n";
+  (*debug_flag := false;*)
   (btl_dce, gm_full)

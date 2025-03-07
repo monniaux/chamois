@@ -129,7 +129,7 @@ let extract_ckey_const : ckey_t -> ci64 = function
 
 (* This is the operation that we will use to insert an update in SR. *)
 let mk_sr_update_op (l : ci64) : operation = Oaddlimm l
-let is_sr_update_op : operation -> bool = function Oaddlimm _ -> true | _ -> false
+let is_sr_update_op : operation -> sr_size option = function Oaddlimm _ -> Some SR64 | _ -> None
 
 let is_affine_op : operation -> bool = function
   | Oaddlshift(Slsl, _) | Oaddlimm _ | Omulladd | Oaddl | Oshiftl _ | Omull  -> true

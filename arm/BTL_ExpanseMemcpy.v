@@ -109,7 +109,7 @@ Local Open Scope positive_scope.
 
   Definition expanse (pc0: RTL.node) (ib: iblock_info): K (positive -> iblock_info) :=
     XPBIND ib' <- traverse_block (entry ib);;
-    ret ((fun _ => mk_ibinfo ib' (binfo ib))).
+    ret (fun _ => mk_ibinfo ib' (binfo ib)).
 
   Definition basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
     (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
