@@ -91,7 +91,6 @@ let is_sr_candidate_op (op : operation) (args : P.t list) (dst : P.t) (o_pc : P.
         (match o_pc with Some pc -> aff_add2_int32_uset pc dst a1 a2 false | _ -> ());
          Some (CSR (SRadd, op, args))
     | Oaddshift (Slsl l), [ a1; a2 ] ->
-        Printf.eprintf "Oaddshift %d [ x%d, x%d ]\n" (Camlcoq.Z.to_int l) (p2i a1) (p2i a2);
         let l = Integers.Int.shl Integers.Int.one l in
         (match o_pc with
          | Some pc ->

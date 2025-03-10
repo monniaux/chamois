@@ -1097,9 +1097,9 @@ let strength_reduce_update (blk_tools : blk_tools_t) (replace_pts : P.t list) (p
           match match_injuring_op op args dst cargs with
           | Some (iarg, _) ->
               assert (iarg = dst);
-              Printf.eprintf "affine_int64:\n";
+              llog 2 "affine_int64:\n";
               print_affine_map64 affine_int64 Camlcoq.camlint64_of_coqint;
-              Printf.eprintf "affine_int32:\n";
+              llog 2 "affine_int32:\n";
               print_affine_map32 affine_int32 Camlcoq.Z.to_int;
               if save_stats then stats.nb_upd_sr <- stats.nb_upd_sr + 1;
               was_reduced := true;
