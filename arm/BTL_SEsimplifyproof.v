@@ -691,7 +691,7 @@ Lemma sr_add_correct (ctx: iblock_common_context) args fsv lsv l hlsv: forall
   (LMAP: lmap_sv (fun sv : sval => Some sv) lsv = Some l)
   (ELSVEQ: eval_list_sval ctx l = eval_list_sval ctx hlsv)
   (OK: eval_list_sval ctx hlsv = Some args),
-  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Oaddl args (cm1 ctx).
+  eval_sval ctx fsv = eval_operation (cge ctx) (csp ctx) Oadd args (cm1 ctx).
 Proof.
   repeat (destruct lsv; try congruence); simpl.
   intros AFF X1 ELSVEQ OK; inv X1.

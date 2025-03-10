@@ -191,7 +191,7 @@ Notation "[ sv1 \ h1 ; sv2 \ h2 ; \ h3 ]" := (Scons sv1 (Scons sv2 (Snil h1) h2)
 
 Local Open Scope hashlist_full.
 
-Definition op_aff32_arm := Oaddl.
+Definition op_aff32_arm := Oadd.
 
 Function select_op_aff32_arm op :=
   match op with

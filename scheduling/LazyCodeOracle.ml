@@ -1446,7 +1446,7 @@ let liveness_and_dce (btl : code) : code =
 
 (** Launch according to cli args. *)
 let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
-  let open DebugPrint in
+  (*let open DebugPrint in*)
   (*debug_flag := true;*)
   initialize ();
   llog 1 "Start Lazy Code Oracle...\n";
