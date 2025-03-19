@@ -835,15 +835,13 @@ Qed.
 Remark destroyed_by_load_caller_save:
   forall chunk addr, no_callee_saves (destroyed_by_load chunk addr).
 Proof.
-Local Transparent destroyed_by_load.
-  intros; unfold destroyed_by_load; ByCases.
+  intros; destruct addr; ByCases.
 Qed.
 
 Remark destroyed_by_store_caller_save:
   forall chunk addr, no_callee_saves (destroyed_by_store chunk addr).
 Proof.
-Local Transparent destroyed_by_store.
-  intros; unfold destroyed_by_store; ByCases.
+  intros; destruct chunk, addr; ByCases.
 Qed.
 
 Remark destroyed_by_cond_caller_save:
@@ -879,7 +877,7 @@ Hint Resolve destroyed_by_op_caller_save destroyed_by_load_caller_save
 Remark destroyed_by_setstack_function_entry:
   forall ty, incl (destroyed_by_setstack ty) destroyed_at_function_entry.
 Proof.
-Local Transparent destroyed_by_setstack destroyed_at_function_entry.
+  Local Transparent destroyed_by_setstack destroyed_at_function_entry.
   unfold incl; destruct ty; simpl; tauto.
 Qed.
 
@@ -892,13 +890,13 @@ Qed.
 Remark transl_destroyed_by_load:
   forall chunk addr e, destroyed_by_load chunk (transl_addr e addr) = destroyed_by_load chunk addr.
 Proof.
-  intros; destruct chunk; reflexivity.
+  intros; destruct chunk, addr; reflexivity.
 Qed.
 
 Remark transl_destroyed_by_store:
   forall chunk addr e, destroyed_by_store chunk (transl_addr e addr) = destroyed_by_store chunk addr.
 Proof.
-  intros; destruct chunk; reflexivity.
+  intros; destruct chunk, addr; reflexivity.
 Qed.
 
 (** * Correctness of saving and restoring of callee-save registers *)
@@ -1978,10 +1976,10 @@ Proof.
   apply plus_one. econstructor.
   instantiate (1 := a'). rewrite <- A. apply eval_addressing_preserved. exact symbols_preserved.
   eexact E. eauto.
-  econstructor; eauto with coqlib.
-  apply agree_regs_set_reg. rewrite transl_destroyed_by_load, simplify_load_destroyed. apply agree_regs_undef_regs; auto. auto.
-  apply agree_locs_set_reg. apply agree_locs_undef_locs. auto. apply destroyed_by_load_caller_save. auto.
-
+  econstructor; eauto with coqlib; try (apply frame_undef_regs; auto; fail).
+  { apply agree_regs_set_reg. rewrite transl_destroyed_by_load, simplify_load_destroyed. apply agree_regs_undef_regs; auto. auto. }
+  { apply agree_locs_set_reg. apply agree_locs_undef_locs. auto.
+    apply destroyed_by_load_caller_save. auto. }
 - (* Lload notrap1*)
   assert (eval_addressing ge (Vptr sp' Ptrofs.zero) (transl_addr (make_env (function_bounds f)) addr) rs0##args = None) as Haddress.
   eapply eval_addressing_inject_none; eauto.
@@ -1990,10 +1988,9 @@ Proof.
   econstructor; split.
   apply plus_one. apply exec_Mload_notrap1.
   rewrite <- Haddress. apply eval_addressing_preserved. exact symbols_preserved.
-  eauto. econstructor; eauto with coqlib.
+  eauto. econstructor; eauto with coqlib; try (apply frame_undef_regs; auto; fail).
   apply agree_regs_set_reg. rewrite transl_destroyed_by_load. apply agree_regs_undef_regs; auto. auto.
   apply agree_locs_set_reg. apply agree_locs_undef_locs. auto. apply destroyed_by_load_caller_save. auto.
-  
 - (* Lload notrap2 *)
   assert (exists a',
           eval_addressing ge (Vptr sp' Ptrofs.zero) (transl_addr (make_env (function_bounds f)) addr) rs0##args = Some a'
@@ -2008,7 +2005,7 @@ Proof.
   econstructor; split.
   apply plus_one. apply exec_Mload with (a:=a') (v:=v'); eauto.
   try (rewrite <- A; apply eval_addressing_preserved; auto; exact symbols_preserved).
-  econstructor; eauto with coqlib.
+  econstructor; eauto with coqlib; try (apply frame_undef_regs; auto; fail).
   apply agree_regs_set_reg. rewrite transl_destroyed_by_load. apply agree_regs_undef_regs; auto. auto.
   apply agree_locs_set_reg. apply agree_locs_undef_locs. auto. apply destroyed_by_load_caller_save. auto.
   }
@@ -2017,7 +2014,7 @@ Proof.
   apply plus_one. apply exec_Mload_notrap2 with (a:=a'); eauto.
   try (rewrite <- A; apply eval_addressing_preserved; auto; exact symbols_preserved).
   
-  econstructor; eauto with coqlib.
+  econstructor; eauto with coqlib; try (apply frame_undef_regs; auto; fail).
   apply agree_regs_set_reg. rewrite transl_destroyed_by_load. apply agree_regs_undef_regs; auto. auto.
   apply agree_locs_set_reg. apply agree_locs_undef_locs. auto. apply destroyed_by_load_caller_save. auto.
   }
