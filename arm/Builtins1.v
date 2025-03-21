@@ -44,3 +44,7 @@ Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (pl
   | BI_float_of_bits => mkbuiltin_n1t Tint Xsingle Float32.of_bits
   end.
 
+Definition eq_platform_builtin: forall (x y: platform_builtin), {x=y} + {x<>y}.
+Proof.
+  decide equality.
+Defined.
