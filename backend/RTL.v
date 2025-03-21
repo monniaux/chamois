@@ -100,22 +100,13 @@ Defined.
 Definition eq_builtin_res : forall br1 br2 : (builtin_res reg),
     { br1 = br2 } + { br1 <> br2 }.
 Proof.
-  generalize peq.
-  induction br1; decide equality.
+  apply AST.eq_builtin_res. apply peq.
 Defined.
 
 Definition eq_builtin_arg : forall ba1 ba2 : (builtin_arg reg),
     { ba1 = ba2 } + { ba1 <> ba2 }.
 Proof.
-  generalize peq.
-  generalize ptrofs_eq.
-  generalize int_eq.
-  generalize int64_eq.
-  generalize Floats.float_eq.
-  generalize Floats.float32_eq.
-  generalize chunk_eq.
-  generalize QualIdent.eq.
-  induction ba1; repeat decide equality.
+  apply AST.eq_builtin_arg. apply peq.
 Defined.
 
 Definition eq_assert_arg : forall ba1 ba2 : assert_arg,

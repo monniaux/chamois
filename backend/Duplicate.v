@@ -28,16 +28,6 @@ Qed.
 
 (** FIXME Ideally i would like to put this in AST.v but i get an "illegal application"
  * error when doing so *)
-Remark builtin_arg_eq_pos: forall (a b: builtin_arg positive), {a=b} + {a<>b}.
-Proof.
-  intros.
-  apply (builtin_arg_eq Pos.eq_dec).
-Defined.
-Global Opaque builtin_arg_eq_pos.
-
-Remark builtin_res_eq_pos: forall (a b: builtin_res positive), {a=b} + {a<>b}.
-Proof. intros. apply (builtin_res_eq Pos.eq_dec). Qed.
-Global Opaque builtin_res_eq_pos.
 
 Module Type DuplicateOracle.
 
@@ -151,8 +141,8 @@ Definition verify_match_inst dupmap inst tinst :=
       | Ibuiltin ef' lbar' brr' n' =>
           do u <- verify_is_copy dupmap n n';
           if (external_function_eq ef ef') then
-            if (list_eq_dec builtin_arg_eq_pos lbar lbar') then
-              if (builtin_res_eq_pos brr brr') then OK tt
+            if (list_eq_dec eq_builtin_arg lbar lbar') then
+              if (eq_builtin_res brr brr') then OK tt
               else Error (msg "Different brr in Ibuiltin")
             else Error (msg "Different lbar in Ibuiltin")
           else Error (msg "Different ef in Ibuiltin")
