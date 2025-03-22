@@ -129,3 +129,8 @@ Definition platform_builtin_sem (b: platform_builtin) : builtin_sem (sig_res (pl
   | BI_abs => mkbuiltin_n1t Tint Xint ExtValues.int_abs
   | BI_absl => mkbuiltin_n1t Tlong Xlong ExtValues.long_abs
   end.
+
+Definition eq_platform_builtin: forall (x y: platform_builtin), {x=y} + {x<>y}.
+Proof.
+  decide equality.
+Defined.
