@@ -167,7 +167,11 @@ Definition loadimm_word (r: ireg) (n: int) (k: code) :=
   let hi := Int.shru n (Int.repr 16) in
   if Int.eq hi Int.zero
   then Pmovw r n :: k
-  else Pmovw r (Int.zero_ext 16 n) :: Pmovt r hi :: k.
+  else
+    let lo := Int.zero_ext 16 n in
+    (if Compopts.thumb tt && (zlt (Int.unsigned lo) 256)
+     then Pmov r (SOimm lo)
+    else Pmovw r lo) :: Pmovt r hi :: k.
 
 Definition loadimm (r: ireg) (n: int) (k: code) :=
   let d1 := decompose_int n in

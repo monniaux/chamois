@@ -347,20 +347,35 @@ Proof.
   split; intros; Simpl. }
   destruct Archi.thumb2_support.
 { (* movw / movt *)
-  unfold loadimm_word. destruct (Int.eq (Int.shru n (Int.repr 16)) Int.zero).
-  econstructor; split.
-  apply exec_straight_one. simpl; eauto. auto. split; intros; Simpl.
-  econstructor; split.
-  eapply exec_straight_two. simpl; reflexivity. simpl; reflexivity. auto. auto.
-  split; intros; Simpl. simpl. f_equal. rewrite Int.zero_ext_and by lia.
-  rewrite Int.and_assoc. change 65535 with (two_p 16 - 1). rewrite Int.and_idem.
-  apply Int.same_bits_eq; intros.
-  rewrite Int.bits_or, Int.bits_and, Int.bits_shl, Int.testbit_repr by auto.
-  rewrite Ztestbit_two_p_m1 by lia. change (Int.unsigned (Int.repr 16)) with 16.
-  destruct (zlt i 16).
-  rewrite andb_true_r, orb_false_r; auto.
-  rewrite andb_false_r; simpl. rewrite Int.bits_shru by lia.
-  change (Int.unsigned (Int.repr 16)) with 16. rewrite zlt_true by lia. f_equal; lia.
+  unfold loadimm_word.
+  destruct (Int.eq (Int.shru n (Int.repr 16)) Int.zero).
+  { econstructor; split. 
+    apply exec_straight_one. simpl; eauto. auto. split; intros; Simpl. }
+  destruct (_ && _).
+  { econstructor; split.
+    eapply exec_straight_two. simpl; reflexivity. simpl; reflexivity. auto. auto.
+    split; intros; Simpl. simpl. f_equal. rewrite Int.zero_ext_and by lia.
+    rewrite Int.and_assoc. change 65535 with (two_p 16 - 1). rewrite Int.and_idem.
+    apply Int.same_bits_eq; intros.
+    rewrite Int.bits_or, Int.bits_and, Int.bits_shl, Int.testbit_repr by auto.
+    rewrite Ztestbit_two_p_m1 by lia. change (Int.unsigned (Int.repr 16)) with 16.
+    destruct (zlt i 16).
+    rewrite andb_true_r, orb_false_r; auto.
+    rewrite andb_false_r; simpl. rewrite Int.bits_shru by lia.
+    change (Int.unsigned (Int.repr 16)) with 16. rewrite zlt_true by lia. f_equal; lia.
+  }
+  { econstructor; split.
+    eapply exec_straight_two. simpl; reflexivity. simpl; reflexivity. auto. auto.
+    split; intros; Simpl. simpl. f_equal. rewrite Int.zero_ext_and by lia.
+    rewrite Int.and_assoc. change 65535 with (two_p 16 - 1). rewrite Int.and_idem.
+    apply Int.same_bits_eq; intros.
+    rewrite Int.bits_or, Int.bits_and, Int.bits_shl, Int.testbit_repr by auto.
+    rewrite Ztestbit_two_p_m1 by lia. change (Int.unsigned (Int.repr 16)) with 16.
+    destruct (zlt i 16).
+    rewrite andb_true_r, orb_false_r; auto.
+    rewrite andb_false_r; simpl. rewrite Int.bits_shru by lia.
+    change (Int.unsigned (Int.repr 16)) with 16. rewrite zlt_true by lia. f_equal; lia.
+  }
 }
   destruct (Nat.leb l1 l2).
 { (* mov - orr* *)
