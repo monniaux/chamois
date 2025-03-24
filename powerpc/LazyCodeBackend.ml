@@ -29,7 +29,7 @@ let extract_ckey_const ckey = failwith "extract_ckey_const: unsupported ckey"
 
 let mk_sr_update_op l = failwith "sr_update_op: SR NYS"
 
-let is_sr_update_op op = false
+let is_sr_update_op op = None
 
 let is_affine_op op = false
 

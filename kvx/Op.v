@@ -501,6 +501,8 @@ Definition eval_operation
   | _, _ => None
   end.
 
+Definition Oaddptr := Oaddl.
+
 Definition eval_addressing
     (F V: Type) (genv: Genv.t F V) (sp: val)
     (addr: addressing) (vl: list val) : option val :=

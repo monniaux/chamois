@@ -511,7 +511,8 @@ Proof.
   - simpl in TIB. unfold transl_load in TIB. exploreInst; try discriminate.
     all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate.
   - simpl in TIB. unfold transl_store in TIB. exploreInst; try discriminate.
-    all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate. 
+    all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate.
+  - simpl in TIB. congruence.
 Qed.
 
 Lemma transl_basic_code_nonil:
@@ -1270,6 +1271,8 @@ Local Transparent destroyed_by_op.
     eapply agree_undef_regs; eauto with asmgen.
     intro Hep. simpl in Hep.
     subst. rewrite <- DXP. rewrite Q; try discriminate. reflexivity. reflexivity.
+  - (* MBmemcpy *)
+    simpl in EQ0. congruence.
 Qed.
 
 Lemma exec_body_trans:
