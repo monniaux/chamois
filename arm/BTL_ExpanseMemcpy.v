@@ -23,6 +23,10 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     (BND: [iblock_brs (entry ib)] <= [fn_brs (sf ct)]),
     exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\ agree [fn_brs (sf ct)] rs1 rs1'.
   Proof.
-  Admitted.
+    intros.
+    monadInv XPrun.
+    assert (cxp ct 1 = (fun _ : positive => ib) 1) by (rewrite <- H0; auto). inv H.
+    eapply identity_basic_simu; eauto.
+  Qed.
 
 End BTL_MemcpyExpansion.

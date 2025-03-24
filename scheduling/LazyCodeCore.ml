@@ -346,8 +346,8 @@ let is_real_sr_mul_cand (ckey : ckey_t) (cand : cand_t) : bool =
 
 (** Logs and Statistics *)
 
-(*let log_lvl = 0*)
-let log_lvl = 2
+let log_lvl = 0
+(*let log_lvl = 2*)
 
 let llog (lvl : int) (fmt : ('a, out_channel, unit) format) : 'a =
   if lvl <= log_lvl then (
@@ -732,11 +732,11 @@ let aff_cargs_update_int64 (replace_pts : P.t list) (pc : P.t) (cargs : P.t list
       match aff_find_update_int64 (pc :: freplace_pts) arg with
       | Some aff ->
           let upd = aff_inj_update_int64 pc arg aff true in
-          (*llog 2 "Found upd=%d for (%d, %d)\n" (Camlcoq.Z.to_int upd) (p2i pc) (p2i arg);
-          llog 2 "- affine form: %a\n" print_affine_form64 (Camlcoq.camlint64_of_coqint, aff);*)
+          llog 2 "Found upd=%d for (%d, %d)\n" (Camlcoq.Z.to_int upd) (p2i pc) (p2i arg);
+          llog 2 "- affine form: %a\n" print_affine_form64 (Camlcoq.camlint64_of_coqint, aff);
           Integers.Int64.add acc upd
       | None ->
-          (*llog 2 "Nothing for (%d, %d)\n" (p2i pc) (p2i arg);*)
+          llog 2 "Nothing for (%d, %d)\n" (p2i pc) (p2i arg);
           acc)
     Integers.Int64.zero cargs
 

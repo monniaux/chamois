@@ -1436,8 +1436,8 @@ let liveness_and_dce (btl : code) : code =
 
 (** Launch according to cli args. *)
 let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
-  let open DebugPrint in
-  debug_flag := true;
+  (*let open DebugPrint in
+  debug_flag := true;*)
   initialize ();
   llog 1 "Start Lazy Code Oracle...\n";
   let blk_tools, lcandidates = prepare_data btl entry in
@@ -1470,5 +1470,5 @@ let lazy_code_oracle (btl : code) (entry : P.t) : code * gluemap =
   if save_stats then write_stats ();
   if log_lvl >= 1 then eprintf "Stats: %a%a" fprint_stats_header () fprint_stats ();
   llog 1 "End Lazy Code Oracle...\n";
-  debug_flag := false;
+  (*debug_flag := false;*)
   (btl_dce, gm_full)
