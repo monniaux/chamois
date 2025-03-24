@@ -866,7 +866,7 @@ ARCHDIRS=$arch scheduling/abstractbb scheduling/postpass_lib
 EXECUTE=kvx-cluster --syscall=libstd_scalls.so --
 CFLAGS= -D __KVX_COS__
 SIMU=kvx-cluster -- 
-BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v\\
+BACKENDLIB=Machblock.v Machblockgen.v Machblockgenproof.v MemcpyTypes.v\\
     Asmblock.v Asmblockgen.v Asmblockgenproof0.v Asmblockgenproof1.v Asmblockgenproof.v Asmvliw.v Asmblockprops.v\\
     FPExtra.v \\
     ForwardSimulationBlock.v PostpassScheduling.v PostpassSchedulingproof.v\\
