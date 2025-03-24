@@ -879,7 +879,7 @@ fi
 if [ "$arch" = "riscV" ] ; then
 cat >> Makefile.config <<EOF
 EXTRA_EXTRACTION=Asm.ireg_eq Asm.ireg0_eq
-BACKENDLIB=Asmgenproof0.v Asmgenproof1.v ExtValues.v MemcpyTypes.v
+BACKENDLIB=Asmgenproof0.v Asmgenproof1.v ExtValues.v
 EOF
 fi
 

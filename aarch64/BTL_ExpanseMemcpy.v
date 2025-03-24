@@ -1,10 +1,9 @@
-Require Import Coqlib Integers.
-Require Import AST RTL BTL Op Linking IPass.
+Require Import Coqlib.
+Require Import BTL Op.
 Require Import Errors BTL_XP_Monad BTL_XP_Monadproof.
-Require Import Program BPSet.
+Require Import BPSet.
 Require Import Maps.
-Require Import Machregs Compopts.
-Require Import MemcpyTypes.
+Require Import Machregs.
 
 Local Open Scope bnd.
 Local Open Scope xp_monad_scope.

@@ -33,6 +33,9 @@ Proof.
   unfold splitlong. congruence. 
 Qed.
 
+(* FIXME: all architectures should expanse memcpy of size 1 in Machblockgen *)
+Definition expanse_memcpy := false.
+
 (** FIXME - Check the properties below *)
 
 (** Section 7.3: "Except when otherwise stated, if the result of a

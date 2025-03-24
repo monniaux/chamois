@@ -22,6 +22,7 @@ Require Import Globalenvs.
 Require Import Values.
 Require Import Integers.
 Require Import Op.
+Require Import MemcpyTypes.
 
 (** ** Machine registers *)
 
@@ -163,6 +164,9 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
       | None   => destroyed_by_clobber cl
       end
   end.
+
+(* unimplemented memcpy functions for KVX *)
+Definition destroyed_by_memcpy (m: memcpy_typ): list mreg := R62 :: R63 :: R61 :: nil.
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with

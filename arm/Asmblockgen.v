@@ -921,14 +921,13 @@ Definition select_memcpy_inst (sz: Z) (rad: ireg) :=
   | None => Error (msg "select_memcpy_inst: invalid memcpy size")
   end.
 
-(* matching avoided due to dependent pattern matching *)
 (* TODO: define a more global function for expansions in BTL too? *)
 Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) :=
   match bargs with
   | ba1 :: ba2 :: nil =>
+      assertion (sz =? al);
       do (rad, nd) <- extract_memcpy_builtin_arg ba1;
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
-      assertion (sz =? al);
       do inst <- select_memcpy_inst sz rad;
       OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) :: k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")

@@ -417,7 +417,10 @@ Proof.
   destruct (trans_inst i) eqn : H1. 
   + exists lbl. 
     unfold trans_inst in H1. 
-    destruct i; try (destruct e, b; try destruct (sz =? al)%Z); congruence.
+    destruct i;
+    try destruct e, b; try destruct (sz =? al)%Z;
+    try destruct Archi.expanse_memcpy; simpl in *;
+    congruence.
   + unfold add_basic in H; cbn in H; congruence.
   + unfold cfi_bblock in H; cbn in H; congruence.
 Qed.
@@ -439,7 +442,9 @@ Proof.
     inversion H1; subst. inversion H0; subst.
     assert (X:i=Mlabel lbl).
     { destruct i; cbn in Heqti;
-      generalize Heqti; try (destruct e, b; try destruct (sz =? al)%Z); congruence. }
+      generalize Heqti; try destruct e, b; try destruct (sz =? al)%Z;
+      try destruct Archi.expanse_memcpy; simpl in *;
+      congruence. }
     subst. repeat econstructor; eauto.
   + (* label at mid block *)
     exploit IHc; eauto.
@@ -522,6 +527,7 @@ Proof.
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
   - eapply exec_MBstore; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
+  (* FIXME: Should be uncommented when memcpy will be expansed in BTL
   - inv H0. auto.
   - simpl in *. try rewrite HVAL in H1.
     replace t with E0 in * by (inv H0; auto).
@@ -530,6 +536,7 @@ Proof.
     apply evalopt_builtin_args_spec in H. erewrite evalopt_builtin_args_preserved in H; eauto.
     exploit valid_memcpy_transl_size; eauto. intros (sz' & HTYP).
     eapply exec_MBmemcpy; try rewrite HTYP; eauto.
+  *)
 Qed.
 
 Lemma star_step_simu_body_step s f sp c bdy c':
@@ -758,7 +765,9 @@ Proof.
   remember (trans_inst i) as ti.
   destruct ti as [lbl|bi|cfi].
   - (*i=lbl *) replace (i ) with (Mlabel lbl). 2: destruct i; cbn in * |- *;
-    try (destruct e, b0; try destruct (sz =? al)%Z); try congruence.
+    try destruct e, b0; try destruct (sz =? al)%Z;
+    try destruct Archi.expanse_memcpy; simpl in *;
+    congruence.
     exists nil; cbn; eexists. eapply Tr_add_label; eauto.
   - (*i=basic*)
     destruct i'.
