@@ -77,6 +77,15 @@ Next Obligation.
   destruct b; rewrite !Decidable_spec; reflexivity.
 Qed.
 
+Global Program Instance Decidable_ifSome (T: Type) (P: T -> Prop) (dP: forall x:T, Decidable (P x)) (x: option T) : Decidable (if_Some x P) := {
+  Decidable_witness :=  match x with
+                        | Some a => @Decidable_witness _ (dP a)
+                        | None => true
+                        end
+}.
+Next Obligation.
+  destruct x; rewrite ?Decidable_spec; cbn; intuition auto.
+Qed.
 
 (** Deciding equalities. *)
 
@@ -94,12 +103,25 @@ Next Obligation.
   apply eqb_true_iff.
 Qed.
 
-Global Program Instance Decidable_eq_option_bool : forall (x y : option bool), Decidable (eq x y) := Decidable_eq _.
+Global Program Instance Decidable_eq_option (A: Type) (eqA: forall x y: A, Decidable (x=y)) (x y : option A): Decidable (eq x y) := {|
+  Decidable_witness := 
+    match x, y with
+    | Some a, Some b => @Decidable_witness _ (eqA a b)
+    | None, None => true
+    | _, _ => false
+    end
+|}.
 Next Obligation.
-  generalize bool_dec.
-  decide equality.
-Defined.
-
+  intuition congruence.
+Qed.
+Next Obligation.
+  intuition congruence.
+Qed.
+Next Obligation.
+  destruct x as [a|], y as [b|]; intuition (congruence || auto).
+  + erewrite (Decidable_sound (a = b)); eauto.
+  + eapply Decidable_complete. congruence.
+Qed.
 
 Global Program Instance Decidable_eq_nat : forall (x y : nat), Decidable (eq x y) := {
   Decidable_witness := Nat.eqb x y
@@ -228,7 +250,6 @@ Class Finite (T: Type) := {
 }.
 
 (** Deciding forall and exists quantification over finite types. *)
-
 Global Program Instance Decidable_forall : forall (T: Type) (fT: Finite T) (P: T -> Prop) (dP: forall x:T, Decidable (P x)), Decidable (forall x, P x) := {
   Decidable_witness := List.forallb (fun x => @Decidable_witness (P x) (dP x)) (@Finite_elements T fT)
 }.

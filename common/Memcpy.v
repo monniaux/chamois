@@ -422,37 +422,65 @@ Qed.
 
 Definition is_align (al: Z) : Prop := al = 1 \/ al = 2 \/ al = 4 \/ al = 8.
 
+Definition mlal: nat := 3. (* max log2(al) *)
+
+Lemma is_align_two_power_nat al:
+  is_align al -> exists n, (n <= mlal)%nat /\ al = two_power_nat n.
+Proof.
+  unfold two_power_nat, mlal.
+  destruct 1 as [ -> | [ -> | [ -> | -> ] ] ]; cbn.
+  - exists (0%nat); cbn; lia.
+  - exists (1%nat); cbn; lia.
+  - exists (2%nat); cbn; lia.
+  - exists (3%nat); cbn; lia.
+Qed.
+
+Lemma two_power_nat_is_align l2: (l2 <= mlal)%nat -> is_align (two_power_nat l2).
+Proof.
+  unfold mlal. intros BND.
+  assert (OK: (l2 = 0 \/ l2 = 1 \/ l2 = 2 \/ l2 = 3)%nat) by lia.
+  unfold is_align.
+  repeat (destruct OK as [REW | OK]; [rewrite REW; left; reflexivity | right]).
+  rewrite OK. reflexivity.
+Qed.
+
+Lemma is_align_pos z: is_align z -> 1 <= z.
+Proof.
+  intros [ -> | [ -> | [ -> | -> ]]]; auto with zarith.
+Qed.
+
+Lemma is_align_Zpos z: is_align z -> z = Zpos (Z.to_pos z).
+Proof.
+  intros H; rewrite Z2Pos.id; auto. apply is_align_pos in H. lia.
+Qed.
+
+Lemma two_power_nat_Zpos n: Zpos (Z.to_pos (two_power_nat n)) = two_power_nat n.
+Proof.
+  rewrite Z2Pos.id; auto. specialize (two_power_nat_pos n). lia.
+Qed.
+
+Global Opaque mlal. (** ALL OUR PROOFS ARE INDEPENDENT OF THE MAX ALIGNEMENT *)
+
 Lemma is_align_le_divides:
   forall al1 al2, is_align al1 -> is_align al2 ->
       al1 <= al2 <-> (al1 | al2).
 Proof.
-  intros al1 al2 AL1 AL2; split.
-  + unfold is_align in *; destruct AL1 as [ -> | [ -> | [ -> | -> ] ] ], AL2 as [ -> | [ -> | [ -> | -> ] ] ]; intros;
-    solve [ lia 
-          | apply Z.divide_refl
-          | exists 2; reflexivity
-          | exists 4; reflexivity
-          | exists 8; reflexivity ].
-  + intros; lapply (Z.divide_pos_le al1 al2); eauto.
-    unfold is_align in AL2; lia.
+  intros al1 al2 AL1 AL2.
+  feapply is_align_two_power_nat. clear AL2.
+  feapply is_align_two_power_nat. clear AL1.
+  subst.
+  symmetry; apply two_power_nat_div_le.
 Qed.
 
 Lemma is_align_divides:
-  forall al1 al2, is_align al2 -> 1 <= al1 -> (al1 | al2) -> is_align al1.
+  forall n al, is_align al -> (two_power_nat n | al) -> is_align (two_power_nat n).
 Proof.
-  unfold is_align. intros al1 al2 AL H DIV.
-  lapply (Z.divide_pos_le al1 al2). 2: lia. 
-  intros A; lapply A; auto. clear A. intros A.
-  exploit Zdivide_Zdiv_eq. 2: apply DIV. lia.
-  clear DIV; intros DIV.
-  destruct AL as [X|[X|[X|X]]]; subst; try lia.
-  * assert (al1 <> 3) by (intro; subst; discriminate).
-    lia.
-  * assert (al1 <> 3) by (intro; subst; discriminate).
-    assert (al1 <> 5) by (intro; subst; discriminate).
-    assert (al1 <> 6) by (intro; subst; discriminate).
-    assert (al1 <> 7) by (intro; subst; discriminate).
-    lia.
+  intros n al ALIGN DIV.
+  eapply is_align_two_power_nat in ALIGN.
+  destruct ALIGN as (m & BND & EQ).
+  apply two_power_nat_is_align.
+  etransitivity. 2: apply BND.
+  rewrite <- two_power_nat_div_iff, <- EQ; auto.
 Qed.
 
 (** No strict overlap ( = nondestructive memcpy) *)
@@ -510,6 +538,23 @@ Qed.
 
 Global Hint Resolve noover_full: core.
 
+(** the current memory chunk of [sz] bytes and with [al]
+can be split into:
+  - a memcpy of [ofs] bytes with alignment [al] 
+    (which can be itself be split with intermediate alignment between [al] and [bal])
+  - a memcpy [sz - ofs - ((sz - ofs) mod bal)] bytes with alignment [bal].
+  - a memcpy of [(sz - ofs) mod bal] bytes with [al]
+    (which can be itself split...)
+*)
+Definition best_align (sz: positive) (al odst osrc ofs bal: Z) : Prop :=
+      is_align bal
+   /\ 0 <= ofs <= bal - al
+   /\ (al | ofs)
+   /\ ofs + bal <= Zpos sz
+   /\ (bal | osrc + ofs)
+   /\ (bal | odst + ofs)
+   .
+
 (** Alignment and aliasing precondition of memcpy *)
 Definition memcpy_args_ok (chk: cpychunk) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
       is_align (cpy_al chk)
@@ -518,6 +563,7 @@ Definition memcpy_args_ok (chk: cpychunk) (bdst: block) (odst: Z) (bsrc: block) 
    /\ (cpy_al chk | odst)
    /\ (cpy_mode chk = None -> noover (cpy_sz chk) bdst odst bsrc osrc)
    /\ (forall b, cpy_mode chk = Some b -> bsrc = bdst /\ if b then odst < osrc else osrc < odst)
+   /\ if_Some (cpy_bal chk) (fun p => best_align (cpy_sz chk) (cpy_al chk) odst osrc (fst p) (snd p))
    .
 
 (** NB: in the concrete semantics, we can find a valid chunk for any size (and any src/dst). *)
@@ -531,17 +577,19 @@ Program Definition find_valid_chk sz bdst odst bsrc osrc: { chk | cpy_sz chk = s
       | Gt => Some false
       end
     else None
-  in cpy mode sz 1.
+  in cpy mode sz 1 None.
 Next Obligation.
   generalize Z.divide_1_l, Z.compare_eq.
   unfold memcpy_args_ok, noover; cbn.
   do 5 (constructor; cbn; auto).
-  split.
-  - simplify_option.
-    right; left; symmetry; auto.
-  - simplify_option;
+  split. { simplify_option.
+    right; left; symmetry; auto. 
+  }
+  split; auto. {
+    simplify_option;
     rewrite ?Zcompare_Gt_Lt_antisym, Z.compare_lt_iff in *; 
     intuition (congruence || auto).
+  }
 Qed.
 
 (** [memcpy] with two memories (see explanation above for [memmove]) 
@@ -553,6 +601,9 @@ Definition memcpy chk bdst odst bsrc osrc rm wm: option mem :=
   ASSERT decide (memcpy_args_ok chk bdst odst bsrc osrc) IN
   memmove (cpy_sz chk) bdst odst bsrc osrc rm wm
   .
+
+Local Opaque is_align.
+
 
 Lemma memcpy_Some_equiv chk bdst odst bsrc osrc rm m1 m2:
   memcpy chk bdst odst bsrc osrc rm m1 = Some m2 <-> (memcpy_args_ok chk bdst odst bsrc osrc /\ memmove (cpy_sz chk) bdst odst bsrc osrc rm m1 = Some m2).
@@ -721,6 +772,234 @@ Proof.
     eapply PERM_PRESERV; auto.
 Qed.
 
+(** * Realignment *)
+
+Definition set_bal chk odst osrc :=
+  let gal := al_Z (al_Z (al_pos mlal (cpy_sz chk)) odst) osrc in
+  let al := two_power_nat gal in
+  let log2_sz := bpos_log2 mlal (cpy_sz chk) in
+  let bal := two_power_nat (al_Z log2_sz (odst - osrc)) in
+  let rem := osrc mod bal in
+  let ofs := if zeq rem 0 then 0 else bal - rem in
+  let obal :=
+   if zle bal al then None (* Sorry, no better realignment than [al]... *)
+   else if zle (bal+ofs) (Zpos (cpy_sz chk))
+   then Some (ofs, bal)          (* Great, the chunk is sufficiently large ! *)
+   else if zle (4*al) bal 
+   then let bal := Z.div2 bal in (* Small chunk: dividing by 2 is ok, because we have [ofs <= bal <= cpy_sz chk] *)
+        let rem := osrc mod bal in
+        Some (if zeq rem 0 then 0 else bal - rem, bal)
+   else None
+  in cpy (cpy_mode chk) (cpy_sz chk) al obal.
+
+Local Opaque two_power_nat Z.add Z.mul al_Z al_pos bpos_log2.
+
+Lemma memcpy_args_ok_set_bal chk bdst odst bsrc osrc:
+  memcpy_args_ok chk bdst odst bsrc osrc ->
+  memcpy_args_ok (set_bal chk odst osrc) bdst odst bsrc osrc.
+Proof.
+  intros (_ & SZ & _ & _ & NOOV & MAYOV & _).
+  unfold memcpy_args_ok, set_bal. cbn.
+  assert (POS: forall n,  0 < two_power_nat n). {
+    intros; specialize (two_power_nat_pos n); auto with zarith.
+  }
+  assert (POS1: forall n,  1 <= two_power_nat n). {
+    intros; specialize (POS n); auto with zarith.
+  }
+  set (gal := al_Z (al_Z (al_pos mlal (cpy_sz chk)) odst) osrc).
+  assert (GAL_BND: (gal <= mlal)%nat). {
+    do 2 (etransitivity; [ apply al_Z_bnd | idtac ]).
+    apply al_pos_bnd.
+  }
+  set (al := two_power_nat gal).
+  assert (ALA: is_align al). {
+    eapply two_power_nat_is_align; eauto.
+  }
+  assert (ASRC: (al | osrc)). {
+     apply al_Z_div.
+  }
+  set (log2_sz := bpos_log2 mlal (cpy_sz chk)).
+  set (bal := two_power_nat (al_Z log2_sz (odst - osrc))).
+  set (rem := osrc mod bal).
+  set (ofs := if zeq rem 0 then 0 else bal - rem).
+ (do 6 try split); auto.
+  - eapply Z.divide_trans.
+    2: eapply al_pos_div.
+    apply two_power_nat_less_div.
+    do 2 (etransitivity; [ apply al_Z_bnd | idtac ]); eauto with zarith.
+  - eapply Z.divide_trans.
+     2: eapply al_Z_div.
+     apply two_power_nat_less_div.
+     (etransitivity; [ apply al_Z_bnd | idtac ]); eauto with zarith.
+  - case (zle bal al); cbn; auto.
+    intros GT.
+    assert (BAL: is_align bal). {
+      eapply two_power_nat_is_align.
+      etransitivity. apply al_Z_bnd.
+      apply bpos_log2_bnd.
+    }
+    assert (BZ: bal <> 0). {
+      intros; specialize (POS (al_Z log2_sz (odst - osrc))); auto with zarith.
+    }
+    assert (AZ: al <> 0). {
+      intros; specialize (POS gal); auto with zarith.
+    }
+    assert (BSZ: bal <= Zpos (cpy_sz chk)). {
+      etransitivity. 2: eapply bpos_log2_le.
+      apply two_power_nat_monotonic, al_Z_bnd.
+    }
+    assert (BDIV: odst mod bal = rem). {
+      assert (X: (bal | odst - osrc)). {
+        apply al_Z_div.
+      }
+      rewrite <- Z.mod_divide, Z_sub_mod_eq_zero in X; auto.
+    }
+    assert (ABAL: (al | bal)). {
+      unfold bal, al in *. rewrite two_power_nat_div_le. lia.
+    }
+    assert (OFAL: (al | ofs)). {
+      unfold ofs. autodestruct; intros _.
+      + apply Z.divide_0_r.
+      + apply Z.divide_sub_r; auto.
+        unfold rem, al, bal in *.
+        rewrite <- Z.mod_divide, <- Zmod_div_mod, Z.mod_divide;
+        auto with zarith.
+    }
+    assert (OFBND: 0 <= ofs < bal). {
+      unfold ofs. autodestruct.
+      + unfold bal; auto with zarith.
+      + intros _. lapply (Z.mod_pos_bound osrc bal). 2: apply POS.
+        unfold rem in *. lia.
+    }
+    assert (OFBAL: ofs + al <= bal). {
+      apply (Z_divide_le_reduce al ofs bal al); auto with zarith.
+      unfold al; auto with zarith.
+    }
+    assert (BALD: forall x, rem = (x mod bal) -> (bal | x + ofs)). {
+      unfold ofs. intros x EQx. autodestruct; intros _.
+      * unfold bal in *; replace (x + 0) with x by (auto with zarith).
+        rewrite <- Z.mod_divide; congruence.
+      * replace (x + (bal - rem)) with ((x - rem) + bal) by lia.
+        apply Z.divide_add_r; auto. 2: apply Z.divide_refl.
+        unfold rem, bal in *.
+        rewrite <- Z.mod_divide, EQx, Zminus_mod_idemp_r; auto with zarith.
+        replace (x - x) with 0; auto with zarith.
+    }
+    unfold best_align.
+    case (zle _ _).
+    { intros OK; cbn; do 5 try (split; auto with zarith). }
+    intros _. case (zle _ _); cbn; auto.
+    intros OK.
+    set (bal0 := Z.div2 bal).
+    set (rem0 := osrc mod bal0).
+    set (ofs0 := if zeq rem0 0 then 0 else bal0 - rem0).
+    destruct (al_Z log2_sz (odst - osrc)) as [|log2_bal0] eqn: LBAL0. {
+      (* absurd case *)
+      revert OK; unfold bal. rewrite two_power_nat_O.
+      apply is_align_pos in ALA; lia.
+    }
+    assert (BAL0: bal0 = two_power_nat log2_bal0). {
+     unfold bal0, bal. Transparent two_power_nat. cbn; auto.
+     Local Opaque two_power_nat. 
+    }
+    assert (BAL_BAL0: bal = 2 * bal0). {
+      unfold bal. rewrite two_power_nat_S, <- BAL0; auto.
+    }
+    assert (BAL0_A: is_align bal0). {
+      rewrite BAL0. eapply is_align_divides; eauto.
+      apply two_power_nat_less_div; auto with arith.
+    }
+    assert (BZ0: bal0 <> 0). {
+      intros; specialize (POS log2_bal0); auto with zarith.
+    }
+    assert (BDIV0: odst mod bal0 = rem0). {
+      assert (X: (bal0 | odst - osrc)). {
+        etransitivity. 2: apply al_Z_div.
+        revert BAL_BAL0. unfold bal. rewrite <- LBAL0.
+        intros ->. apply Z.divide_factor_r.
+      }
+      rewrite <- Z.mod_divide, Z_sub_mod_eq_zero in X; auto.
+    }
+    assert (ABAL0: (al | bal0)). {
+      eapply is_align_le_divides; eauto. lia.
+    }
+    assert (OFAL0: (al | ofs0)). { (* TODO: remove copy-paste *)
+      unfold ofs0. autodestruct; intros _.
+      + apply Z.divide_0_r.
+      + apply Z.divide_sub_r; auto.
+        unfold rem0, al in *.
+        rewrite <- Z.mod_divide, <- Zmod_div_mod, Z.mod_divide;
+        auto with zarith.
+    }
+    assert (OFBND0: 0 <= ofs0 < bal0). {(* TODO: remove copy-paste *)
+      unfold ofs0. autodestruct.
+      + unfold bal; auto with zarith.
+      + intros _. lapply (Z.mod_pos_bound osrc bal0).
+         2: rewrite BAL0; apply POS.
+        unfold rem0 in *. lia.
+    }
+    assert (OFBAL0: ofs0 + al <= bal0). { (* TODO: remove copy-paste *)
+      apply (Z_divide_le_reduce al ofs0 bal0 al); auto with zarith.
+      unfold al; auto with zarith.
+    }
+    assert (BALD0: forall x, rem0 = (x mod bal0) -> (bal0 | x + ofs0)). { (* TODO: remove copy-paste *)
+      unfold ofs0. intros x EQx. autodestruct; intros _.
+      * rewrite BAL0; replace (x + 0) with x by (auto with zarith).
+        rewrite <- Z.mod_divide; congruence.
+      * replace (x + (bal0 - rem0)) with ((x - rem0) + bal0) by lia.
+        apply Z.divide_add_r; auto. 2: apply Z.divide_refl.
+        unfold rem0 in *. rewrite BAL0 in *.
+        rewrite <- Z.mod_divide, EQx, Zminus_mod_idemp_r; auto with zarith.
+        replace (x - x) with 0; auto with zarith.
+    }
+    do 5 try (split; auto with zarith).
+Qed.
+Global Opaque set_bal.
+
+Lemma memcpy_set_bal chk bdst odst bsrc osrc m m':
+  memcpy_run chk [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
+  memcpy_run (set_bal chk (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc)) [Vptr bdst odst; Vptr bsrc osrc] m = Some m'.
+Proof.
+  cbn. rewrite memcpy_Some_equiv.
+  destruct 1 as (OK & MOVE).
+  rewrite memcpy_ok_move; cbn; auto.
+  apply memcpy_args_ok_set_bal; auto.
+Qed.
+
+
+(* TODO: currently, we do not update when there is already [Some bal].
+   This choice may be improved depending on how this information is propagated/generated.
+*)
+Definition update_bal chk odst osrc :=
+ match cpy_bal chk with
+ | None => set_bal chk odst osrc
+ | Some (ofs, bal) => chk
+ end.
+
+Local Hint Resolve  memcpy_set_bal: core.
+
+Lemma memcpy_update_bal chk bdst odst bsrc osrc m m':
+  memcpy_run chk [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
+  memcpy_run (update_bal chk (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc)) [Vptr bdst odst; Vptr bsrc osrc] m = Some m'.
+Proof.
+  unfold update_bal.
+  destruct (cpy_bal chk) as [( ? & ?)|]; auto.
+Qed.
+
+
+(** Rewriting lemmas to split memcpy with realignment *)
+
+Lemma size_offset_representable sz ofs:
+   Zpos sz <= Ptrofs.max_unsigned - Ptrofs.unsigned ofs ->
+   Ptrofs.unsigned (Ptrofs.add ofs (Ptrofs.repr (Zpos sz))) = Ptrofs.unsigned ofs + (Zpos sz).
+Proof.
+  generalize (Ptrofs.unsigned_range ofs). intros.
+  unfold Ptrofs.add.
+  rewrite (Ptrofs.unsigned_repr (Zpos sz)), Ptrofs.unsigned_repr; auto.
+  all: lia.
+Qed.
+
+
 Lemma Z_divide_add_lr n m p: (n | m + p) -> (n | m) -> (n | p).
 Proof.
   intros.
@@ -737,128 +1016,308 @@ Proof.
   - lia.
 Qed.
 
+
 Local Hint Resolve Z_divide_add_lr Z_divide_add_ll: zarith.
 
-Definition is_cpy_merge chk1 chk2 chk: Prop :=
-     (cpy_sz chk = cpy_sz chk1 + cpy_sz chk2)%positive
-  /\ (cpy_al chk | Zpos (cpy_sz chk1))
-  /\ cpy_al chk = cpy_al chk1
-  /\ cpy_al chk = cpy_al chk2
-  /\ cpy_mode chk = cpy_mode chk1
-  /\ cpy_mode chk = cpy_mode chk2
-  .
+Definition atomic (sz: positive): cpychunk :=
+  cpy None sz (Zpos sz) None.
 
-Lemma memcpy_args_ok_split chk chk1 chk2 bdst odst bsrc osrc:
-  is_cpy_merge chk1 chk2 chk ->
+Lemma memcpy_args_ok_atomic sz bdst odst bsrc osrc:
+  is_align (Zpos sz) ->
+  (Zpos sz | odst) ->
+  (Zpos sz | osrc) ->
+  memcpy_args_ok (atomic sz) bdst odst bsrc osrc.
+Proof.
+  intros ALIGN DST SRC.
+  unfold memcpy_args_ok, atomic; cbn.
+  specialize (Z.divide_refl (Zpos sz)).
+  intuition (try congruence).
+  eapply noover_trivial; eauto with zarith.
+Qed.
+
+Definition split chk ofs bal: positive * option cpychunk :=
+  let al := Z.to_pos ofs in
+  (al, match Zpos (cpy_sz chk) - ofs with
+       | Z0 | Zneg _ => None (* last memcpy *)
+       | Zpos sz => Some (cpy (cpy_mode chk) sz (cpy_al chk) bal)
+       end).
+
+Definition select_split chk: positive * option cpychunk :=
+  match cpy_bal chk with
+  | None => split chk (cpy_al chk) None (** [al] split *)
+  | Some (ofs, bal) as obal =>
+    if zeq ofs 0 then (** [bal] split *)
+      let sz := Zpos (cpy_sz chk) in
+      let new_obal :=
+        if zle (2*bal) sz
+        then obal (* loop case *)
+        else Some (0, two_power_nat (al_Z mlal (sz - bal))) (* last case *)
+      in  split chk bal new_obal
+    else (** [bal] alignment not yet reached *)
+      let nal := two_power_nat (al_Z mlal ofs) in
+      let nofs := ofs - nal in
+      split chk nal (Some (nofs, bal))
+    end.
+
+Lemma select_split_atomic chk sz bdst odst bsrc osrc:
   memcpy_args_ok chk bdst odst bsrc osrc ->
-  memcpy_args_ok chk1 bdst odst bsrc osrc /\
-  memcpy_args_ok chk2 bdst (odst + Zpos (cpy_sz chk1)) bsrc (osrc + Zpos (cpy_sz chk1)).
+  sz = fst (select_split chk) ->
+  is_align (Zpos sz) /\ (Zpos sz | odst) /\ (Zpos sz | osrc).
 Proof.
-  unfold is_cpy_merge, memcpy_args_ok, noover. cbn.
-  set (sz1 := cpy_sz chk1).
-  set (sz2 := cpy_sz chk2).
-  intros (-> & DIV & <- & <- & <- & <-) (? & ? & ? & ? & NOOV & MOV).
-  replace (Z.pos (sz1 + sz2)) with (Zpos sz1 + Zpos sz2) in * by lia.
-  repeat (split; cbn; intros; congruence || auto with zarith).
-  + destruct NOOV; lia || auto.
-  + eauto with zarith.
-  + intros. destruct NOOV; lia || auto.
-  + feapply MOV.
-  + feapply MOV. destruct b; lia.
+  intros (ALIGN & ? & ? & ? & _ & _ & BAL).
+  unfold select_split; do 2 (try autodestruct); cbn in *.
+  autodestruct; cbn in *.
+  - (* [bal] splits *)
+    intros _ ? ?; subst.
+    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    intros ?.
+    replace z0 with (Zpos sz) in *. 2: {
+       exploit is_align_Zpos. apply BALIGN. congruence.
+    }
+    rewrite !Z.add_0_r in *. auto.
+  - (* [bal] not yet reached *)
+    intros _ ? ?; subst.
+    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    set (lal := al_Z mlal z).
+    intros EQ.
+    replace (Zpos sz) with (two_power_nat lal) in *. 2: {
+       rewrite EQ, two_power_nat_Zpos. lia.
+    }
+    clear sz EQ.
+    apply is_align_two_power_nat in BALIGN.
+    destruct BALIGN as (lbal & BNDlb & EQ).
+    subst.
+    assert (DIV1:(two_power_nat lal | two_power_nat lbal)). {
+      rewrite two_power_nat_div_le.
+      transitivity z. 2: { apply is_align_pos in ALIGN; lia. }
+      apply Z.divide_pos_le. lia.
+      apply al_Z_div.
+    }
+    do 2 (try split).
+    + eapply two_power_nat_is_align.
+      apply al_Z_bnd.
+    + eapply Z_divide_add_ll.
+      * eapply Z.divide_trans; eauto.
+      * apply al_Z_div.
+    + eapply Z_divide_add_ll.
+      * eapply Z.divide_trans; eauto.
+      * apply al_Z_div.
+  - (* [al] split *)
+    exploit is_align_Zpos; eauto.
+    intros EQ _ EQ0. rewrite <- EQ0, <- EQ in *.
+    eauto.
 Qed.
 
-Lemma size_offset_representable sz ofs:
-   Zpos sz <= Ptrofs.max_unsigned - Ptrofs.unsigned ofs ->
-   Ptrofs.unsigned (Ptrofs.add ofs (Ptrofs.repr (Zpos sz))) = Ptrofs.unsigned ofs + (Zpos sz).
+Lemma select_split_None chk sz bdst odst bsrc osrc:
+  memcpy_args_ok chk bdst odst bsrc osrc ->
+  select_split chk = (sz, None) ->
+  sz = cpy_sz chk.
 Proof.
-  generalize (Ptrofs.unsigned_range ofs). intros.
-  unfold Ptrofs.add.
-  rewrite (Ptrofs.unsigned_repr (Zpos sz)), Ptrofs.unsigned_repr; auto.
-  all: lia.
+  intros (? & SZ & ? & ? & _ & _ & BAL).
+  unfold select_split, split; repeat autodestruct; cbn in *.
+  - (* normal [bal] split: 0 *)
+    intros ? _ ? ? P; subst. inv P.
+    replace z0 with (Z.pos (cpy_sz chk)). 2: lia.
+    apply Pos2Z.id.
+  - (* normal [bal] split: neg *)
+    unfold best_align in *. lia.
+  - (* end [bal] split: 0 *)
+    intros ? _ ? ? P; subst. inv P.
+    replace (two_power_nat (al_Z mlal z)) with (Z.pos (cpy_sz chk)). 2: lia.
+    apply Pos2Z.id.
+  - (* end [bal] split: neg *)
+    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    assert (X: two_power_nat (al_Z mlal z) <= z). {
+      apply Z.divide_pos_le. lia.
+      apply al_Z_div.
+    }
+    apply is_align_pos in BALIGN. lia.
+  - (* [al] split: 0 *)
+    intros ? ? P. inv P.
+    replace (cpy_al chk) with (Z.pos (cpy_sz chk)). 2: lia.
+    apply Pos2Z.id.
+  - (* [al] split: neg *)
+    intros.
+    apply Z.divide_pos_le in SZ; lia.
 Qed.
 
-Lemma memcpy_split_forward chk chk1 chk2 args m m'
-   (COMPAT: is_cpy_merge chk1 chk2 chk)
+Lemma memcpy_select_split_None chk sz args m m'
+   (SELECT: select_split chk = (sz, None))
+   (MEMCPY: memcpy_run chk args m = Some m')
+   : Some m' = memcpy_run (atomic sz) args m.
+Proof.
+  revert MEMCPY. unfold memcpy_run; do 5 autodestruct. intros; subst.
+  revert MEMCPY. rewrite memcpy_Some_equiv; cbn.
+  intros (OK & MOVE).
+  feapply select_split_atomic.
+  rewrite SELECT in *. cbn in *.
+  eapply select_split_None in SELECT; eauto.
+  subst. rewrite memcpy_ok_move; eauto.
+  apply memcpy_args_ok_atomic; auto.
+Qed.
+
+Lemma memcpy_args_ok_split chk sz chk2 bdst odst bsrc osrc:
+  select_split chk = (sz, Some chk2) ->
+  memcpy_args_ok chk bdst odst bsrc osrc ->
+  memcpy_args_ok (atomic sz) bdst odst bsrc osrc /\
+  (cpy_sz chk = sz + cpy_sz chk2)%positive /\ 
+  memcpy_args_ok chk2 bdst (odst + Zpos sz) bsrc (osrc + Zpos sz).
+Proof.
+  intros SELECT OK.
+  exploit select_split_atomic; eauto.
+  intros (AL1 & DST1 & SRC1).
+  destruct OK as (ALIGN & SZ & DST & SRC & NOOV & MOV & BAL).
+  rewrite SELECT in *. cbn in *.
+  split. eapply memcpy_args_ok_atomic; eauto.
+  revert SELECT.
+  unfold select_split, split; repeat autodestruct; cbn in *.
+  - (* [bal] loop *)
+    intros _ ? _ ? ? P; subst. inv P; cbn.
+    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    lapply (is_align_pos z0); eauto with zarith.
+    intros POSz0; destruct z0 as [| p |]; try lia.
+    unfold memcpy_args_ok, noover; cbn in *.
+    assert (EQsz: cpy_sz chk = (p + p0)%positive) by lia.
+    assert (DIV: (cpy_al chk | Zpos p)). {
+      rewrite <- is_align_le_divides; eauto with zarith.
+    }
+    repeat (split; auto with zarith).
+    + rewrite <- EQ. auto with zarith.
+    + intros; destruct NOOV; lia || auto.
+    + feapply MOV.
+    + feapply MOV. destruct b; lia.
+  - (* end [bal] loop *)
+    intros _ ? _ ? ? P; subst. inv P; cbn.
+    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    lapply (is_align_pos z0); eauto with zarith.
+    intros POSz0; destruct z0 as [| p |]; try lia.
+    unfold memcpy_args_ok, noover; cbn in *.
+    assert (EQsz: cpy_sz chk = (p + p0)%positive) by lia.
+    assert (DIV: (cpy_al chk | Zpos p)). {
+      rewrite <- is_align_le_divides; auto with zarith.
+    }
+    assert (DIV0: (cpy_al chk | Z.pos p0)). {
+      rewrite <- EQ; auto with zarith.
+    }
+    set (bal0:=two_power_nat (al_Z mlal (Z.pos p0))).
+    assert (DIV1: (bal0 | Zpos p)). {
+       destruct (is_align_two_power_nat (Z.pos p)) 
+         as (bal & _ & EQbal); eauto.
+       unfold bal0; rewrite EQbal, two_power_nat_div_le.
+       etransitivity. 
+       + apply Z.divide_pos_le. 2: apply al_Z_div.
+         auto with zarith.
+       + lia.
+    }
+    repeat (split; auto with zarith).
+    + intros; destruct NOOV; lia || auto.
+    + feapply MOV.
+    + feapply MOV; destruct b; lia.
+    + apply two_power_nat_is_align.
+      apply al_Z_bnd.
+    + destruct (is_align_two_power_nat (cpy_al chk)) 
+       as (al0 & LEAL0 & EQal0); eauto.
+      specialize (al_Z_two_power_nat mlal al0).
+      rewrite Nat.min_r; auto.
+      intros X; eapply al_Z_div_mono in DIV0.
+      rewrite EQal0, X in DIV0.
+      eapply two_power_nat_monotonic in DIV0.
+      lia.
+    + replace (0 + bal0) with bal0 by lia.
+      apply Z.divide_pos_le; auto with zarith.
+      apply al_Z_div.
+    + assert (bal0 | osrc); auto with zarith.
+      eapply Z.divide_trans; eauto.
+    + assert (bal0 | odst); auto with zarith.
+      eapply Z.divide_trans; eauto.
+  - (* [bal] not yet reached *)
+    intros ? _ ? ? P; subst. inv P; cbn.
+    destruct BAL as (BALIGN & ? & DIV & ? & ? & ?).
+    specialize (two_power_nat_pos (al_Z mlal z)).
+    intros POSp.
+    destruct (two_power_nat (al_Z mlal z)) as [ | p | ] eqn: EQp; try lia; cbn in *. 
+    unfold memcpy_args_ok, noover; cbn in *.
+    assert (EQsz: cpy_sz chk = (p + p0)%positive) by lia.
+    assert (DIV0: (cpy_al chk | Zpos p)). {
+      destruct (is_align_two_power_nat (cpy_al chk)) 
+       as (al0 & LEAL0 & EQal0); eauto.
+      specialize (al_Z_two_power_nat mlal al0).
+      rewrite Nat.min_r; auto.
+      intros X; eapply al_Z_div_mono in DIV.
+      rewrite EQal0, X in DIV.
+      rewrite <- EQp, EQal0. apply two_power_nat_less_div; auto.
+    }
+    repeat (split; auto with zarith).
+    + rewrite <- EQ. auto with zarith.
+    + intros; destruct NOOV; lia || auto.
+    + feapply MOV.
+    + feapply MOV. destruct b; lia.
+    + assert (Z.pos p <= z); auto with zarith.
+      apply Z.divide_pos_le; auto with zarith.
+      rewrite <- EQp. apply al_Z_div.
+    + replace (osrc + Z.pos p + (z - Z.pos p)) with (osrc + z); auto with zarith.
+    + replace (odst + Z.pos p + (z - Z.pos p)) with (odst + z); auto with zarith.
+  - (* [al] split *)
+    intros ? ? P. inv P; cbn.
+    lapply (is_align_pos (cpy_al chk)); auto.
+    intros POSal.
+    destruct (cpy_al chk) as [ | al | ] eqn: EQp; try lia; cbn in *. 
+    unfold memcpy_args_ok, noover; cbn in *.
+    assert (EQsz: cpy_sz chk = (al + p)%positive) by lia.
+    repeat (split; auto with zarith).
+    + rewrite <- EQ. auto with zarith.
+    + intros; destruct NOOV; lia || auto.
+    + feapply MOV.
+    + feapply MOV. destruct b; lia.
+Qed.
+
+Lemma memcpy_split_forward chk sz chk2 args m m'
+   (SELECT: select_split chk = (sz, Some chk2))
    (MODE: cpy_mode chk <> Some false)
    (MEMCPY: memcpy_run chk args m = Some m')
-   : Some m' = SOME m1 <- memcpy_run chk1 args m IN
-               memcpy_run chk2 (List.map (fun v => Val.offset_ptr v (Ptrofs.repr (Zpos (cpy_sz chk1)))) args) m1.
+   : Some m' = SOME m1 <- memcpy_run (atomic sz) args m IN
+               memcpy_run chk2 (List.map (fun v => Val.offset_ptr v (Ptrofs.repr (Zpos sz))) args) m1.
 Proof.
   revert MEMCPY. unfold memcpy_run; do 5 autodestruct. intros; subst.
   revert MEMCPY. rewrite memcpy_Some_equiv; cbn.
   intros (OK & SIZE).
   generalize SIZE; eapply memmove_max_size in SIZE; eauto. cbn in *.
-  assert (EQ: (cpy_sz chk = cpy_sz chk1 + cpy_sz chk2)%positive) by apply COMPAT.
+  generalize OK. eapply memcpy_args_ok_split in OK; eauto.
+  destruct OK as (OK1 & EQ & OK2).
   rewrite !EQ in *.
-  exploit (@size_offset_representable (cpy_sz chk1) i). { lia. }
+  exploit (@size_offset_representable sz i). { lia. }
   intros REP1.
-  exploit (@size_offset_representable (cpy_sz chk1) i0). { lia. }
-  intros REP2.
-  exploit memcpy_args_ok_split; eauto.
-  intros (P1 & P2); rewrite REP1, REP2.
+  exploit (@size_offset_representable sz i0). { lia. }
+  intros REP2 OK. rewrite REP1, REP2.
   unfold memcpy; rewrite! Decidable_complete; eauto.
   intros <-. rewrite memmove_split_forward; eauto.
-  destruct OK as (? & ? & ? & ? & NOOV & MAYOV); cbn in *.
+  destruct OK as (? & ? & ? & ? & NOOV & MAYOV & _); cbn in *.
   destruct (cpy_mode chk) as [[]|]; try congruence.
   - feapply MAYOV; eauto with zarith.
   - feapply NOOV. unfold noover; lia.
 Qed.
 
-Lemma memcpy_split_backward chk chk1 chk2 args m m'
-   (COMPAT: is_cpy_merge chk1 chk2 chk)
+Lemma memcpy_split_backward chk sz chk2 args m m'
+   (SELECT: select_split chk = (sz, Some chk2))
    (MODE: cpy_mode chk = Some false)
    (MEMCPY: memcpy_run chk args m = Some m')
-   : Some m' = SOME m1 <- memcpy_run chk2 (List.map (fun v => Val.offset_ptr v (Ptrofs.repr (Zpos (cpy_sz chk1)))) args) m IN
-               memcpy_run chk1 args m1.
+   : Some m' = SOME m1 <- memcpy_run chk2 (List.map (fun v => Val.offset_ptr v (Ptrofs.repr (Zpos sz))) args) m IN
+               memcpy_run (atomic sz) args m1.
 Proof.
   revert MEMCPY. unfold memcpy_run; do 5 autodestruct. intros; subst.
   revert MEMCPY. rewrite memcpy_Some_equiv; cbn.
   intros (OK & SIZE).
   generalize SIZE; eapply memmove_max_size in SIZE; eauto. cbn in *.
-  assert (EQ: (cpy_sz chk = cpy_sz chk1 + cpy_sz chk2)%positive) by apply COMPAT.
+  generalize OK. eapply memcpy_args_ok_split in OK; eauto.
+  destruct OK as (OK1 & EQ & OK2).
   rewrite !EQ in *.
-  exploit (@size_offset_representable (cpy_sz chk1) i). { lia. }
+  exploit (@size_offset_representable sz i). { lia. }
   intros REP1.
-  exploit (@size_offset_representable (cpy_sz chk1) i0). { lia. }
-  intros REP2.
-  exploit memcpy_args_ok_split; eauto.
-  intros (P1 & P2); rewrite REP1, REP2.
+  exploit (@size_offset_representable sz i0). { lia. }
+  intros REP2 OK. rewrite REP1, REP2.
   unfold memcpy; rewrite! Decidable_complete; eauto.
   intros <-. rewrite memmove_split_backward; eauto.
-  destruct OK as (? & ? & ? & ? & _ & MAYOV); cbn in *.
+  destruct OK as (? & ? & ? & ? & _ & MAYOV & _); cbn in *.
   feapply MAYOV; eauto with zarith.
-Qed.
-
-Definition change_al chk al := cpy (cpy_mode chk) (cpy_sz chk) al.
-
-Lemma memcpy_realign chk al bdst odst bsrc osrc m:
-  (cpy_al chk | al) ->
-  is_align al ->
-  1 <= cpy_al chk ->
-  (al | Zpos (cpy_sz chk)) ->
-  (al | Ptrofs.unsigned odst) ->
-  (al | Ptrofs.unsigned osrc) ->
-  memcpy_run chk [Vptr bdst odst; Vptr bsrc osrc] m = memcpy_run (change_al chk al) [Vptr bdst odst; Vptr bsrc osrc] m.
-Proof.
-  intros DIV1 AL2 H SZ DST SRC.
-  exploit is_align_divides; eauto.
-  intros AL1.
-  unfold memcpy_run, memcpy. set (P:=memcpy_args_ok _ _ _ _ _). autodestruct.
-  + intros DEC. exploit (Decidable_sound P); eauto.
-    unfold P; clear P DEC. intros P1.
-    set (P:=memcpy_args_ok _ _ _ _ _).
-    assert (P2: P). {
-      unfold P; clear P.
-      destruct P1 as (_ & _ & _ & _ & NOOV & MAYOV); cbn in *.
-      repeat (split; simpl; auto).
-    }
-    rewrite Decidable_complete; auto.
-  + intros DEC. generalize (Decidable_complete_alt P _ DEC).
-    unfold P; clear P DEC. intros P1.
-    set (P:=memcpy_args_ok _ _ _ _ _). autodestruct.
-    intros DEC. exploit (Decidable_sound P); eauto.
-    unfold P; clear P DEC. intros (_ & _ & _ & _ & NOOV & MAYOV). cbn in *.
-    destruct P1. repeat (split; simpl; eauto).
-    all : intros; transitivity al; auto.
 Qed.
 

@@ -1295,14 +1295,28 @@ Proof.
   exists f; exists Vundef; exists m2'.
   split. { (* OK args *)
     econstructor; try rewrite EQ1; try rewrite EQ2; eauto.
-    destruct H1 as (? & ? & ? & ? & NOOV & MOV).
+    destruct H1 as (? & ? & ? & ? & NOOV & MOV & BOK).
     assert (sz > 0) by lia.
-    repeat (split; auto).
-    - eapply Mem.aligned_area_inject with (m := m); eauto.
-    - eapply Mem.aligned_area_inject with (m := m); eauto.
-    - unfold noover in *; intros; eapply Mem.disjoint_or_equal_inject with (m := m); eauto with mem.
-    - feapply MOV. congruence.
-    - feapply MOV. destruct b; eapply Mem.over_lt_inject with (m := m); eauto with mem.
+    do 5 try (split; auto).
+    { eapply Mem.aligned_area_inject with (m := m); eauto. }
+    { eapply Mem.aligned_area_inject with (m := m); eauto. }
+    { unfold noover in *; intros; eapply Mem.disjoint_or_equal_inject with (m := m); eauto with mem. }
+    split. { intros b MODE. feapply MOV. split; try congruence.
+             destruct b; eapply Mem.over_lt_inject with (m := m); eauto with mem.
+           }
+    { revert BOK. destruct (cpy_bal chk) as [(ofs & bal)|]; cbn; auto.
+      intros (ALIGN & ? & ? & ? & ? & ?).
+      unfold best_align.
+      replace (Ptrofs.unsigned osrc + delta0 + ofs) with (Ptrofs.unsigned osrc + ofs + delta0) by lia.
+      replace (Ptrofs.unsigned odst + delta + ofs) with (Ptrofs.unsigned odst + ofs + delta) by lia.
+      specialize (Z.divide_refl bal). intros REFL.
+      assert (POS: bal > 0). { revert ALIGN; unfold is_align; lia. }
+      repeat (split; auto).
+      + eapply Mem.aligned_area_inject with (m := m) (sz:=bal); eauto.
+        intros ofs' X. eapply RPSRC; eauto. lia.
+      + eapply Mem.aligned_area_inject with (m := m) (sz:=bal); eauto.
+        intros ofs' X. eapply RPDST; eauto. lia.
+    }
   }
   split. constructor.
   split. auto.

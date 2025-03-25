@@ -1989,7 +1989,7 @@ Proof.
     eexists; split; eauto.
     assert (NXT: (sz0 = sz + (cpy_sz (mcpy_chk omc)))%positive) by lia.
     rewrite NXT, memmove_split_forward. 2 : {
-      destruct ARGSOK as (? & ? & ? & ? & NOOV & MAYOV).
+      destruct ARGSOK as (? & ? & ? & ? & NOOV & MAYOV & BOK).
       destruct (cpy_mode (mcpy_chk tmc)) as [[]|]; try congruence.
       - feapply MAYOV; eauto with zarith.
       - feapply NOOV. unfold noover; lia.
@@ -2028,6 +2028,8 @@ Definition check_args_ok (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args 
     &&& (Zdivide_dec (cpy_al chk) (Zpos (cpy_sz chk))
     &&& test_eq_addr (mcpy_da omc) td
     &&& test_eq_addr (mcpy_sa omc) ts)
+    &&& (match cpy_bal (mcpy_chk tmc) with None => true | _ => false end)  (* FIXME: currently, the cpy_bal can be recomputed by Post-BTL constant propag
+                                                                                     but, we could also keep information from merge memcpies...  *)
     &&& match cpy_mode chk with
         | None => test_disjoint true true td ts ||| false
         | Some b as mode => 
@@ -2040,6 +2042,7 @@ Definition check_args_ok (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args 
   | _ => false
   end.
 
+
 Lemma check_args_ok_correct ctx oseq tmc
   (VALID: check_args_ok oseq tmc = true) sm
   (ALIVE : alive (eval_smem ctx (fmcpy_merge oseq sm))):
@@ -2048,9 +2051,9 @@ Lemma check_args_ok_correct ctx oseq tmc
               /\  eval_smem ctx sm = Some m0
               /\  memcpy_args_ok (mcpy_chk tmc) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src)).
 Proof.
-  revert VALID; unfold check_args_ok. destruct oseq as [|omc]; try congruence. do 4 autodestruct.
+  revert VALID; unfold check_args_ok. destruct oseq as [|omc]; try congruence. do 5 autodestruct.
   rename e into AL.
-  intros EQs EQd _ _ MODE; eapply test_eq_addr_correct in EQd, EQs.
+  intros BAL EQs EQd _ _ MODE; eapply test_eq_addr_correct in EQd, EQs.
   cbn in ALIVE. specialize (fmcpy_merge_alive_back _ _ _ ALIVE). clear ALIVE.
   intros ALIVE; feapply fmcpy_alive_eval_address.
   rewrite EQs, EQd in *.
@@ -2060,16 +2063,16 @@ Proof.
   revert MEMCPY; destruct (eval_smem ctx (fmcpy omc sm)) as [m|] eqn: SM; try congruence. clear ALIVE.
   rewrite memcpy_Some_equiv.
   unfold memcpy_args_ok.
-  intros ((? & ? & ? & ? & NOV & MAOV) & _ ).
+  intros ((? & ? & ? & ? & NOV & MAOV & BOK) & _ ).
   rewrite AL in *.
   do 4 (split; auto).
-  revert MODE.
-  autodestruct.
-  + intros MODE CMP. split; simplify_option;
+  split. 2: split.
+  + revert MODE. do 2 autodestruct.
+    exploit addr_disjoint_noover; eauto.
+  + revert MODE. simplify_option;
     intros; exploit test_cmp_addr_correct; eauto;
     rewrite ?Zcompare_Gt_Lt_antisym; intuition auto with zarith.
-  + autodestruct. exploit addr_disjoint_noover; eauto.
-    intuition congruence || auto.
+  + unfold if_Some; rewrite BAL. auto.
 Qed.
 
 Definition check_memcpy_init_merge (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval): bool :=

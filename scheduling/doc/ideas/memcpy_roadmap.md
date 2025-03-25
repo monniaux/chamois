@@ -47,7 +47,7 @@ Remarquons que si `sz=al`, la condition de non-recouvrement du `memcpy` est de t
 *Avantage:* on exploite l'infrastructure existante combinant value_analysis et exécution symbolique. Concrètement, l'oracle aura indiqué les memcpys fusionnés dans un champ "ghost" pour l'exécution symbolique: pour comparer la mémoire symbolique à celle du bloc d'origine, celle-ci rééclatent alors les memcpys et les réordonnent dans l'ordre de départ.
 
 2. On peut faire une passe **réalignement/éclatement** des memcpys en mempcys élémentaires, via une chaîne RTL->BTL->BTL->RTL, avec pour simplifier une sorte de traduction BTL -> BTL adhoc, la translation validation RTL<->BTL étant faite avec le vérificateur existant. L'oracle RTL->BTL fait des basic-blocs adhoc, avec deux types de basic-blocs, celui sans memcpy, et celui avec une séquence de memcpy à expanser tous ensemble, en introduisant si besoin une boucle, et en visant d'exploiter au maximum des registres post-incrémentables ou pré-décrémentables.
-*NB:* le réalignement d'un memcpy pourrait produire une séquence gloutonne de memcpys alignés sur 8, 4, 2, 1. Il faut sans doute introduire ici une analyse adhoc sur l'alignement des adresses données par la value analysis...
+*NB:* le réalignement d'un memcpy produira une séquence gloutonne de memcpys alignés sur 8, 4, 2, 1. On infère des bons alignements avec les offsets absolus donnés par la value analysis (cf. passe `Constprop`). Il faudra aussi essayer de conserver les informations d'alignement du merge.
 
 3. La traduction des builtins memcpy élémentaires dans les macros-instructions se fera dans une séquence de passe: Mach -> Machblock -> Asmblock. Comme en BTL, on introduit en Machblock une instruction basique effectuant le memcpy. La sélection de cette instruction est faite dans la passe Mach -> Machblock qui sélectionne les blocs basiques. Ensuite l'instruction memcopy en traduite en pseudo-instruction Asmblock dans la passe Machblock -> Asmblock.
 
@@ -94,12 +94,21 @@ L'option sert à distinguer syntaxiquement le cas `sz = 0` qui complexifie inuti
      - `b = true -> odst < osrc` (memmove forward)
      - `b = false -> osrc < odst` (memmove backward)
 
-2. **à venir:** une info relative au réalignement maximal possible détecté à la fusion. Par exemple: un champ `realign: option (Z * prtofs)` pour lequel `None` indique que l'alignement actuel est le maximal connu (e.g. fixé par ̀`Constprop`). Et une info `Some (alm, ofs)` a pour invariants: 
-    - `is_align alm`
-    - `0 <= ofs <= alm - al` et `al | ofs` (où `al` est l'alignement courant)
-    - `alm <= sz` (où `sz` la taille du chunk à copier)
-    - `alm | osrc + ofs` et `alm | odst + ofs`   (où `osrc` et `odst` sont les offsets en arguments du memcpy).
-L'éclatement pourra donc commencer par un prologue de taille `ofs`, puis boucler sur des chunks de taille `alm`, et enfin finir par un épilogue si `alm` ne divise pas `sz`. 
+2. un champ `cpy_bal: option (Z * prtofs)` pour lequel `None` indique que l'alignement actuel est le maximal connu. Et une info `Some (ofs, bal)` a pour invariants: 
+    - `is_align bal`
+    - `0 <= ofs <= bal - al` et `al | ofs` (où `al` est l'alignement courant)
+    - `bal + ofs <= sz` (où `sz` la taille du chunk à copier)
+    - `bal | osrc + ofs` et `bal | odst + ofs`   (où `osrc` et `odst` sont les offsets en arguments du memcpy).
+L'éclatement pourra donc commencer par un prologue de taille `ofs`, puis boucler sur des chunks de taille `bal`, et enfin finir par un épilogue si `bal` ne divise pas `sz`
+(cf. la fonction `select_split` de `Memcpy` qui indique comment découper en exploitant l'alignement au mieux). 
+
+**NB 1** dans les invariants de `cpy_bal`, la contrainte `bal + ofs <= sz` est nécessaire pour garantir la préservation par les injections mémoires. 
+C'est pas très évident à comprendre. Par exemple, si `bal` et `sz` valent 4, mais que `ofs` vaut 2, alors on peut être en fait en train de copier la fin d'un tableau de chunks de `Mint16`. Son alignement peut éventuellement être décalé de 2 octets par une injection mémoire lors d'une fusion de blocs.
+Si la `sz` vaut 6, l'injection mémoire n'a pas le droit: cette zone mémoire pourrait contenir des chunks `Mint32` qui doivent rester alignés sur 4 octets. 
+(C'est le raisonnement utilisé dans la preuve de préservation des injections mémoires).
+
+**NB 2** Pour l'instant, l'info `cpy_bal` n'est générée que par ̀`Constprop` (via à partir des offsets absolus trouvés par l'analyse de valeurs). Comme cette info est contrainte par la taille du chunk (cf. ci-dessus), il faut faire passer `Constprop` après la fusion des `memcpy` pour avoir le `cpy_bal` optimal. L'algo de calcul n'est pas complétement trivial (cf. fonction `set_bal` dans `Memcpy.v`). Il faudrait compléter ça en collectant les informations d'alignement pendant le merge.
+
 
 ### Réordonnancement + fusion des memcpys
 
@@ -149,10 +158,6 @@ Techniquement, après avoir validé que la fusion est bien sémantiquement corre
 
 L'oracle reste à inventer. On peut imaginer que tout ça s'insère dans une passe sur des basic-blocs en amont du LCT et du store motion ?
 Ce serait une passe générale de simplification des accès mémoire (on pourra ajouter des règles de simplifications dans le validateur symbolique).
-
-### Analyse pour le réalignement
-
-Pourrait-on faire une analyse d'alignement des pointeurs (qui à chaque pointeur calcule son alignement maximal possible) ? Est-ce que ça serait utile ?
 
 ### Monade d'expansion de CFG dans BTL
 

@@ -706,21 +706,18 @@ Definition profiling_kind := Z.t.
 
 Record cpychunk: Set := cpy {
   cpy_mode: option bool;   (** [None] => no strict overlap
-                               [Some true/Some false] => potential overlap in the same bloc with increasing/decreasing indices 
-                            *)
-  cpy_sz: positive; (** number of bytes to copy *)
-  cpy_al: Z;        (** alignment *)
-  (* TODO: when merging cpychunks of different alignment (i.e. according to minimum alignment)
-           it would be useful to keep extra infos for later split with realignments.
-  *)
+                               [Some true/Some false] => potential overlap in the same bloc with increasing/decreasing indices *)
+  cpy_sz: positive;        (** number of bytes to copy *)
+  cpy_al: Z;               (** alignment *)
+  cpy_bal: option (Z*Z);   (** best realignment modulo memcpy splits (see Memcpy.v) *)
 }.
 
 Definition cpychunk_eq (x y: cpychunk): { x = y } + { x<>y }.
-  generalize option_eq bool_dec peq zeq; intros. decide equality.
+  generalize option_eq bool_dec peq zeq; intros. repeat (decide equality). 
 Defined.
 
 Definition ocpy (sz al: Z) : option cpychunk :=
-  if zlt 0 sz then Some (cpy None (Z.to_pos sz) al) else None.
+  if zlt 0 sz then Some (cpy None (Z.to_pos sz) al None) else None.
 
 Definition ocpy_sz (ochk: option cpychunk) :=
   match ochk with 

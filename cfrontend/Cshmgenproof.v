@@ -1071,7 +1071,7 @@ Proof.
        unfold sz. rewrite Z2Pos.id; auto with zarith.
     }
     econstructor; eauto.
-    * do 5 try (split; simpl; rewrite ?EQsz; congruence || auto with zarith).
+    * repeat (split; simpl; rewrite ?EQsz; congruence || auto with zarith).
        - apply alignof_blockcopy_1248.
        - apply sizeof_alignof_blockcopy_compat.
        - intros; unfold noover. lia.

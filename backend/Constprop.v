@@ -164,16 +164,16 @@ Definition transf_builtin
   end.
 *)
 
-Definition al_of_aptr (ap : aptr) :=
+Definition ofs_of_aptr (ap : aptr): option Z :=
   match ap with
-  | Gl _ ofs | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs) (* max alignment = 8 = 2^3 *)
-  | _ => 0%nat
+  | Gl _ ofs | Stk ofs => Some (Ptrofs.unsigned ofs)
+  | _ => None
   end.
 
-Definition al_of_aval (av : aval) :=
+Definition ofs_of_aval (av : aval) :=
   match av with
-  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => al_of_aptr ap
-  | _ => 0%nat
+  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => ofs_of_aptr ap
+  | _ => None
   end.
 
 (*
@@ -245,10 +245,11 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
                 | dst :: src :: nil =>
                     let adst := abuiltin_arg ae am rm dst in
                     let asrc := abuiltin_arg ae am rm src in
-                    let al' := Z_power2_min (Nat.min (al_of_aval adst)
-                                                     (al_of_aval asrc))
-                                             sz in
-                    Ibuiltin (EF_memcpy (Some (change_al chk (Z.max al (two_power_nat al'))))) red_args res s
+                    match ofs_of_aval adst, ofs_of_aval asrc with
+                    | Some odst, Some osrc =>
+                       Ibuiltin (EF_memcpy (Some (update_bal chk odst osrc))) red_args res s
+                    | _, _ => dfl
+                    end
                 | _ => dfl
                 end
               else dfl
