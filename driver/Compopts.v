@@ -126,6 +126,9 @@ Parameter aarch64_has_pac : unit -> bool.
 (** fexpanse-rtlcond \/ fexpanse-others *)
 Parameter optims_expanse : unit -> bool.
 
+(** fshort-branches *)
+Parameter short_branches : unit -> bool.
+
 (* flct *)
 Parameter optim_lct : unit -> bool.
 

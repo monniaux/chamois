@@ -41,7 +41,7 @@ let mnemonic_names = StringSet.of_list
       "Pubfx"; "Psbfx"; "Pbfc"; "Pbfi";
       "Psdiv"; "Psmull";
       "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
-      "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single" ]
+      "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single"; "Pcbz"; "Pcbzn" ]
 
 type instruction_arg =
   | ALabel of positive
@@ -322,6 +322,8 @@ let pp_instructions pp ic =
     | Ploadsymbol_lbl (r1,lbl,id,ofs) -> instruction pp "Ploadsymbol_lbl" [Ireg r1; ALabel lbl; Symbol (id,ofs)]
     | Pgetcanary rd -> instruction pp "Pgetcanary" [Ireg rd]
     | Pstack_chk_fail -> instruction pp "Pstack_chk_fail" []
+    | Pcbz(r,lbl) -> instruction pp "Pcbz" [Ireg r; ALabel lbl]
+    | Pcbnz(r,lbl) -> instruction pp "Pcbnz" [Ireg r; ALabel lbl]
   in
     pp_jarray instruction pp ic
 

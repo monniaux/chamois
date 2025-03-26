@@ -136,6 +136,7 @@ let option_div_i64 = ref "inline-fp"
 let option_fcoalesce_mem = ref true
 let option_fexpanse_rtlcond = ref true
 let option_fexpanse_others = ref true
+let option_short_branches = ref true
 let option_fforward_moves = ref true
 let option_reg_renaming_opt = ref "backward"
 let option_reg_renaming = ref false
