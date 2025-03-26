@@ -420,85 +420,85 @@ struct
       fprintf oc "	umull	%a, %a, %a, %a\n" ireg r1 ireg r2 ireg r3 ireg r4
     (* Floating-point VFD instructions *)
     | Pfcpyd(r1, r2) ->
-      fprintf oc "	vmov.f64 %a, %a\n" freg r1 freg r2
+      fprintf oc "	vmov.f64	%a, %a\n" freg r1 freg r2
     | Pfabsd(r1, r2) ->
-      fprintf oc "	vabs.f64 %a, %a\n" freg r1 freg r2
+      fprintf oc "	vabs.f64	%a, %a\n" freg r1 freg r2
     | Pfnegd(r1, r2) ->
-      fprintf oc "	vneg.f64 %a, %a\n" freg r1 freg r2
+      fprintf oc "	vneg.f64	%a, %a\n" freg r1 freg r2
     | Pfaddd(r1, r2, r3) ->
-      fprintf oc "	vadd.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vadd.f64	%a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfdivd(r1, r2, r3) ->
-      fprintf oc "	vdiv.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vdiv.f64	%a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfmuld(r1, r2, r3) ->
-      fprintf oc "	vmul.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vmul.f64	%a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfmlad(r1, r2, r3) ->
-      fprintf oc "	vmla.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vmla.f64	%a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfmlsd(r1, r2, r3) ->
-      fprintf oc "	vmls.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vmls.f64	%a, %a, %a\n" freg r1 freg r2 freg r3
     | Pfsubd(r1, r2, r3) ->
-      fprintf oc "	vsub.f64 %a, %a, %a\n" freg r1 freg r2 freg r3
+      fprintf oc "	vsub.f64	%a, %a, %a\n" freg r1 freg r2 freg r3
     | Pflid(r1, f) -> assert false (* Should be eliminated in expand constants *)
     | Pfcmpd(r1, r2) ->
-      fprintf oc "	vcmp.f64 %a, %a\n" freg r1 freg r2;
-      fprintf oc "	vmrs APSR_nzcv, FPSCR\n"
+      fprintf oc "	vcmp.f64	%a, %a\n" freg r1 freg r2;
+      fprintf oc "	vmrs	APSR_nzcv, FPSCR\n"
     | Pfcmpzd(r1) ->
-      fprintf oc "	vcmp.f64 %a, #0\n" freg r1;
-      fprintf oc "	vmrs APSR_nzcv, FPSCR\n"
+      fprintf oc "	vcmp.f64	%a, #0\n" freg r1;
+      fprintf oc "	vmrs	APSR_nzcv, FPSCR\n"
     | Pfsitod(r1, r2) ->
       fprintf oc "	vmov	%a, %a\n" freg_single r1 ireg r2;
-      fprintf oc "	vcvt.f64.s32 %a, %a\n" freg r1 freg_single r1
+      fprintf oc "	vcvt.f64.s32	%a, %a\n" freg r1 freg_single r1
     | Pfuitod(r1, r2) ->
       fprintf oc "	vmov	%a, %a\n" freg_single r1 ireg r2;
-      fprintf oc "	vcvt.f64.u32 %a, %a\n" freg r1 freg_single r1
+      fprintf oc "	vcvt.f64.u32	%a, %a\n" freg r1 freg_single r1
     | Pftosizd(r1, r2) ->
-      fprintf oc "	vcvt.s32.f64 %a, %a\n" freg_single FR6 freg r2;
+      fprintf oc "	vcvt.s32.f64	%a, %a\n" freg_single FR6 freg r2;
       fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single FR6
     | Pftouizd(r1, r2) ->
-      fprintf oc "	vcvt.u32.f64 %a, %a\n" freg_single FR6 freg r2;
+      fprintf oc "	vcvt.u32.f64	%a, %a\n" freg_single FR6 freg r2;
       fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single FR6
     | Pfabss(r1, r2) ->
-      fprintf oc "	vabs.f32 %a, %a\n" freg_single r1 freg_single r2
+      fprintf oc "	vabs.f32	%a, %a\n" freg_single r1 freg_single r2
     | Pfnegs(r1, r2) ->
-      fprintf oc "	vneg.f32 %a, %a\n" freg_single r1 freg_single r2
+      fprintf oc "	vneg.f32	%a, %a\n" freg_single r1 freg_single r2
     | Pfadds(r1, r2, r3) ->
-      fprintf oc "	vadd.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+      fprintf oc "	vadd.f32	%a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfdivs(r1, r2, r3) ->
-      fprintf oc "	vdiv.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+      fprintf oc "	vdiv.f32	%a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfmuls(r1, r2, r3) ->
-      fprintf oc "	vmul.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+      fprintf oc "	vmul.f32	%a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfmlas(r1, r2, r3) ->
-      fprintf oc "	vmla.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+      fprintf oc "	vmla.f32	%a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pfmlss(r1, r2, r3) ->
-      fprintf oc "	vmls.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+      fprintf oc "	vmls.f32	%a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Ppush rl ->
       let first = ref true in
       let sep () = if !first then first := false else output_string oc ", " in
       fprintf oc "	push	{%a}\n"  (fun oc rl -> List.iter (fun ir -> sep (); ireg oc ir) rl) rl
     | Pfsubs(r1, r2, r3) ->
-      fprintf oc "	vsub.f32 %a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
+      fprintf oc "	vsub.f32	%a, %a, %a\n" freg_single r1 freg_single r2 freg_single r3
     | Pflis(r1, f) -> assert false (* Should be eliminated in expand constants *)
     | Pfcmps(r1, r2) ->
-      fprintf oc "	vcmp.f32 %a, %a\n" freg_single r1 freg_single r2;
-      fprintf oc "	vmrs APSR_nzcv, FPSCR\n"
+      fprintf oc "	vcmp.f32	%a, %a\n" freg_single r1 freg_single r2;
+      fprintf oc "	vmrs	APSR_nzcv, FPSCR\n"
     | Pfcmpzs(r1) ->
-      fprintf oc "	vcmp.f32 %a, #0\n" freg_single r1;
-      fprintf oc "	vmrs APSR_nzcv, FPSCR\n"
+      fprintf oc "	vcmp.f32	%a, #0\n" freg_single r1;
+      fprintf oc "	vmrs	APSR_nzcv, FPSCR\n"
     | Pfsitos(r1, r2) ->
       fprintf oc "	vmov	%a, %a\n" freg_single r1 ireg r2;
-      fprintf oc "	vcvt.f32.s32 %a, %a\n" freg_single r1 freg_single r1
+      fprintf oc "	vcvt.f32.s32	%a, %a\n" freg_single r1 freg_single r1
     | Pfuitos(r1, r2) ->
       fprintf oc "	vmov	%a, %a\n" freg_single r1 ireg r2;
-      fprintf oc "	vcvt.f32.u32 %a, %a\n" freg_single r1 freg_single r1
+      fprintf oc "	vcvt.f32.u32	%a, %a\n" freg_single r1 freg_single r1
     | Pftosizs(r1, r2) ->
-      fprintf oc "	vcvt.s32.f32 %a, %a\n" freg_single FR6 freg_single r2;
+      fprintf oc "	vcvt.s32.f32	%a, %a\n" freg_single FR6 freg_single r2;
       fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single FR6
     | Pftouizs(r1, r2) ->
-      fprintf oc "	vcvt.u32.f32 %a, %a\n" freg_single FR6 freg_single r2;
+      fprintf oc "	vcvt.u32.f32	%a, %a\n" freg_single FR6 freg_single r2;
       fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single FR6
     | Pfcvtsd(r1, r2) ->
-      fprintf oc "	vcvt.f32.f64 %a, %a\n" freg_single r1 freg r2
+      fprintf oc "	vcvt.f32.f64	%a, %a\n" freg_single r1 freg r2
     | Pfcvtds(r1, r2) ->
-      fprintf oc "	vcvt.f64.f32 %a, %a\n" freg r1 freg_single r2
+      fprintf oc "	vcvt.f64.f32	%a, %a\n" freg r1 freg_single r2
     | Pfldd(r1, r2, n) | Pfldd_a(r1, r2, n) ->
       fprintf oc "	vldr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
     | Pflds(r1, r2, n) ->
@@ -648,7 +648,7 @@ struct
         freg_single r1 print_label lbl comment (Int32.float_of_bits f)
     | Pflid_imm (r1,f) ->
       let f = camlint64_of_coqint(Floats.Float.to_bits f) in
-      fprintf oc "	vmov.f64 %a, #%.15F\n"
+      fprintf oc "	vmov.f64	%a, #%.15F\n"
         freg r1 (Int64.float_of_bits f)
     | Pflis_imm (r1,f) ->
       let f = camlint_of_coqint(Floats.Float32.to_bits f) in
