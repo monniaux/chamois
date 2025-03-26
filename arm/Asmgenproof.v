@@ -172,6 +172,7 @@ Proof.
   destruct (Nat.leb l2 1%nat). TailNoLabel.
   destruct Archi.thumb2_support. unfold loadimm_word.
   destruct (Int.eq (Int.shru n (Int.repr 16)) Int.zero); TailNoLabel.
+  destruct (_ && _); TailNoLabel.
   destruct (Nat.leb l1 l2); auto with labels.
 Qed.
 Hint Resolve loadimm_label: labels.
