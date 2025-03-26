@@ -151,6 +151,8 @@ Inductive instruction : Type :=
   | Pasr: ireg -> ireg -> ireg -> instruction     (**r arithmetic shift right *)
   | Pb: label -> instruction                      (**r branch to label *)
   | Pbc: testcond -> label -> instruction            (**r conditional branch to label *)
+  | Pcbnz: ireg -> label -> instruction           (**r branch if not zero *)
+  | Pcbz: ireg -> label -> instruction            (**r branch if zero *)
   | Pbsymb: qualident -> signature -> instruction (**r branch to symbol *)
   | Pbreg: ireg -> signature -> instruction                    (**r computed branch *)
   | Pblsymb: qualident -> signature -> instruction(**r branch and link to symbol *)
@@ -609,6 +611,9 @@ Definition eval_testcond (c: testcond) (rs: regset) : option bool :=
     or to the non-S form, whichever is more compact in Thumb2.
 *)
 
+Definition eval_testzero (v: val): option bool :=
+  Val.mxcmpu_bool Ceq v (Vint Int.zero).
+                  
 Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : outcome :=
   match i with
   | Padd r1 r2 so =>
@@ -623,6 +628,18 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       match eval_testcond cond rs with
       | Some true => goto_label f lbl rs m
       | Some false => Next (nextinstr rs) m
+      | None => Stuck
+      end
+  | Pcbz r lbl =>
+      match eval_testzero rs#r with
+      | Some true => goto_label f lbl rs m
+      | Some false => Next (nextinstr rs) m
+      | None => Stuck
+      end
+  | Pcbnz r lbl =>
+      match eval_testzero rs#r with
+      | Some true => Next (nextinstr rs) m
+      | Some false => goto_label f lbl rs m
       | None => Stuck
       end
   | Pbsymb id sg =>

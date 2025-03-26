@@ -218,6 +218,7 @@ let chamois_optims_opts =
     -fcoalesce-mem      Perform load pairing by peephole on aarch64 and kvx [on]
     -fexpanse-rtlcond   Expanse branches on riscv [on]
     -fexpanse-others    Expanse operations on riscv [on]
+    -fshort-branches    Use short branches when available (experimental) [on]
     -flct               Run the Lazy Code Transformations oracle [on]
     -flct-trap          Support trapping operations in LCT [on]
     -flct-sr            Support strength-reduction in LCT for riscv [on]
@@ -611,6 +612,7 @@ let cmdline_actions =
   @ f_opt "madd" option_fmadd
   @ f_opt "nontrap-loads" option_fnontrap_loads
   @ f_opt "coalesce-mem" option_fcoalesce_mem
+  @ f_opt "short-branches" option_short_branches
   @ f_opt "expanse-rtlcond" option_fexpanse_rtlcond
   @ f_opt "expanse-others" option_fexpanse_others
   @ f_opt "all-loads-nontrap" option_all_loads_nontrap

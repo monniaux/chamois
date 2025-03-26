@@ -129,6 +129,9 @@ Parameter optims_expanse : unit -> bool.
 (** Flag for countermeasures insertion *)
 Parameter secu_cms : unit -> bool.
 
+(** fshort-branches *)
+Parameter short_branches : unit -> bool.
+
 (* flct *)
 Parameter optim_lct : unit -> bool.
 

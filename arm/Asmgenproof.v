@@ -296,6 +296,21 @@ Proof.
   destruct mk_instr_gen; TailNoLabel.
 Qed.
 
+Remark transl_zero_branch_label: forall cond args lbl k i,
+    transl_zero_branch cond args lbl k = OK i ->
+    tail_nolabel k (i :: k).
+Proof.
+  unfold transl_zero_branch. intros until i. intro TRANSL_ZERO.
+  destruct (_ && _) in TRANSL_ZERO. 2: discriminate.
+  destruct cond; try discriminate;
+    destruct c; try discriminate;
+    destruct args; try discriminate; destruct args; try discriminate;
+    destruct Int.eq; try discriminate;
+     destruct (_ && _) in TRANSL_ZERO; try discriminate;
+    monadInv TRANSL_ZERO;
+    TailNoLabel.
+Qed.
+
 Lemma transl_instr_label:
   forall f i ep k c,
   transl_instr f i ep k = OK c ->
@@ -316,7 +331,12 @@ Proof.
   destruct s0; monadInv H; unfold loadind_int; eapply tail_nolabel_trans.
   eapply indexed_memory_access_label; auto with labels. TailNoLabel.
   eapply indexed_memory_access_label; auto with labels. TailNoLabel.
-  eapply tail_nolabel_trans. eapply transl_cond_label; eauto. TailNoLabel.
+  {
+    destruct transl_zero_branch eqn:ZERO_BRANCH.
+    - inv H. TailNoLabel.
+      eapply transl_zero_branch_label; eassumption.
+    - eapply tail_nolabel_trans. eapply transl_cond_label; eauto. TailNoLabel.
+  }
   eapply tail_nolabel_trans. unfold loadind_int. eapply indexed_memory_access_label; auto with labels. TailNoLabel.
 Qed.
 
@@ -534,6 +554,53 @@ Proof.
 Qed.
 
 (** This is the simulation diagram.  We prove it by case analysis on the Mach transition. *)
+Lemma ceq_cmp_false_to_mxcmpu:
+  forall x, Val.cmp_bool Ceq x (Vint Int.zero) = Some false ->
+              Val.mxcmpu_bool Ceq x (Vint Int.zero) = Some false.
+Proof.
+  destruct x; trivial.
+Qed.
+
+Lemma ceq_cmp_true_to_mxcmpu:
+  forall x, Val.cmp_bool Ceq x (Vint Int.zero) = Some true ->
+              Val.mxcmpu_bool Ceq x (Vint Int.zero) = Some true.
+Proof.
+  destruct x; try discriminate; trivial.
+Qed.
+
+Lemma option_map_negb_is_false:
+  forall x, option_map negb x = Some false <-> x = Some true.
+Proof.
+  destruct x as [[ | ] | ]; simpl; split; trivial; discriminate.
+Qed.
+  
+Lemma cne_cmp_false_to_mxcmpu:
+  forall x, Val.cmp_bool Cne x (Vint Int.zero) = Some false ->
+              Val.mxcmpu_bool Ceq x (Vint Int.zero) = Some true.
+Proof.
+  intros.
+  change Cne with (negate_comparison Ceq) in H.
+  rewrite Val.negate_cmp_bool in H.
+  apply option_map_negb_is_false in H.
+  apply ceq_cmp_true_to_mxcmpu. assumption.
+Qed.
+
+Lemma option_map_negb_is_true:
+  forall x, option_map negb x = Some true <-> x = Some false.
+Proof.
+  destruct x as [[ | ] | ]; simpl; split; trivial; discriminate.
+Qed.
+  
+Lemma cne_cmp_true_to_mxcmpu:
+  forall x, Val.cmp_bool Cne x (Vint Int.zero) = Some true ->
+              Val.mxcmpu_bool Ceq x (Vint Int.zero) = Some false.
+Proof.
+  intros.
+  change Cne with (negate_comparison Ceq) in H.
+  rewrite Val.negate_cmp_bool in H.
+  apply option_map_negb_is_true in H.
+  apply ceq_cmp_false_to_mxcmpu. assumption.
+Qed.
 
 Theorem step_simulation:
   forall S1 t S2, Mach.step return_address_offset ge S1 t S2 ->
@@ -795,7 +862,58 @@ Opaque loadind.
   exploit eval_condition_lessdef. eapply preg_vals; eauto. eauto. eauto. intros EC.
   left; eapply exec_straight_steps_goto; eauto.
   intros. simpl in TR.
-  destruct (transl_cond_correct tge tf cond args _ rs0 m' _ TR) as [rs' [A [B C]]].
+  destruct (transl_zero_branch cond args lbl k) eqn:TRANSL_ZERO.
+  { inv TR.
+    unfold transl_zero_branch in TRANSL_ZERO.
+    destruct (_ && _) in TRANSL_ZERO; try discriminate.
+    destruct cond; try discriminate;
+      destruct c0; try discriminate;
+      destruct args; try discriminate; destruct args; try discriminate;
+      pose proof (Int.eq_spec i0 Int.zero) as EQ;
+      destruct (Int.eq i0 Int.zero); try discriminate;
+      monadInv TRANSL_ZERO;
+      destruct (_ && _) in EQ1; try discriminate; inv EQ1.
+    { eexists. eexists. eexists. split.
+      { constructor; reflexivity. }
+      split.
+      { eapply agree_undef_regs. eassumption. intros; Simpl. }
+      simpl. simpl in EC. unfold eval_testzero.
+      erewrite ireg_of_eq in EC by eassumption.
+      rewrite ceq_cmp_true_to_mxcmpu by assumption.
+      reflexivity.
+    }
+    { eexists. eexists. eexists. split.
+      { constructor; reflexivity. }
+      split.
+      { eapply agree_undef_regs. eassumption. intros; Simpl. }
+      simpl. simpl in EC. unfold eval_testzero.
+      erewrite ireg_of_eq in EC by eassumption.
+      rewrite cne_cmp_true_to_mxcmpu by assumption.
+      reflexivity.
+    }
+    { eexists. eexists. eexists. split.
+      { constructor; reflexivity. }
+      split.
+      { eapply agree_undef_regs. eassumption. intros; Simpl. }
+      simpl. simpl in EC. unfold eval_testzero.
+      erewrite ireg_of_eq in EC by eassumption.
+      erewrite Val.mxcmpu_bool_correct by eassumption.
+      reflexivity.
+    }
+    { eexists. eexists. eexists. split.
+      { constructor; reflexivity. }
+      split.
+      { eapply agree_undef_regs. eassumption. intros; Simpl. }
+      simpl. simpl in EC. unfold eval_testzero.
+      erewrite ireg_of_eq in EC by eassumption.
+      change Cne with (negate_comparison Ceq) in EC.
+      rewrite Val.negate_cmpu_bool in EC.
+      apply option_map_negb_is_true in EC.
+      erewrite Val.mxcmpu_bool_correct by eassumption.
+      reflexivity.
+    }
+ }
+ destruct (transl_cond_correct tge tf cond args _ rs0 m' _ TR) as [rs' [A [B C]]].
   rewrite EC in B. destruct B as [Bpos Bneg].
   econstructor; econstructor; econstructor; split. eexact A.
   split. eapply agree_undef_regs; eauto with asmgen.
@@ -804,6 +922,73 @@ Opaque loadind.
 - (* Mcond false *)
   exploit eval_condition_lessdef. eapply preg_vals; eauto. eauto. eauto. intros EC.
   left; eapply exec_straight_steps; eauto. intros. simpl in TR.
+  destruct transl_zero_branch eqn:TRANSL_ZERO.
+  { inv TR;
+    unfold transl_zero_branch in TRANSL_ZERO.
+    destruct (_ && _) in TRANSL_ZERO; try discriminate.
+    destruct cond; try discriminate;
+      destruct c0; try discriminate;
+      destruct args; try discriminate; destruct args; try discriminate;
+      pose proof (Int.eq_spec i0 Int.zero) as EQ;
+      destruct (Int.eq i0 Int.zero); try discriminate;
+      monadInv TRANSL_ZERO;
+      destruct (_ && _) in EQ1; try discriminate; inv EQ1.
+    { eexists. split.
+      { eapply exec_straight_two. reflexivity.
+        { simpl. unfold eval_testzero. simpl in EC.
+          erewrite ireg_of_eq in EC by eassumption.
+          rewrite ceq_cmp_false_to_mxcmpu by assumption.
+          reflexivity.
+        }
+        reflexivity. reflexivity.
+      }
+      intros. split.
+      { eapply agree_undef_regs; eauto with asmgen. intros; Simpl. }
+      simpl. congruence.
+    }
+    { eexists. split.
+      { eapply exec_straight_two. reflexivity.
+        { simpl. unfold eval_testzero. simpl in EC.
+          erewrite ireg_of_eq in EC by eassumption.
+          rewrite cne_cmp_false_to_mxcmpu by assumption.
+          reflexivity.
+        }
+        reflexivity. reflexivity.
+      }
+      intros. split.
+      { eapply agree_undef_regs; eauto with asmgen. intros; Simpl. }
+      simpl. congruence.
+    }
+    { eexists. split.
+      { eapply exec_straight_two. reflexivity.
+        { simpl. unfold eval_testzero. simpl in EC.
+          erewrite ireg_of_eq in EC by eassumption.
+          erewrite Val.mxcmpu_bool_correct by eassumption.
+          reflexivity.
+        }
+        reflexivity. reflexivity.
+      }
+      intros. split.
+      { eapply agree_undef_regs; eauto with asmgen. intros; Simpl. }
+      simpl. congruence.
+    }
+    { eexists. split.
+      { eapply exec_straight_two. reflexivity.
+        { simpl. unfold eval_testzero. simpl in EC.
+          erewrite ireg_of_eq in EC by eassumption.
+          change Cne with (negate_comparison Ceq) in EC.
+          rewrite Val.negate_cmpu_bool in EC.
+          apply option_map_negb_is_false in EC.
+          erewrite Val.mxcmpu_bool_correct by eassumption.
+          reflexivity.
+        }
+        reflexivity. reflexivity.
+      }
+      intros. split.
+      { eapply agree_undef_regs; eauto with asmgen. intros; Simpl. }
+      simpl. congruence.
+    }
+  }
   destruct (transl_cond_correct tge tf cond args _ rs0 m' _ TR) as [rs' [A [B C]]].
   rewrite EC in B. destruct B as [Bpos Bneg].
   econstructor; split.
@@ -991,3 +1176,4 @@ Proof.
 Qed.
 
 End PRESERVATION.
+

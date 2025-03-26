@@ -183,6 +183,8 @@ Extract Constant Compopts.optims_expanse =>
   "fun _ -> Clflags.get_optims_expanse()".
 Extract Constant Compopts.secu_cms =>
   "fun _ -> Clflags.get_secu_cms()".
+Extract Constant Compopts.short_branches =>
+  "fun _ -> !Clflags.option_short_branches".
 Extract Constant Compopts.optim_lct =>
   "fun _ -> !Clflags.option_flct".
 Extract Constant Compopts.optim_store_motion =>

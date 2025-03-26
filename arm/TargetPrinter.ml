@@ -94,7 +94,7 @@ let neg_condition_name = function
 
 (* Module containing the printing functions *)
 
-module Target (Opt: PRINTER_OPTIONS) : TARGET =
+module Target (Opt: PRINTER_OPTIONS)  =
 struct
 
   (* Basic printing functions *)
@@ -273,7 +273,13 @@ struct
       fprintf oc "	asr%t	%a, %a, %a\n"
         thumbS ireg r1 ireg r2 ireg r3
     | Pb lbl ->
-      fprintf oc "	b	%a\n" print_label lbl
+       fprintf oc "	b	%a\n" print_label lbl
+    | Pcbz(r, lbl) ->
+       assert(!Clflags.option_mthumb);
+       fprintf oc "	cbz	%a, %a\n" ireg r print_label lbl
+    | Pcbnz(r, lbl) ->
+       assert(!Clflags.option_mthumb);
+       fprintf oc "	cbnz	%a, %a\n" ireg r print_label lbl
     | Pbc(bit, lbl) ->
       fprintf oc "	b%s	%a\n" (condition_name bit) print_label lbl
     | Pbne lbl ->
@@ -766,4 +772,4 @@ let sel_target () =
 
     let vfpv3 = Configuration.model >= "armv7"
   end in
-  (module Target(S):TARGET)
+  (module Target(S) : TARGET)
