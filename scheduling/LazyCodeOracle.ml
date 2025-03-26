@@ -114,31 +114,25 @@ let make_load_ckey (offset : OrdIS.elt) (pc : P.t) (trap : trapping_mode) (chk :
     A constant that is defined multiple times is still a constant,
     and in this case we keep the oldest (former) one. *)
 let detect_constants (elts : (P.t * iblock_info) list) : unit =
-  let pt = ref PTree.empty in
-  let detect_constants_aux o_op_pc dst =
-    match (o_op_pc, PTree.get dst !pt) with
-    | Some (op, pc), Some (op', pc') ->
-        if op <> op' then Hashtbl.remove constants dst
-        else if pc < pc' then Hashtbl.replace constants dst (op', pc')
-    | None, Some (op', pc') -> Hashtbl.remove constants dst
-    | Some (op, pc), None ->
-        if is_constant_op op then (
-          Hashtbl.add constants dst (op, pc);
-          pt := PTree.set dst (op, pc) !pt)
-    | None, None -> ()
-  in
-  let rec detect_constants_rec pc = function
-    | Bop (op, _, dst, _) -> detect_constants_aux (Some (op, pc)) dst
-    | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) -> detect_constants_aux None dst
+  let fuse = IM.union (fun _ a b ->
+    match a, b with
+    | Some (opa, pca), Some (opb, pcb) -> if pca < pcb then Some b else Some a
+    | _ -> Some None) in
+  let rec compute_const_vars pc = function
+    | Bop (op, args, dst, _) ->
+        IM.singleton (p2i dst) (if is_constant_op op then Some (op, pc) else None)
+    | Bload (_, _, _, _, dst, _) | BF (Bcall (_, _, _, dst, _), _) -> IM.singleton (p2i dst) None
     | BF (Bbuiltin (_, _, bdst, _), _) ->
-        List.iter (detect_constants_aux None) (AST.params_of_builtin_res bdst)
+        List.fold_left (fun m dst -> IM.add (p2i dst) None m) IM.empty (AST.params_of_builtin_res bdst)
     | Bseq (ib1, ib2) | Bcond (_, _, ib1, ib2, _) ->
-        detect_constants_rec pc ib1;
-        detect_constants_rec pc ib2
-    | _ -> ()
-  in
-  List.sort (fun a b -> P.compare (fst b) (fst a)) elts
-  |> List.iter (fun (n, ibf) -> tf_ibf_ib detect_constants_rec n ibf)
+        fuse (compute_const_vars pc ib1) (compute_const_vars pc ib2)
+    | _ -> IM.empty in
+  let full_map = List.sort (fun a b -> P.compare (fst b) (fst a)) elts
+    |> List.fold_left (fun m (n, ibf) -> fuse m (tf_ibf_ib compute_const_vars n ibf)) IM.empty in
+  IM.iter (fun dst b ->
+    match b with
+    | Some (op, pc) -> Hashtbl.add constants (i2p dst) (op, pc)
+    | None -> ()) full_map
 
 (** Detect candidates (transfer function to be used with apply_over_function). *)
 let detect_candidates (pc : P.t) (ibf : iblock_info) : unit =
