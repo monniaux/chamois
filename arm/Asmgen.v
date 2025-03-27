@@ -850,7 +850,7 @@ Definition thumb_instruction_size_bound (i : Asm.instruction) :=
   | Pmov rd (SOreg rs) | Pcmp rd (SOreg rs) | Pcmn rd (SOreg rs) =>
       if (ireg_is_low rd) && (ireg_is_low rs)
       then 2 else 4
-  | Pand rd rs (SOimm n) | Porr rd rs (SOimm n) | Peor rd rs (SOimm n)
+  (* | Pand rd rs (SOimm n) | Porr rd rs (SOimm n) | Peor rd rs (SOimm n) *)
   | Padd rd rs (SOimm n) | Psub rd rs (SOimm n)
   | Padds rd rs (SOimm n) | Psubs rd rs (SOimm n) =>
       let n' := Int.unsigned n in
