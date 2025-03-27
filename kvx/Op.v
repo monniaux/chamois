@@ -501,8 +501,6 @@ Definition eval_operation
   | _, _ => None
   end.
 
-Definition Oaddptr := Oaddl.
-
 Definition eval_addressing
     (F V: Type) (genv: Genv.t F V) (sp: val)
     (addr: addressing) (vl: list val) : option val :=
@@ -2201,3 +2199,4 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := None.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
+Definition Oaddptr := Oaddl.

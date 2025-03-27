@@ -234,8 +234,6 @@ Inductive operation : Type :=
   | Ofloat_of_bits
   | Ogetcanary.
 
-Definition Oaddptr := if Archi.ptr64 then Oaddl else Oadd.
-
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the addressing. *)
 
 Inductive addressing: Type :=
@@ -2033,3 +2031,4 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
+Definition Oaddptr := Oaddl.

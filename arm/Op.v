@@ -174,8 +174,6 @@ Inductive operation : Type :=
   | OEmvnimm: int -> operation          (**r [rd = ~r1] *)
   .
 
-Definition Oaddptr := Oadd.
-
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
 
@@ -1536,3 +1534,4 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary :=Ointconst Int.zero.
 Definition canary_cmp := Ccompu Ceq.
+Definition Oaddptr := Oadd.

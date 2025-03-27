@@ -1821,4 +1821,4 @@ Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
 
 Definition Oaddl := Osymb_addl. (* STUB for BTL_SE ONLY *)
 Definition Oadd := Osymb_add. (* STUB for BTL_SE ONLY *)
-
+Definition Oaddptr := if Archi.ptr64 then Oaddl else Oadd. (* STUB for BTL_SE ONLY *)
