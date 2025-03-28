@@ -1990,9 +1990,8 @@ Proof.
     assert (NXT: (sz0 = sz + (cpy_sz (mcpy_chk omc)))%positive) by lia.
     rewrite NXT, memmove_split_forward. 2 : {
       destruct ARGSOK as (? & ? & ? & ? & NOOV & MAYOV & BOK).
-      destruct (cpy_mode (mcpy_chk tmc)) as [[]|]; try congruence.
-      - feapply MAYOV; eauto with zarith.
-      - feapply NOOV. unfold noover; lia.
+      destruct (cpy_mode (mcpy_chk tmc)) as [[]|]; cbn in *; auto with zarith.
+      feapply NOOV. unfold noover; lia.
     }
     rewrite MOVE0.
     specialize (memmove_max_size _ _ _ _ _ _ _ MOVE0).

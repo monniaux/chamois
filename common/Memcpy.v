@@ -562,7 +562,7 @@ Definition memcpy_args_ok (chk: cpychunk) (bdst: block) (odst: Z) (bsrc: block) 
    /\ (cpy_al chk | osrc)
    /\ (cpy_al chk | odst)
    /\ (cpy_mode chk = None -> noover (cpy_sz chk) bdst odst bsrc osrc)
-   /\ (forall b, cpy_mode chk = Some b -> bsrc = bdst /\ if b then odst < osrc else osrc < odst)
+   /\ if_Some (cpy_mode chk) (fun b => bsrc = bdst /\ if b then odst < osrc else osrc < odst)
    /\ if_Some (cpy_bal chk) (fun p => best_align (cpy_sz chk) (cpy_al chk) odst osrc (fst p) (snd p))
    .
 
@@ -586,9 +586,9 @@ Next Obligation.
     right; left; symmetry; auto. 
   }
   split; auto. {
-    simplify_option;
-    rewrite ?Zcompare_Gt_Lt_antisym, Z.compare_lt_iff in *; 
-    intuition (congruence || auto).
+    simplify_option; cbn;
+    rewrite ?Zcompare_Gt_Lt_antisym, ?Z.compare_lt_iff in *; 
+    auto.
   }
 Qed.
 
@@ -1184,8 +1184,7 @@ Proof.
     repeat (split; auto with zarith).
     + rewrite <- EQ. auto with zarith.
     + intros; destruct NOOV; lia || auto.
-    + feapply MOV.
-    + feapply MOV. destruct b; lia.
+    + destruct (cpy_mode chk) as [ [ | ] | ]; cbn in *; lia.
   - (* end [bal] loop *)
     intros _ ? _ ? ? P; subst. inv P; cbn.
     destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
@@ -1211,8 +1210,7 @@ Proof.
     }
     repeat (split; auto with zarith).
     + intros; destruct NOOV; lia || auto.
-    + feapply MOV.
-    + feapply MOV; destruct b; lia.
+    + destruct (cpy_mode chk) as [ [ | ] | ]; cbn in *; lia.
     + apply two_power_nat_is_align.
       apply al_Z_bnd.
     + destruct (is_align_two_power_nat (cpy_al chk)) 
@@ -1250,8 +1248,7 @@ Proof.
     repeat (split; auto with zarith).
     + rewrite <- EQ. auto with zarith.
     + intros; destruct NOOV; lia || auto.
-    + feapply MOV.
-    + feapply MOV. destruct b; lia.
+    + destruct (cpy_mode chk) as [ [ | ] | ]; cbn in *; lia.
     + assert (Z.pos p <= z); auto with zarith.
       apply Z.divide_pos_le; auto with zarith.
       rewrite <- EQp. apply al_Z_div.
@@ -1267,8 +1264,7 @@ Proof.
     repeat (split; auto with zarith).
     + rewrite <- EQ. auto with zarith.
     + intros; destruct NOOV; lia || auto.
-    + feapply MOV.
-    + feapply MOV. destruct b; lia.
+    + destruct (cpy_mode chk) as [ [ | ] | ]; cbn in *; lia.
 Qed.
 
 Lemma memcpy_split_forward chk sz chk2 args m m'
@@ -1292,9 +1288,8 @@ Proof.
   unfold memcpy; rewrite! Decidable_complete; eauto.
   intros <-. rewrite memmove_split_forward; eauto.
   destruct OK as (? & ? & ? & ? & NOOV & MAYOV & _); cbn in *.
-  destruct (cpy_mode chk) as [[]|]; try congruence.
-  - feapply MAYOV; eauto with zarith.
-  - feapply NOOV. unfold noover; lia.
+  destruct (cpy_mode chk) as [[]|]; cbn in *; auto with zarith.
+  feapply NOOV. unfold noover; lia.
 Qed.
 
 Lemma memcpy_split_backward chk sz chk2 args m m'
@@ -1317,8 +1312,8 @@ Proof.
   intros REP2 OK. rewrite REP1, REP2.
   unfold memcpy; rewrite! Decidable_complete; eauto.
   intros <-. rewrite memmove_split_backward; eauto.
-  destruct OK as (? & ? & ? & ? & _ & MAYOV & _); cbn in *.
-  feapply MAYOV; eauto with zarith.
+  destruct OK as (? & ? & ? & ? & _ & MAYOV & _).
+  rewrite MODE in *; cbn in *; auto with zarith.
 Qed.
 
 (** If [cpy_bal chk = None], we loop on [Z.div (cpy_sz chk) (cpy_al chk)] splits of size [cpy_al chk]

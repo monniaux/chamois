@@ -1301,7 +1301,8 @@ Proof.
     { eapply Mem.aligned_area_inject with (m := m); eauto. }
     { eapply Mem.aligned_area_inject with (m := m); eauto. }
     { unfold noover in *; intros; eapply Mem.disjoint_or_equal_inject with (m := m); eauto with mem. }
-    split. { intros b MODE. feapply MOV. split; try congruence.
+    split. { destruct (cpy_mode chk) as [ b | ]; cbn in *; auto.
+             destruct MOV; split; try congruence.
              destruct b; eapply Mem.over_lt_inject with (m := m); eauto with mem.
            }
     { revert BOK. destruct (cpy_bal chk) as [(ofs & bal)|]; cbn; auto.
