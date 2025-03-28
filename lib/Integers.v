@@ -226,7 +226,7 @@ Qed.
 
 Lemma al_Z_gcd n x y: al_Z (al_Z n x) y = al_Z n (Z.gcd x y).
 Proof.
-  apply le_antisym.
+  apply Nat.le_antisymm.
   - (* <= *)
     set (k:=(al_Z (al_Z n x) y)%nat).
     assert (X: (two_power_nat k | x)). {
