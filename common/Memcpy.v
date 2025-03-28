@@ -1321,3 +1321,56 @@ Proof.
   feapply MAYOV; eauto with zarith.
 Qed.
 
+(** If [cpy_bal chk = None], we loop on [Z.div (cpy_sz chk) (cpy_al chk)] splits of size [cpy_al chk]
+   (exact divison by [OK] hypothesis) *)
+Lemma select_split_nobal_sz chk bdst odst bsrc osrc
+  (OK: memcpy_args_ok chk bdst odst bsrc osrc)
+  (NOBAL: cpy_bal chk = None):
+  Zpos (fst (select_split chk)) = cpy_al chk.
+Proof.
+  destruct OK as (ALIGN & _ ).
+  unfold select_split, split. rewrite NOBAL.
+  lapply (is_align_pos (cpy_al chk)); auto.
+  intros POSal.
+  destruct (cpy_al chk) as [ | al | ] eqn: EQp;
+  try lia; cbn in *; auto.
+Qed.
+
+Lemma select_split_nobal_loop chk sz chk2
+  (NOBAL: cpy_bal chk = None)
+  (SELECT: select_split chk = (sz, Some chk2)):
+  cpy_bal chk2 = cpy_bal chk.
+Proof.
+  revert SELECT; unfold select_split, split.
+  rewrite NOBAL. autodestruct.
+  intros EQ P; inv P. cbn. auto.
+Qed.
+
+(** On a [cpy_bal chk = Some (0, bal)], we loop [Z.div (cpy_sz chk) bal] splits of size [bal] 
+   (but possibly with remaining split below bal). 
+*)
+Lemma select_split_bal_sz chk bal bdst odst bsrc osrc
+  (OK: memcpy_args_ok chk bdst odst bsrc osrc)
+  (BAL: cpy_bal chk = Some (0, bal)):
+  Zpos (fst (select_split chk)) = bal.
+Proof.
+  destruct OK as (_ & _ & _ & _ & _ & _ & BALOK).
+  revert BALOK; rewrite BAL; cbn.
+  destruct 1 as (ALIGN & _ & _ & SIZE & _ ).
+  unfold select_split, split. rewrite BAL.
+  lapply (is_align_pos bal); auto.
+  intros POSal.
+  destruct bal as [ | al | ] eqn: EQp; 
+  try lia; cbn in *; auto.
+Qed.
+
+Lemma select_split_bal_loop chk sz chk2 bal
+  (BAL: cpy_bal chk = Some (0, bal))
+  (SIZE: 2 * bal <= Zpos (cpy_sz chk))
+  (SELECT: select_split chk = (sz, Some chk2)):
+  cpy_bal chk2 = cpy_bal chk.
+Proof.
+  revert SELECT; unfold select_split, split.
+  rewrite BAL. repeat (autodestruct; try lia).
+  intros _ ? _ P; inv P. cbn; auto.
+Qed.

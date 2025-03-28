@@ -6,7 +6,7 @@
 (*                                                                     *)
 (*  with a few contributions from Boulmé, Monniaux, Verimag            *)
 (*                                                                     *)
-(*  Copyright Institut National de Recherstestche en Informatique et en*)
+(*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
 (*  under the terms of the GNU Lesser General Public License as        *)
 (*  published by the Free Software Foundation, either version 2.1 of   *)
@@ -226,7 +226,7 @@ Qed.
 
 Lemma al_Z_gcd n x y: al_Z (al_Z n x) y = al_Z n (Z.gcd x y).
 Proof.
-  apply le_antisym.
+  apply Nat.le_antisymm.
   - (* <= *)
     set (k:=(al_Z (al_Z n x) y)%nat).
     assert (X: (two_power_nat k | x)). {
