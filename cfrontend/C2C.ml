@@ -240,17 +240,17 @@ let builtins_generic = {
     "__builtin_nans",
     (TFloat (FDouble, []),  [TPtr(TInt(IChar, [AConst]), [])], false);
     "__builtin_isnanf",
-    (TInt(IInt, []), [TFloat(FFloat, [])], false);
+    (TInt(IBool, []), [TFloat(FFloat, [])], false);
     "__builtin_isnan",
-    (TInt(IInt, []), [TFloat(FDouble, [])], false);
+    (TInt(IBool, []), [TFloat(FDouble, [])], false);
     "__builtin_isinff",
-    (TInt(IInt, []), [TFloat(FFloat, [])], false);
+    (TInt(IBool, []), [TFloat(FFloat, [])], false);
     "__builtin_isinf",
-    (TInt(IInt, []), [TFloat(FDouble, [])], false);
+    (TInt(IBool, []), [TFloat(FDouble, [])], false);
     "__builtin_isfinitef",
-    (TInt(IInt, []), [TFloat(FFloat, [])], false);
+    (TInt(IBool, []), [TFloat(FFloat, [])], false);
     "__builtin_isfinite",
-    (TInt(IInt, []), [TFloat(FDouble, [])], false);
+    (TInt(IBool, []), [TFloat(FDouble, [])], false);
     (* Block copy *)
     "__builtin_memcpy_aligned",
          (TVoid [],
