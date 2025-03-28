@@ -1364,4 +1364,18 @@ Proof.
        repeat (try econstructor; try eassumption)).
 Qed.
 
+Lemma eval_fast_isfinitef: forall le a a' m
+    (GEN : fast_isfinitef a = Some a') v
+    (EVAL : eval_expr ge sp e m le a v),
+    exists v' : val,
+      eval_expr ge sp e m le a' v' /\
+        Val.lessdef (Val.of_optbool (Val.isfinitef v)) v'.
+Proof.
+  intros. rewrite <- ExtValues.fast_isfinitef_correct.
+  unfold ExtValues.fast_isfinitef, fast_isfinitef in *.
+  destruct (Compopts.thumb tt); inv GEN.
+  eexists. split.
+  { repeat econstructor. eassumption. }
+  apply Val.lessdef_refl.
+Qed.
 End CMCONSTR.

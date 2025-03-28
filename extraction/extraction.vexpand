@@ -157,6 +157,8 @@ Extract Constant Compopts.optim_xsaddr =>
   "fun _ -> !Clflags.option_fxsaddr".
 Extract Constant Compopts.optim_addx =>
   "fun _ -> !Clflags.option_faddx".
+Extract Constant Compopts.optim_fast_isxx =>
+  "fun _ -> !Clflags.option_fast_isxx".
 Extract Constant Compopts.optim_madd =>
   "fun _ -> !Clflags.option_fmadd".
 Extract Constant Compopts.optim_leaf =>

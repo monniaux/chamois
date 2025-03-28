@@ -14,6 +14,7 @@ Require Import Coqlib.
 Require Import Integers.
 Require Import Values.
 Require Import Lia.
+Require ExtFloats.
 
 Open Scope Z_scope.
 
@@ -174,3 +175,13 @@ Definition clearf lsb sz prev :=
 
 Definition zbitfield_mask zstop zstart :=
   Z.shiftl (Z.ones (Z.succ (zstop - zstart))) zstart.
+
+Definition fast_isfinitef (x : val) :=
+  let mask := Vint (Int.repr ExtFloats.isfinitef_mask) in
+  Val.cmp_bool Cne (Val.and (Val.bits_of_single x) mask) mask.
+
+Lemma fast_isfinitef_correct: forall x, fast_isfinitef x = Val.isfinitef x.
+Proof.
+  destruct x; trivial.
+  cbn. f_equal. apply ExtFloats.fast_isfinitef_correct.
+Qed.

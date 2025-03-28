@@ -1853,6 +1853,16 @@ Proof.
   - apply eval_divfs_baseX; assumption.
 Qed.
 
+Lemma eval_fast_isfinitef: forall le a a' m
+    (GEN : fast_isfinitef a = Some a') v
+    (EVAL : eval_expr ge sp e m le a v),
+    exists v' : val,
+      eval_expr ge sp e m le a' v' /\
+        Val.lessdef (Val.of_optbool (Val.isfinitef v)) v'.
+Proof.
+  discriminate.
+Qed.
+
 (** Platform-specific known builtins *)
 
 Lemma eval_fma:

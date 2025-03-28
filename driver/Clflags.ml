@@ -131,6 +131,7 @@ let option_fglobaladdroffset = ref false
 let option_fxsaddr = ref true  
 let option_faddx = ref false (* TODO *)
 let option_fmadd = ref true
+let option_fast_isxx = ref true
 let option_div_i32 = ref "inline-fp"
 let option_div_i64 = ref "inline-fp" 
 let option_fcoalesce_mem = ref true

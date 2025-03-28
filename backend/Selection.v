@@ -291,9 +291,14 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
         let abs := SelectOp.absfs e in
         Some (compfs Ceq abs inf)
   | BI_standard BI_isfinitef, e ::: Enil =>
+      match (if Compopts.optim_fast_isxx tt
+             then SelectOp.fast_isfinitef e else None) with
+      | None =>
         let inf := Eop (Osingleconst (Binary.B754_infinity 24 128 false)) Enil in
         let abs := SelectOp.absfs e in
         Some (compfs Clt abs inf)
+      | some_e' => some_e'
+      end
   | BI_standard BI_isfinite, e ::: Enil =>
         let inf := Eop (Ofloatconst (Binary.B754_infinity 53 1024 false)) Enil in
         let abs := SelectOp.absf e in
