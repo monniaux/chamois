@@ -865,7 +865,7 @@ Definition thumb_instruction_size_bound (i : Asm.instruction) :=
       then 2 else 4                                                             
   | Pcbz _ _ | Pcbnz _ _ => 2
   | Ploadsymbol _ _ _ => 8 
-  | Pbuiltin _ _ _ => 40
+  | Pbuiltin _ _ _ => 60
   | _ => 4%Z
   end.
 
