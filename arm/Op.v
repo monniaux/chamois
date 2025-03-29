@@ -160,7 +160,8 @@ Inductive operation : Type :=
   | Obits_of_single
   (* | Obits_of_float TODO *)
   | Osingle_of_bits
-      (* | Ofloat_of_bits TODO *)
+  (* | Ofloat_of_bits TODO *)
+  | Ohibits_of_float
   | Ogetcanary.
 
 
@@ -327,6 +328,7 @@ Definition eval_operation
   | Osel c, v1::v2::vl => Some(Val.select (eval_condition c vl m) v1 v2)
   | Obits_of_single, v1::nil => Some (Val.bits_of_single v1)
   | Osingle_of_bits, v1::nil => Some (Val.single_of_bits v1)
+  | Ohibits_of_float, v1::nil => Some (Val.hiword (Val.bits_of_float v1))
   | (Osbfx lsb sz), v1::nil =>
        Some(Val.sign_ext (Int.unsigned sz) (Val.shru v1 (Vint lsb)))
   | (Oubfx lsb sz), v1::nil =>
@@ -470,6 +472,7 @@ Definition type_of_operation (op: operation) : list typ * typ :=
 
   | Obits_of_single => (Tsingle :: nil, Tint)
   | Osingle_of_bits => (Tint :: nil, Tsingle)
+  | Ohibits_of_float => (Tfloat :: nil, Tint)
   | (Oubfx _ _) | (Osbfx _ _) | (Obfc _ _ ) => (Tint :: nil, Tint)
   | (Obfi _ _ ) => (Tint :: Tint :: nil, Tint)
   | Ogetcanary => (nil, canary_type)
@@ -696,6 +699,7 @@ Proof with (try exact I; try reflexivity).
     destruct v0; cbn; trivial.
     destruct v1; cbn; trivial.
     destruct Int.ltu; cbn; trivial.
+  - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
 Qed.
@@ -1226,6 +1230,7 @@ Proof.
   - inv H4; unfold clearf; destruct is_bitfield; cbn; constructor.
   - inv H4; inv H2; unfold insf; destruct is_bitfield; cbn; try constructor.
     destruct Int.ltu; cbn; constructor.
+  - inv H4; simpl; auto.
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.
   - constructor.

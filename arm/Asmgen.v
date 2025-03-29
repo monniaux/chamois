@@ -619,6 +619,10 @@ Definition transl_op
       do r <- ireg_of res;
       do r1 <- freg_of a1;
       OK (Pbits_of_single r r1 :: k)
+  | Ohibits_of_float, a1 :: nil =>
+      do r <- ireg_of res;
+      do r1 <- freg_of a1;
+      OK (Phibits_of_float r r1 :: k)
   | Osingle_of_bits, a1 :: nil =>
       do r <- freg_of res;
       do r1 <- ireg_of a1;

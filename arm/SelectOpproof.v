@@ -1364,6 +1364,23 @@ Proof.
        repeat (try econstructor; try eassumption)).
 Qed.
 
+(*
+Lemma eval_fast_isfinitef1: forall le a a' m
+    (GEN : fast_isfinitef1 a = Some a') v
+    (EVAL : eval_expr ge sp e m le a v),
+    exists v' : val,
+      eval_expr ge sp e m le a' v' /\
+        Val.lessdef (Val.of_optbool (Val.isfinitef v)) v'.
+Proof.
+  intros. rewrite <- ExtValues.fast_isfinitef1_correct.
+  unfold ExtValues.fast_isfinitef1, fast_isfinitef1 in *.
+  destruct (Compopts.thumb tt); inv GEN.
+  eexists. split.
+  { repeat econstructor. eassumption. }
+  apply Val.lessdef_refl.
+Qed.
+ *)
+
 Lemma eval_fast_isfinitef: forall le a a' m
     (GEN : fast_isfinitef a = Some a') v
     (EVAL : eval_expr ge sp e m le a v),
@@ -1371,8 +1388,23 @@ Lemma eval_fast_isfinitef: forall le a a' m
       eval_expr ge sp e m le a' v' /\
         Val.lessdef (Val.of_optbool (Val.isfinitef v)) v'.
 Proof.
-  intros. rewrite <- ExtValues.fast_isfinitef_correct.
-  unfold ExtValues.fast_isfinitef, fast_isfinitef in *.
+  intros. rewrite <- ExtValues.fast_isfinitef2_correct.
+  unfold ExtValues.fast_isfinitef2, fast_isfinitef in *.
+  destruct Archi.thumb2_support; inv GEN.
+  eexists. split.
+  { repeat econstructor. eassumption. }
+  apply Val.lessdef_refl.
+Qed.
+
+Lemma eval_fast_isfinite: forall le a a' m
+    (GEN : fast_isfinite a = Some a') v
+    (EVAL : eval_expr ge sp e m le a v),
+    exists v' : val,
+      eval_expr ge sp e m le a' v' /\
+        Val.lessdef (Val.of_optbool (Val.isfinite v)) v'.
+Proof.
+  intros. rewrite <- ExtValues.fast_isfinite_correct.
+  unfold ExtValues.fast_isfinite, fast_isfinite in *.
   destruct (Compopts.thumb tt); inv GEN.
   eexists. split.
   { repeat econstructor. eassumption. }

@@ -3017,6 +3017,12 @@ Definition isfinitef (x : val) :=
   | _ => None
   end.
 
+Definition isfinite (x : val) :=
+  match x with
+  | Vfloat f => Some (Binary.is_finite _ _ f)
+  | _ => None
+  end.
+
 End Val.
 
 Notation meminj := Val.meminj.

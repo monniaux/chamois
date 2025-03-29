@@ -300,9 +300,14 @@ Function sel_known_builtin (bf: builtin_function) (args: exprlist) :=
       | some_e' => some_e'
       end
   | BI_standard BI_isfinite, e ::: Enil =>
+      match (if Compopts.optim_fast_isxx tt
+             then SelectOp.fast_isfinite e else None) with
+      | None =>
         let inf := Eop (Ofloatconst (Binary.B754_infinity 53 1024 false)) Enil in
         let abs := SelectOp.absf e in
         Some (compf Clt abs inf)
+      | some_e' => some_e'
+      end
   | BI_standard BI_fsqrt, a1 ::: Enil =>
       SelectOp.sqrtf a1
   | BI_standard BI_fsqrtf, a1 ::: Enil =>

@@ -561,6 +561,7 @@ Definition divfs_base (e1: expr) (e2: expr) :=
   Eop Odivfs (e1 ::: e2 ::: Enil).
 
 Definition fast_isfinitef (e: expr) : option expr := None.
+Definition fast_isfinite (e: expr) : option expr := None.
 
 (** ** Arguments of builtins *)
 

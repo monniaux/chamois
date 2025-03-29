@@ -116,6 +116,7 @@ module Cortex_R5=
          | Cnotcompfszero _ -> 1
          | _ -> 1)
 
+      | Ohibits_of_float
       | Osingle_of_bits
       | Obits_of_single -> 1
       | Ogetcanary -> 4;;
@@ -198,7 +199,8 @@ module Cortex_R5=
       | Ohighlong
       | Ocmp _
       | Osel _
-    
+
+      | Ohibits_of_float
       | Osingle_of_bits
       | Obits_of_single -> res_alu
 

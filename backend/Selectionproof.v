@@ -482,7 +482,7 @@ Proof.
     exists v'. split. exact EVAL.
     destruct v1; trivial.
     simpl in LESSDEF.
-    destruct (Binary.is_finite 24 128 f); 
+    destruct (Binary.is_finite _ _ f); 
     exact LESSDEF.
   }
   exploit eval_absfs. eexact H.
@@ -499,7 +499,17 @@ Proof.
 + (* BI_isfinite *)
   inv ARGS; try discriminate.
   inv H0; try discriminate.
-  inv SEL. inv SEM.
+  inv SEM.
+  destruct (if Compopts.optim_fast_isxx tt then fast_isfinite a1 else None) eqn:FAST; inv SEL.
+  { destruct (Compopts.optim_fast_isxx tt). 2: discriminate.
+    exploit SelectOpproof.eval_fast_isfinite; eauto.
+    intros (v' & EVAL & LESSDEF).
+    exists v'. split. exact EVAL.
+    destruct v1; trivial.
+    simpl in LESSDEF.
+    destruct (Binary.is_finite _ _ f); 
+    exact LESSDEF.
+  }
   exploit eval_absf. eexact H.
   intros (v2 & (E2 & L2)).
   exploit eval_compf. eexact E2.
