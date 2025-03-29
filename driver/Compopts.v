@@ -93,6 +93,9 @@ Parameter optim_madd: unit -> bool.
 (** FIXME TEMPORARY Flag -faddx. Fuse (default false) *)
 Parameter optim_addx: unit -> bool.
 
+(* try to generate fast isfinite() etc. *)
+Parameter optim_fast_isxx: unit -> bool.
+
 (* leaf function optimization *)
 Parameter optim_leaf: unit -> bool.
 
@@ -125,6 +128,9 @@ Parameter aarch64_has_pac : unit -> bool.
 
 (** fexpanse-rtlcond \/ fexpanse-others *)
 Parameter optims_expanse : unit -> bool.
+
+(** fshort-branches *)
+Parameter short_branches : unit -> bool.
 
 (* flct *)
 Parameter optim_lct : unit -> bool.

@@ -655,6 +655,34 @@ Definition divf_base (e1: expr) (e2: expr) :=
 Definition divfs_base (e1: expr) (e2: expr) :=
   Eop Odivfs (e1 ::: e2 ::: Enil).
 
+(*
+Definition fast_isfinitef1 (e: expr) :=
+  let mask := Int.repr ExtFloats.isfinitef1_mask in
+  Some (Eop (Ocmp (Ccompimm Cne mask))
+     ((Eop (Oandimm mask)
+     ((Eop Obits_of_single (e ::: Enil)) ::: Enil)) ::: Enil)).
+*)
+
+(* Experiments show that this is faster in both ARM and Thumb2 mode.
+   We need Thumb2 support for ubfx. *)
+Definition fast_isfinitef (e: expr) :=
+  let mask := Int.repr ExtFloats.isfinitef2_mask in
+  if Archi.thumb2_support
+  then
+  Some (Eop (Ocmp (Ccompimm Cne mask))
+     ((Eop (Oubfx (Int.repr 23) (Int.repr 8))
+     ((Eop Obits_of_single (e ::: Enil)) ::: Enil)) ::: Enil))
+  else None.
+
+(* Experiments show that this is faster in Thumb2 mode. *)
+Definition fast_isfinite (e: expr) :=
+  let mask := Int.repr ExtFloats.isfinite_mask in
+  if Compopts.thumb tt
+  then Some (Eop (Ocmp (Ccompimm Cne mask))
+     ((Eop (Oubfx (Int.repr 20) (Int.repr 11))
+     ((Eop Ohibits_of_float (e ::: Enil)) ::: Enil)) ::: Enil))
+  else None.
+     
 (** Platform-specific known builtins *)
 
 Definition platform_builtin (b: platform_builtin) (args: exprlist) : option expr :=

@@ -162,6 +162,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Osel c, v1::v2::vl => select (eval_static_condition c vl) v1 v2
   | Obits_of_single, v1::nil => bits_of_single v1
   | Osingle_of_bits, v1::nil => single_of_bits v1
+  | Ohibits_of_float, v1::nil => hiword (bits_of_float v1)
   | (Osbfx lsb sz), v1::nil =>
        sign_ext (Int.unsigned sz) (shru v1 (I lsb))
   | (Oubfx lsb sz), v1::nil =>

@@ -3011,6 +3011,18 @@ Proof.
   apply Float32.of_to_bits.
 Qed.
 
+Definition isfinitef (x : val) :=
+  match x with
+  | Vsingle f => Some (Binary.is_finite _ _ f)
+  | _ => None
+  end.
+
+Definition isfinite (x : val) :=
+  match x with
+  | Vfloat f => Some (Binary.is_finite _ _ f)
+  | _ => None
+  end.
+
 End Val.
 
 Notation meminj := Val.meminj.
