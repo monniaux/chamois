@@ -473,14 +473,16 @@ Proof.
 Qed.
 
 Lemma is_align_divides:
-  forall n al, is_align al -> (two_power_nat n | al) -> is_align (two_power_nat n).
+  forall n al, is_align al -> 1 <= n -> (n | al) -> is_align n.
 Proof.
   intros n al ALIGN DIV.
   eapply is_align_two_power_nat in ALIGN.
-  destruct ALIGN as (m & BND & EQ).
+  destruct ALIGN as (m & BND & ->).
+  intros; exploit two_power_nat_div; eauto with zarith.
+  intros (k & EQ). rewrite EQ in *.
   apply two_power_nat_is_align.
   etransitivity. 2: apply BND.
-  rewrite <- two_power_nat_div_iff, <- EQ; auto.
+  rewrite <- two_power_nat_div_iff; auto.
 Qed.
 
 (** No strict overlap ( = nondestructive memcpy) *)
@@ -906,8 +908,8 @@ Proof.
       unfold bal. rewrite two_power_nat_S, <- BAL0; auto.
     }
     assert (BAL0_A: is_align bal0). {
-      rewrite BAL0. eapply is_align_divides; eauto.
-      apply two_power_nat_less_div; auto with arith.
+      eapply is_align_divides. apply BAL. auto with zarith.
+      rewrite BAL0. apply two_power_nat_less_div; auto with arith.
     }
     assert (BZ0: bal0 <> 0). {
       intros; specialize (POS log2_bal0); auto with zarith.

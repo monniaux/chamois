@@ -68,6 +68,27 @@ Proof.
   - apply two_power_nat_order.
 Qed.
 
+Lemma two_power_nat_div: forall m n, (n | two_power_nat m) -> 0 <= n -> exists k, n = two_power_nat k.
+Proof.
+  induction m.
+  - intros n; rewrite two_power_nat_O. intros ? ?. rewrite (Z.divide_1_r_nonneg n); auto.
+    exists O. auto.
+  - intros n. rewrite two_power_nat_S. intros DIV H.
+    destruct n as [ | [ p | p | ] | ]; try lia. 
+    + (* absurd: 0 *) apply Z.divide_0_l in DIV. specialize (two_power_nat_pos m). lia.
+    + (* absurd: odd > 1 *)
+      apply Z.gauss in DIV; eauto.
+      rewrite Z.gcd_comm, <- Z.gcd_mod; auto with zarith.
+      replace (Zpos p~1) with ((1+(Zpos p)*2)) by auto with zarith.
+      rewrite Z.mod_add; auto with zarith.
+    + (* recursive case *)
+      replace (Zpos p~0) with (2*(Zpos p)) in DIV by auto with zarith.
+      rewrite Z.mul_divide_cancel_l in DIV; auto with zarith.
+      exploit IHm; eauto. intros (k & EQ).
+      exists (S k). rewrite two_power_nat_S. rewrite <- EQ. auto.
+    + exists O. auto.
+Qed.
+
 (** computes [Nat.min n (log2 x)] *)
 Fixpoint bpos_log2 (n: nat) (x : positive) { struct n } : nat :=
   match n with
