@@ -83,24 +83,24 @@ Record inst_info := mk_iinfo {
     (* For final instructions: annotation about the memory invariant. *)
   memcpy_saval: option aval; (* aval of the input address. *)
   memcpy_merge: list (memcpy_args (list reg));  (* merge of this sequence of source memcpies: empty list means no merge! *)
-
+  memcpy_balp: nat; (* on a merge: prophecy of best alignment *)
   iinfo_shadow : inst_info_shadow;
 }.
 
 Definition make_def_inst_info (gh : inst_info_shadow) : inst_info :=
-  mk_iinfo None SNumNone IPromNone None None nil gh.
+  mk_iinfo None SNumNone IPromNone None None nil 0%nat gh.
 
 Definition set_addr_aval (a : option aval) (ii : inst_info) : inst_info :=
-  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(iinfo_shadow).
+  mk_iinfo a ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(memcpy_balp) ii.(iinfo_shadow).
 
 Definition set_memcpy_avals (dst src : option aval) (ii : inst_info) : inst_info :=
-  mk_iinfo dst ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) src ii.(memcpy_merge) ii.(iinfo_shadow).
+  mk_iinfo dst ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) src ii.(memcpy_merge) ii.(memcpy_balp) ii.(iinfo_shadow).
 
 Definition set_inst_promotion (prom : inst_promotion_info) (ii : inst_info) : inst_info :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(iinfo_shadow).
+  mk_iinfo ii.(addr_aval) ii.(istore_num) prom ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(memcpy_balp) ii.(iinfo_shadow).
 
 Definition copy_inst_info (ii : inst_info) (gh : inst_info_shadow) : inst_info :=
-  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) gh.
+  mk_iinfo ii.(addr_aval) ii.(istore_num) ii.(inst_promotion) ii.(meminv_annot) ii.(memcpy_saval) ii.(memcpy_merge) ii.(memcpy_balp) gh.
 
 Definition store_info_of_iinfo (ii : inst_info) : store_info :=
   {| store_num := ii.(istore_num); store_aaddr := ii.(addr_aval) |}.

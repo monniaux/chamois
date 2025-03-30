@@ -1283,7 +1283,7 @@ Definition hmerge_memcpy mode chk da dv sa sv (iinfo: inst_info) (hrs : ristate)
      assert_b (negb mode)
               "unsupported memcpy merge/split on source block";;
      DO seq <~ mcpy_merge_sval seq hrs nil;;
-     assert_b (check_memcpy_merge seq tmc)
+     assert_b (check_memcpy_merge seq tmc (memcpy_balp iinfo))
               "validation of memcpy merge failed";;
      DO ok <~ mcpy_merge_ok seq OKset.empty;;
      DO sm' <~ hmcpy_merge seq sm;;
@@ -1319,7 +1319,7 @@ Proof.
     intros _ _ seq SEQ VALID _ ok OKS rew REW; intros; cbn.
     eapply mcpy_merge_ok_correct in OKS; eauto.
     eapply hmcpy_merge_correct in REW; eauto. cbn in *.
-    specialize (check_memcpy_merge_correct ctx _ _ VALID).
+    specialize (check_memcpy_merge_correct ctx _ _ _ VALID).
     clear VALID; unfold fmcpy; cbn; intros VALID. 
     split.
     + econstructor.

@@ -1908,16 +1908,49 @@ Proof.
 Qed.
 Global Opaque rewrite_memcpy.
 
-(*** Validation of memcpy merge *)
+(*** Validation of memcpy merge with best alignment prophecy *)
 
-Fixpoint check_mempcy_merge_loop (oseq: list (memcpy_args list_sval)) tmc (ofs: ptrofs): bool :=
+Definition almost_best_align (sz: positive) (al ofs bal: Z) : Prop :=
+      is_align bal
+   /\ 0 <= ofs <= bal - al
+   /\ (al | ofs)
+   /\ ofs + bal <= Zpos sz
+   .
+
+Definition args_almost_ok (chk: cpychunk) (bdst: Values.block) (odst: Z) (bsrc: Values.block) (osrc: Z) : Prop :=
+      is_align (cpy_al chk)
+   /\ (cpy_al chk | Zpos (cpy_sz chk))
+   /\ (cpy_al chk | osrc)
+   /\ (cpy_al chk | odst)
+   /\ (cpy_mode chk = None -> noover (cpy_sz chk) bdst odst bsrc osrc)
+   /\ if_Some (cpy_mode chk) (fun b => bsrc = bdst /\ if b then odst < osrc else osrc < odst)
+   /\ if_Some (cpy_bal chk) (fun p => almost_best_align (cpy_sz chk) (cpy_al chk) (fst p) (snd p))
+   .
+
+Definition check_balp (chk: cpychunk) (tmc: memcpy_args list_sval) (balp: nat) (ofs: ptrofs): option nat :=
+  match balp with
+  | O => Some O
+  | S O => (* Currently, we ignore the [cpy_bal chk] - because a better info should by recomputable by Constprop *)
+     match cpy_bal (mcpy_chk tmc) with
+     | Some (ofs', bal) =>
+       ASSERT zeq bal (cpy_al chk) &&& (zeq ofs' ((Ptrofs.unsigned ofs) mod bal) ||| false) IN 
+       Some O
+     | _ => None (* unexpected prophecy *)
+     end
+  | S n => Some n
+  end.
+
+Fixpoint check_mempcy_merge_loop (oseq: list (memcpy_args list_sval)) tmc (balp: nat) (ofs: ptrofs): bool :=
  match oseq with
- | nil => zeq (Ptrofs.unsigned ofs) (Zpos (cpy_sz (mcpy_chk tmc))) ||| false
+ | nil => zeq (Ptrofs.unsigned ofs) (Zpos (cpy_sz (mcpy_chk tmc))) &&& match balp with O => true | _ => false end
  | omc::oseq' =>
          zle (Zpos (cpy_sz (mcpy_chk omc))) (Zpos (cpy_sz (mcpy_chk tmc)) - Ptrofs.unsigned ofs)
      &&& test_shift_addr (mcpy_da omc) (mcpy_da tmc) ofs
      &&& test_shift_addr (mcpy_sa omc) (mcpy_sa tmc) ofs
-     &&& check_mempcy_merge_loop oseq' tmc (Ptrofs.add ofs (Ptrofs.repr (Zpos (cpy_sz (mcpy_chk omc)))))
+     &&& match check_balp (mcpy_chk omc) tmc balp ofs with
+         | Some balp' => check_mempcy_merge_loop oseq' tmc balp' (Ptrofs.add ofs (Ptrofs.repr (Zpos (cpy_sz (mcpy_chk omc)))))
+         | None => false
+         end
  end.
 
 Section MERGE_FWD. (** proof of the validation of forward merge *)
@@ -1927,7 +1960,49 @@ Variable tmc: memcpy_args list_sval.
 Hypothesis ctx: iblock_common_context.
 Variable bdst bsrc: Values.block.
 Variable odst osrc: ptrofs.
-Hypothesis ARGSOK: memcpy_args_ok (mcpy_chk tmc) bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc).
+Hypothesis ARGSOK: args_almost_ok (mcpy_chk tmc) bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc).
+
+Let tchk := (mcpy_chk tmc).
+
+Lemma check_balp_correct (omc: memcpy_args list_sval) balp ofs osrc' odst' m0 m
+  (VALID: check_balp (mcpy_chk omc) tmc balp ofs = Some O)
+  (ARG1 : memcpy_args_ok (mcpy_chk omc) bdst (Ptrofs.unsigned odst') bsrc (Ptrofs.unsigned osrc'))
+  (EQS : osrc' = Ptrofs.add osrc ofs)
+  (EQD : odst' = Ptrofs.add odst ofs)
+  (SM: ofs = Ptrofs.zero
+       \/ exists sz, Zpos sz = Ptrofs.unsigned ofs /\
+          memmove sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) m0 m0 = Some m)
+  (BALP: balp = O -> if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)))
+  :if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)).
+Proof.
+  unfold tchk in *.
+  revert VALID. unfold check_balp. autodestruct; eauto.
+  repeat autodestruct; cbn.
+  rename e into EQal. rename e0 into EQofs.
+  intros _ _ _ BAL _ _ _. clear BALP. cbn in *.
+  destruct ARGSOK as (_ & _ & _ & _ & _ & _ & ABA).
+  rewrite BAL in ABA.
+  destruct ABA as (? & ? & ? & ?).
+  do 4 try (split; auto).
+  destruct ARG1 as (ALIGN & _ & SRC & DST & _); subst.
+  assert (ALPOS: cpy_al (mcpy_chk omc) <> 0). {
+    lapply (is_align_pos (cpy_al (mcpy_chk omc))); auto with zarith.
+  }
+  destruct SM as [OFS | (sz & SZ & MOVE0)].
+  + subst. rewrite !Ptrofs.add_zero, !Ptrofs.unsigned_zero, Zmod_0_l, !Z.add_0_r in *.
+    auto.
+  + specialize (memmove_max_size _ _ _ _ _ _ _ MOVE0).
+    intros REP.
+    exploit (@size_offset_representable sz osrc). { lia. }
+    intros REP1.
+    exploit (@size_offset_representable sz odst). { lia. }
+    intros REP2.
+    rewrite !SZ, !Ptrofs.repr_unsigned in *.
+    rewrite REP1, REP2 in *.
+    rewrite <- !Z.mod_divide in SRC, DST; auto.
+    rewrite <- !Z.mod_divide, !Zplus_mod_idemp_r; auto.
+Qed.
+
 Hypothesis TDST: eval_address ctx (mcpy_da tmc) = Some (bdst, odst).
 Hypothesis TSRC: eval_address ctx (mcpy_sa tmc) = Some (bsrc, osrc).
 Hypothesis REPchunk: Zpos (cpy_sz (mcpy_chk tmc)) <= Ptrofs.max_unsigned.
@@ -1937,17 +2012,18 @@ Variable sm0: smem. (** initial symbolic memory from which we run the memcpy seq
 Variable m0: mem.
 Hypothesis EVALsm0: eval_smem ctx sm0 = Some m0.
 
-Lemma check_memcpy_merge_fwd_correct (oseq: list (memcpy_args list_sval)): forall ofs
-  (VALID: check_mempcy_merge_loop oseq tmc ofs = true) 
+Lemma check_memcpy_merge_fwd_correct (oseq: list (memcpy_args list_sval)): forall ofs balp
+  (VALID: check_mempcy_merge_loop oseq tmc balp ofs = true)
   sm (** init symbolic memory for next merges *)
   (ALIVE : alive (eval_smem ctx (fmcpy_merge oseq sm)))
+  (BALP: balp = O -> if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)))
   (SM:    (ofs = Ptrofs.zero /\ smem_equiv ctx sm0 sm) (* first call *)
        \/ exists sz, Zpos sz = Ptrofs.unsigned ofs /\  (* next calls *)
              memmove sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) m0 m0 = eval_smem ctx sm)
   , smem_equiv ctx (fmcpy tmc sm0) (fmcpy_merge oseq sm).
 Proof.
   induction oseq as [|omc oseq]; cbn; intros.
-  + revert VALID; autodestruct. intros _ _. rename e into EQ.
+  + revert VALID. repeat autodestruct. intros BALPEQ _ _. rename e into EQ.
     destruct SM as [(? & _) | (sz & SZ & MOVE)].
     * (* absurd case *)
       subst. rewrite Ptrofs.unsigned_zero in EQ. lia.
@@ -1955,29 +2031,37 @@ Proof.
       rewrite <- SZ in EQ. injection EQ. clear EQ. intros; subst.
       erewrite eval_address_fmcpy; eauto. cbn.
       erewrite memcpy_ok_move, <- MOVE; eauto.
+      unfold args_almost_ok, memcpy_args_ok in *.
+      intuition auto.
   + (* recursive case *)
     revert VALID; repeat autodestruct. rename l into BND.
-    intros SUBS SUBD _ CHECK.
-    intros; eapply IHoseq; eauto. clear IHoseq. right.
+    intros CHECKBALP SUBS SUBD _ CHECK.
     apply (test_shift_addr_correct ctx) in SUBS, SUBD.
-    specialize (fmcpy_merge_alive_back _ _ _ ALIVE). clear ALIVE.
-    intro ALIVE.
+    specialize (fmcpy_merge_alive_back _ _ _ ALIVE).
+    intro ALIVE1.
     feapply fmcpy_alive_eval_address.
     rename H3 into MCPY. symmetry in MCPY.
-    destruct (eval_smem ctx (fmcpy omc sm)) as [m1|]; try congruence. clear ALIVE.
+    destruct (eval_smem ctx (fmcpy omc sm)) as [m1|] eqn: Hm1; try congruence. clear ALIVE1.
     revert SUBS SUBD.
     unfold shift_address. try_simplify_someHyps.
     intros; destruct SUBS as (EQ1 & EQS). destruct SUBD as (EQ2 & EQD).
     rewrite EQ1, EQ2 in *.
     rewrite memcpy_Some_equiv in MCPY.
-    destruct MCPY as (_ & MOVE1).
+    destruct MCPY as (ARG1 & MOVE1).
+    (* recursive call *) intros; eapply IHoseq; eauto.
+    { (* BALP *)
+       intros; eapply check_balp_correct; eauto.
+       + subst; eauto.
+       + destruct SM as [(OFS & EQm0) | (sz & SZ & MOVE0)]; eauto.
+    }
+    clear ALIVE IHoseq. right.
     generalize (Ptrofs.unsigned_range_2 ofs).
     intros R.
-    assert (BNDomc: 0 <= Z.pos (cpy_sz (mcpy_chk omc)) <= Ptrofs.max_unsigned). { lia. }
+    assert (BNDomc: 0 <= Z.pos (cpy_sz (mcpy_chk omc)) <= Ptrofs.max_unsigned). {  lia. }
     destruct SM as [(OFS & EQm0) | (sz & SZ & MOVE0)]. {
       (* first call *)
       subst. symmetry in EQm0; injection EQm0; clear EQm0; intros; subst.
-      rewrite !Ptrofs.add_zero_l, !Ptrofs.add_zero, !Ptrofs.unsigned_repr in *; 
+      rewrite Hm1, !Ptrofs.add_zero_l, !Ptrofs.add_zero, !Ptrofs.unsigned_repr in *;
       subst; eauto.
     }
     (* next calls *)
@@ -1989,7 +2073,7 @@ Proof.
     eexists; split; eauto.
     assert (NXT: (sz0 = sz + (cpy_sz (mcpy_chk omc)))%positive) by lia.
     rewrite NXT, memmove_split_forward. 2 : {
-      destruct ARGSOK as (? & ? & ? & ? & NOOV & MAYOV & BOK).
+      destruct ARGSOK as (? & ? & ? & ? & NOOV & MAYOV & _).
       destruct (cpy_mode (mcpy_chk tmc)) as [[]|]; cbn in *; auto with zarith.
       feapply NOOV. unfold noover; lia.
     }
@@ -2017,7 +2101,30 @@ Proof.
   unfold addr_disjoint, eval_address, noover. intros; simplify_option. lia.
 Qed.
 
-Definition check_args_ok (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval): bool :=
+Definition check_almost_bal chk balp :=
+  match cpy_bal chk with 
+  | None => true 
+  | Some (ofs, bal) => 
+        decide (almost_best_align (cpy_sz chk) (cpy_al chk) ofs bal)
+    &&& match balp with
+        | O => false
+        | _ => true
+        end
+  end.
+
+Local Opaque Decidable_witness.
+
+Lemma check_almost_bal_correct chk balp 
+  (VALID: check_almost_bal chk balp = true)
+  :   if_Some (cpy_bal chk) (fun p => almost_best_align (cpy_sz chk) (cpy_al chk) (fst p) (snd p))
+   /\ (balp = O -> cpy_bal chk = None).
+Proof.
+  revert VALID; unfold check_almost_bal; simplify_option.
+  intros DEC; apply Decidable_sound in DEC.
+  intuition congruence.
+Qed.
+
+Definition check_args_ok (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval) (balp: nat): bool :=
   match oseq with
   | omc::_ =>
     let td := mcpy_da tmc in
@@ -2029,8 +2136,7 @@ Definition check_args_ok (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args 
     &&& (Zdivide_dec al (Zpos (cpy_sz chk))
     &&& test_eq_addr (mcpy_da omc) td
     &&& test_eq_addr (mcpy_sa omc) ts))
-    &&& (match cpy_bal chk with None => true | _ => false end)  (* FIXME: currently, the cpy_bal can be recomputed by Post-BTL constant propag
-                                                                                     but, we could also keep information from merge memcpies...  *)
+    &&& check_almost_bal chk balp
     &&& match cpy_mode chk with
         | None => test_disjoint true true td ts ||| false
         | Some b as mode => 
@@ -2044,13 +2150,14 @@ Definition check_args_ok (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args 
   end.
 
 
-Lemma check_args_ok_correct ctx oseq tmc
-  (VALID: check_args_ok oseq tmc = true) sm
+Lemma check_args_ok_correct ctx oseq tmc balp
+  (VALID: check_args_ok oseq tmc balp = true) sm
   (ALIVE : alive (eval_smem ctx (fmcpy_merge oseq sm))):
   exists dst src m0, eval_address ctx (mcpy_da tmc) = Some dst
               /\  eval_address ctx (mcpy_sa tmc) = Some src
               /\  eval_smem ctx sm = Some m0
-              /\  memcpy_args_ok (mcpy_chk tmc) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src)).
+              /\  args_almost_ok (mcpy_chk tmc) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src))
+              /\  (balp = O -> (cpy_bal (mcpy_chk tmc)) = None).
 Proof.
   revert VALID; unfold check_args_ok. destruct oseq as [|omc]; try congruence. do 6 autodestruct.
   rename d into AL. rename l into ALl. rename d0 into SZ.
@@ -2058,6 +2165,8 @@ Proof.
   cbn in ALIVE. specialize (fmcpy_merge_alive_back _ _ _ ALIVE). clear ALIVE.
   intros ALIVE; feapply fmcpy_alive_eval_address.
   rewrite EQs, EQd in *.
+  exploit check_almost_bal_correct; eauto.
+  clear BAL; intros (BAL & BALP).
   do 6 (econstructor; eauto).
   rename H3 into MEMCPY.
   symmetry in MEMCPY.
@@ -2065,7 +2174,7 @@ Proof.
   rewrite memcpy_Some_equiv.
   unfold memcpy_args_ok.
   intros ((ALIGN & _ & SRC & DST & NOV & MAOV & BOK) & _ ).
-  do 5 try (split; auto).
+  do 7 try (split; auto).
   + eapply is_align_divides; eauto.
   + etransitivity. 2: apply SRC. auto.
   + etransitivity. 2: apply DST. auto.
@@ -2076,34 +2185,35 @@ Proof.
     rewrite ?Zcompare_Gt_Lt_antisym; intuition auto with zarith.
 Qed.
 
-Definition check_memcpy_init_merge (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval): bool :=
+Definition check_memcpy_init_merge (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval) (balp: nat): bool :=
       zle (Zpos (cpy_sz (mcpy_chk tmc))) Ptrofs.max_unsigned
-  &&& check_args_ok oseq tmc
-  &&& check_mempcy_merge_loop oseq tmc Ptrofs.zero
+  &&& check_args_ok oseq tmc balp
+  &&& check_mempcy_merge_loop oseq tmc balp Ptrofs.zero
   .
 
-Lemma check_memcpy_init_merge_fwd_correct ctx oseq tmc
-  (VALID: check_memcpy_init_merge oseq tmc = true) sm
+Lemma check_memcpy_init_merge_fwd_correct ctx oseq tmc balp
+  (VALID: check_memcpy_init_merge oseq tmc balp = true) sm
   (ALIVE : alive (eval_smem ctx (fmcpy_merge oseq sm)))
   (MODE: cpy_mode (mcpy_chk tmc) <> Some false):
   smem_equiv ctx (fmcpy tmc sm) (fmcpy_merge oseq sm).
 Proof.
   revert VALID. unfold check_memcpy_init_merge.
   do 2 autodestruct. intros. exploit check_args_ok_correct; eauto.
-  intros ((bdst & odst) & (bsrc & osrc) & ? & ? & ? & ? & ?). cbn in *.
+  intros ((bdst & odst) & (bsrc & osrc) & ? & ? & ? & ? & ? & BAL). cbn in *.
   eapply check_memcpy_merge_fwd_correct; eauto.
+  intros BALP. rewrite BAL; cbn; auto.
 Qed.
 
-Definition check_memcpy_merge (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval): bool :=
+Definition check_memcpy_merge (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval) balp: bool :=
   match cpy_mode (mcpy_chk tmc) with
-  | None | Some true => check_memcpy_init_merge oseq tmc
-  | Some false => false (* TODO: check_memcpy_init_merge (List.rev_append oseq []) tmc *) 
+  | None | Some true => check_memcpy_init_merge oseq tmc balp
+  | Some false => false (* TODO: check_memcpy_init_merge (List.rev_append oseq []) tmc balp *) 
   end
   .
 
 (* NB: we could have strong hypothesis on tmc: its sval are alive *)
-Lemma check_memcpy_merge_correct ctx oseq tmc
-  (VALID: check_memcpy_merge oseq tmc = true) sm
+Lemma check_memcpy_merge_correct ctx oseq tmc balp
+  (VALID: check_memcpy_merge oseq tmc balp = true) sm
   (ALIVE : alive (eval_smem ctx (fmcpy_merge oseq sm))):
   smem_equiv ctx (fmcpy tmc sm) (fmcpy_merge oseq sm).
 Proof.

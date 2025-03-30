@@ -26,6 +26,7 @@ Definition reset_iinfo (num : positive) (ii : inst_info) : inst_info := {|
   meminv_annot   := None;
   memcpy_saval   := None;
   memcpy_merge   := nil;
+  memcpy_balp    := 0%nat;
   iinfo_shadow   := ii.(iinfo_shadow);
 |}.
 

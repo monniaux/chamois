@@ -968,10 +968,22 @@ Proof.
   apply memcpy_args_ok_set_bal; auto.
 Qed.
 
+(* We believe that when [update_bal] is called by [Constprop], then [set_bal] computes the best possible information.
 
-(* TODO: currently, we do not update when there is already [Some bal].
-   This choice may be improved depending on how this information is propagated/generated.
+Thus, we use systematically [set_bal]. Other choices are possible (see comment below).
+
 *)
+Definition update_bal := set_bal.
+
+Lemma memcpy_update_bal chk bdst odst bsrc osrc m m':
+  memcpy_run chk [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
+  memcpy_run (update_bal chk (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc)) [Vptr bdst odst; Vptr bsrc osrc] m = Some m'.
+Proof.
+  intros; apply memcpy_set_bal. auto.
+Qed.
+
+(* Other version, that does not update when there is already [Some bal].
+
 Definition update_bal chk odst osrc :=
  match cpy_bal chk with
  | None => set_bal chk odst osrc
@@ -987,7 +999,7 @@ Proof.
   unfold update_bal.
   destruct (cpy_bal chk) as [( ? & ?)|]; auto.
 Qed.
-
+*)
 
 (** Rewriting lemmas to split memcpy with realignment *)
 

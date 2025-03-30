@@ -107,8 +107,11 @@ C'est pas très évident à comprendre. Par exemple, si `bal` et `sz` valent 4, 
 Si la `sz` vaut 6, l'injection mémoire n'a pas le droit: cette zone mémoire pourrait contenir des chunks `Mint32` qui doivent rester alignés sur 4 octets. 
 (C'est le raisonnement utilisé dans la preuve de préservation des injections mémoires).
 
-**NB 2** Pour l'instant, l'info `cpy_bal` n'est générée que par ̀`Constprop` (via à partir des offsets absolus trouvés par l'analyse de valeurs). Comme cette info est contrainte par la taille du chunk (cf. ci-dessus), il faut faire passer `Constprop` après la fusion des `memcpy` pour avoir le `cpy_bal` optimal. L'algo de calcul n'est pas complétement trivial (cf. fonction `set_bal` dans `Memcpy.v`). Il faudrait compléter ça en collectant les informations d'alignement pendant le merge.
+**NB 2** L'info `cpy_bal` est générée à deux endroits:
 
+- soit par ̀`Constprop`, à partir des offsets absolus trouvés par l'analyse de valeurs: comme cette info est contrainte par la taille du chunk (cf. ci-dessus), il faut faire passer `Constprop` après la fusion des `memcpy` pour avoir le `cpy_bal` optimal. L'algo de calcul n'est pas complétement trivial (cf. fonction `set_bal` dans `Memcpy.v`). 
+
+- soit lors de la fusion de memcpy. L'oracle peut indiquer la **position** du memcpy dans la séquence de memcpies d'origine, qui contient le `cpy_al` maximal. Cette position est indiquée par l'oracle dans le champ `memcpy_balp` du `Bmemcpy` cible (`balp` pour *better alignment prophecy*): ce champ a la valeur 0 quand il peut être ignoré, sinon il désigne une position dans la liste des memcpies fusionnés qui commence à 1 (pour représenter la tête de liste). Le validateur vérifiera alors que le `cpy_bal = Some (ofs, bal)` fourni par l'oracle vérifie que `bal` est égal au `cpy_al` du memcpy d'origine, et que l'offset `x` auquel ce dernier commence vérifie `x mod bal = ofs`. Il ne semble pas utile d'exploiter les informations `cpy_bal` des merges d'origine puisque, en principe, ̀`Constprop` pourra toujours les recalculer en mieux.
 
 ### Réordonnancement + fusion des memcpys
 
