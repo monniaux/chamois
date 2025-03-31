@@ -1911,8 +1911,7 @@ Global Opaque rewrite_memcpy.
 (*** Validation of memcpy merge with best alignment prophecy *)
 
 Definition almost_best_align (sz: positive) (al ofs bal: Z) : Prop :=
-      is_align bal
-   /\ 0 <= ofs <= bal - al
+      0 <= ofs <= bal - al
    /\ (al | ofs)
    /\ ofs + bal <= Zpos sz
    .
@@ -1982,9 +1981,9 @@ Proof.
   intros _ _ _ BAL _ _ _. clear BALP. cbn in *.
   destruct ARGSOK as (_ & _ & _ & _ & _ & _ & ABA).
   rewrite BAL in ABA.
-  destruct ABA as (? & ? & ? & ?).
-  do 4 try (split; auto).
+  destruct ABA as (? & ? & ?).
   destruct ARG1 as (ALIGN & _ & SRC & DST & _); subst.
+  do 4 try (split; auto).
   assert (ALPOS: cpy_al (mcpy_chk omc) <> 0). {
     lapply (is_align_pos (cpy_al (mcpy_chk omc))); auto with zarith.
   }
