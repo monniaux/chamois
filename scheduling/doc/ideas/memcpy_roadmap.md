@@ -87,31 +87,35 @@ Concrètement, pour réutiliser l'infra-structure de `BTL_SEsimplifyMem`, il est
 ### Généralisation du builtin EF_memcpy avec un type de chunk dédié
  
 On a réécrit le builtin `EF_memcpy sz al` en `EF_memcpy chunk` où `chunk` est un record (optionnel) qui contient les champs `sz` et `al`.
-L'option sert à distinguer syntaxiquement le cas `sz = 0` qui complexifie inutilement le réordonnancement et la fusion des memcpys (bon, mais ça oblige à traiter ce cas particulier ailleurs). Le record `chunk` contient aussi d'autres infos utiles entre la passe de fusion et la passe d'éclatement:
+L'option sert à distinguer syntaxiquement le cas `sz = 0` qui complexifie inutilement le réordonnancement et la fusion des memcpys (bon, mais ça oblige à traiter ce cas particulier ailleurs). Le record `chunk` contient aussi d'autres infos exploitées par la passe d'éclatement.
 
-1. Pour l'instant, un champ `mode: option bool` avec `None` pour dire "no overlap" (i.e. le memcpy de base), et `Some b` pour représenter un overlap potentiel avec les invariants:
+#### Informations pour l'éclatement des memcpies
+
+1. Le champ `mode: option bool` avec `None` pour dire "no overlap" (i.e. le memcpy de base), et `Some b` (généré par la fusion des memcpies, cf. détails plus loin)
+pour représenter un overlap potentiel avec les invariants:
      - ̀`bsrc = bdst`  (même bloc en arguments)
      - `b = true -> odst < osrc` (memmove forward)
-     - `b = false -> osrc < odst` (memmove backward)
+     - `b = false -> osrc < odst` (memmove backward).
 
-2. un champ `cpy_bal: option (Z * prtofs)` pour lequel `None` indique que l'alignement actuel est le maximal connu. Et une info `Some (ofs, bal)` a pour invariants: 
+2. Le champ `cpy_bal: option (Z * prtofs)` pour lequel `None` indique que l'alignement actuel est le maximal connu. Et une info `Some (ofs, bal)` a pour invariants:
     - `is_align bal`
     - `0 <= ofs <= bal - al` et `al | ofs` (où `al` est l'alignement courant)
     - `bal + ofs <= sz` (où `sz` la taille du chunk à copier)
     - `bal | osrc + ofs` et `bal | odst + ofs`   (où `osrc` et `odst` sont les offsets en arguments du memcpy).
-L'éclatement pourra donc commencer par un prologue de taille `ofs`, puis boucler sur des chunks de taille `bal`, et enfin finir par un épilogue si `bal` ne divise pas `sz`
-(cf. la fonction `select_split` de `Memcpy` qui indique comment découper en exploitant l'alignement au mieux). 
+L'éclatement pourra donc commencer par un prologue de taille `ofs`, puis boucler sur `(sz - ofs) / bal` chunks de taille `bal`, et enfin finir par un épilogue si `bal` ne divise pas  `(sz - ofs)`. Voir la fonction `select_split` dans le module `Memcpy` qui indique comment découper en exploitant l'alignement au mieux.
+
+#### Synthèse de l'information `cpy_bal`
 
 **NB 1** dans les invariants de `cpy_bal`, la contrainte `bal + ofs <= sz` est nécessaire pour garantir la préservation par les injections mémoires. 
-C'est pas très évident à comprendre. Par exemple, si `bal` et `sz` valent 4, mais que `ofs` vaut 2, alors on peut être en fait en train de copier la fin d'un tableau de chunks de `Mint16`. Son alignement peut éventuellement être décalé de 2 octets par une injection mémoire lors d'une fusion de blocs.
-Si la `sz` vaut 6, l'injection mémoire n'a pas le droit: cette zone mémoire pourrait contenir des chunks `Mint32` qui doivent rester alignés sur 4 octets. 
+C'est pas très évident à comprendre. Par exemple, si `bal` et `sz` valent 4, mais que `ofs` vaut 2, alors on peut être en fait en train de copier la fin d'un tableau de chunks de `Mint16`. Son alignement peut ultérieurement être décalé de 2 octets par une injection mémoire lors d'une fusion de blocs.
+Si la `sz` vaut 6, l'injection mémoire n'aura pas le droit: cette zone mémoire pourrait contenir des chunks `Mint32` qui doivent rester alignés sur 4 octets. 
 (C'est le raisonnement utilisé dans la preuve de préservation des injections mémoires).
 
 **NB 2** L'info `cpy_bal` est générée à deux endroits:
 
 - soit par ̀`Constprop`, à partir des offsets absolus trouvés par l'analyse de valeurs: comme cette info est contrainte par la taille du chunk (cf. ci-dessus), il faut faire passer `Constprop` après la fusion des `memcpy` pour avoir le `cpy_bal` optimal. L'algo de calcul n'est pas complétement trivial (cf. fonction `set_bal` dans `Memcpy.v`). 
 
-- soit lors de la fusion de memcpy. L'oracle peut indiquer la **position** du memcpy dans la séquence de memcpies d'origine, qui contient le `cpy_al` maximal. Cette position est indiquée par l'oracle dans le champ `memcpy_balp` du `Bmemcpy` cible (`balp` pour *better alignment prophecy*): ce champ a la valeur 0 quand il peut être ignoré, sinon il désigne une position dans la liste des memcpies fusionnés qui commence à 1 (pour représenter la tête de liste). Le validateur vérifiera alors que le `cpy_bal = Some (ofs, bal)` fourni par l'oracle vérifie que `bal` est égal au `cpy_al` du memcpy d'origine, et que l'offset `x` auquel ce dernier commence vérifie `x mod bal = ofs`. Il ne semble pas utile d'exploiter les informations `cpy_bal` des merges d'origine puisque, en principe, ̀`Constprop` pourra toujours les recalculer en mieux.
+- soit lors de la fusion de memcpy. L'oracle peut indiquer la **position** du memcpy dans la séquence de memcpies d'origine, qui contient le `cpy_al` maximal. Cette position est indiquée par l'oracle dans le champ `memcpy_balp` du `Bmemcpy` cible (`balp` pour *better alignment prophecy*): ce champ a la valeur 0 quand il peut être ignoré, sinon il désigne une position dans la liste des memcpies fusionnés qui commence à 1 pour représenter la tête de liste. Le validateur vérifiera alors que le `cpy_bal = Some (ofs, bal)` fourni par l'oracle vérifie que `bal` est égal au `cpy_al` du memcpy d'origine, et que l'offset `x` auquel ce dernier commence vérifie `x mod bal = ofs`. Il ne semble pas utile d'exploiter les informations `cpy_bal` des memcpies d'origine puisque, en principe, ̀`Constprop` pourra toujours les recalculer en mieux. Pour vérifier que c'est le cas, l'oracle de fusion pourrait tester (défensivement) que s'il y a un `cpy_bal` dans la séquence des memcpies d'origine, alors il y a aussi un `cpy_bal` dans le premier de la séquence. Et, dans ce cas là, l'oracle mettra le `cpy_bal` du memcpy cible à `None` qui sera ensuite recalculé par `Constprop`.
 
 ### Réordonnancement + fusion des memcpys
 
@@ -151,7 +155,7 @@ A NOTER: l'éclatement des memcpys n'est supportée que sur le bloc cible (on ne
 
 Techniquement, après avoir validé que la fusion est bien sémantiquement correcte, l'exécution symbolique remplace le "memcpy fusionné" du bloc cible par la séquence éclatée: ceux-ci sont alors réordonnés dans l'ordre du bloc d'origine. Les différents mode de fusion possibles sont:
 
-1. La fusion en mode sans recouvrement entre les plages source/destination du memcpy cible. Le non-recouvrement est testé par analyses relative et absolue. Les memcpies dans le bloc d'origine peuvent être dans n'importe quel ordre (puisqu'il n'y a pas recouvrement, n'importe quel rééordonnancement préserve la sémantique). Le validateur **attend** que l'oracle lui donne les memcpies dans l'ordre croissant des indices. Il s'attend aussi à ce que les adresses du memcpy cible et celles du premier de la séquence des memcpies soient **syntaxiquement** identiques (cette condition semble nécessaire pour garantir que l'oracle n'a pas forgé des annotations bidons sur le memcpy cible). Le memcpy cible doit avoir un alignement (champ `cpy_al` qui divise l'alignement du premier memcpy de la séquence. Le caractère "bien consécutif" des memcpies dans la séquence est vérifié par analyses relative et absolue (et n'est donc pas purement syntaxique). Pour l'instant, le champ `cpy_bal` du memcpy cible doit être à `None`: aucune vérification n'est nécessaire sur l'alignement en dehors de la vérif effectuée vis-à-vis du premier de la séquence. A terme, on peut imaginer faire une vérification, du champ `cpy_bal` fourni par l'oracle à partir d'infos d'alignement présentes dans la séquence.
+1. La fusion en mode sans recouvrement entre les plages source/destination du memcpy cible. Le non-recouvrement est testé par analyses relative et absolue. Les memcpies dans le bloc d'origine peuvent être dans n'importe quel ordre (puisqu'il n'y a pas recouvrement, n'importe quel rééordonnancement préserve la sémantique). Le validateur **attend** que l'oracle lui donne les memcpies dans l'ordre croissant des indices. Il s'attend aussi à ce que les adresses du memcpy cible et celles du premier de la séquence des memcpies soient **syntaxiquement** identiques (cette condition semble nécessaire pour garantir que l'oracle n'a pas forgé des annotations bidons sur le memcpy cible). Le memcpy cible doit avoir un alignement (champ `cpy_al`) qui divise (ou mieux, égale) le pgcd de l'alignement du premier memcpy de la séquence et de la taille du memcpy cible. Le caractère "bien consécutif" des memcpies dans la séquence est vérifié par analyses relative et absolue (et n'est donc pas purement syntaxique). Quand il ne vaut pas `None`, le champ `cpy_bal` du memcpy cible doit être calculé à partir de la plus grande valeur de `cpy_al` dans la séquence des memcpies (cf. détails sur la **synthèse du champ `cpy_bal`** ci-dessus). Aucune autre vérification n'est nécessaire sur l'alignement en dehors de la vérif effectuée vis-à-vis du champ `cpy_bal` et du premier de la séquence.
 
 2. La fusion avec recouvrement potentiel pour une source/destination dans le même bloc mémoire, par ordre *croissant* des indices. La préservation sémantique n'est garantie que si l'offset **absolu** de l'adresse destination est inférieur à celui de l'adresse source. Cela ne peut donc être vérifié que par **analyse absolue** et pour des copies dans le stackframe, ou dans une variable globale. En dehors de ça, la vérification est identique à celle du mode sans recouvrement.
 
