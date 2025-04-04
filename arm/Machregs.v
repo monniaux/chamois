@@ -163,7 +163,7 @@ Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
   | SZ1 | SZ2 | SZ4 => nil
   | SZ8 =>
       if fpu tt then        F7 :: nil
-      else if thumb tt then R11 :: R12 :: nil
+      else if thumb tt then R10 :: R11 :: nil
       else                  R8 :: R9 :: R10 :: R11 :: nil
   end.
 
@@ -172,7 +172,8 @@ Local Open Scope Z_scope.
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
   | EF_memcpy sz al =>
-      match (sz =? al), Z_to_memcpy_typ sz with
+      (* TODO: in principle, on ARM, Archi.expanse_memcpy should be true. *)
+      match (sz =? al) && Archi.expanse_memcpy, Z_to_memcpy_typ sz with
       | true, Some sz => destroyed_by_memcpy sz
       | _, _ => R2 :: R3 :: R12 :: F7 :: nil
       end

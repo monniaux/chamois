@@ -48,17 +48,17 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
           else MB_cfi (MBbuiltin ef args BR_none)
       | _ => MB_cfi (MBbuiltin ef args BR_none)
       end
-  | Mbuiltin ef args res =>  MB_cfi (MBbuiltin ef args res)
-  | Mgoto lbl             => MB_cfi (MBgoto lbl)
-  | Mcond cond args lbl   => MB_cfi (MBcond cond args lbl)
-  | Mjumptable arg tbl    => MB_cfi (MBjumptable arg tbl)
-  | Mreturn               => MB_cfi (MBreturn)
-  | Mgetstack ofs ty dst          => MB_basic (MBgetstack ofs ty dst)
-  | Msetstack src ofs ty          => MB_basic (MBsetstack src ofs ty)
-  | Mgetparam ofs ty dst          => MB_basic (MBgetparam ofs ty dst)
-  | Mop       op args res         => MB_basic (MBop       op args res)
-  | Mload trap chunk addr args dst=> MB_basic (MBload trap chunk addr args dst)
-  | Mstore    chunk addr args src => MB_basic (MBstore    chunk addr args src)
+  | Mbuiltin ef args res => MB_cfi (MBbuiltin ef args res)
+  | Mgoto lbl            => MB_cfi (MBgoto lbl)
+  | Mcond cond args lbl  => MB_cfi (MBcond cond args lbl)
+  | Mjumptable arg tbl   => MB_cfi (MBjumptable arg tbl)
+  | Mreturn              => MB_cfi (MBreturn)
+  | Mgetstack ofs ty dst           => MB_basic (MBgetstack ofs ty dst)
+  | Msetstack src ofs ty           => MB_basic (MBsetstack src ofs ty)
+  | Mgetparam ofs ty dst           => MB_basic (MBgetparam ofs ty dst)
+  | Mop       op args res          => MB_basic (MBop       op args res)
+  | Mload trap chunk addr args dst => MB_basic (MBload trap chunk addr args dst)
+  | Mstore    chunk addr args src  => MB_basic (MBstore    chunk addr args src)
   | Mlabel l => MB_label l
   end.
 

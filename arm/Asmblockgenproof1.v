@@ -1556,6 +1556,7 @@ Proof.
   rewrite H2 in EQ0.
   apply memcpy_typ_Z in H2.
   destruct sz'; simpl in H2; apply Z.eqb_eq in Heqb1; subst.
+  (* sz = 1 \/ sz = 2 \/ sz = 4 *)
   1-3:
     exists (rs # IR14 <- Vundef); split;
     [ inv EQ0; apply exec_straight_one; simpl;
@@ -1566,24 +1567,27 @@ Proof.
       eapply exec_memcpy_aux_general; eauto |];
     intros; rewrite Pregmap.gso; auto with asmgen.
   revert EQ0; repeat autodestruct; intros.
+  (* sz = 8 /\ fpu = true *)
   - exists (rs # FR7 <- Vundef). inv EQ2. split.
     * apply exec_straight_one. simpl.
       rewrite Pregmap.gso; try congruence.
       eapply exec_memcpy_aux_general; eauto.
     * intros. simpl in *. rewrite EQ0 in H2. simpl in *.
       rewrite Pregmap.gso; auto with asmgen.
+  (* sz = 8 /\ fpu = false /\ thumb = true (1) *)
   - clear EQ0. inv e.
-    exists ((rs # IR11 <- Vundef) # IR14 <- Vundef). inv EQ4. split.
+    exists ((rs # IR10 <- Vundef) # IR14 <- Vundef). inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
-      destruct (PregEq.eq IR12 IR14); try congruence.
-      destruct (PregEq.eq IR12 IR11); try congruence. simpl.
+      destruct (PregEq.eq IR11 IR14); try congruence.
+      destruct (PregEq.eq IR11 IR10); try congruence. simpl.
       rewrite !Pregmap.gso; auto.
       eapply exec_memcpy_aux_general; eauto.
     * intros. simpl in *. rewrite EQ3 in H2. rewrite EQ2 in H2. simpl in *.
       destruct H2. rewrite !Pregmap.gso; auto with asmgen.
-  - exists ((rs # IR12 <- Vundef) # IR14 <- Vundef). inv EQ4. split.
+  (* sz = 8 /\ fpu = false /\ thumb = true (2) *)
+  - exists ((rs # IR11 <- Vundef) # IR14 <- Vundef). inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
-      destruct (PregEq.eq x IR12); try congruence.
+      destruct (PregEq.eq x IR11); try congruence.
       assert (EQ' := EQ).
       apply extract_memcpy_builtin_arg_not_scratch in EQ'.
       destruct (PregEq.eq x IR14); try congruence. simpl.
@@ -1591,6 +1595,7 @@ Proof.
       eapply exec_memcpy_aux_general; eauto.
     * intros. simpl in *. rewrite EQ3 in H2. rewrite EQ2 in H2. simpl in *.
       destruct H2. rewrite !Pregmap.gso; auto with asmgen.
+  (* sz = 8 /\ fpu = false /\ thumb = false (1) *)
   - exists ((rs # IR10 <- Vundef) # IR11 <- Vundef). inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_false_l.
       unfold ls_valid_regs, ls_double_next_reg.
@@ -1605,6 +1610,7 @@ Proof.
       eapply exec_memcpy_aux_general; eauto.
     * intros. simpl in *. rewrite EQ2 in H2. rewrite EQ3 in H2. simpl in H2.
       destruct H2 as (H2 & H4 & H5 & H6). rewrite !Pregmap.gso; auto with asmgen.
+  (* sz = 8 /\ fpu = false /\ thumb = false (2) *)
   - exists ((rs # IR8 <- Vundef) # IR9 <- Vundef). inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_false_l.
       unfold ls_valid_regs, ls_double_next_reg.

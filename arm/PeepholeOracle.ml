@@ -198,11 +198,13 @@ let perform_peephole (bb: bblock) =
   let rec loop ready =
     match IS.choose_opt ready with
     | Some i when i < nr_instructions ->
+        debug_print "scheduling %d...\n" i;
         (* consume current instruction *)
         let ready = IS.remove i ready in
         let c1 = insta.(i) in
+        let ready = recompute_ready i ready in
         let ready =
-          begin match find_peephole_cand (c1, i) (recompute_ready i ready) with
+          begin match find_peephole_cand (c1, i) ready with
           | Some (j, cp) ->
               (* replace instructions with transformed candidate *)
               insta.(i) <- cp;
@@ -214,6 +216,9 @@ let perform_peephole (bb: bblock) =
         loop ready
     | _ -> () in
 
+  debug_print "ready:";
+  IS.iter (fun n -> debug_print " %d" n) ready;
+  debug_print "\n";
   loop ready;
 
   debug_print "successors:";

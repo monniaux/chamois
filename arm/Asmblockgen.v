@@ -914,8 +914,8 @@ Definition select_memcpy_inst (sz: Z) (rad: ireg) :=
   | Some SZ8 =>
       if fpu tt then OK (Pmemcpyf64 FR7)
       else if thumb tt then
-        if preg_eq rad IR12 then OK (Pmemcpy64 IR11 IR14)
-        else OK (Pmemcpy64 IR12 IR14)
+        if preg_eq rad IR11 then OK (Pmemcpy64 IR10 IR14)
+        else OK (Pmemcpy64 IR11 IR14)
       else if preg_eq rad IR8 || preg_eq rad IR9 then OK (Pmemcpy64 IR10 IR11)
       else OK (Pmemcpy64 IR8 IR9)
   | None => Error (msg "select_memcpy_inst: invalid memcpy size")
