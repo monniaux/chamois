@@ -1306,7 +1306,7 @@ Proof.
              destruct b; eapply Mem.over_lt_inject with (m := m); eauto with mem.
            }
     { revert BOK. destruct (cpy_bal chk) as [(ofs & bal)|]; cbn; auto.
-      intros (ALIGN & ? & ? & ? & ? & ?).
+      intros (ALIGN & ? & ? & ? & ?).
       unfold best_align.
       replace (Ptrofs.unsigned osrc + delta0 + ofs) with (Ptrofs.unsigned osrc + ofs + delta0) by lia.
       replace (Ptrofs.unsigned odst + delta + ofs) with (Ptrofs.unsigned odst + ofs + delta) by lia.

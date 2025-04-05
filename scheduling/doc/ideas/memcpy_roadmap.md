@@ -99,10 +99,10 @@ pour représenter un overlap potentiel avec les invariants:
 
 2. Le champ `cpy_bal: option (Z * prtofs)` pour lequel `None` indique que l'alignement actuel est le maximal connu. Et une info `Some (ofs, bal)` a pour invariants:
     - `is_align bal`
-    - `0 <= ofs <= bal - al` et `al | ofs` (où `al` est l'alignement courant)
+    - `0 <= ofs <= bal - al` (où `al` est l'alignement courant)
     - `bal + ofs <= sz` (où `sz` la taille du chunk à copier)
     - `bal | osrc + ofs` et `bal | odst + ofs`   (où `osrc` et `odst` sont les offsets en arguments du memcpy).
-L'éclatement pourra donc commencer par un prologue de taille `ofs`, puis boucler sur `(sz - ofs) / bal` chunks de taille `bal`, et enfin finir par un épilogue si `bal` ne divise pas  `(sz - ofs)`. Voir la fonction `select_split` dans le module `Memcpy` qui indique comment découper en exploitant l'alignement au mieux.
+L'éclatement pourra donc commencer par un prologue de taille `ofs` (car on a bien `(al | ofs)`), puis boucler sur `(sz - ofs) / bal` chunks de taille `bal`, et enfin finir par un épilogue si `bal` ne divise pas  `(sz - ofs)`. Voir la fonction `select_split` dans le module `Memcpy` qui indique comment découper en exploitant l'alignement au mieux.
 
 #### Synthèse de l'information `cpy_bal`
 

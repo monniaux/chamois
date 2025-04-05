@@ -551,7 +551,6 @@ can be split into:
 Definition best_align (sz: positive) (al odst osrc ofs bal: Z) : Prop :=
       is_align bal
    /\ 0 <= ofs <= bal - al
-   /\ (al | ofs)
    /\ ofs + bal <= Zpos sz
    /\ (bal | osrc + ofs)
    /\ (bal | odst + ofs)
@@ -567,6 +566,34 @@ Definition memcpy_args_ok (chk: cpychunk) (bdst: block) (odst: Z) (bsrc: block) 
    /\ if_Some (cpy_mode chk) (fun b => bsrc = bdst /\ if b then odst < osrc else osrc < odst)
    /\ if_Some (cpy_bal chk) (fun p => best_align (cpy_sz chk) (cpy_al chk) odst osrc (fst p) (snd p))
    .
+
+Lemma memcpy_al_divides_best_align chk bdst odst bsrc osrc
+  (OK: memcpy_args_ok chk bdst odst bsrc osrc)
+  ofs bal (BAL: cpy_bal chk = Some (ofs, bal))
+  : (cpy_al chk | bal) /\ (cpy_al chk | ofs).
+Proof.
+  destruct OK as (ALA & _ & SRC & _ & _ & _ & BOK).
+  rewrite BAL in BOK. destruct BOK as (BALA & BND & _ & BSRC & _). cbn in *.
+  assert (DIV1: cpy_al chk <= bal) by lia.
+  erewrite is_align_le_divides in DIV1; eauto.
+  split; auto.
+  assert (ALPOS: 0 < cpy_al chk). {
+    lapply (is_align_pos (cpy_al chk)); auto with zarith.
+  }
+  assert (BALPOS: 0 < bal). {
+    lapply (is_align_pos bal); auto with zarith.
+  }
+  generalize BSRC.
+  rewrite <- !Z.mod_divide; auto with zarith.
+  intros X.
+  assert (AUX: ((osrc + ofs) mod bal) mod (cpy_al chk) = 0). {
+    rewrite X; reflexivity.
+  }
+  rewrite <- Zmod_div_mod, Z.add_mod in AUX; eauto with zarith.
+  rewrite <- Z.mod_divide in SRC; auto with zarith.
+  rewrite SRC in AUX; auto with zarith. cbn in AUX.
+  rewrite Zmod_mod in AUX. auto.
+Qed.
 
 (** NB: in the concrete semantics, we can find a valid chunk for any size (and any src/dst). *)
 Program Definition find_valid_chk sz bdst odst bsrc osrc: { chk | cpy_sz chk = sz 
@@ -1083,7 +1110,7 @@ Proof.
   autodestruct; cbn in *.
   - (* [bal] splits *)
     intros _ ? ?; subst.
-    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    destruct BAL as (BALIGN & ? & ? & ? & ?).
     intros ?.
     replace z0 with (Zpos sz) in *. 2: {
        exploit is_align_Zpos. apply BALIGN. congruence.
@@ -1091,7 +1118,7 @@ Proof.
     rewrite !Z.add_0_r in *. auto.
   - (* [bal] not yet reached *)
     intros _ ? ?; subst.
-    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    destruct BAL as (BALIGN & ? & ? & ? & ?).
     set (lal := al_Z mlal z).
     intros EQ.
     replace (Zpos sz) with (two_power_nat lal) in *. 2: {
@@ -1140,7 +1167,7 @@ Proof.
     replace (two_power_nat (al_Z mlal z)) with (Z.pos (cpy_sz chk)). 2: lia.
     apply Pos2Z.id.
   - (* end [bal] split: neg *)
-    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    destruct BAL as (BALIGN & ? & ? & ? & ?).
     assert (X: two_power_nat (al_Z mlal z) <= z). {
       apply Z.divide_pos_le. lia.
       apply al_Z_div.
@@ -1180,6 +1207,8 @@ Proof.
   intros SELECT OK.
   exploit select_split_atomic; eauto.
   intros (AL1 & DST1 & SRC1).
+  lapply (memcpy_al_divides_best_align chk bdst odst bsrc osrc); auto.
+  intros ALDIV.
   destruct OK as (ALIGN & SZ & DST & SRC & NOOV & MOV & BAL).
   rewrite SELECT in *. cbn in *.
   split. eapply memcpy_args_ok_atomic; eauto.
@@ -1187,7 +1216,7 @@ Proof.
   unfold select_split, split; repeat autodestruct; cbn in *.
   - (* [bal] loop *)
     intros _ ? _ ? ? P; subst. inv P; cbn.
-    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    destruct BAL as (BALIGN & ? & ? & ? & ?).
     lapply (is_align_pos z0); eauto with zarith.
     intros POSz0; destruct z0 as [| p |]; try lia.
     unfold memcpy_args_ok, noover; cbn in *.
@@ -1201,7 +1230,7 @@ Proof.
     + destruct (cpy_mode chk) as [ [ | ] | ]; cbn in *; lia.
   - (* end [bal] loop *)
     intros _ ? _ ? ? P; subst. inv P; cbn.
-    destruct BAL as (BALIGN & ? & ? & ? & ? & ?).
+    destruct BAL as (BALIGN & ? & ? & ? & ?).
     lapply (is_align_pos z0); eauto with zarith.
     intros POSz0; destruct z0 as [| p |]; try lia.
     unfold memcpy_args_ok, noover; cbn in *.
@@ -1244,7 +1273,9 @@ Proof.
       eapply Z.divide_trans; eauto.
   - (* [bal] not yet reached *)
     intros ? _ ? ? P; subst. inv P; cbn.
-    destruct BAL as (BALIGN & ? & DIV & ? & ? & ?).
+    destruct BAL as (BALIGN & ? & ? & ? & ?).
+    exploit ALDIV; eauto. clear ALDIV.
+    intros (_ & DIV).
     specialize (two_power_nat_pos (al_Z mlal z)).
     intros POSp.
     destruct (two_power_nat (al_Z mlal z)) as [ | p | ] eqn: EQp; try lia; cbn in *. 
@@ -1365,7 +1396,7 @@ Lemma select_split_bal_sz chk bal bdst odst bsrc osrc
 Proof.
   destruct OK as (_ & _ & _ & _ & _ & _ & BALOK).
   revert BALOK; rewrite BAL; cbn.
-  destruct 1 as (ALIGN & _ & _ & SIZE & _ ).
+  destruct 1 as (ALIGN & _ ).
   unfold select_split, split. rewrite BAL.
   lapply (is_align_pos bal); auto.
   intros POSal.
