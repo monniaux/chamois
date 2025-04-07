@@ -82,6 +82,8 @@ module Cortex_R5 = struct
     | PBasic (PArith (Pfmovite _)) -> 3
     | PBasic (PLoad (Pcldi (i', _, _, _))) ->
         (match i' with Pldr | Pldr_a | Pldrb | Pldrh | Pldrsb | Pldrsh -> 1)
+    | PBasic (PLoad (Pcldipi (i', _, _, _))) ->
+        (match i' with Pldr_pi | Pldr_api | Pldrb_pi | Pldrh_pi | Pldrsb_pi | Pldrsh_pi -> 1)
     | PBasic (PLoad (Pcldf (i', _, _, _))) ->
         (match i' with
          | Pfldd | Pfldd_a -> 1
@@ -89,6 +91,8 @@ module Cortex_R5 = struct
     | PBasic (PLoad (Pclddi _)) -> 1
     | PBasic (PStore (Pcsti (i', _, _, _))) ->
         (match i' with Pstr | Pstr_a | Pstrb | Pstrh -> 1)
+    | PBasic (PStore (Pcstipi (i', _, _, _))) ->
+        (match i' with Pstr_pi | Pstr_api | Pstrb_pi | Pstrh_pi -> 1)
     | PBasic (PStore (Pcstf (i', _, _, _))) ->
         (match i' with 
          | Pfstd | Pfstd_a -> 1
@@ -185,6 +189,8 @@ module Cortex_R5 = struct
               | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
               | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
               | _ -> res_all))
+    | PBasic (PLoad (Pcldipi (i', _, _, _))) ->
+        (match i' with Pldr_pi | Pldr_api | Pldrb_pi | Pldrh_pi | Pldrsb_pi | Pldrsh_pi -> res_lsu)
     | PBasic (PLoad (Pclddi _)) -> res_lsu
     | PBasic (PLoad (Pcldf (i', _, _, _))) ->
         (match i' with
@@ -196,6 +202,8 @@ module Cortex_R5 = struct
               | Asm.SOimm _ | Asm.SOreg _ -> res_lsu
               | Asm.SOlsl (_, n) when (Z.to_int n) >= 0 && (Z.to_int n) <= 3 -> res_lsu
               | _ -> res_all))
+    | PBasic (PStore (Pcstipi (i', _, _, _))) ->
+        (match i' with Pstr_pi | Pstr_api | Pstrb_pi | Pstrh_pi -> res_lsu)
     | PBasic (PStore (Pcstf (i', _, _, _))) ->
         (match i' with 
          | Pfstd | Pfstd_a -> res_all

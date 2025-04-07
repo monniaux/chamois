@@ -10,6 +10,8 @@ Local Open Scope bnd.
 Local Open Scope xp_monad_scope.
 Local Open Scope error_monad_scope.
 
+Local Open Scope positive_scope.
+
 Module BTL_MemcpyExpansion <: BTL_Expansion.
 
   Definition expanse (pc0: RTL.node) (ib: iblock_info): K (positive -> iblock_info) :=

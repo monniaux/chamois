@@ -433,6 +433,18 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pldrsb rd ra o)
   | PLoad (Pcldi Pldrsh rd ra o) =>
       OK (Asm.Pldrsh rd ra o)
+  | PLoad (Pcldipi Pldr_pi rd ra o) =>
+      OK (Asm.Pldr_pi rd ra o)
+  | PLoad (Pcldipi Pldr_api rd ra o) =>
+      OK (Asm.Pldr_api rd ra o)
+  | PLoad (Pcldipi Pldrb_pi rd ra o) =>
+      OK (Asm.Pldrb_pi rd ra o)
+  | PLoad (Pcldipi Pldrh_pi rd ra o) =>
+      OK (Asm.Pldrh_pi rd ra o)
+  | PLoad (Pcldipi Pldrsb_pi rd ra o) =>
+      OK (Asm.Pldrsb_pi rd ra o)
+  | PLoad (Pcldipi Pldrsh_pi rd ra o) =>
+      OK (Asm.Pldrsh_pi rd ra o)
   | PLoad (Pcldf Pfldd rd ra i) =>
       OK (Asm.Pfldd rd ra i)
   | PLoad (Pcldf Pfldd_a rd ra i) =>
@@ -458,6 +470,14 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Pfsts rd ra i)
   | PStore (Pcstdi rd1 rd2 ra chk1 chk2 i1 i2) =>
       gen_store_double rd1 rd2 ra chk1 chk2 i1 i2
+  | PStore (Pcstipi Pstr_pi rd ra o) =>
+      OK (Asm.Pstr_pi rd ra o)
+  | PStore (Pcstipi Pstr_api rd ra o) =>
+      OK (Asm.Pstr_api rd ra o)
+  | PStore (Pcstipi Pstrb_pi rd ra o) =>
+      OK (Asm.Pstrb_pi rd ra o)
+  | PStore (Pcstipi Pstrh_pi rd ra o) =>
+      OK (Asm.Pstrh_pi rd ra o)
   (* Memcpy *)
   | PMemcpy (Pmemcpy8 tr) ras rad ns nd =>
       OK (Asm.Pmemcpy8 ras ns rad nd tr)

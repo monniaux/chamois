@@ -101,7 +101,8 @@ Proof.
   repeat destruct st;
   try destruct cp; try destruct tr;
   generalize H; simpl;
-  unfold exec_load_aux, exec_load_double_aux;
-  unfold exec_store_aux, exec_store_double_aux, exec_memcpy_aux;
+  unfold exec_load_aux, exec_load_pi_aux, exec_load_double_aux;
+  unfold exec_store_aux, exec_store_pi_aux, exec_store_double_aux;
+  unfold exec_memcpy_aux;
   Simpl; intros H'; inv H'; Simpl; reflexivity.
 Qed.

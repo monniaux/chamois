@@ -47,21 +47,24 @@ let get_predecessors problem =
     problem.latency_constraints;
   predecessors;;
 
-let is_valid_immofs_f z =
-  z <= 252 && z >= -256 && z mod 4 = 0
+let sld_is_valid_immofs_f_thumb z =
+  z < 1016 && z >= -1020 && z mod 4 = 0
 
-let is_valid_immofs_b z =
-  z <= 256 && z >= -252 && z mod 4 = 0
+let sld_is_valid_immofs_f z =
+  z < 252 && z >= 0
 
-let is_valid_ldi = function
+let sld_is_valid_immofs_b z =
+  z < 256 && z >= 4
+
+let ld_is_valid_ldi = function
   | Asmblock.Pldr | Asmblock.Pldr_a -> true
   | _ -> false
 
-let is_valid_sti = function
+let sd_is_valid_sti = function
   | Asmblock.Pstr | Asmblock.Pstr_a -> true
   | _ -> false
 
-let is_valid_regs rd1 rd2 ra = rd1 <> rd2 && rd1 <> ra && rd2 <> ra
+let sld_is_valid_regs rd1 rd2 ra = rd1 <> rd2 && rd1 <> ra && rd2 <> ra
 
 let ls_double_next_reg = function
   | DR d ->
@@ -112,43 +115,87 @@ let reg_name = function
   | IR13 -> "R13"
   | _ -> "I?"
 
-let transform_ldr ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
+let valid_ldrd ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
   let z1 = to_int @@ camlint_of_coqint i1
   and z2 = to_int @@ camlint_of_coqint i2 in
-  let c = is_valid_ldi ldi1
-          && is_valid_ldi ldi2
+  let c = ld_is_valid_ldi ldi1
+          && ld_is_valid_ldi ldi2
           && ireg_eq ra1 ra2
-          && is_valid_regs rd1 rd2 ra1 in
+          && sld_is_valid_regs rd1 rd2 ra1 in
   if !Clflags.option_mthumb
-  then if c && (z1 + 4 = z2) && is_valid_immofs_f z1
+  then if c && (z1 + 4 = z2) && sld_is_valid_immofs_f_thumb z1
        then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
        else None
   else
   match c, ls_double_next_reg (DR (IR rd1)), ls_double_prev_reg (DR (IR rd1)) with
-  | true, Some rd2', _ when rd2' = rd2 && (z2 = z1 + 4) && is_valid_immofs_f z1 -> (* forward change *)
+  | true, Some rd2', _ when rd2' = rd2 && (z2 = z1 + 4) && sld_is_valid_immofs_f z1 -> (* forward change *)
       Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
-  | true, _, Some rd2' when rd2' = rd2 && (z2 + 4 = z1) && is_valid_immofs_b z1 -> (* backward change *)
+  | true, _, Some rd2' when rd2' = rd2 && (z2 + 4 = z1) && sld_is_valid_immofs_b z1 -> (* backward change *)
       Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
   | _ -> None
 
-let transform_str sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
+let valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
   let z1 = to_int @@ camlint_of_coqint i1
   and z2 = to_int @@ camlint_of_coqint i2 in
-  let c = is_valid_sti sti1
-          && is_valid_sti sti2
+  let c = sd_is_valid_sti sti1
+          && sd_is_valid_sti sti2
           && ireg_eq ra1 ra2
-          && is_valid_regs rs1 rs2 ra1 in
+          && sld_is_valid_regs rs1 rs2 ra1 in
   if !Clflags.option_mthumb
-  then if c && (z1 + 4 = z2) && is_valid_immofs_f z1
+  then if c && (z1 + 4 = z2) && sld_is_valid_immofs_f z1
        then Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
        else None
   else
   match c, ls_double_next_reg (DR (IR rs1)), ls_double_prev_reg (DR (IR rs1)) with
-  | true, Some rs2', _ when rs2' = rs2 && (z2 = z1 + 4) && is_valid_immofs_f z1 -> (* forward change *)
+  | true, Some rs2', _ when rs2' = rs2 && (z2 = z1 + 4) && sld_is_valid_immofs_f z1 -> (* forward change *)
       Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
-  | true, _, Some rs2' when rs2' = rs2 && (z2 + 4 = z1) && is_valid_immofs_b z1 -> (* backward change *)
+  | true, _, Some rs2' when rs2' = rs2 && (z2 + 4 = z1) && sld_is_valid_immofs_b z1 -> (* backward change *)
       Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
   | _ -> None
+
+let pi_is_valid_ldi = function
+  | Asmblock.Pldr -> Asmblock.Pldr_pi
+  | Asmblock.Pldr_a -> Asmblock.Pldr_api
+  | Asmblock.Pldrb -> Asmblock.Pldrb_pi
+  | Asmblock.Pldrh -> Asmblock.Pldrh_pi
+  | Asmblock.Pldrsb -> Asmblock.Pldrsb_pi
+  | Asmblock.Pldrsh -> Asmblock.Pldrsh_pi
+
+let pi_is_valid_sti = function
+  | Asmblock.Pstr -> Asmblock.Pstr_pi
+  | Asmblock.Pstr_a -> Asmblock.Pstr_api
+  | Asmblock.Pstrb -> Asmblock.Pstrb_pi
+  | Asmblock.Pstrh -> Asmblock.Pstrh_pi
+
+(* Thumb mode does not support post-indexing with register addressing *)
+let pi_valid_addressing so =
+  (not !Clflags.option_mthumb) || (match so with SOimm _ -> true | _ -> false)
+
+let lpi_valid_shiftop so rd1 =
+  match so with
+  | SOreg r | SOlsl (r, _) | SOlsr (r, _) | SOasr (r, _) | SOror (r, _) -> r <> rd1
+  | _ -> true
+
+let valid_ldr_pi ldi rd1 rd2 ra1 ra2 i so =
+  (* no need to check for offset as it's the same *)
+  let chk = pi_is_valid_ldi ldi in
+  let c = ireg_eq ra1 ra2 && ireg_eq ra2 rd2
+          && not (ireg_eq ra1 rd1)
+          && pi_valid_addressing so
+          && lpi_valid_shiftop so rd1
+          && i = Z.zero in
+  if c then Some (PLoad (Pcldipi (chk, rd1, ra1, so)))
+  else None
+
+let valid_str_pi sti rs1 rd2 ra1 ra2 i so =
+  (* no need to check for offset as it's the same *)
+  let chk = pi_is_valid_sti sti in
+  let c = ireg_eq ra1 ra2 && ireg_eq ra2 rd2
+          && not (ireg_eq ra1 rs1)
+          && pi_valid_addressing so
+          && i = Z.zero in
+  if c then Some (PStore (Pcstipi (chk, rs1, ra1, so)))
+  else None
 
 let perform_peephole (bb: bblock) =
   let problem = build_problem bb in
@@ -167,15 +214,27 @@ let perform_peephole (bb: bblock) =
         let c2 = insta.(j) in
         begin match c1, c2 with
         | PLoad (Pcldi (ldi1, rd1, ra1, SOimm i1)), PLoad (Pcldi (ldi2, rd2, ra2, SOimm i2)) ->
-            (match transform_ldr ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 with
+            (match valid_ldrd ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 with
              | Some inst ->
-                 debug_print "found LDRD candidates | fusing (%d, %d)\n" i j;
+                 debug_print "found LDRD candidate | fusing (%d, %d)\n" i j;
+                 Some (j, inst)
+             | None -> None)
+        | PLoad (Pcldi (ldi, rd1, ra1, SOimm i1)), PArith (PArithRRO (Padd, rd2, ra2, so)) ->
+            (match valid_ldr_pi ldi rd1 rd2 ra1 ra2 i1 so with
+             | Some inst ->
+                 debug_print "found post incr. LDR candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
              | None -> None)
         | PStore (Pcsti (sti1, rs1, ra1, SOimm i1)), PStore (Pcsti (sti2, rs2, ra2, SOimm i2)) ->
-            (match transform_str sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 with
+            (match valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 with
              | Some inst ->
-                 debug_print "found STRD candidates | fusing (%d, %d)\n" i j;
+                 debug_print "found STRD candidate | fusing (%d, %d)\n" i j;
+                 Some (j, inst)
+             | None -> None)
+        | PStore (Pcsti (sti, rs1, ra1, SOimm i1)), PArith (PArithRRO (Padd, rd2, ra2, so)) ->
+            (match valid_str_pi sti rs1 rd2 ra1 ra2 i1 so with
+             | Some inst ->
+                 debug_print "found post incr. STR candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
              | None -> None)
         | _ -> find_peephole_cand (c1, i) (IS.remove j is)
@@ -195,6 +254,10 @@ let perform_peephole (bb: bblock) =
     let new_ready = IS.(inter no_pred (of_list (successors.(i)))) in
     IS.(union (remove i ready) new_ready) in
 
+  debug_print "ready list (init):";
+  IS.iter (fun i -> debug_print " %d" i) ready;
+  debug_print "\n";
+
   let rec loop ready =
     match IS.choose_opt ready with
     | Some i when i < nr_instructions ->
@@ -203,6 +266,9 @@ let perform_peephole (bb: bblock) =
         let ready = IS.remove i ready in
         let c1 = insta.(i) in
         let ready = recompute_ready i ready in
+        debug_print "ready list:";
+        IS.iter (fun i -> debug_print " %d" i) ready;
+        debug_print "\n";
         let ready =
           begin match find_peephole_cand (c1, i) ready with
           | Some (j, cp) ->

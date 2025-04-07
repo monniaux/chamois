@@ -269,12 +269,26 @@ Inductive instruction : Type :=
   | Pdsb: instruction                                 (**r data synchronization barrier *)
   | Pisb: instruction                                 (**r instruction synchronization barrier *)
   | Pbne: label -> instruction                        (**r branch if negative macro *)
+
+  (* TODO: replace with more generic indexed instructions (below) *)
   | Pldr_p: ireg -> ireg -> shift_op -> instruction   (**r int32 load with post increment *)
   | Pldrb_p: ireg -> ireg -> shift_op -> instruction  (**r unsigned int8 load with post increment *)
   | Pldrh_p: ireg -> ireg -> shift_op -> instruction  (**r unsigned int16 load with post increment *)
   | Pstr_p: ireg -> ireg -> shift_op -> instruction   (**r int32 store with post increment *)
   | Pstrb_p: ireg -> ireg -> shift_op -> instruction  (**r unsigned int8 store with post increment *)
   | Pstrh_p: ireg -> ireg -> shift_op -> instruction  (**r unsigned int16 store with post increment *)
+
+  (* Load/Stores with indexed operations *)
+  | Pldr_pi: ireg -> ireg -> shift_op -> instruction   (**r int32 load with post increment *)
+  | Pldr_api: ireg -> ireg -> shift_op -> instruction   (**r any32 load with post increment *)
+  | Pldrb_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int8 load with post increment *)
+  | Pldrh_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int16 load with post increment *)
+  | Pldrsb_pi: ireg -> ireg -> shift_op -> instruction   (**r signed int8 load with post increment *)
+  | Pldrsh_pi: ireg -> ireg -> shift_op -> instruction   (**r signed int16 load with post increment *)
+  | Pstr_pi: ireg -> ireg -> shift_op -> instruction   (**r int32 store with post increment *)
+  | Pstr_api: ireg -> ireg -> shift_op -> instruction   (**r any32 store with post increment *)
+  | Pstrb_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int8 store with post increment *)
+  | Pstrh_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int16 store with post increment *)
 
   (* Instructions for fixup of calling conventions *)
   | Pfcpy_fs: freg -> sreg -> instruction            (**r single precision float move for incoming arguments *)
@@ -531,7 +545,7 @@ Definition exec_load (chunk: memory_chunk) (addr: val) (r: preg)
   end.
 
 Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
-                            (rs:regset) (m: mem) :=
+                            (rs: regset) (m: mem) :=
   if negb (thumb tt || ls_valid_regs r1 r2) then Stuck else
   let addr' := Val.add addr (Vint (Int.repr 4)) in
   match Mem.loadv chk1 m addr, Mem.loadv chk2 m addr' with
@@ -539,9 +553,16 @@ Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
   | _, _ => Stuck
   end.
 
+Definition exec_load_pi (chunk: memory_chunk) (addr: val) (rd ra: preg)
+                        (rs: regset) (m: mem) :=
+  match Mem.loadv chunk m rs#ra with
+  | None => Stuck
+  | Some v => Next (nextinstr_nf (rs#ra <- addr #rd <- v)) m
+  end.
+
 Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
                       (rs: regset) (m: mem) :=
-  match Mem.storev chunk m addr (rs r) with
+  match Mem.storev chunk m addr rs#r with
   | None => Stuck
   | Some m' => Next (nextinstr rs) m'
   end.
@@ -550,13 +571,20 @@ Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
                              (rs: regset) (m: mem) :=
   if negb (thumb tt || ls_valid_regs r1 r2) then Stuck else
   let addr' := Val.add addr (Vint (Int.repr 4)) in
-  match Mem.storev chk1 m addr (rs r1) with
+  match Mem.storev chk1 m addr rs#r1 with
   | Some m' =>
-      match Mem.storev chk2 m' addr' (rs r2) with
+      match Mem.storev chk2 m' addr' rs#r2 with
       | Some m'' => Next (nextinstr rs) m''
       | None => Stuck
       end
   | _ => Stuck
+  end.
+
+Definition exec_store_pi (chunk: memory_chunk) (addr: val) (rf ra: preg)
+                         (rs: regset) (m: mem) :=
+  match Mem.storev chunk m rs#ra rs#rf with
+  | None => Stuck
+  | Some m' => Next (nextinstr_nf (rs#ra <- addr)) m'
   end.
 
 (** Memcpy *)
@@ -751,6 +779,18 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_load Mint8signed (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pldrsh r1 r2 sa =>
       exec_load Mint16signed (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
+  | Pldr_pi r1 r2 sa =>
+      exec_load_pi Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pldr_api r1 r2 sa =>
+      exec_load_pi Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pldrb_pi r1 r2 sa =>
+      exec_load_pi Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pldrh_pi r1 r2 sa =>
+      exec_load_pi Mint16unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pldrsb_pi r1 r2 sa =>
+      exec_load_pi Mint8signed (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pldrsh_pi r1 r2 sa =>
+      exec_load_pi Mint16signed (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
   | Plsl r1 r2 r3 =>
       Next (nextinstr_nf (rs#r1 <- (Val.shl rs#r2 rs#r3))) m
   | Plsr r1 r2 r3 =>
@@ -784,6 +824,14 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       exec_store Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
   | Pstrh r1 r2 sa =>
       exec_store Mint16unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 rs m
+  | Pstr_pi r1 r2 sa =>
+      exec_store_pi Mint32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pstr_api r1 r2 sa =>
+      exec_store_pi Many32 (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pstrb_pi r1 r2 sa =>
+      exec_store_pi Mint8unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
+  | Pstrh_pi r1 r2 sa =>
+      exec_store_pi Mint16unsigned (Val.add rs#r2 (eval_shift_op sa rs)) r1 r2 rs m
   | Psdiv rd r1 r2 =>
       match Val.divs rs#r1 rs#r2 with
       | Some v => if Archi.hardware_idiv tt then

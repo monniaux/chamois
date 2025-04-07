@@ -323,16 +323,26 @@ struct
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrh(r1, r2, sa) ->
       fprintf oc "	ldrh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsb(r1, r2, sa) ->
+      fprintf oc "	ldrsb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsh(r1, r2, sa) ->
+      fprintf oc "	ldrsh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldr_pi(r1, r2, sa) | Pldr_api(r1, r2, sa) ->
+      fprintf oc "	ldr	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrb_pi(r1, r2, sa) ->
+      fprintf oc "	ldrb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrh_pi(r1, r2, sa) ->
+      fprintf oc "	ldrh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsb_pi(r1, r2, sa) ->
+      fprintf oc "	ldrsb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsh_pi(r1, r2, sa) ->
+      fprintf oc "	ldrsh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pldr_p(r1, r2, sa)  ->
       fprintf oc "	ldr	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pldrb_p(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pldrh_p(r1, r2, sa) ->
       fprintf oc "	ldrh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
-    | Pldrsb(r1, r2, sa) ->
-      fprintf oc "	ldrsb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pldrsh(r1, r2, sa) ->
-      fprintf oc "	ldrsh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Plsl(r1, r2, r3) ->
       fprintf oc "	lsl%t	%a, %a, %a\n"
         thumbS ireg r1 ireg r2 ireg r3
@@ -386,6 +396,7 @@ struct
          begin
            assert(n' >= -1020l);
            assert(n' <= 1020l);
+           assert(Int32.rem n' 4l = 0l);
            fprintf oc "	strd	%a, %a, [%a, #%a]\n" ireg r1 ireg r2 ireg r3 coqint n
          end
        else
@@ -399,6 +410,12 @@ struct
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrh(r1, r2, sa) ->
       fprintf oc "	strh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pstr_pi(r1, r2, sa) | Pstr_api(r1, r2, sa) ->
+      fprintf oc "	str	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pstrb_pi(r1, r2, sa) ->
+      fprintf oc "	strb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pstrh_pi(r1, r2, sa) ->
+      fprintf oc "	strh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pstr_p(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pstrb_p(r1, r2, sa) ->

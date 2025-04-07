@@ -20,7 +20,7 @@
 (** We define a specific instance [L] of [AbstractBB] and translate [bblocks] from [Asmblock] into [L].
     [AbstractBB] will then define a sequential semantics for [L].
     We prove a bisimulation between the sequential semantics of [L] and [Asmblock].
-    Then, the checker on [Asmblock] is deduced from those of [L].
+    Then, thechecker on [Asmblock] is deduced from those of [L].
  *)
 
 Require Import AST.
@@ -923,12 +923,15 @@ Definition shift_op_reg (o: shift_op) :=
   | SOror ir n => inr (ir, Sror n)
   end.
 
-Definition undef_flags_llist ai :=
-  if arith_undef_flags ai then
-    [(#CN, Op (Constant Vundef) Enil);
-     (#CZ, Op (Constant Vundef) Enil);
-     (#CC, Op (Constant Vundef) Enil);
-     (#CV, Op (Constant Vundef) Enil)]
+Definition undef_flags_llist :=
+  [(#CN, Op (Constant Vundef) Enil);
+   (#CZ, Op (Constant Vundef) Enil);
+   (#CC, Op (Constant Vundef) Enil);
+   (#CV, Op (Constant Vundef) Enil)].
+
+Definition ai_undef_flags_llist ai :=
+  if arith_undef_flags ai
+  then undef_flags_llist
   else [].
 
 Definition trans_arith (ai: ar_instruction) : inst :=
@@ -936,17 +939,17 @@ Definition trans_arith (ai: ar_instruction) : inst :=
   | PArithP n rd => [(#rd, Op (Arith (OArithP n)) Enil)]
   | PArithPP n rd r1 => [(#rd, Op (Arith (OArithPP n)) (PReg (#r1) @ Enil))]
   | PArithRO n rd o =>
-      let ll := undef_flags_llist ai in
+      let ll := ai_undef_flags_llist ai in
       match shift_op_reg o with
       | inl i => (#rd, Op (Arith (OArithRO0 n i)) Enil)
       | inr (r, s) => (#rd, Op (Arith (OArithRO1 n s)) (PReg (#r) @ Enil))
       end :: ll
   | PArithAPP n rd r1 => [(#rd, Op (Arith (OArithAPP n)) (PReg (#r1) @ Enil))]
   | PArithPPP n rd r1 r2 =>
-      let ll := undef_flags_llist ai in
+      let ll := ai_undef_flags_llist ai in
       (#rd, Op (Arith (OArithPPP n)) (PReg (#r1) @ PReg (#r2) @ Enil)) :: ll
   | PArithRRO n rd r1 o =>
-      let ll := undef_flags_llist ai in
+      let ll := ai_undef_flags_llist ai in
       match shift_op_reg o with
       | inl i =>
           (#rd, Op (Arith (OArithRRO0 n i)) (PReg (#r1) @ Enil))
@@ -1013,6 +1016,15 @@ Definition trans_load (ld: ld_instruction) :=
       | inr (r, s) =>
           [(#rd, Op (Load (Oload2 (chunk_ldi ldi) s)) (PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
       end
+  | Pcldipi ldi rd ra o =>
+      match shift_op_reg o with
+      | inl i =>
+          (#ra, Op (Arith (OArithRRO0 Padd i)) (PReg (#ra) @ Enil)) ::
+          (#rd, Op (Load (Oload1 (chunk_ldipi ldi) Int.zero)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
+      | inr (r, s) =>
+          (#ra, Op (Arith (OArithRRO1 Padd s)) (PReg (#ra) @ PReg (#r) @ Enil)) ::
+          (#rd, Op (Load (Oload1 (chunk_ldipi ldi) Int.zero)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
+      end
   | Pclddi rd1 rd2 ra chk1 chk2 i1 i2 =>
       [(#rd1, Op (Load (Oload1 chk1 i1)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil));
        (#rd2, Op (Load (Oload1 chk2 i2)) (Old (PReg (#ra)) @ PReg (pmem) @ Enil))]
@@ -1028,6 +1040,15 @@ Definition trans_store (st: st_instruction) :=
           [(pmem, Op (Store (Ostore1 (chunk_sti sti) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
       | inr (r, s) =>
           [(pmem, Op (Store (Ostore2 (chunk_sti sti) s)) (PReg (#rs) @ PReg (#ra) @ PReg (#r) @ PReg (pmem) @ Enil))]
+      end
+  | Pcstipi sti rd ra o =>
+      match shift_op_reg o with
+      | inl i =>
+          (pmem, Op (Store (Ostore1 (chunk_stipi sti) Int.zero)) (PReg (#rd) @ PReg (#ra) @ PReg (pmem) @ Enil)) ::
+          (#ra, Op (Arith (OArithRRO0 Padd i)) (PReg (#ra) @ Enil)) :: undef_flags_llist
+      | inr (r, s) =>
+          (pmem, Op (Store (Ostore1 (chunk_stipi sti) Int.zero)) (PReg (#rd) @ PReg (#ra) @ PReg (pmem) @ Enil)) ::
+          (#ra, Op (Arith (OArithRRO1 Padd s)) (PReg (#ra) @ PReg (#r) @ Enil)) :: undef_flags_llist
       end
   | Pcstdi rs1 rs2 ra chk1 chk2 i1 i2 =>
       [(pmem, Op (Store (Ostore1 chk1 i1)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
@@ -1325,6 +1346,33 @@ Proof.
       apply sr_update_both; auto.
 Qed.
 
+Lemma undef_flags_same': forall sr (rd: dreg) v rsr mr
+  (HEQV: forall r: preg, sr (#r) = Val (rsr r)),
+  exists sw,
+    Some ((((((sr <[ pmem <- Memstate mr ]>)
+                  <[ #rd <- Val v ]>)
+                  <[ 2 <- Val Vundef ]>)
+                  <[ 3 <- Val Vundef ]>)
+                  <[ 4 <- Val Vundef ]>)
+                  <[ 5 <- Val Vundef ]>) = Some sw /\
+    sw pmem = Memstate mr /\
+    (forall r: preg, sw (#r) = Val (undef_flags rsr #rd <- v r)).
+Proof.
+  intros. eexists. split; [| split ]; eauto.
+  - do 5 (rewrite assign_diff; try discriminate).
+    rewrite sr_gss. reflexivity. apply dreg_not_pmem.
+  - intros. unfold undef_flags. destruct r.
+    + rewrite assign_diff; try apply dreg_not_CV.
+      rewrite assign_diff; try apply dreg_not_CC.
+      rewrite assign_diff; try apply dreg_not_CZ.
+      rewrite assign_diff; try apply dreg_not_CN.
+      apply sr_update_both. intros. rewrite assign_diff. auto. apply preg_not_pmem.
+    + destruct c; repeat (try apply sr_gss; rewrite assign_diff); discriminate.
+    + do 4 (rewrite assign_diff; try discriminate).
+      apply sr_update_both; auto.
+      intros. rewrite assign_diff. auto. apply preg_not_pmem.
+Qed.
+
 Lemma compare_float32_same: forall sr mr rsr v1 v2
   (HMEM: sr pmem = Memstate mr)
   (HEQV: forall r: preg, sr (#r) = Val (rsr r)),
@@ -1506,6 +1554,8 @@ Proof.
     apply general_same; auto.
 Qed.
 
+Local Transparent Archi.ptr64.
+
 Theorem bisimu_basic rsr mr sr bi:
   match_states (State rsr mr) sr ->
   match_outcome (exec_basic Ge.(_genv) bi rsr mr) (inst_run Ge (trans_basic bi) sr sr).
@@ -1515,26 +1565,59 @@ Proof.
   (* Arith *)
   - eapply trans_arith_correct; eauto.
   (* Load *)
-  - repeat destruct ld;
+  - repeat destruct ld.
+    (* integer & float LDR *)
+    1-9:
     try destruct o; simpl;
-    unfold exec_load_aux, exec_load_double_aux, call_ll_loadv;
-    rewrite !H0, H;
-    destruct (Mem.loadv _ _ _); try reflexivity;
-    repeat rewrite assign_diff; try congruence;
-    try (rewrite H; destruct (Mem.loadv _ _ _); try reflexivity);
-    apply general_same; try rewrite assign_diff; auto; try congruence;
-    intros; apply sr_update_both; auto.
+    unfold exec_load_aux, call_ll_loadv;
+    rewrite !H0, H; destruct (Mem.loadv _ _ _); try reflexivity;
+    eexists; split; auto; split; intros;
+    try apply sr_update_both; try rewrite assign_diff;
+    congruence.
+    (* post-incremented LDR *)
+    1-6:
+    destruct o; simpl;
+    unfold exec_load_pi_aux, call_ll_loadv;
+    rewrite !H0; rewrite assign_diff; try congruence; rewrite H;
+    destruct (rsr ra) eqn:HRA; simpl; auto; rewrite Ptrofs.add_zero;
+    destruct (Mem.load _ _ _ _); try reflexivity;
+    apply undef_flags_same; intros; try apply sr_update_both;
+    try rewrite assign_diff; congruence.
+    (* LDR double *)
+    + simpl. unfold exec_load_double_aux, call_ll_loadv.
+      rewrite !H0, H. destruct (Mem.loadv _ _ _); try reflexivity.
+      rewrite assign_diff; try congruence. rewrite H.
+      destruct (Mem.loadv _ _ _); try reflexivity.
+      eexists; split; auto; split; intros;
+      repeat (apply sr_update_both; intros); auto.
+      rewrite !assign_diff; congruence.
   (* Store *)
-  - repeat destruct st;
+  - repeat destruct st.
+    (* integer & float STR *)
+    1-7:
     try destruct o; simpl;
-    unfold exec_store_aux, exec_store_double_aux, call_ll_storev;
-    rewrite !H0, !H;
-    destruct (Mem.storev _ _ _); simpl; auto;
-    repeat rewrite assign_diff; try congruence; repeat rewrite H0;
-    try (destruct (Mem.storev _ _ _); simpl; auto).
-    all:
-    eexists; split; [| split ]; eauto; intros;
-    rewrite !assign_diff; auto; apply preg_not_pmem.
+    unfold exec_store_aux, call_ll_storev;
+    rewrite !H0, !H; destruct (Mem.storev _ _ _); try reflexivity;
+    eexists; split; auto; split; intros; try apply sr_gss;
+    rewrite assign_diff; auto; apply preg_not_pmem.
+    (* post-incremented STR *)
+    1-4:
+    destruct o; simpl;
+    unfold exec_store_pi_aux, call_ll_storev;
+    rewrite !H0, H;
+    destruct (rsr ra) eqn:HRA; simpl; auto; rewrite Ptrofs.add_zero;
+    destruct (Mem.store _ _ _ _ _); try reflexivity;
+    repeat rewrite assign_diff;
+    try apply preg_not_pmem; try apply ireg_not_pmem; rewrite !H0;
+    rewrite HRA; simpl;
+    apply undef_flags_same'; auto.
+    (* STR double *)
+    + simpl. unfold exec_store_double_aux, call_ll_storev.
+      rewrite !H0, H. destruct (Mem.storev _ _ _ _); simpl; auto.
+      rewrite !assign_diff; try congruence. rewrite !H0. destruct (Mem.storev _ _ _ _); try reflexivity.
+      eexists; split; auto; split; intros; try apply sr_gss.
+      rewrite !assign_diff; try apply preg_not_pmem.
+      rewrite H0. auto.
   (* Memcpy *)
   - Local Opaque PregEq.eq.
     Local Opaque decide.

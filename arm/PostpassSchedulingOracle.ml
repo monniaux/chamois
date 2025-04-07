@@ -190,6 +190,10 @@ let load_ldi_rec ld rd ra ro = {
   inst = ld; write_locs = [ rd ]; read_locs = [ Mem; ra ] @ (get_shift_op_rlocs ro); is_control = false
 }
 
+let load_ldipi_rec ld rd ra ro = {
+  inst = ld; write_locs = [ rd; ra ] @ flags_wlocs; read_locs = [ Mem; ra ] @ (get_shift_op_rlocs ro); is_control = false
+}
+
 let load_ldf_rec ld rd ra = {
   inst = ld; write_locs = [ rd ]; read_locs = [ Mem; ra ]; is_control = false
 }
@@ -202,6 +206,8 @@ let load_rec i =
   match i with
   | Pcldi (_, rd, ra, ro) ->
       load_ldi_rec (PBasic (PLoad i)) (reg_of_ireg rd) (reg_of_ireg ra) (reg_of_shift_op ro)
+  | Pcldipi (_, rd, ra, ro) ->
+      load_ldipi_rec (PBasic (PLoad i)) (reg_of_ireg rd) (reg_of_ireg ra) (reg_of_shift_op ro)
   | Pcldf (_, rd, ra, _) ->
       load_ldf_rec (PBasic (PLoad i)) (reg_of_freg rd) (reg_of_ireg ra)
   | Pclddi (rd1, rd2, ra, _, _, _, _) ->
@@ -209,6 +215,10 @@ let load_rec i =
 
 let store_sti_rec st rs ra ro = {
   inst = st; write_locs = [ Mem ]; read_locs = [ Mem; rs; ra ] @ (get_shift_op_rlocs ro); is_control = false
+}
+
+let store_stipi_rec st rs ra ro = {
+  inst = st; write_locs = [ Mem; ra ] @ flags_wlocs; read_locs = [ Mem; rs; ra ] @ (get_shift_op_rlocs ro); is_control = false
 }
 
 let store_stf_rec st rs ra = {
@@ -223,6 +233,8 @@ let store_rec i =
   match i with
   | Pcsti (_, rs, ra, ro) ->
       store_sti_rec (PBasic (PStore i)) (reg_of_ireg rs) (reg_of_ireg ra) (reg_of_shift_op ro)
+  | Pcstipi (_, rs, ra, ro) ->
+      store_stipi_rec (PBasic (PStore i)) (reg_of_ireg rs) (reg_of_ireg ra) (reg_of_shift_op ro)
   | Pcstf (_, rs, ra, _) ->
       store_stf_rec (PBasic (PStore i)) (reg_of_freg rs) (reg_of_ireg ra)
   | Pcstdi (rs1, rs2, ra, _, _, _, _) ->

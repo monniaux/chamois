@@ -89,6 +89,15 @@ Inductive ldi: Type :=
 *)
   .
 
+Inductive ldipi: Type :=
+  | Pldr_pi       (**r int32 post-incremented load *)
+  | Pldr_api      (**r any32 post-incremented load *)
+  | Pldrb_pi      (**r unsigned int8 post-incremented load *)
+  | Pldrh_pi      (**r unsigned int16 post-incremented load *)
+  | Pldrsb_pi     (**r signed int8 post-incremented load *)
+  | Pldrsh_pi     (**r signed int16 post-incremented load *)
+  .
+
 Inductive ldf: Type :=
   | Pfldd         (**r float64 load *)
   | Pfldd_a       (**r any64 load to FP reg *)
@@ -98,6 +107,7 @@ Inductive ldf: Type :=
 Inductive ld_instruction: Type :=
   | Pcldi (ld: ldi) (rd ra: ireg) (o: shift_op)
   | Pcldf (ld: ldf) (rd: freg) (ra: ireg) (i: int)
+  | Pcldipi (ld: ldipi) (rd ra: ireg) (o: shift_op) (**r post-incremented load *)
   | Pclddi (rd1 rd2 ra: ireg) (chk1 chk2: memory_chunk) (i1 i2: int) (**r load double *)
   .
 
@@ -114,6 +124,13 @@ Inductive sti: Type :=
 *)
   .
 
+Inductive stipi: Type :=
+  | Pstr_pi       (**r int32 post-incremented store *)
+  | Pstr_api      (**r any32 post-incremented store *)
+  | Pstrb_pi      (**r unsigned int8 post-incremented store *)
+  | Pstrh_pi      (**r unsigned int16 post-incremented store *)
+  .
+
 Inductive stf: Type :=
   | Pfstd         (**r float64 store *)
   | Pfstd_a       (**r any64 store from FP reg *)
@@ -123,6 +140,7 @@ Inductive stf: Type :=
 Inductive st_instruction: Type :=
   | Pcsti (st: sti) (rs ra: ireg) (o: shift_op)
   | Pcstf (st: stf) (rs: freg) (ra: ireg) (i: int)
+  | Pcstipi (st: stipi) (rs ra: ireg) (o: shift_op) (**r post-incremented store *)
   | Pcstdi (rs1 rs2 ra: ireg) (chk1 chk2: memory_chunk) (i1 i2: int)
   .
 
@@ -510,6 +528,13 @@ Definition exec_load_aux (chunk: memory_chunk) (addr: val) (rd: preg)
   | None => Stuck
   end.
 
+Definition exec_load_pi_aux (chunk: memory_chunk) (addr: val) (rd ra: preg)
+                            (rs: regset) (m: mem) :=
+  match Mem.loadv chunk m rs#ra with
+  | Some v => Next (undef_flags (rs#ra <- addr #rd <- v)) m
+  | None => Stuck
+  end.
+
 Definition exec_load_double_aux (chk1 chk2: memory_chunk) (addr1 addr2: val) (rd1 rd2: preg) (rs: regset) (m: mem) :=
   match Mem.loadv chk1 m addr1, Mem.loadv chk2 m addr2 with
   | Some v1, Some v2 => Next (rs#rd1 <- v1 #rd2 <- v2) m
@@ -518,15 +543,22 @@ Definition exec_load_double_aux (chk1 chk2: memory_chunk) (addr1 addr2: val) (rd
 
 Definition exec_store_aux (chunk: memory_chunk) (addr: val) (rf: preg)
                           (rs: regset) (m: mem) :=
-  match Mem.storev chunk m addr (rs rf) with
+  match Mem.storev chunk m addr rs#rf with
   | Some m' => Next rs m'
   | None => Stuck
   end.
 
+Definition exec_store_pi_aux (chunk: memory_chunk) (addr: val) (rf ra: preg)
+                             (rs: regset) (m: mem) :=
+  match Mem.storev chunk m rs#ra rs#rf with
+  | Some m' => Next (undef_flags (rs#ra <- addr)) m'
+  | None => Stuck
+  end.
+
 Definition exec_store_double_aux (chk1 chk2: memory_chunk) (addr1 addr2: val) (rf1 rf2: preg) (rs: regset) (m: mem) :=
-  match Mem.storev chk1 m addr1 (rs rf1) with
+  match Mem.storev chk1 m addr1 rs#rf1 with
   | Some m' =>
-      match Mem.storev chk2 m' addr2 (rs rf2) with
+      match Mem.storev chk2 m' addr2 rs#rf2 with
       | Some m'' => Next rs m''
       | None => Stuck
       end
@@ -541,6 +573,16 @@ Definition chunk_ldi (ld: ldi) :=
   | Pldrh => Mint16unsigned
   | Pldrsb => Mint8signed
   | Pldrsh => Mint16signed
+  end.
+
+Definition chunk_ldipi (ld: ldipi) :=
+  match ld with
+  | Pldr_pi => Mint32
+  | Pldr_api => Many32
+  | Pldrb_pi => Mint8unsigned
+  | Pldrh_pi => Mint16unsigned
+  | Pldrsb_pi => Mint8signed
+  | Pldrsh_pi => Mint16signed
   end.
 
 Definition chunk_ldf (ld: ldf) :=
@@ -558,6 +600,14 @@ Definition chunk_sti (st: sti) :=
   | Pstrh => Mint16unsigned
   end.
 
+Definition chunk_stipi (st: stipi) :=
+  match st with
+  | Pstr_pi => Mint32
+  | Pstr_api => Many32
+  | Pstrb_pi => Mint8unsigned
+  | Pstrh_pi => Mint16unsigned
+  end.
+
 Definition chunk_stf (st: stf) :=
   match st with
   | Pfstd => Mfloat64
@@ -569,6 +619,8 @@ Definition exec_load (ld: ld_instruction) (rs: regset) (m: mem) :=
   match ld with
   | Pcldi ldi rd ra o =>
       exec_load_aux (chunk_ldi ldi) (Val.add rs#ra (eval_shift_op o rs)) rd rs m
+  | Pcldipi ldi rd ra o =>
+      exec_load_pi_aux (chunk_ldipi ldi) (Val.add rs#ra (eval_shift_op o rs)) rd ra rs m
   | Pclddi rd1 rd2 ra chk1 chk2 i1 i2 =>
       exec_load_double_aux chk1 chk2 (Val.add rs#ra (Vint i1)) (Val.add rs#ra (Vint i2)) rd1 rd2 rs m
   | Pcldf ldf rd ra i =>
@@ -579,6 +631,8 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   match st with
   | Pcsti sti rf ra o =>
       exec_store_aux (chunk_sti sti) (Val.add rs#ra (eval_shift_op o rs)) rf rs m
+  | Pcstipi sti rd ra o =>
+      exec_store_pi_aux (chunk_stipi sti) (Val.add rs#ra (eval_shift_op o rs)) rd ra rs m
   | Pcstdi rf1 rf2 ra chk1 chk2 i1 i2 =>
       exec_store_double_aux chk1 chk2 (Val.add rs#ra (Vint i1)) (Val.add rs#ra (Vint i2)) rf1 rf2 rs m
   | Pcstf stf rf ra i =>
