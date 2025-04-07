@@ -27,7 +27,7 @@ Require Import Coqlib Maps.
 Require Import AST Errors Integers Globalenvs Builtins Switch.
 Require Cminor.
 Require Import Op CminorSel OpHelpers Cminortyping.
-Require Import SelectOp SplitLong SelectLong SelectDiv.
+Require Import SelectOp SplitLong SelectLong SelectDiv Floats.
 Require Machregs.
 
 Local Open Scope cminorsel_scope.
@@ -119,6 +119,71 @@ Definition sel_unop (op: Cminor.unary_operation) (arg: expr) : expr :=
   | Cminor.Osingleoflongu => singleoflongu arg
   end.
 
+Definition expr_false := Eop (Ointconst Int.zero) Enil.
+Definition expr_true := Eop (Ointconst Int.one) Enil.
+Definition expr_single fs := Eop (Osingleconst fs) Enil.
+Definition expr_to_single f:= expr_single (Float.to_single f).
+Definition expr_to_single_UP f:= expr_single (Float.to_single_UP f).
+Definition expr_to_single_DN f:= expr_single (Float.to_single_DN f).
+
+Definition compf_const (c: comparison) (e1: expr) (f2: float) : expr :=
+  match c with
+  | Ceq =>
+      if double_representable_as_single_dec f2
+      then compfs Ceq e1 (expr_to_single f2)
+      else expr_false
+  | Cne =>
+      if double_representable_as_single_dec f2
+      then compfs Cne e1 (expr_to_single f2)
+      else expr_true
+  | Cge => compfs Cge e1 (expr_to_single_UP f2)
+  | Clt => compfs Clt e1 (expr_to_single_UP f2)
+  | Cle => compfs Cle e1 (expr_to_single_DN f2)
+  | Cgt => compfs Cgt e1 (expr_to_single_DN f2)
+  end.
+                
+(** Original definition:
+<<
+Nondetfunction compf (c: comparison) (e1: expr) (e2: expr) :=
+  match e1, e2 with
+  | Eop Ofloatofsingle (x1 ::: Enil), Eop (Ofloatconst f2) Enil =>
+      if Compopts.optim_float_compare tt
+      then compf_const c x1 f2
+      else Eop (Ocmp (Ccompf c)) (e1 ::: e2 ::: Enil)
+  | Eop (Ofloatconst f1) Enil, Eop Ofloatofsingle (x2 ::: Enil) =>
+      if Compopts.optim_float_compare tt
+      then compf_const (swap_comparison c) x2 f1
+      else Eop (Ocmp (Ccompf c)) (e1 ::: e2 ::: Enil)
+  | _, _ => Eop (Ocmp (Ccompf c)) (e1 ::: e2 ::: Enil)
+  end.
+>>
+*)
+
+Inductive compf1_cases: forall (e1: expr) (e2: expr), Type :=
+  | compf1_case1: forall x1 f2, compf1_cases (Eop Ofloatofsingle (x1 ::: Enil)) (Eop (Ofloatconst f2) Enil)
+  | compf1_case2: forall f1 x2, compf1_cases (Eop (Ofloatconst f1) Enil) (Eop Ofloatofsingle (x2 ::: Enil))
+  | compf1_default: forall (e1: expr) (e2: expr), compf1_cases e1 e2.
+
+Definition compf1_match (e1: expr) (e2: expr) :=
+  match e1 as zz1, e2 as zz2 return compf1_cases zz1 zz2 with
+  | Eop Ofloatofsingle (x1 ::: Enil), Eop (Ofloatconst f2) Enil => compf1_case1 x1 f2
+  | Eop (Ofloatconst f1) Enil, Eop Ofloatofsingle (x2 ::: Enil) => compf1_case2 f1 x2
+  | e1, e2 => compf1_default e1 e2
+  end.
+
+Definition compf1 (c: comparison) (e1: expr) (e2: expr) :=
+  match compf1_match e1 e2 with
+  | compf1_case1 x1 f2 => (* Eop Ofloatofsingle (x1 ::: Enil), Eop (Ofloatconst f2) Enil *) 
+      if Compopts.optim_float_compare tt
+      then compf_const c x1 f2
+      else compf c e1 e2
+  | compf1_case2 f1 x2 => (* Eop (Ofloatconst f1) Enil, Eop Ofloatofsingle (x2 ::: Enil) *) 
+      if Compopts.optim_float_compare tt
+      then compf_const (swap_comparison c) x2 f1
+      else compf c e1 e2
+  | compf1_default e1 e2 => compf c e1 e2
+  end.
+
 Definition sel_binop (op: Cminor.binary_operation) (arg1 arg2: expr) : expr :=
   match op with
   | Cminor.Oexpect ty => arg1
@@ -160,7 +225,7 @@ Definition sel_binop (op: Cminor.binary_operation) (arg1 arg2: expr) : expr :=
   | Cminor.Oshrlu => shrlu arg1 arg2
   | Cminor.Ocmp c => comp c arg1 arg2
   | Cminor.Ocmpu c => compu c arg1 arg2
-  | Cminor.Ocmpf c => compf c arg1 arg2
+  | Cminor.Ocmpf c => compf1 c arg1 arg2
   | Cminor.Ocmpfs c => compfs c arg1 arg2
   | Cminor.Ocmpl c => cmpl c arg1 arg2
   | Cminor.Ocmplu c => cmplu c arg1 arg2

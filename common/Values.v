@@ -3,6 +3,7 @@
 (*              The Compcert verified compiler                         *)
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
+(*          David Monniaux, CNRS / Verimag                             *)
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -3153,4 +3154,67 @@ Lemma canary_inject : forall F, Val.inject F (canary_val tt) (canary_val tt).
 Proof.
   intro. unfold canary_val.
   destruct Archi.canary64; constructor.
+Qed.
+
+Theorem Vcmp_single_float_exact:
+  forall cmp x y
+    (EQ: double_representable_as_single y),
+    Val.cmpf_bool cmp (Val.floatofsingle x) (Vfloat y) =
+      Val.cmpfs_bool cmp x (Vsingle (Float.to_single y)).
+Proof.
+  destruct x; intros; try reflexivity.
+  simpl. f_equal.
+  apply Floats.cmp_single_float_exact. assumption.
+Qed.
+
+Theorem Veq_single_float_not_exact:
+  forall x y
+    (NEQ: ~(double_representable_as_single y)) b,
+    (Val.cmpf_bool Ceq (Val.floatofsingle x) (Vfloat y)) = Some b -> b = false.
+Proof.
+  destruct x; intros; try discriminate.
+  simpl in H. injection H. clear H. intro H. symmetry in H.
+  rewrite Floats.eq_single_float_not_exact in H; assumption.
+Qed.
+
+Theorem Vne_single_float_not_exact:
+  forall x y
+    (NEQ: ~(double_representable_as_single y)) b,
+    (Val.cmpf_bool Cne (Val.floatofsingle x) (Vfloat y)) = Some b -> b = true.
+Proof.
+  destruct x; intros; try discriminate.
+  simpl in H. injection H. clear H. intro H. symmetry in H.
+  rewrite Floats.ne_single_float_not_exact in H; assumption.
+Qed.
+
+Theorem Vgt_single_float: forall x y,
+    Val.cmpf_bool Cgt (Val.floatofsingle x) (Vfloat y) =
+      Val.cmpfs_bool Cgt x (Vsingle (Float.to_single_DN y)).
+Proof.
+  intros. destruct x; try reflexivity. simpl. f_equal.
+  apply Floats.gt_single_float.
+Qed.
+
+Theorem Vge_single_float: forall x y,
+    Val.cmpf_bool Cge (Val.floatofsingle x) (Vfloat y) =
+      Val.cmpfs_bool Cge x (Vsingle (Float.to_single_UP y)).
+Proof.
+  intros. destruct x; try reflexivity. simpl. f_equal.
+  apply Floats.ge_single_float.
+Qed.
+  
+Theorem Vlt_single_float: forall x y,
+    Val.cmpf_bool Clt (Val.floatofsingle x) (Vfloat y) =
+      Val.cmpfs_bool Clt x (Vsingle (Float.to_single_UP y)).
+Proof.
+  intros. destruct x; try reflexivity. simpl. f_equal.
+  apply Floats.lt_single_float.
+Qed.
+
+Theorem Vle_single_float: forall x y,
+    Val.cmpf_bool Cle (Val.floatofsingle x) (Vfloat y) =
+      Val.cmpfs_bool Cle x (Vsingle (Float.to_single_DN y)).
+Proof.
+  intros. destruct x; try reflexivity. simpl. f_equal.
+  apply Floats.le_single_float.
 Qed.
