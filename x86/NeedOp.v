@@ -110,7 +110,6 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Ocmp c => needs_of_condition c
   | Osel c => nv :: nv :: needs_of_condition c
   | Ogetcanary => nil
-  | Osymb_add | Osymb_addl => op2 (default nv)
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=

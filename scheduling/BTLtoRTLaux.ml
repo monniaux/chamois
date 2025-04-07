@@ -69,7 +69,7 @@ let translate_function btl entry =
           (Istore (chk, addr, lr, src, get_some k))
           (inumb2p iinfo)
     | Bmemcpy (sz, al, args, iinfo) ->
-        add_rtl (Ibuiltin (EF_memcpy (sz, al), List.map from_sbarg args, BR_none, get_some k)) (inumb2p iinfo)
+        add_rtl (Ibuiltin (EF_memcpy (sz, al), List.map Op.from_abarg args, BR_none, get_some k)) (inumb2p iinfo)
     | BF (Bgoto pc, _) -> Some pc  (* NB: the info is lost ? Is it an issue ? *)
     | BF (Bcall (sign, fn, lr, rd, s), iinfo) ->
         add_rtl (Icall (sign, fn, lr, rd, get_inumb2p_succ s)) (inumb2p iinfo)

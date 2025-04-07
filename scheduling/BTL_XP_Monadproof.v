@@ -1,6 +1,17 @@
-(** Some simulation proof for the expansions built with the BTL_XP_Monad
+(* *************************************************************)
+(*                                                             *)
+(*             The Compcert verified compiler                  *)
+(*                                                             *)
+(*           Alexandre Bérard   Framatome, UGA, VERIMAG        *)
+(*           Sylvain Boulmé     UGA, VERIMAG                   *)
+(*                                                             *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
+(*  This file is distributed under the terms of the INRIA      *)
+(*  Non-Commercial License Agreement.                          *)
+(*                                                             *)
+(* *************************************************************)
 
-*)
+(** Some simulation proof for the expansions built with the BTL_XP_Monad *)
 
 Require Import Coqlib BPSet Maps.
 Require Import AST Values Events Globalenvs Smallstep.

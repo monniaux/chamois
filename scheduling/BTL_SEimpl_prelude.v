@@ -122,14 +122,17 @@ Definition smem_hash_eq (sm1 sm2: smem): ?? bool :=
      if b1 && b2 && b3 && b4 && b5
      then struct_eq addr1 addr2
      else RET false
-  | Smemcpy sm1 sz1 al1 lsv1 _, Smemcpy sm2 sz2 al2 lsv2 _ =>
-     DO b1 <~ phys_eq lsv1 lsv2;;
-     DO b2 <~ phys_eq sm1 sm2;;
-     DO b3 <~ struct_eq sz1 sz2;;
-     if b1 && b2 && b3
+  | Smemcpy sm1 sz1 al1 da1 dv1 sa1 sv1 _, Smemcpy sm2 sz2 al2 da2 dv2 sa2 sv2 _ =>
+     DO b1 <~ phys_eq dv1 dv2;;
+     DO b2 <~ phys_eq sv1 sv2;;
+     DO b3 <~ phys_eq sm1 sm2;;
+     DO b4 <~ struct_eq da1 da2;;
+     DO b5 <~ struct_eq sa1 sa2;;
+     DO b6 <~ struct_eq sz1 sz2;;
+     if b1 && b2 && b3 && b4 && b5 && b6
      then struct_eq al1 al2
      else RET false
-  | Sinit _,_ | Sstore _ _ _ _ _ _ _, _ | Smemcpy _ _ _ _ _, _ => RET false
+  | Sinit _,_ | Sstore _ _ _ _ _ _ _, _ | Smemcpy _ _ _ _ _ _ _ _, _ => RET false
   end.
 
 Lemma smem_hash_eq_correct x y:
@@ -172,14 +175,17 @@ Definition okclause_hash_eq (c0 c1 : okclause): ??bool :=
       if b0 && b1 && b2
       then phys_eq args0 args1
       else RET false
-  | OKvalidMemcpy sz0 al0 args0 _, OKvalidMemcpy sz1 al1 args1 _ =>
+  | OKvalidMemcpy sz0 al0 da0 dv0 sa0 sv0 _, OKvalidMemcpy sz1 al1 da1 dv1 sa1 sv1 _ =>
       DO b0 <~ struct_eq sz0 sz1;;
-      DO b1 <~ struct_eq al0 al1;;
-      if b0 && b1
-      then phys_eq args0 args1
+      DO b1 <~ phys_eq dv0 dv1;;
+      DO b2 <~ phys_eq sv0 sv1;;
+      DO b3 <~ struct_eq da0 da1;;
+      DO b4 <~ struct_eq sa0 sa1;;
+      if b0 && b1 && b2 && b3 && b4
+      then struct_eq al0 al1
       else RET false
   | OKfalse _, _ | OKalive _ _, _ | OKpromotableOp _ _ _ _, _ | OKpromotableCond _ _ _ _, _
-  | OKaddrMatch _ _ _ _, _ | OKvalidAccess _ _ _ _ _, _ | OKvalidMemcpy _ _ _ _, _ => RET false
+  | OKaddrMatch _ _ _ _, _ | OKvalidAccess _ _ _ _ _, _ | OKvalidMemcpy _ _ _ _ _ _ _, _ => RET false
   end.
 
 Lemma okclause_hash_eq_correct x y:
@@ -231,7 +237,7 @@ Class HashConsingHyps HCF :=
     hC_smem_correct: forall hm,
       WHEN HCF.(hC_smem) hm ~> hm' THEN forall ctx,
       smem_equiv ctx (hdata hm) hm';
-    
+
     hC_okclause_correct: forall ho,
       WHEN HCF.(hC_okclause) ho ~> ho' THEN forall ctx,
       eval_okclauseb ctx (hdata ho) = eval_okclauseb ctx ho';
@@ -290,10 +296,12 @@ Definition hSstore_hcodes (sm: smem) (chunk: memory_chunk)
   RET [smem_get_hid sm; sv1; sv2; list_sval_get_hid lsv; sv3; sval_get_hid srce].
 Extraction Inline hSstore_hcodes.
 
-Definition hSmemcpy_hcodes (sm: smem) (sz al: Z) (lsv: list_sval) :=
-  DO sv1 <~ hash sz;;
-  DO sv2 <~ hash al;;
-  RET [smem_get_hid sm; sv1; sv2; list_sval_get_hid lsv].
+Definition hSmemcpy_hcodes (sm: smem) (sz al: Z) (da: addressing) (dv: list_sval) (sa: addressing) (sv: list_sval) :=
+      DO hc <~ hash sz;;
+      DO hc1 <~ hash al;;
+      DO hc2 <~ hash da;;
+      DO hc3 <~ hash sa;;
+      RET [smem_get_hid sm; hc; hc1; list_sval_get_hid dv; list_sval_get_hid sv; hc2; hc3].
 Extraction Inline hSmemcpy_hcodes.
 
 
@@ -336,12 +344,13 @@ Definition hOKclause_hcodes (ok : okclause) : ?? list hashcode :=
       DO hc2 <~ hash chk;;
       DO hc3 <~ hash addr;;
       RET [hc; hc1; hc2; hc3; list_sval_get_hid lsv]
-  | OKvalidMemcpy sz al lsv _ =>
+  | OKvalidMemcpy sz al da dv sa sv _ =>
       DO hc <~ hash sz;;
       DO hc1 <~ hash al;;
-      RET [hc; hc1; list_sval_get_hid lsv]
+      DO hc2 <~ hash da;;
+      DO hc3 <~ hash sa;;
+      RET [hc; hc1; list_sval_get_hid dv; list_sval_get_hid sv; hc2; hc3]
   end.
-
 
 Definition hSnil (_: unit): ?? list_sval :=
   hC_list_sval HCF {| hdata := Snil unknown_hid; hcodes := nil |}.
@@ -479,18 +488,19 @@ Qed.
 Global Opaque hSstore.
 Hint Resolve hSstore_correct: wlp.
 
-Definition hSmemcpy (sm: smem) (sz al: Z) (lsv: list_sval): ?? smem :=
-  DO sv <~ hSmemcpy_hcodes sm sz al lsv;;
-  hC_smem HCF {| hdata := Smemcpy sm sz al lsv unknown_hid; hcodes := sv |}.
+Definition hSmemcpy (sm: smem) (sz al: Z) (da: addressing) (dv: list_sval) (sa: addressing) (sv:list_sval): ?? smem :=
+  DO hc <~ hSmemcpy_hcodes sm sz al da dv sa sv;;
+  hC_smem HCF {| hdata := Smemcpy sm sz al da dv sa sv unknown_hid; hcodes := hc |}.
 
-Lemma hSmemcpy_correct sm1 (sz al: Z) lsv1:
-  WHEN hSmemcpy sm1 sz al lsv1 ~> sm1' THEN forall ctx lsv2 sm2
-  (ELSVEQ: list_sval_equiv ctx lsv1 lsv2)
+Lemma hSmemcpy_correct sm1 (sz al: Z) da dv1 sa sv1:
+  WHEN hSmemcpy sm1 sz al da dv1 sa sv1 ~> sm1' THEN forall ctx dv2 sv2 sm2
+  (EDVEQ: list_sval_equiv ctx dv1 dv2)
+  (ESVEQ: list_sval_equiv ctx sv1 sv2)
   (EMEQ: smem_equiv ctx sm1 sm2),
-  smem_equiv ctx sm1' (Smemcpy sm2 sz al lsv2 unknown_hid).
+  smem_equiv ctx sm1' (Smemcpy sm2 sz al da dv2 sa sv2 unknown_hid).
 Proof.
   wlp_simplify.
-  rewrite <- ELSVEQ, <- EMEQ.
+  rewrite <- EDVEQ, <- ESVEQ, <- EMEQ.
   auto.
 Qed.
 Global Opaque hSmemcpy.
@@ -529,8 +539,8 @@ Definition hOKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval)
   := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKaddrMatch addr lsv av).
 Definition hOKvalidAccess (perm : Memtype.permission) (chunk : memory_chunk) (addr : addressing) (lsv : list_sval)
   := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKvalidAccess perm chunk addr lsv).
-Definition hOKvalidMemcpy (sz al: Z) (lsv : list_sval)
-  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKvalidMemcpy sz al lsv).
+Definition hOKvalidMemcpy (sz al: Z) da dv sa sv
+  := Eval cbv [mk_hOKclause hOKclause_hcodes] in mk_hOKclause (OKvalidMemcpy sz al da dv sa sv).
 Global Opaque hOKfalse hOKalive hOKpromotableOp hOKpromotableCond hOKaddrMatch hOKvalidAccess hOKvalidMemcpy.
 
 (* Convert a "fake" hash-consed term into a "real" hash-consed term *)
@@ -585,12 +595,13 @@ with fsmem_proj sm: ??smem :=
         DO hv'  <~ fsval_proj hv;;
         hSstore sm1' chk addr hl' aaddr hv'
       else RET sm (* already hash-consed *)
-  | Smemcpy sm1 sz al hl hc =>
+  | Smemcpy sm1 sz al da dv sa sv hc =>
       DO b <~ phys_eq hc unknown_hid;;
       if b then (* was not yet really hash-consed *)
         DO sm1' <~ fsmem_proj sm1;;
-        DO hl'  <~ fsval_list_proj hl;;
-        hSmemcpy sm1' sz al hl'
+        DO dv'  <~ fsval_list_proj dv;;
+        DO sv'  <~ fsval_list_proj sv;;
+        hSmemcpy sm1' sz al da dv' sa sv'
       else RET sm (* already hash-consed *)
   end
 with fokclause_proj (c : okclause): ??okclause :=
@@ -620,9 +631,10 @@ with fokclause_proj (c : okclause): ??okclause :=
       DO lsv' <~ fsval_list_proj lsv;;
       DO c'   <~ hOKvalidAccess perm chk addr lsv';;
       RET `c'
-  | OKvalidMemcpy sz al lsv _ =>
-      DO lsv' <~ fsval_list_proj lsv;;
-      DO c'   <~ hOKvalidMemcpy sz al lsv';;
+  | OKvalidMemcpy sz al da dv sa sv _ =>
+      DO dv'  <~ fsval_list_proj dv;;
+      DO sv'  <~ fsval_list_proj sv;;
+      DO c'   <~ hOKvalidMemcpy sz al da dv' sa sv';;
       RET `c'
   end
   else RET c (* already hash-consed *).
@@ -834,80 +846,29 @@ Qed.
 Global Opaque hrs_lr_get.
 
 (* TODO: rewriting rules here ??
-   Currently, we generate fully hashed values..
-   Do we need to let rewriting rules recover the arguments of the memcpy ??
    FIXME: do we need to change this ??
 *)
-Fixpoint hrs_sbarg hrs (sba: BTL.sbarg) : ?? sval :=
-  match sba with
-  | SBA r => hrs_sreg_get hrs r
-  | SBA_int n => 
-     DO hl <~ hSnil ();;
-     hSop (Ointconst n) hl
-  | SBA_addrstack ofs => 
-     DO hl <~ hSnil ();;
-     hSop (Oaddrstack ofs) hl
-  | SBA_addptr sba1 sba2 =>
-     DO hl <~ hSnil ();;
-     DO sv2 <~ hrs_sbarg hrs sba2;;
-     DO hl2 <~ hScons sv2 hl;;
-     DO sv1 <~ hrs_sbarg hrs sba1;;
-     DO hl1 <~ hScons sv1 hl2;;
-     hSop Oaddptr hl1
-  end.
+Definition hrs_abarg hrs (aba: abarg reg) : ?? (addressing * list_sval) :=
+  let (addr, lr) := addr_of_abarg aba in
+  DO lsv <~ hrs_lr_get hrs lr;;
+  RET (addr, lsv).
 
-Lemma hrs_sbarg_spec hrs sba
-  :WHEN hrs_sbarg hrs sba ~> hsv THEN
-  forall ctx (sis: sistate)
-  (RR: ris_refines_ok ctx hrs     sis),
-  exists sv',
-    sexec_sbarg sis sba = Some sv' /\
-    sval_equiv ctx hsv sv'.
-Proof.
-  generalize hrs_sreg_get_spec; intros GET.
-  induction sba; wlp_simplify.
-  - eexists; split; eauto. erewrite H0; eauto. erewrite H; eauto.
-  - eexists; split; eauto. erewrite H0; eauto. erewrite H; eauto.
-  - clear GET Hexta0 Hexta1 Hexta2.
-  feapply H0; try_simplify_someHyps.
-  feapply H2; try_simplify_someHyps.
-  eexists; split; eauto.
-  erewrite H4; eauto.
-  erewrite H3; eauto.
-  erewrite H1; eauto.
-  erewrite H; eauto.
-Qed.
-
-Global Opaque hrs_sbarg.
-Local Hint Resolve hrs_sbarg_spec: wlp.
-
-Fixpoint hrs_lba_get hrs (lsba: list sbarg): ?? list_sval :=
-  match lsba with
-  | nil =>
-      hSnil ()
-  | sba::l =>
-      DO hlsv <~ hrs_lba_get hrs l;;
-      DO sv   <~ hrs_sbarg hrs sba;;
-      hScons sv hlsv
-  end.
-
-Lemma hrs_lba_get_spec [hrs: ristate] lba
-  :WHEN hrs_lba_get hrs lba ~> hlsv THEN
+Lemma hrs_abarg_spec hrs aba
+  :WHEN hrs_abarg hrs aba ~> r THEN
   forall ctx (sis: sistate)
   (RR: ris_refines_ok ctx hrs sis),
-  exists lsv',
-    lmap_sv (sexec_sbarg sis) lba = Some lsv' /\
-    list_sval_equiv ctx hlsv lsv'.
+  exists lr,
+    sexec_abarg sis aba = Some (fst r, lr) /\
+    list_sval_equiv ctx (snd r) lr /\
+    alive (eval_list_sval ctx (snd r)).
 Proof.
-  induction lba; wlp_simplify.
-  feapply H; try_simplify_someHyps.
-  feapply H0; try_simplify_someHyps.
-  econstructor; intuition eauto.
-  cbn. simplify_option.
+  generalize hrs_lr_get_spec_alive; intros GET.
+  unfold hrs_abarg, sexec_abarg; autodestruct; wlp_simplify.
+  intros; feapply GET; try_simplify_someHyps.
 Qed.
 
-Global Opaque hrs_lba_get.
-
+Global Opaque hrs_abarg.
+Local Hint Resolve hrs_abarg_spec: wlp.
 
 (* Auxiliary functions for testing the membership / inclusion of okclause *)
 
@@ -1194,15 +1155,17 @@ End Stores.
 
 Section Memcpy.
 
-Definition memcpy_okset sz al args
+Definition memcpy_okset sz al da dv sa sv
   : ?? OKset.t :=
-  DO ok0 <~ hOKvalidMemcpy sz al args;;
+  DO ok0 <~ hOKvalidMemcpy sz al da dv sa sv;;
   RET (OKset.singleton (`ok0)).
 
-Lemma memcpy_okset_correct ctx sm sz al args
+Local Opaque memcpy_run.
+
+Lemma memcpy_okset_correct ctx sm sz al da dv sa sv
   (MALIVE : alive (eval_smem ctx sm)):
-  WHEN memcpy_okset sz al args ~> ok THEN
-  OKset.eval ctx ok <-> alive (eval_smem ctx (fSmemcpy sm sz al args)).
+  WHEN memcpy_okset sz al da dv sa sv ~> ok THEN
+  OKset.eval ctx ok <-> alive (eval_smem ctx (fSmemcpy sm sz al da dv sa sv)).
 Proof.
   unfold memcpy_okset; wlp_seq.
   intros [ok0 OK0].
@@ -1210,37 +1173,40 @@ Proof.
   rewrite (okclause_eqP OK0).
   simpl.
   apply elim_alive in MALIVE as (vm   & EMEM); rewrite EMEM.
-  autodestruct; cbn. 2: try (intuition congruence).
+  repeat (autodestruct; cbn; try (intuition congruence)).
   intros; apply memcpy_perm_preserv_valid_equiv.
   intros; eapply mem_perm_preserv; eauto.
 Qed.
 
 (* STUB a completer *)
-Definition hrewrite_memcpy (sm: smem) (sz al: Z) (lsv: list_sval)
-  : ?? smem := hSmemcpy sm sz al lsv.
+Definition hrewrite_memcpy (sm: smem) (sz al: Z) da dv sa sv
+  : ?? smem := hSmemcpy sm sz al da dv sa sv.
 
-Lemma hrewrite_memcpy_correct ctx sm sz al lsv
-  (AALIVE : alive (eval_list_sval ctx lsv)):
-  let sm1 := fSmemcpy sm sz al lsv in
+Lemma hrewrite_memcpy_correct ctx sm sz al da dv sa sv
+  (DALIVE : alive (eval_list_sval ctx dv))
+  (SALIVE : alive (eval_list_sval ctx sv)):
+  let sm1 := fSmemcpy sm sz al da dv sa sv in
   forall (MALIVE : alive (eval_smem ctx sm1)),
-  WHEN hrewrite_memcpy sm sz al lsv ~> rew THEN
+  WHEN hrewrite_memcpy sm sz al da dv sa sv ~> rew THEN
   smem_equiv ctx rew sm1.
 Proof.
   wlp_simplify.
 Qed.
 Global Opaque hrewrite_memcpy.
 
-Definition hrs_set_memcpy se_mode m sz al args (hrs : ristate): ?? ristate :=
-  DO oks <~ memcpy_okset sz al args;;
-  DO hm  <~ hrewrite_memcpy m sz al args;;
+Definition hrs_set_memcpy se_mode m sz al da dv sa sv (hrs : ristate): ?? ristate :=
+  DO oks <~ memcpy_okset sz al da dv sa sv;;
+  DO hm  <~ hrewrite_memcpy m sz al da dv sa sv;;
   DO h1  <~ hrs_add_okset se_mode false hrs oks;;
   RET (rset_smem hm h1).
 
-Lemma hrs_set_memcpy_spec ctx sis se_mode m sz al args hrs
+Lemma hrs_set_memcpy_spec ctx sis se_mode m sz al da dv sa sv hrs
   (RR : ris_refines_ok ctx hrs sis)
+  (DALIVE : alive (eval_list_sval ctx dv))
+  (SALIVE : alive (eval_list_sval ctx sv))
   (MALIVE : alive (eval_smem ctx m)):
-  WHEN hrs_set_memcpy se_mode m sz al args hrs ~> hrs' THEN
-  let m1 := fSmemcpy m sz al args in
+  WHEN hrs_set_memcpy se_mode m sz al da dv sa sv hrs ~> hrs' THEN
+  let m1 := fSmemcpy m sz al da dv sa sv in
   ris_refines se_mode ctx hrs' (set_smem m1 sis).
 Proof.
   unfold hrs_set_memcpy.
@@ -1256,15 +1222,14 @@ Proof.
   - intros ROK SOK0. cbn in *.
     apply ok_ref in PRE. 2:apply ROK.
     constructor; try apply PRE.
-    eapply hrewrite_memcpy_correct in REW; eauto.
-    + intros; try_simplify_someHyps.
-      intuition auto. apply H0; auto.
-      try apply PRE.
-    + apply SOK0.
+    intros.
+    eapply hrewrite_memcpy_correct in REW; try_simplify_someHyps.
+    apply OKS.
+    try apply PRE.
 Qed.
 
-Lemma hrs_set_memcpy_rel se_mode m sz al args hrs:
-  WHEN hrs_set_memcpy se_mode m sz al args hrs ~> rst THEN
+Lemma hrs_set_memcpy_rel se_mode m sz al da dv sa sv hrs:
+  WHEN hrs_set_memcpy se_mode m sz al da dv sa sv hrs ~> rst THEN
   ris_rel se_mode hrs rst.
 Proof.
   unfold hrs_set_memcpy; wlp_seq; intros.

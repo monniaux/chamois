@@ -3011,6 +3011,108 @@ Proof.
   apply Float32.of_to_bits.
 Qed.
 
+(** Slight generalization of Val.offset_ptr *)
+
+Definition addptr (v1 v2: val): val := if Archi.ptr64 then Val.addl v1 v2 else Val.add v1 v2.
+Definition of_ptrofs (ofs:ptrofs): val := if Archi.ptr64 then Vlong (Ptrofs.to_int64 ofs) else Vint (Ptrofs.to_int ofs).
+
+Lemma addptr_ptrofs b i ofs:
+  Val.addptr (Vptr b i) (Val.of_ptrofs ofs) = Vptr b (Ptrofs.add i ofs).
+Proof.
+  unfold Val.addptr, Val.of_ptrofs; simpl. destruct Archi.ptr64 eqn: X.
+  - rewrite Ptrofs.of_int64_to_int64; auto.
+  - rewrite Ptrofs.of_int_to_int; auto.
+Qed.
+
+Lemma addptr_ptrofs_lessdef v ofs:
+  Val.lessdef (Val.offset_ptr v ofs) (Val.addptr v (Val.of_ptrofs ofs)).
+Proof.
+  case (Val.eq (Val.offset_ptr v ofs) Vundef).
+  + intros ->; econstructor.
+  + destruct v; simpl; try congruence.
+    rewrite Val.addptr_ptrofs; auto.
+Qed.
+
+Lemma addptr_ptrofs_inv v b i ofs:
+  Val.addptr v (Val.of_ptrofs ofs) = Vptr b i -> exists i', v = Vptr b i' /\ i = Ptrofs.add i' ofs.
+Proof.
+  unfold Val.addptr, Val.of_ptrofs; destruct v; simpl; destruct Archi.ptr64 eqn: X; try discriminate;
+  rewrite ?Ptrofs.of_int64_to_int64, ?Ptrofs.of_int_to_int; auto; injection 1; intros; subst; eexists; eauto.
+Qed.
+
+Lemma addptr_ptrofs_alt v b i ofs:
+ Val.addptr v (Val.of_ptrofs ofs) = Vptr b i -> Val.addptr v (Val.of_ptrofs ofs) = Val.offset_ptr v ofs.
+Proof.
+  intros; feapply Val.addptr_ptrofs_inv; subst; simpl; auto.
+Qed.
+
+Remark addptr_inject:
+  forall f v1 v1' v2 v2',
+  inject f v1 v1' ->
+  inject f v2 v2' ->
+  inject f (Val.addptr v1 v2) (Val.addptr v1' v2').
+Proof.
+  intros. unfold Val.addptr. destruct Archi.ptr64 eqn:SF.
+  - apply Val.addl_inject; auto.
+  - apply Val.add_inject; auto.
+Qed.
+
+Definition addnull (v: val):= Val.addptr v Vnullptr.
+
+Lemma addnull_lessdef v: Val.lessdef (addnull v) v.
+Proof.
+  unfold addnull, addptr, Vnullptr; destruct v; simpl; destruct Archi.ptr64 eqn: X; simpl; auto.
+  - rewrite Int.add_commut, Int.add_zero_l; auto.
+  - rewrite Int64.add_commut, Int64.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_add v1 v2: Archi.ptr64 = false -> addnull (Val.add v1 v2) = Val.add v1 v2.
+Proof.
+  unfold addnull, addptr, Vnullptr, addl; destruct v1; simpl; intros EQ; rewrite EQ; auto;
+  destruct v2; simpl; rewrite ?EQ; auto.
+  - rewrite Int.add_commut, Int.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_addl v1 v2: Archi.ptr64 = true -> addnull (Val.addl v1 v2) = Val.addl v1 v2.
+Proof.
+  unfold addnull, addptr, Vnullptr, addl; destruct v1; simpl; intros EQ; rewrite EQ; auto;
+  destruct v2; simpl; rewrite ?EQ; auto.
+  - rewrite Int64.add_commut, Int64.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+  - rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_addptr v1 v2: addnull (Val.addptr v1 v2) = Val.addptr v1 v2.
+Proof.
+  unfold addnull, addptr at 2 3. destruct Archi.ptr64 eqn: X.
+  - apply addnull_addl; auto.
+  - apply addnull_add; auto.
+Qed.
+
+Lemma addnull_offset_ptr v ofs: addnull (Val.offset_ptr v ofs) = Val.offset_ptr v ofs.
+Proof.
+  unfold addnull, addptr, Vnullptr; destruct v; simpl; destruct Archi.ptr64 eqn: X; simpl; 
+  auto;
+  rewrite ?Ptrofs.agree64_of_int_eq with (a:=Ptrofs.zero), ?Ptrofs.agree32_of_int_eq with (a:=Ptrofs.zero) by auto with ptrofs;
+  rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_Vptr b ofs: addnull (Vptr b ofs) = Vptr b ofs.
+Proof.
+  unfold addnull, addptr, Vnullptr; simpl; destruct Archi.ptr64 eqn: X; simpl; auto;
+  rewrite ?Ptrofs.agree64_of_int_eq with (a:=Ptrofs.zero), ?Ptrofs.agree32_of_int_eq with (a:=Ptrofs.zero) by auto with ptrofs;
+  rewrite Ptrofs.add_commut, Ptrofs.add_zero_l; auto.
+Qed.
+
+Lemma addnull_Vptr_inv v b ofs: addnull v = Vptr b ofs -> v = Vptr b ofs.
+Proof.
+  destruct (addnull_lessdef v); congruence.
+Qed.
+
 End Val.
 
 Notation meminj := Val.meminj.

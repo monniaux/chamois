@@ -62,7 +62,7 @@ with smem: Set :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
-  | Smemcpy (sm: smem) (sz al: Z) (lsv:list_sval) (hid: hashcode)
+  | Smemcpy (sm: smem) (sz al: Z) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (hid: hashcode)
 (** symbolic clauses used to represent boolean conditions *)
 with okclause: Set :=
   | OKfalse (hid : hashcode)
@@ -72,7 +72,7 @@ with okclause: Set :=
   | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval) (hid : hashcode)
   | OKvalidAccess (perm : Memtype.permission) (chunk : memory_chunk)
       (addr : addressing) (lsv : list_sval) (hid : hashcode)
-  | OKvalidMemcpy (sz al: Z) (lsv : list_sval) (hid : hashcode)
+  | OKvalidMemcpy (sz al: Z) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (hid : hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -102,7 +102,8 @@ Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
 Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (sinfo:store_info) (srce: sval)
   := Sstore sm chunk addr lsv sinfo srce unknown_hid.
-Definition fSmemcpy (sm: smem) (sz al: Z) (lsv:list_sval) := Smemcpy sm sz al lsv unknown_hid.
+Definition fSmemcpy (sm: smem) (sz al: Z) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) 
+  := Smemcpy sm sz al daddr dargs saddr sargs unknown_hid.
 
 
 Definition fOKfalse
@@ -469,15 +470,16 @@ with smdep (sm: smem) trg r: Prop :=
   | Sinit _ => False
   | Sstore sm _ _ lsv _ srce _ =>
      smdep sm trg r \/ lsvdep lsv trg r \/ svdep srce trg r
-  | Smemcpy sm _ _ lsv _ =>
-     smdep sm trg r \/ lsvdep lsv trg r
+  | Smemcpy sm _ _ _ dlsv _ slsv _ =>
+     smdep sm trg r \/ lsvdep dlsv trg r \/ lsvdep slsv trg r
   end
 with okclausedep (okc : okclause) trg r: Prop :=
   match okc with
   | OKfalse _ => False
   | OKalive sv _ => svdep sv trg r
   | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvdep sargs trg r
-  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ | OKvalidMemcpy _ _ sargs _  => lsvdep sargs trg r
+  | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ => lsvdep sargs trg r
+  | OKvalidMemcpy _ _ _ dargs _ sargs _ => lsvdep dargs trg r \/ lsvdep sargs trg r
   end.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)
@@ -513,7 +515,7 @@ with okclausefreem (okc : okclause): Prop :=
   | OKfalse _ => True
   | OKalive sv _ => svfreem sv
   | OKpromotableOp _ _ _ _ | OKpromotableCond _ _ _ _ => False
-  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ | OKvalidMemcpy _ _ _ _ => False
+  | OKaddrMatch _ _ _ _ | OKvalidAccess _ _ _ _ _ | OKvalidMemcpy _ _ _ _ _ _ _ => False
   end.
 
 (* [sv_trg_free] holds when [sv] does not depend on the regset of the target *)
@@ -557,7 +559,7 @@ Lemma si_trg_free_lsv_ext si args r0
   ~lsvdep (lsvof (ext si) args) true r0.
 Proof.
   induction args; simpl; intuition.
-  revert H0; unfold ir_subst; case force_input; simpl; intuition.
+  revert H0; unfold ir_subst; case force_input; simpl; intuition (congruence || eauto).
   eapply si_trg_free_ext; eauto.
 Qed.
 
@@ -793,7 +795,7 @@ Qed.
 (** NB: test_rclobberable is linear in the size of [csi] *)
 Lemma sifree_si_empty r: sifree si_empty r.
 Proof.
-  split; simpl; intuition. 
+  split; simpl; intuition congruence. 
 Qed.
 Local Hint Resolve sifree_si_empty: core.
 

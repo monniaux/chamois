@@ -10,11 +10,7 @@ open Maps
 open Registers
 open DebugPrint
 open RTLtoBTLaux
-
-let rec params_of_sbarg = function
-  | SBA r -> [r]
-  | SBA_addptr (sba1, sba2) -> List.append (params_of_sbarg sba1) (params_of_sbarg sba2)
-  | _ -> []
+open Op
 
 let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
     split_critical_edges join_points =
@@ -40,7 +36,7 @@ let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
         (match ef with
          | EF_memcpy (sz, al) ->
              osucc := Some s;
-             Bmemcpy (sz, al, List.map (fun x -> Option.get (to_sbarg x)) lr, iinfo)
+             Bmemcpy (sz, al, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo)
          | _ -> BF (Bbuiltin (ef, lr, rd, s), iinfo))
     | Icond (cond, lr, ifso, ifnot, info) ->
         osucc := Some ifnot;

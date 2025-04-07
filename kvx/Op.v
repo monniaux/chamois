@@ -507,7 +507,7 @@ Definition eval_addressing
   match addr, vl with
   | Aindexed2XS scale, v1 :: v2 :: nil => Some (Val.addl v1 (Val.shll v2 (Vint (Int.repr scale))))
   | Aindexed2, v1 :: v2 :: nil => Some (Val.addl v1 v2)
-  | Aindexed n, v1 :: nil => Some (Val.offset_ptr v1 n)
+  | Aindexed n, v1 :: nil => Some (Val.addptr v1 (Val.of_ptrofs n))
   | Aglobal s ofs, nil => Some (Genv.symbol_address genv s ofs)
   | Ainstack n, nil => Some (Val.offset_ptr sp n)
   | _, _ => None
@@ -1337,6 +1337,8 @@ Definition offset_addressing (addr: addressing) (delta: Z) : option addressing :
   | Ainstack n => Some(Ainstack (Ptrofs.add n (Ptrofs.repr delta)))
   end.
 
+Local Transparent Archi.ptr64.
+
 Lemma eval_offset_addressing:
   forall (F V: Type) (ge: Genv.t F V) sp addr args delta addr' v,
   offset_addressing addr delta = Some addr' ->
@@ -1344,17 +1346,7 @@ Lemma eval_offset_addressing:
   Archi.ptr64 = false ->
   eval_addressing ge sp addr' args = Some(Val.add v (Vint (Int.repr delta))).
 Proof.
-  intros.
-  assert (A: forall x n,
-             Val.offset_ptr x (Ptrofs.add n (Ptrofs.repr delta)) =
-             Val.add (Val.offset_ptr x n) (Vint (Int.repr delta))).
-  { intros; destruct x; cbn; auto. rewrite H1. 
-    rewrite Ptrofs.add_assoc. f_equal; f_equal; f_equal. symmetry; auto with ptrofs. }
-  destruct addr; cbn in H; inv H; cbn in *; FuncInv; subst.
-- rewrite A; auto.
-- unfold Genv.symbol_address. destruct (Genv.find_symbol ge q); auto.
-  cbn. rewrite H1. f_equal; f_equal; f_equal. symmetry; auto with ptrofs.
-- rewrite A; auto.
+  unfold Archi.ptr64. congruence.
 Qed.
 
 (** Operations that are so cheap to recompute that CSE should not factor them out. *)
@@ -1938,7 +1930,7 @@ Proof.
     destruct v0; destruct v'0; cbn; trivial; destruct (Int.ltu _ _); cbn; trivial; inv H3.
     apply Val.inject_long.
   - apply Val.addl_inject; auto.
-  - apply Val.offset_ptr_inject; auto.
+  - apply Val.addl_inject; auto.
   - apply H; cbn; auto.
   - apply Val.offset_ptr_inject; auto. 
 Qed.
@@ -2199,4 +2191,96 @@ Definition builtin_arg_ok
 Definition getcanary : option operation := None.
 Definition clearcanary := if Archi.canary64 then Olongconst Int64.zero else Ointconst Int.zero.
 Definition canary_cmp := if Archi.canary64 then Ccomplu Ceq else Ccompu Ceq.
-Definition Oaddptr := Oaddl.
+
+(** * Links between addressing and builtin_arg *)
+Require Import OptionMonad.
+
+Local Transparent Archi.ptr64.
+
+(** Addressing [builtin_arg reg]: a subset of builtin_arg corresponding to an addressing mode *)
+
+Inductive abarg {A:Type} : Type :=
+  | ABA (r: A)
+  | ABA_indexed (r: A) (n: ptrofs)
+  | ABA_addrstack (ofs: ptrofs)
+  | ABA_indexed2 (r1 r2: A)  (* USEFUL ? *)
+  | ABA_global (s: qualident) (ofs: ptrofs) (* USEFUL ? *)
+(*    | Aindexed2XS scale, v1 :: v2 :: nil => Some (Val.addl v1 (Val.shll v2 (Vint (Int.repr scale)))) TODO ? *)
+  .
+Arguments abarg: clear implicits.
+
+Definition from_abarg {A} (aba: abarg A) : builtin_arg A :=
+  match aba with
+  | ABA r => BA r
+  | ABA_indexed r n => BA_addptr (BA r) (BA_long (Ptrofs.to_int64 n))
+  | ABA_indexed2 r1 r2 => BA_addptr (BA r1) (BA r2)
+  | ABA_addrstack ofs => BA_addrstack ofs
+  | ABA_global s ofs => BA_addrglobal s ofs
+  end
+  .
+
+Coercion from_abarg: abarg >-> builtin_arg.
+
+Definition to_abarg {A} (ba: builtin_arg A): option (abarg A) :=
+  match ba with
+  | BA r => Some (ABA r)
+  | BA_addptr (BA r) (BA_long n) => Some (ABA_indexed r (Ptrofs.of_int64 n))
+  | BA_addptr (BA r1) (BA r2) => Some (ABA_indexed2 r1 r2)
+  | BA_addrstack ofs => Some (ABA_addrstack ofs)
+  | BA_addrglobal s ofs => Some (ABA_global s ofs) 
+  | _ => None
+  end.
+
+Lemma from_abarg_injection {A} (aba: abarg A): to_abarg (from_abarg aba) = Some aba.
+Proof.
+  induction aba; simpl; simplify_option.
+  intros; rewrite ?Ptrofs.of_int64_to_int64, ?Ptrofs.of_int_to_int; auto.
+Qed.
+
+Import ListNotations.
+Open Scope list_scope.
+Open Scope option_monad_scope.
+
+Definition addr_of_abarg {A} (aba: abarg A) : addressing * list A :=
+  match aba with
+  | ABA r => (Aindexed Ptrofs.zero, [r])
+  | ABA_indexed r n => (Aindexed n, [r])
+  | ABA_indexed2 r1 r2 => (Aindexed2, [r1; r2])
+  | ABA_addrstack ofs => (Ainstack ofs, [])
+  | ABA_global s ofs => (Aglobal s ofs, [])
+  end
+  .
+
+Local Opaque Val.addnull Genv.symbol_address.
+
+Lemma addnull_Senv_symbol_address {F V: Type} (genv: Genv.t F V) s ofs:
+  Val.addnull (Senv.symbol_address genv s ofs) = Senv.symbol_address genv s ofs.
+Proof.
+  erewrite <- (Ptrofs.add_zero_l ofs).
+  rewrite Senv.shift_symbol_address, Val.addnull_offset_ptr; auto.
+Qed.
+
+Lemma addr_of_abarg_correct {A} (aba: abarg A) {F V: Type} (genv: Genv.t F V) (sem: A -> val) sp m l addr:
+  addr_of_abarg aba = (addr, l) ->
+  eval_addressing genv sp addr (List.map sem l) = SOME v <- evalopt_builtin_arg genv sem sp m (from_abarg aba) IN Some (Val.addnull v).
+Proof.
+  destruct aba; injection 1 as <- <-; cbn; simplify_option;
+  rewrite ?Val.addnull_addl, ?Val.addnull_offset_ptr, ?addnull_Senv_symbol_address; auto.
+Qed.
+
+Definition addr_to_abarg {A:Type} (xaddr: addressing * list A) : option (abarg A) :=
+  match fst xaddr, snd xaddr with
+  | Aindexed n, [r] => Some (ABA_indexed r n)
+  | Ainstack ofs, nil => Some (ABA_addrstack ofs)
+  | Aindexed2, [r1; r2] => Some (ABA_indexed2 r1 r2)
+  | Aglobal s ofs, [] => Some (ABA_global s ofs)
+  | _, _ => None
+  end.
+
+Lemma addr_to_abarg_correct {A} (aba: abarg A) {F V: Type} (genv: Genv.t F V) (sem: A -> val) sp m addr l:
+  addr_to_abarg (addr, l) = Some aba ->
+  eval_addressing genv sp addr (List.map sem l) = SOME v <- evalopt_builtin_arg genv sem sp m (from_abarg aba) IN Some (Val.addnull v).
+Proof.
+  destruct addr; cbn; simplify_option;
+  rewrite ?Val.addnull_addl, ?Val.addnull_offset_ptr, ?addnull_Senv_symbol_address; auto.
+Qed.

@@ -1,3 +1,16 @@
+(* *************************************************************)
+(*                                                             *)
+(*             The Compcert verified compiler                  *)
+(*                                                             *)
+(*           Alexandre Bérard   Framatome, UGA, VERIMAG        *)
+(*           Sylvain Boulmé     UGA, VERIMAG                   *)
+(*                                                             *)
+(*  Copyright VERIMAG. All rights reserved.                    *)
+(*  This file is distributed under the terms of the INRIA      *)
+(*  Non-Commercial License Agreement.                          *)
+(*                                                             *)
+(* *************************************************************)
+
 (** A monad for expansion of BTL blocks with (sub)CFG of basic instructions.
 
 This file only specifies and proves the syntactic structure of the CFG produced by such expansions.
@@ -269,7 +282,7 @@ Fixpoint iblock_brs (ib: iblock): transfo :=
   | BF fi _ => final_brs fi +; id (* eta-expansion, necessary for tail-call extraction ! *)
   | Bnop _ => id
   | Bop _ args aux _ | Bload _ _ _ args aux _ | Bstore _ _ args aux _ => list_bps args +; add (single aux)
-  | Bmemcpy _ _ args _ => bargs_brs (List.map from_sbarg args) +; id (* necessary for tail-call extraction ! *)
+  | Bmemcpy _ _ args _ => bargs_brs (List.map from_abarg args) +; id (* necessary for tail-call extraction ! *)
   | Bseq ib1 ib2 => iblock_brs ib1 +; iblock_brs ib2
   | Bcond _ args ifso ifnot _ => list_bps args +; iblock_brs ifso +; iblock_brs ifnot
   end.

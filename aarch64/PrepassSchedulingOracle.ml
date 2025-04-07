@@ -352,7 +352,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
       | Bstore (_, _, lr, src, _) ->
           (src :: lr)
       | Bmemcpy (_, _, args, _) ->
-          (AST.params_of_builtin_args (List.map from_sbarg args)) (* FIXME ? *)
+          (AST.params_of_builtin_args (List.map Op.from_abarg args)) (* FIXME ? *)
       | Bseq (ib1, ib2) ->
           (ibso_input_regs ib1 i @ ibso_input_regs ib2 i)
       | _ -> [] in
@@ -401,7 +401,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
     | Bmemcpy (sz, al, args, iinfo) ->
        irreversible_action i;
         memcpy sz al args;
-        List.iter (fun arg -> add_builtin_arg i (from_sbarg arg)) args;
+        List.iter (fun arg -> add_builtin_arg i (Op.from_abarg arg)) args;
         add_output_mem_formality i (* FIXME: latency + alias analysis ! *)
     | Bcond (cond, lr, ibso, ibnot, iinfo) ->
        condition cond lr;

@@ -147,14 +147,14 @@ Definition list_sval_get_hid (lsv: list_sval): hashcode :=
 
 Definition smem_get_hid (sm: smem): hashcode :=
   match sm with
-  | Sinit hid | Sstore _ _ _ _ _ _ hid | Smemcpy _ _ _ _ hid => hid
+  | Sinit hid | Sstore _ _ _ _ _ _ hid | Smemcpy _ _ _ _ _ _ _ hid => hid
   end.
 
 Definition okclause_get_hid (okc : okclause) : hashcode :=
   match okc with
   | OKfalse hid | OKalive _ hid
   | OKpromotableOp _ _ _ hid | OKpromotableCond _ _ _ hid
-  | OKaddrMatch _ _ _ hid | OKvalidAccess _ _ _ _ hid | OKvalidMemcpy _ _ _ hid => hid
+  | OKaddrMatch _ _ _ hid | OKvalidAccess _ _ _ _ hid | OKvalidMemcpy _ _ _ _ _ _ hid => hid
   end.
 
 Definition sval_set_hid (sv: sval) (hid: hashcode): sval :=
@@ -176,7 +176,7 @@ Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
   match sm with
   | Sinit _ => Sinit hid
   | Sstore sm chunk addr lsv sinfo srce _ => Sstore sm chunk addr lsv sinfo srce hid
-  | Smemcpy sm sz al lsv _ =>  Smemcpy sm sz al lsv hid
+  | Smemcpy sm sz al da dl sa sl _ =>  Smemcpy sm sz al da dl sa sl hid
   end.
 
 Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
@@ -187,7 +187,7 @@ Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
   | OKpromotableCond cond prom args _ => OKpromotableCond cond prom args hid
   | OKaddrMatch addr args aa _ => OKaddrMatch addr args aa hid
   | OKvalidAccess perm chk addr args _ => OKvalidAccess perm chk addr args hid
-  | OKvalidMemcpy sz al args _ => OKvalidMemcpy sz al args hid
+  | OKvalidMemcpy sz al da dl sa sl _ => OKvalidMemcpy sz al da dl sa sl hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:

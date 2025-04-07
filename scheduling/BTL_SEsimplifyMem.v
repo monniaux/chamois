@@ -60,8 +60,9 @@ Section IsIndexedAddr.
       unfold Val.offset_ptr, Val.add, Val.addl;
       intros.
     split.
-    2:intros [bofs [-> ->]]; reflexivity.
-    repeat autodestruct; repeat first [injection 1 as <- <- | intro]; eauto.
+    + repeat autodestruct. repeat first [injection 1 as <- <- | intro]; eauto; 
+      try (injection H; clear H; intros H; feapply Val.addptr_ptrofs_inv; subst; eauto).
+    + intros (? & -> & ->). try (rewrite Val.addptr_ptrofs); simpl; reflexivity.
   Qed.
   Local Opaque Archi.ptr64.
   Global Opaque test_is_indexed.
@@ -938,7 +939,7 @@ Program Fixpoint rewrite_stores_under_store (sm: smem) (a0 : address) {struct sm
       else
         let sm1' := rewrite_stores_under_store sm1 a0 in
         fSstore sm1' chk1 addr1 sargs1 sinfo1 sv1
-  | Smemcpy sm1 sz al args _ =>
+  | Smemcpy sm1 sz al _ _ _ _ _ =>
         (* FIXME ??  
            let sm1' := rewrite_stores_under_store sm1 a0 in
            fSmemcpy sm1' sz al args *)

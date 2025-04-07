@@ -195,7 +195,7 @@ let rec get_regs_ib = function
   | Bop (_, args, dest, _) -> dest :: args
   | Bload (_, _, _, args, dest, _) -> dest :: args
   | Bstore (_, _, args, src, _) -> src :: args
-  | Bmemcpy (_, _, args, _) -> AST.params_of_builtin_args (List.map from_sbarg args)
+  | Bmemcpy (_, _, args, _) -> AST.params_of_builtin_args (List.map Op.from_abarg args)
   | Bcond (_, args, ib1, ib2, _) -> get_regs_ib ib1 @ get_regs_ib ib2 @ args
   | Bseq (ib1, ib2) -> get_regs_ib ib1 @ get_regs_ib ib2
   | BF (Breturn (Some r), _) -> [ r ]
@@ -291,7 +291,7 @@ let instr_all_deps : BTL.iblock -> reg list * reg list =
   function
   | Bop (_, args, dst, _) | Bload (_, _, _, args, dst, _) -> (args, [dst])
   | Bstore (_, _, args, src, _) -> (src :: args, [])
-  | Bmemcpy  (_, _, args, _) -> (AST.params_of_builtin_args (List.map from_sbarg args),[])
+  | Bmemcpy  (_, _, args, _) -> (AST.params_of_builtin_args (List.map Op.from_abarg args),[])
   | Bnop _ | Bseq _ -> ([], [])
   | Bcond (_, args, _, _, _) -> (args, [])
   | BF (fin, _) ->
