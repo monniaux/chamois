@@ -142,7 +142,7 @@ let valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
           && ireg_eq ra1 ra2
           && sld_is_valid_regs rs1 rs2 ra1 in
   if !Clflags.option_mthumb
-  then if c && (z1 + 4 = z2) && sld_is_valid_immofs_f z1
+  then if c && (z1 + 4 = z2) && sld_is_valid_immofs_f_thumb z1
        then Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
        else None
   else
