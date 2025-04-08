@@ -29,7 +29,7 @@ open PrepassSchedulingOracleDeps
 module IM = Map.Make (Int)
 
 type ci64 = Integers.Int64.int
-(** Coq Int64 type *)
+type ci32 = Integers.Int.int
 
 type lct_predicates = {
   mutable transp : Bitv.t option;
@@ -154,9 +154,11 @@ type const_t = operation * P.t
 (** Type for constants, were the Coq positive corresponds to the block in which the constant is. *)
 
 type 'a affine_form = Aff_term of 'a * P.t * 'a affine_form | Aff_const of 'a
-
 (** The above is a simple inductive polymorphic affine form, with ['a] the type of constants,
     and Coq positive for registers. *)
+
+type sr_size = SR32 | SR64
+(** We also differenciate 32/64 bits affine forms *)
 
 (** Tools for managing variables and predicates *)
 
@@ -170,163 +172,19 @@ let candidates : (ckey_t, cand_t) Hashtbl.t = Hashtbl.create 100
 (** Maps a tuple (block pc, register) to its [int64] affine value, if applicable. *)
 let affine_int64 : (P.t * P.t, ci64 affine_form) Hashtbl.t = Hashtbl.create 30
 
-(** Affine operations: multiplication, addition, and accumulation of injuring amounts for a
-    given set of variables. *)
+(** Maps a tuple (block pc, register) to its [int32] affine value, if applicable. *)
+let affine_int32 : (P.t * P.t, ci32 affine_form) Hashtbl.t = Hashtbl.create 30
 
-(** Affine value times a constant of type ['a]. *)
-let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) : 'a affine_form -> 'a affine_form = function
-  | Aff_term (a', r, aff) -> Aff_term (mul a a', r, affine_mul mul a aff)
-  | Aff_const a' -> Aff_const (mul a a')
+(** Flags default values *)
 
-(** Addition over affine values with type ['a].
-    We sort them by increasing order of registers in terms. *)
-let rec affine_add (add : 'a -> 'a -> 'a) (aff1 : 'a affine_form) (aff2 : 'a affine_form) :
-    'a affine_form =
-  match (aff1, aff2) with
-  | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
-      if r1 = r2 then Aff_term (add a1 a2, r1, affine_add add aff1' aff2')
-      else if P.( < ) r1 r2 then Aff_term (a1, r1, affine_add add aff1' aff2)
-      else Aff_term (a2, r2, affine_add add aff2' aff1)
-  | Aff_term (a, r, aff), Aff_const a' | Aff_const a', Aff_term (a, r, aff) ->
-      Aff_term (a, r, affine_add add (Aff_const a') aff)
-  | Aff_const a, Aff_const a' -> Aff_const (add a a')
+type t_flags = {
+  mutable ok_sr : bool;
+  mutable ok_trap : bool;
+  mutable tlimit : int;
+  mutable nlimit : int;
+}
 
-let rec affine_inj_const : 'a affine_form -> 'a = function
-  | Aff_term (_, _, aff) -> affine_inj_const aff
-  | Aff_const c -> c
-
-(** Wrappers to mul add, and inj_factor over affine_int64. *)
-
-let aff_mul_int64 : ci64 -> 'a affine_form -> 'a affine_form = affine_mul Integers.Int64.mul
-
-let aff_add_int64 : 'a affine_form -> 'a affine_form -> 'a affine_form =
-  affine_add Integers.Int64.add
-
-(** Grab the constant of affine form with key [tup];
-    Used for injuring operations. *)
-let aff_inj_const_int64 (tup : P.t * P.t) : ci64 =
-  (*Printf.eprintf "aff_inj_const_int64 at (%d, %d)\n" (p2i (fst tup)) (p2i (snd tup));*)
-  match Hashtbl.find_opt affine_int64 tup with
-  | Some aff -> affine_inj_const aff
-  | None -> Integers.Int64.zero
-
-(** Compute the sum of all [Aff_term(ci, ri, ...)] with
-    [ci * (aff_inj_const_int64 (pc, ri))].
-    The last constant [Aff_const c] is included only if [arg] is equal to at
-    least one [ri]. This trick is needed to avoid adding the last constant of
-    single term affine forms [c * r + const] when [r = arg]. Indeed, those
-    constants are invariant so we don't need to compensate them. *)
-let rec aff_inj_update_int64 (pc : P.t) (arg : P.t) (aff : ci64 affine_form) (zero_const : bool) :
-    ci64 =
-  match aff with
-  | Aff_term (c, r, aff') ->
-      if arg = r then aff_inj_update_int64 pc arg aff' false
-      else
-        Integers.Int64.add
-          (Integers.Int64.mul (aff_inj_const_int64 (pc, r)) c)
-          (aff_inj_update_int64 pc arg aff' zero_const)
-  | Aff_const c -> if zero_const then Integers.Int64.zero else c
-
-(** Finds the first defined affine form with key [(pt, arg)]
-    for each [pt in pts]. *)
-let rec aff_find_update_int64 (pts : P.t list) (arg : P.t) : ci64 affine_form option =
-  match pts with
-  | pt :: pts -> (
-      match Hashtbl.find_opt affine_int64 (pt, arg) with
-      | Some aff -> Some aff
-      | None -> aff_find_update_int64 pts arg)
-  | [] -> None
-
-(** Fold computing the overall compensation value to add for a given
-    list of arguments [cargs], seeking for defined affine forms in block [pc]
-    first, and in [replace_pts] otherwise (in case some values are out of
-    the block's scope; it happens in practice). *)
-let aff_cargs_update_int64 (replace_pts : P.t list) (pc : P.t) (cargs : P.t list) : ci64 =
-  (*Printf.eprintf "entering aff_cargs_update_int64\n";*)
-  List.fold_left
-    (fun acc arg ->
-      match aff_find_update_int64 (pc :: replace_pts) arg with
-      | Some aff ->
-          (*Printf.eprintf "found aff at (%d, %d)\n" (p2i pc) (p2i arg);*)
-          let upd = aff_inj_update_int64 pc arg aff true in
-          (*Printf.eprintf "acc is %Ld and upd is %Ld\n" (Camlcoq.camlint64_of_coqint acc)
-            (Camlcoq.camlint64_of_coqint upd);*)
-          Integers.Int64.add acc upd
-      | None ->
-          (*Printf.eprintf "Nothing for (%d, %d)\n" (p2i pc) (p2i arg);*)
-          acc)
-    Integers.Int64.zero cargs
-
-(** If [force], replace the value at [tup] by [aff],
-    else, add it only if [tup] is not already defined. *)
-let aff_may_replace_int64 (tup : P.t * P.t) (aff : 'a affine_form) (force : bool) : unit =
-  if force then Hashtbl.replace affine_int64 tup aff
-  else if Hashtbl.find_opt affine_int64 tup |> Option.is_none then Hashtbl.add affine_int64 tup aff
-
-(** Set [a1 * l] in [(pc, dst)] after eventually updating with the
-    old value at [(pc, a1)]. *)
-let aff_mul_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci64) (force : bool) : unit =
-  let aff =
-    match Hashtbl.find_opt affine_int64 (pc, a1) with
-    | Some aff -> aff_mul_int64 l aff
-    | None -> Aff_term (l, a1, Aff_const Integers.Int64.zero)
-  in
-  aff_may_replace_int64 (pc, dst) aff force
-
-(** Set [a1 + l] in [(pc, dst)] after eventually updating with the
-    old value at [(pc, a1)]. *)
-let aff_add1_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci64) (force : bool) : unit =
-  let aff =
-    match Hashtbl.find_opt affine_int64 (pc, a1) with
-    | Some aff -> aff_add_int64 aff (Aff_const l)
-    | None -> Aff_term (Integers.Int64.one, a1, Aff_const l)
-  in
-  aff_may_replace_int64 (pc, dst) aff force
-
-(** Set [a1 + a2] in [(pc, dst)] after eventually updating with the
-    old values of [{(pc, a1), (pc, a2)}]. *)
-let aff_add2_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (force : bool) : unit =
-  let aff =
-    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
-    | Some aff1, Some aff2 -> aff_add_int64 aff1 aff2
-    | Some aff, None ->
-        aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
-    | None, Some aff ->
-        aff_add_int64 aff (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
-    | None, None -> Aff_const Integers.Int64.zero
-  in
-  aff_may_replace_int64 (pc, dst) aff force
-
-let aff_muladd_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (l : ci64) (force : bool) : unit =
-  let aff =
-    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
-    | Some aff1, Some aff2 -> aff_mul_int64 l aff1 (*TODO*) 
-    | None, Some aff -> aff_mul_int64 l aff
-    | Some aff, None -> aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
-    | None, None -> Aff_const Integers.Int64.zero
-  in
-  aff_may_replace_int64 (pc, dst) aff force
-
-let aff_muladd2_int64_uset (pc : P.t) (dst : P.t) (l1 : ci64) (a2 : P.t) (l2 : ci64) (force : bool) : unit =
-  let aff =
-    match Hashtbl.find_opt affine_int64 (pc, a2) with
-    | Some aff -> aff_mul_int64 l1 aff (*TODO*)
-    | None -> Aff_term (Integers.Int64.one, a2, Aff_const l2)
-  in
-  aff_may_replace_int64 (pc, dst) aff force
-(*
-let aff_muladd_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (l : ci64) (force : bool) : unit =
-  let aff =
-    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
-    | Some aff1, Some aff2 -> 
-        aff_mul_int64_uset pc dst a2 l false;
-        aff_add2_int64_uset pc dst a1 dst false 
-    | None, Some aff -> aff_mul_int64 l aff
-    | Some aff, None -> aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
-    | None, None -> Aff_const Integers.Int64.zero
-  in
-  aff_may_replace_int64 (pc, dst) aff force*)
-
+let flags = { ok_sr = false; ok_trap = false; tlimit = 0; nlimit = 0 }
 
 (** Utility functions for candidates *)
 
@@ -485,17 +343,6 @@ let is_really_sr_cand (cand : cand_t) : bool =
 
 let is_real_sr_mul_cand (ckey : ckey_t) (cand : cand_t) : bool =
   is_sr_mul_ckey ckey && is_really_sr_cand cand
-
-(** Flags default values *)
-
-type t_flags = {
-  mutable ok_sr : bool;
-  mutable ok_trap : bool;
-  mutable tlimit : int;
-  mutable nlimit : int;
-}
-
-let flags = { ok_sr = false; ok_trap = false; tlimit = 0; nlimit = 0 }
 
 (** Logs and Statistics *)
 
@@ -674,15 +521,15 @@ let print_cand pp (ckey, cand) : 'a =
   if log_lvl >= 2 then
     match ckey with
     | CCM (CMop (trap, op, args)) ->
-        fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b) / " PrintAST.print_trapping_mode trap
+        fprintf pp "[CMop of (%a, %a)] (n=[%a], memdep=%b)\n" PrintAST.print_trapping_mode trap
           (print_operation PrintRTL.reg) (op, args) print_imap cand.lhs cand.memdep
     | CCM (CMload (trap, chk, addr, args, aaddr)) ->
-        fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b) / " PrintAST.print_trapping_mode
+        fprintf pp "[CMload of (%a, %s, %a)] (n=[%a], memdep=%b)\n" PrintAST.print_trapping_mode
           trap (PrintAST.name_of_chunk chk)
           (PrintOp.print_addressing PrintRTL.reg)
           (addr, args) print_imap cand.lhs cand.memdep
     | CSR (sr_type, op, args) ->
-        fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false) / " print_sr_type sr_type
+        fprintf pp "[CSR of (%a, %a)], (n=[%a], memdep=false)\n" print_sr_type sr_type
           (print_operation PrintRTL.reg) (op, args) print_imap cand.lhs
 
 (** Print every predicates of every candidates in a CSV-like format
@@ -748,15 +595,240 @@ let print_candidates () : unit =
   if log_lvl >= 2 then
     Hashtbl.iter (fun ckey cand -> eprintf "%a\n" print_cand (ckey, cand)) candidates
 
-let rec print_affine_form (pp : out_channel) (tol, aff) : 'a =
+let rec print_affine_form64 (pp : out_channel) (tol, aff) : 'a =
   if log_lvl >= 2 then
     match aff with
     | Aff_term (a, r, aff) ->
-        fprintf pp "AT[%Ld * x%d] + %a" (tol a) (p2i r) print_affine_form (tol, aff)
-    | Aff_const a -> fprintf pp "AC [%Ld]\n" (tol a)
+        fprintf pp "AT[%Ld * x%d] + %a" (tol a) (p2i r) print_affine_form64 (tol, aff)
+    | Aff_const a -> fprintf pp "AC [%Ld]" (tol a)
 
-let print_affine_map (m : (P.t * P.t, 'a affine_form) Hashtbl.t) (tol : 'a -> int64) : unit =
+let rec print_affine_form32 (pp : out_channel) (toi, aff) : 'a =
+  if log_lvl >= 2 then
+    match aff with
+    | Aff_term (a, r, aff) ->
+        fprintf pp "AT[%d * x%d] + %a" (toi a) (p2i r) print_affine_form32 (toi, aff)
+    | Aff_const a -> fprintf pp "AC [%d]" (toi a)
+
+let print_affine_map64 (m : (P.t * P.t, 'a affine_form) Hashtbl.t) (tol : 'a -> int64) : unit =
   if log_lvl >= 2 then
     Hashtbl.iter
-      (fun (blk, r) a -> eprintf "(%d, %d) |-> %a\n" (p2i blk) (p2i r) print_affine_form (tol, a))
+      (fun (blk, r) a -> eprintf "(%d, %d) |-> %a\n" (p2i blk) (p2i r) print_affine_form64 (tol, a))
       m
+
+let print_affine_map32 (m : (P.t * P.t, 'a affine_form) Hashtbl.t) (toi : 'a -> int) : unit =
+  if log_lvl >= 2 then
+    Hashtbl.iter
+      (fun (blk, r) a -> eprintf "(%d, %d) |-> %a\n" (p2i blk) (p2i r) print_affine_form32 (toi, a))
+      m
+
+(** Affine operations: multiplication, addition, and accumulation of injuring amounts for a
+    given set of variables. *)
+
+(** Affine value times a constant of type ['a]. *)
+let rec affine_mul (mul : 'a -> 'a -> 'a) (a : 'a) : 'a affine_form -> 'a affine_form = function
+  | Aff_term (a', r, aff) -> Aff_term (mul a a', r, affine_mul mul a aff)
+  | Aff_const a' -> Aff_const (mul a a')
+
+(** Addition over affine values with type ['a].
+    We sort them by increasing order of registers in terms. *)
+let rec affine_add (add : 'a -> 'a -> 'a) (aff1 : 'a affine_form) (aff2 : 'a affine_form) :
+    'a affine_form =
+  match (aff1, aff2) with
+  | Aff_term (a1, r1, aff1'), Aff_term (a2, r2, aff2') ->
+      if r1 = r2 then Aff_term (add a1 a2, r1, affine_add add aff1' aff2')
+      else if P.( < ) r1 r2 then Aff_term (a1, r1, affine_add add aff1' aff2)
+      else Aff_term (a2, r2, affine_add add aff2' aff1)
+  | Aff_term (a, r, aff), Aff_const a' | Aff_const a', Aff_term (a, r, aff) ->
+      Aff_term (a, r, affine_add add (Aff_const a') aff)
+  | Aff_const a, Aff_const a' -> Aff_const (add a a')
+
+let rec affine_inj_const : 'a affine_form -> 'a = function
+  | Aff_term (_, _, aff) -> affine_inj_const aff
+  | Aff_const c -> c
+
+(** Wrappers to mul add, and inj_factor over affine_int64. *)
+
+let aff_mul_int64 : ci64 -> ci64 affine_form -> ci64 affine_form = affine_mul Integers.Int64.mul
+
+let aff_add_int64 : ci64 affine_form -> ci64 affine_form -> ci64 affine_form =
+  affine_add Integers.Int64.add
+
+(** Wrappers to mul add, and inj_factor over affine_int32. *)
+
+let aff_mul_int32 : ci32 -> ci32 affine_form -> ci32 affine_form = affine_mul Integers.Int.mul
+
+let aff_add_int32 : ci32 affine_form -> ci32 affine_form -> ci32 affine_form =
+  affine_add Integers.Int.add
+
+(** Grab the constant of affine form with key [tup];
+    Used for injuring operations. *)
+let aff_inj_const_int64 (tup : P.t * P.t) : ci64 =
+  match Hashtbl.find_opt affine_int64 tup with
+  | Some aff -> affine_inj_const aff
+  | None -> Integers.Int64.zero
+
+let aff_inj_const_int32 (tup : P.t * P.t) : ci32 =
+  match Hashtbl.find_opt affine_int32 tup with
+  | Some aff -> affine_inj_const aff
+  | None -> Integers.Int.zero
+
+(** Compute the sum of all [Aff_term(ci, ri, ...)] with
+    [ci * (aff_inj_const_int64 (pc, ri))].
+    The last constant [Aff_const c] is included only if [arg] is equal to at
+    least one [ri]. This trick is needed to avoid adding the last constant of
+    single term affine forms [c * r + const] when [r = arg]. Indeed, those
+    constants are invariant so we don't need to compensate them. *)
+let rec aff_inj_update_int64 (pc : P.t) (arg : P.t) (aff : ci64 affine_form) (zero_const : bool) :
+    ci64 =
+  match aff with
+  | Aff_term (c, r, aff') ->
+      if arg = r then aff_inj_update_int64 pc arg aff' false
+      else
+        Integers.Int64.add
+          (Integers.Int64.mul (aff_inj_const_int64 (pc, r)) c)
+          (aff_inj_update_int64 pc arg aff' zero_const)
+  | Aff_const c -> if zero_const then Integers.Int64.zero else c
+
+(** Same as the above for 32 bit affine terms *)
+let rec aff_inj_update_int32 (pc : P.t) (arg : P.t) (aff : ci32 affine_form) (zero_const : bool): ci32 =
+  match aff with
+  | Aff_term (c, r, aff') ->
+      if arg = r then aff_inj_update_int32 pc arg aff' false
+      else
+        Integers.Int.add
+          (Integers.Int.mul (aff_inj_const_int32 (pc, r)) c)
+          (aff_inj_update_int32 pc arg aff' zero_const)
+  | Aff_const c ->
+      if zero_const then Integers.Int.zero else c
+
+(** Finds the first defined affine form with key [(pt, arg)]
+    for each [pt in pts]. *)
+let rec aff_find_update_int64 (pts : P.t list) (arg : P.t) : ci64 affine_form option =
+  match pts with
+  | pt :: pts -> (
+      match Hashtbl.find_opt affine_int64 (pt, arg) with
+      | Some aff -> Some aff
+      | None -> aff_find_update_int64 pts arg)
+  | [] -> None
+
+(** Same as the above for 32 bit affine terms *)
+let rec aff_find_update_int32 (pts : P.t list) (arg : P.t) : ci32 affine_form option =
+  match pts with
+  | pt :: pts -> (
+      match Hashtbl.find_opt affine_int32 (pt, arg) with
+      | Some aff -> Some aff
+      | None -> aff_find_update_int32 pts arg)
+  | [] -> None
+
+(** Fold computing the overall compensation value to add for a given
+    list of arguments [cargs], seeking for defined affine forms in block [pc]
+    first, and in [replace_pts] otherwise (in case some values are out of
+    the block's scope; it happens in practice). *)
+let aff_cargs_update_int64 (replace_pts : P.t list) (pc : P.t) (cargs : P.t list) : ci64 =
+  (* update only the predecessor replacement points (topological order) *)
+  let freplace_pts = List.filter (fun b -> (p2i b) >= (p2i pc)) replace_pts in
+  List.fold_left
+    (fun acc arg ->
+      match aff_find_update_int64 (pc :: freplace_pts) arg with
+      | Some aff ->
+          let upd = aff_inj_update_int64 pc arg aff true in
+          llog 2 "Found upd=%d for (%d, %d)\n" (Camlcoq.Z.to_int upd) (p2i pc) (p2i arg);
+          llog 2 "- affine form: %a\n" print_affine_form64 (Camlcoq.camlint64_of_coqint, aff);
+          Integers.Int64.add acc upd
+      | None ->
+          llog 2 "Nothing for (%d, %d)\n" (p2i pc) (p2i arg);
+          acc)
+    Integers.Int64.zero cargs
+
+(** Same as the above for 32 bit affine terms *)
+let aff_cargs_update_int32 (replace_pts : P.t list) (pc : P.t) (cargs : P.t list) : ci32 =
+  (* update only the predecessor replacement points (topological order) *)
+  let freplace_pts = List.filter (fun b -> (p2i b) >= (p2i pc)) replace_pts in
+  List.fold_left
+    (fun acc arg ->
+      match aff_find_update_int32 (pc :: freplace_pts) arg with
+      | Some aff ->
+          let upd = aff_inj_update_int32 pc arg aff true in
+          llog 2 "Found upd=%d for (%d, %d)\n" (Camlcoq.Z.to_int upd) (p2i pc) (p2i arg);
+          llog 2 "- affine form: %a\n" print_affine_form32 (Camlcoq.Z.to_int, aff);
+          Integers.Int.add acc upd
+      | None ->
+          llog 2 "Nothing for (%d, %d)\n" (p2i pc) (p2i arg);
+          acc)
+    Integers.Int.zero cargs
+
+(** If [force], replace the value at [tup] by [aff],
+    else, add it only if [tup] is not already defined. *)
+let aff_may_replace_int64 (tup : P.t * P.t) (aff : 'a affine_form) (force : bool) : unit =
+  if force then Hashtbl.replace affine_int64 tup aff
+  else if Hashtbl.find_opt affine_int64 tup |> Option.is_none then Hashtbl.add affine_int64 tup aff
+
+(** Same as the above for 32 bit affine terms *)
+let aff_may_replace_int32 (tup : P.t * P.t) (aff : 'a affine_form) (force : bool) : unit =
+  if force then Hashtbl.replace affine_int32 tup aff
+  else if Hashtbl.find_opt affine_int32 tup |> Option.is_none then Hashtbl.add affine_int32 tup aff
+
+(** Set [a1 * l] in [(pc, dst)] after eventually updating with the
+    old value at [(pc, a1)]. *)
+let aff_mul_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci64) (force : bool) : unit =
+  let aff =
+    match Hashtbl.find_opt affine_int64 (pc, a1) with
+    | Some aff -> aff_mul_int64 l aff
+    | None -> Aff_term (l, a1, Aff_const Integers.Int64.zero)
+  in
+  aff_may_replace_int64 (pc, dst) aff force
+
+(** Same as the above for 32 bit affine terms *)
+let aff_mul_int32_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci32) (force : bool) : unit =
+  let aff =
+    match Hashtbl.find_opt affine_int32 (pc, a1) with
+    | Some aff -> aff_mul_int32 l aff
+    | None -> Aff_term (l, a1, Aff_const Integers.Int.zero)
+  in
+  aff_may_replace_int32 (pc, dst) aff force
+
+(** Set [a1 + l] in [(pc, dst)] after eventually updating with the
+    old value at [(pc, a1)]. *)
+let aff_add1_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci64) (force : bool) : unit =
+  let aff =
+    match Hashtbl.find_opt affine_int64 (pc, a1) with
+    | Some aff -> aff_add_int64 aff (Aff_const l)
+    | None -> Aff_term (Integers.Int64.one, a1, Aff_const l)
+  in
+  aff_may_replace_int64 (pc, dst) aff force
+
+(** Same as the above for 32 bit affine terms *)
+let aff_add1_int32_uset (pc : P.t) (dst : P.t) (a1 : P.t) (l : ci32) (force : bool) : unit =
+  let aff =
+    match Hashtbl.find_opt affine_int32 (pc, a1) with
+    | Some aff -> aff_add_int32 aff (Aff_const l)
+    | None -> Aff_term (Integers.Int.one, a1, Aff_const l)
+  in
+  aff_may_replace_int32 (pc, dst) aff force
+
+(** Set [a1 + a2] in [(pc, dst)] after eventually updating with the
+    old values of [{(pc, a1), (pc, a2)}]. *)
+let aff_add2_int64_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (force : bool) : unit =
+  let aff =
+    match (Hashtbl.find_opt affine_int64 (pc, a1), Hashtbl.find_opt affine_int64 (pc, a2)) with
+    | Some aff1, Some aff2 -> aff_add_int64 aff1 aff2
+    | Some aff, None ->
+        aff_add_int64 aff (Aff_term (Integers.Int64.one, a2, Aff_const Integers.Int64.zero))
+    | None, Some aff ->
+        aff_add_int64 aff (Aff_term (Integers.Int64.one, a1, Aff_const Integers.Int64.zero))
+    | None, None -> Aff_const Integers.Int64.zero
+  in
+  aff_may_replace_int64 (pc, dst) aff force
+
+(** Same as the above for 32 bit affine terms *)
+let aff_add2_int32_uset (pc : P.t) (dst : P.t) (a1 : P.t) (a2 : P.t) (force : bool) : unit =
+  let aff =
+    match (Hashtbl.find_opt affine_int32 (pc, a1), Hashtbl.find_opt affine_int32 (pc, a2)) with
+    | Some aff1, Some aff2 -> aff_add_int32 aff1 aff2
+    | Some aff, None ->
+        aff_add_int32 aff (Aff_term (Integers.Int.one, a2, Aff_const Integers.Int.zero))
+    | None, Some aff ->
+        aff_add_int32 aff (Aff_term (Integers.Int.one, a1, Aff_const Integers.Int.zero))
+    | None, None -> Aff_const Integers.Int.zero
+  in
+  aff_may_replace_int32 (pc, dst) aff force
