@@ -504,7 +504,7 @@ Nondetfunction compu (c: comparison) (e1: expr) (e2: expr) :=
   end.
 
 Definition compf (c: comparison) (e1: expr) (e2: expr) :=
-  Eop (Ocmp (Ccompf c)) (e1 ::: e2 ::: Enil).
+  Eop (Ocmp (Ccompf c)) (e1:::e2:::Enil).
 
 Definition compfs (c: comparison) (e1: expr) (e2: expr) :=
   Eop (Ocmp (Ccompfs c)) (e1 ::: e2 ::: Enil).

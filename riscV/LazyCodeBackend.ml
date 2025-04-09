@@ -15,7 +15,6 @@
 open Op
 open Camlcoq
 open LazyCodeCore
-open Maps
 
 (** Functions of the LCT oracle that are specific to the underlying
 architecture. We only define SR-related functions here. *)
@@ -92,40 +91,6 @@ let is_sr_candidate_op (op : operation) (args : P.t list) (dst : P.t) (o_pc : P.
     | _ -> None
   else None
 
-(* TODO unused. The idea was to simplify some computation during the LCT
-      preprocessing phase: in candidates' detection. Not yet supported.
-   let simplify_trivial_ops btl id2blk =
-     let gm = ref PTree.empty in
-     let rec simplify_trivial_ops_rec pc ib =
-       match ib with
-       | Bop (Omull, [ a1; a2 ], dst, iinfo) ->
-           if
-             Hashtbl.find_opt constants a1 |> Option.is_some
-             && Hashtbl.find_opt constants a2 |> Option.is_some
-           then (
-             let l1 = get_const_from_reg a1 and l2 = get_const_from_reg a2 in
-             radd_constant_to_gm btl gm id2blk a1 pc;
-             radd_constant_to_gm btl gm id2blk a2 pc;
-             Bop (Olongconst (Integers.Int64.mul l1 l2), [], dst, iinfo))
-           else ib
-       | Bseq (ib1, ib2) ->
-           Bseq (simplify_trivial_ops_rec pc ib1, simplify_trivial_ops_rec pc ib2)
-       | ib -> ib
-     in
-     let btl' = ref PTree.empty in
-     List.iter
-       (fun (pc, ibf) ->
-         let ib' = simplify_trivial_ops_rec pc ibf.entry in
-         let ibf' = mk_ibinfo ib' ibf.binfo in
-         btl' := PTree.set pc ibf' !btl')
-       (PTree.elements btl);
-     (!btl', !gm)
-*)
-
-(* STUBS (for compat with aarch64 version) *)
-let simplify_trivial_ops btl id2blk = (btl, PTree.empty)
-let refold_ops btl id2blk lcandidates = (btl, PTree.empty)
-  
 (** Returns true for multiplicative SR operations working with immediates. *)
 let is_immediate_sr_op : operation -> bool = function Oshllimm _ -> true | _ -> false
 
@@ -139,7 +104,7 @@ let extract_ckey_const : ckey_t -> ci64 = function
 
 (* This is the operation that we will use to insert an update in SR. *)
 let mk_sr_update_op (l : ci64) : operation = Oaddlimm l
-let is_sr_update_op : operation -> bool = function Oaddlimm _ -> true | _ -> false
+let is_sr_update_op : operation -> sr_size option = function Oaddlimm _ -> Some SR64 | _ -> None
 
 let is_affine_op : operation -> bool = function
   | Oaddlimm _ | Oshllimm _ | Oaddl | Omull -> true

@@ -132,6 +132,9 @@ Parameter optims_expanse : unit -> bool.
 (** fshort-branches *)
 Parameter short_branches : unit -> bool.
 
+(** ffloat-compare *)
+Parameter optim_float_compare : unit -> bool.
+
 (* flct *)
 Parameter optim_lct : unit -> bool.
 
