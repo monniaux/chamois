@@ -735,6 +735,14 @@ Proof.
     eapply abuiltin_arg_sound; eauto with va.
 Qed.
 
+Lemma kill_cheap_computations_hold:
+  forall bc valu ge sp rs m n,
+  numbering_holds bc valu ge sp rs m n ->
+  numbering_holds bc valu ge sp rs m (kill_cheap_computations n).
+Proof.
+  intros. eapply kill_equations_hold; eauto.
+Qed.
+
 Lemma store_normalized_range_sound:
   forall bc chunk v,
   vmatch bc v (store_normalized_range chunk) ->
@@ -751,7 +759,6 @@ Proof.
 - destruct ptr64; auto.
 - destruct ptr64; auto.
 Qed.
-
 
 Lemma add_store_result_hold:
   forall valu1 ge sp rs m' n addr args a chunk m src (bc:block_classification) ae approx am
@@ -1167,7 +1174,6 @@ Proof.
 Qed.
 
 End REDUCELD.
-
 
 (** The numberings associated to each instruction by the static analysis
   are inductively satisfiable, in the following sense: the numbering
@@ -1627,13 +1633,12 @@ Proof.
   assert (vargs = rs##args) by eauto using eval_builtin_args_determ. subst vargs.
   right; econstructor; exists 2%nat; split.
   ++ apply plus_one. eapply exec_Iop; eauto. simpl; eauto.
-  ++ apply EV. intros v0 EQv0 SOUND0.
-     econstructor; eauto.
+  ++ apply EV. intros. econstructor; eauto.
      eapply analysis_correct_1; eauto. simpl; auto.
      unfold transfer; rewrite H, IK.
-     eapply add_builtin_holds with (res := BR res); eauto using eval_builtin_args_trivial.
+     eapply add_builtin_holds with (res := BR res); eauto using kill_cheap_computations_hold, eval_builtin_args_trivial.
      replace v0 with v by congruence.
-     eapply set_reg_lessdef; auto.
+     apply set_reg_lessdef; auto.
      apply Val.lessdef_trans with (rs#r); auto.
 * (* left as a call *)
   destruct (builtin_function_sem bf rs##args) as [vres|] eqn:SEM.
@@ -1650,7 +1655,7 @@ Proof.
      econstructor; eauto.
      eapply analysis_correct_1; eauto. simpl; auto.
      unfold transfer; rewrite H, IK.
-     eapply add_builtin_holds with (res := BR res); eauto using eval_builtin_args_trivial.
+     eapply add_builtin_holds with (res := BR res); eauto using kill_cheap_computations_hold, eval_builtin_args_trivial.
      apply set_reg_lessdef; auto.
 ** (* the builtin function fails *)
   right. econstructor; exists 1%nat; split.
