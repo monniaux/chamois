@@ -880,8 +880,9 @@ Theorem return_from_public_call:
    /\ mmatch bc m mafter_public_call
    /\ genv_match bc ge
    /\ bc sp = BCstack
-   /\ (forall b, Plt b sp -> bc b = caller b) (* NB: this is redundant with the more general property below *)
-   /\ (forall b, Plt b bound -> bc b = caller b).
+   /\ (forall b, Plt b sp -> bc b = caller b)    (* NB: redundant with the more general property below *)
+   /\ (forall b, Plt b bound -> bc b = caller b) (* NB: redundant with the more general property below *)
+   /\ (forall b, b <> sp -> bc b = callee b).
 Proof.
   intros until rm; intros BELOW SP1 SP2 SAME GE1 EM BOUND RESM RM MM GE2 NOSTACK.
 (* Constructing bc *)
@@ -960,6 +961,8 @@ Proof.
 - (* unchanged 2 *)
   simpl; intros. destruct (eq_block b sp). congruence.
   symmetry. apply SAME; auto.
+- (* unchanged 3 *)
+  simpl; intros. destruct (eq_block b sp); congruence.
 Qed.
 
 (** Construction 5: restore the stack after a private call *)
@@ -986,8 +989,9 @@ Theorem return_from_private_call:
    /\ mmatch bc m (mafter_private_call am)
    /\ genv_match bc ge
    /\ bc sp = BCstack
-   /\ (forall b, Plt b sp -> bc b = caller b) (* NB: this is redundant with the more general property below *)
-   /\ (forall b, Plt b bound -> bc b = caller b).
+   /\ (forall b, Plt b sp -> bc b = caller b)     (* NB: redundant with the more general property below *)
+   /\ (forall b, Plt b bound -> bc b = caller b)  (* NB: redundant with the more general property below *)
+   /\ (forall b, b <> sp -> bc b = callee b).
 Proof.
   intros until am; intros BELOW SP1 SP2 SAME GE1 EM CONTENTS BOUND RESM RM MM GE2 NOSTACK.
 (* Constructing bc *)
@@ -1074,9 +1078,26 @@ Proof.
   simpl; intros. destruct (eq_block b sp). 
   + congruence.
   + erewrite SAME; auto.
+- (* unchanged 3 *)
+  simpl; intros. destruct (eq_block b sp); congruence.
 Qed.
 
 (** Construction 6: external call *)
+
+Lemma bc_ext: forall (bc bc0: block_classification),
+  (forall b, bc_img bc b = bc_img bc0 b)
+  -> bc = bc0.
+Proof.
+  destruct bc, bc0. cbn.
+  intros EQ.
+  assert (EQ1: bc_img0 = bc_img). {
+    apply Axioms.extensionality; auto.
+  }
+  subst.
+  replace bc_glob0 with bc_glob by (apply Axioms.proof_irr; eauto).
+  replace bc_stack0 with bc_stack by (apply Axioms.proof_irr; eauto).
+  auto.
+Qed.
 
 Theorem external_call_match:
   forall {F V : Type} (ge : Genv.t F V) ef vargs m t vres m' bc rm am,
@@ -1094,7 +1115,8 @@ Theorem external_call_match:
   /\ romatch bc' m' rm
   /\ mmatch bc' m' mtop
   /\ bc_nostack bc'
-  /\ (forall b ofs n, Mem.valid_block m b -> bc b = BCinvalid -> Mem.loadbytes m' b ofs n = Mem.loadbytes m b ofs n).
+  /\ (forall b ofs n, Mem.valid_block m b -> bc b = BCinvalid -> Mem.loadbytes m' b ofs n = Mem.loadbytes m b ofs n)
+  /\ ((forall b, Mem.valid_block m' b -> Mem.valid_block m b) -> bc' = bc).
 Proof.
   intros until am; intros EC GENV ARGS RO MM NOSTACK.
   (* Part 1: using ec_mem_inject *)
@@ -1207,6 +1229,22 @@ Proof.
 - (* unmapped blocks are invariant *)
   intros. eapply Mem.loadbytes_unchanged_on_1; auto.
   apply UNCH1; auto. intros; red. unfold inj_of_bc; rewrite H0; auto.
+- (* equality of bc *) 
+  intros IMP.
+  apply bc_ext. unfold bc'. cbn.
+  intros b.
+  destruct (plt b (Mem.nextblock m)); auto.
+  case (block_class_eq (bc b) BCinvalid).
+  2: { intros H. exploit mmatch_below; eauto.
+       contradiction. }
+  intros INV.
+  destruct (j' b) as [(b2,z)|] eqn: J'; auto.
+  generalize (ISEP b b2 z). unfold inj_of_bc.
+  rewrite INV.
+  intros NVALID.
+  eapply Mem.mi_freeblocks in IMEM.
+  + erewrite IMEM in J'. congruence.
+  + intro X; apply IMP in X. tauto.
 Qed.
 
 (** ** Semantic invariant *)
@@ -1336,7 +1374,7 @@ Proof.
       exploit (external_call_match ge); eauto.
       intros. exploit list_forall2_in_left; eauto. intros (av & U & V).
       eapply D; eauto with va. apply vpincl_ge. apply H0; auto.
-      intros (bc2 & J & K & L & M & N & O & P & Q).
+      intros (bc2 & J & K & L & M & N & O & P & Q & _).
       exploit (return_from_private_call ge bc bc2); eauto.
       ** eapply mmatch_below; eauto.
       ** rewrite K; auto.
@@ -1344,7 +1382,7 @@ Proof.
       ** apply bmatch_inv with m. eapply mmatch_stack; eauto.
         intros. apply Q; auto.
       ** eapply external_call_nextblock; eauto.
-      ** intros (bc3 & U & V & W & X & Y & Z & U1 & U2).
+      ** intros (bc3 & U & V & W & X & Y & Z & U1 & U2 & _).
        intro_goal bc3.
        + constructor; intros; auto using Ple_refl.
          rewrite <- Q. assumption.
@@ -1356,13 +1394,13 @@ Proof.
       intros (bc1 & A & B & C & D & E & F & G).
       exploit (external_call_match ge); eauto.
       intros. exploit list_forall2_in_left; eauto. intros (av & U & V). eapply D; eauto with va.
-      intros (bc2 & J & K & L & M & N & O & P & Q).
+      intros (bc2 & J & K & L & M & N & O & P & Q & _).
       exploit (return_from_public_call ge bc bc2); eauto.
       eapply mmatch_below; eauto.
       rewrite K; auto.
       intros. rewrite K; auto. rewrite C; auto.
       eapply external_call_nextblock; eauto.
-      intros (bc3 & U & V & W & X & Y & Z & AA & AB).
+      intros (bc3 & U & V & W & X & Y & Z & AA & AB & _).
       intro_goal bc3.
       + constructor; intros; auto using Ple_refl.
         rewrite <- Q. assumption.
@@ -1704,28 +1742,65 @@ Proof.
     rewrite eval_negate_condition. rewrite EVAL. reflexivity.
 Qed.
 
-(** returns [true] if [analyze] do never assign [bc] from [st] (see [sound_step_base])
+(** Returns [true] if [analyze] do never assign [bc] from [st] (see [sound_step_base])
 
    This information is useful for the CSE: it enables to store abstract values in the CSE (numbering) domain,
    and proves that there are preserved, while stepping from such a [st].
 
 *)
-Definition bc_unchanged (st: state): bool :=
+
+Definition bc_known_EF (st: state): bool :=
   match st with
-  | State _ f _ pc _ _ =>
+  | State _ f _ pc rs _ =>
      match (fn_code f)!pc with
-     | Some (Icall _ _ _ _ _) | Some (Itailcall _ _ _) | Some (Ireturn _) => false
-     | Some (Ibuiltin ef _ _ _) => bc_unchanged_builtin ef
-     | _ => true
+     | Some (Icall _ ros _ _ _) =>
+       match find_function ge ros rs with
+       | Some (External(EF_runtime name sg)) =>
+         match lookup_builtin_function name sg with
+         | Some _ => true
+         | _ => false
+         end
+       | _ => false
+       end
+     | _ => false
      end
   | _ => false
   end.
 
+(** Specifies how [analyze] assign [bc] into [bc'] from [st] (see [sound_step_base])
+
+   This information is useful for the CSE: it enables to store abstract values in the CSE (numbering) domain,
+   and proves that there are preserved (including those involving romem), while stepping from such a [st].
+
+*)
+
+Definition bc_changed (st: state) (bc' bc: block_classification) : Prop :=
+  match st with
+  | State _ f sp pc _ _ =>
+     match (fn_code f)!pc with
+     | Some (Itailcall _ _ _) | Some (Ireturn _) => True
+     | Some (Ibuiltin ef _ _ _) => bc_unchanged_builtin ef = true -> bc' = bc
+     | Some (Icall _ _ _ _ _) => bc_known_EF st = true -> 
+         forall sp0 b, sp = (Vptr sp0 Ptrofs.zero) -> b <> sp0 -> bc' b = bc b
+     | _ => true = true -> bc' = bc
+     end
+  | Callstate _ (External (EF_runtime name sg)) _ _ =>
+     (* NB: we could generalize this condition for any [ef] that does not deallocate memory
+        -- see last condition of [external_call_match] *)
+     match lookup_builtin_function name sg with
+     | Some _ => bc' = bc
+     | _ => True
+     end
+  | Returnstate (Stackframe res _ sp _ rs :: _) _ _ =>
+        forall sp0, sp = (Vptr sp0 Ptrofs.zero) -> bc' sp0 = BCstack /\ forall b, b <> sp0 -> bc' b = bc b
+  | _ => True
+  end.
+
 Theorem sound_step_base:
   forall bc st t st', RTL.step ge st t st' -> sound_state_base bc st -> 
-     exists bc', sound_state_base bc' st' /\ (bc_unchanged st = true -> bc'=bc).
+     exists bc', sound_state_base bc' st' /\ bc_changed st bc' bc.
 Proof.
-  destruct 1; intros SOUND; inv SOUND.
+  destruct 1; intros SOUND; inv SOUND; cbn; try rewrite H.
 
 - (* nop *)
   eexists; split; auto.
@@ -1775,28 +1850,31 @@ Proof.
   { rewrite TR. constructor. reflexivity. }
   exploit (hide_stack ge); eauto. { apply pincl_ge; auto. }
   intros (bc' & A & B & C & D & E & F & G) GE'.
-  eexists; split; try_simplify_someHyps.
-  intros; eapply sound_call_state; eauto.
-  * eapply sound_stack_private_call with (bound' := Mem.nextblock m) (bc' := bc); eauto.
-    apply Ple_refl.
-    eapply mmatch_below; eauto.
-    eapply mmatch_stack; eauto.
-  * intros. exploit list_in_map_inv; eauto. intros (r & P & Q). subst v.
-    apply D with (areg ae r).
-    rewrite forallb_forall in H2. apply vpincl_ge.
-    apply H2. apply in_map; auto.
-    auto with va.
+  exists bc'; split.
+  * eapply sound_call_state; eauto.
+    ** eapply sound_stack_private_call with (bound' := Mem.nextblock m) (bc' := bc); eauto.
+       apply Ple_refl.
+       eapply mmatch_below; eauto.
+       eapply mmatch_stack; eauto.
+    ** intros. exploit list_in_map_inv; eauto. intros (r & P & Q). subst v.
+       apply D with (areg ae r).
+       rewrite forallb_forall in H2. apply vpincl_ge.
+       apply H2. apply in_map; auto.
+       auto with va.
+ * simplify_option. inv H4; auto.
 + (* public call *)
   exploit analyze_successor; eauto.
   { rewrite TR. constructor. reflexivity. }
   exploit (anonymize_stack ge); eauto.
   intros (bc' & A & B & C & D & E & F & G) GE'.
-  eexists; split; try_simplify_someHyps. intros; eapply sound_call_state; eauto.
-  * eapply sound_stack_public_call with (bound' := Mem.nextblock m) (bc' := bc); eauto.
-    apply Ple_refl.
-    eapply mmatch_below; eauto.
-  * intros. exploit list_in_map_inv; eauto. intros (r & P & Q). subst v.
-    apply D with (areg ae r). auto with va.
+  exists bc'; split. 
+  * eapply sound_call_state; eauto.
+    ** eapply sound_stack_public_call with (bound' := Mem.nextblock m) (bc' := bc); eauto.
+       apply Ple_refl.
+       eapply mmatch_below; eauto.
+    ** intros. exploit list_in_map_inv; eauto. intros (r & P & Q). subst v.
+       apply D with (areg ae r). auto with va.
+  * simplify_option. inv H2; auto.
 
 - (* tailcall *)
   exploit (anonymize_stack ge); eauto.
@@ -1816,7 +1894,7 @@ Proof.
 - (* builtin *)
   exploit sound_exec_builtin_aux; eauto.
   intros (bc' & ae' & am' & TR & ? & ? & ? & ? & ? & ? & ? & ?).
-  simpl; rewrite H; exists bc'; split; auto.
+  exists bc'; split; auto.
   eapply sound_succ_state; eauto.
   * unfold transfer. rewrite H. rewrite TR; simpl. intuition eauto.
   * eapply sound_stack_preserved; eauto.
@@ -1872,7 +1950,7 @@ Proof.
   intros (bc' & A & B & C & D & E & F & G).
   exploit (analyze_entrypoint relax rm f args m' bc'); eauto.
   intros (ae & am & AN & EM & MM').
-  eexists bc'. split; simpl; try congruence.
+  eexists bc'. split; auto.
   econstructor; eauto.
   erewrite Mem.alloc_result by eauto.
   apply sound_stack_exten with bc; auto.
@@ -1882,34 +1960,77 @@ Proof.
 
 - (* external function *)
   exploit (external_call_match ge); eauto with va.
-  intros (bc' & A & B & C & D & E & F & G & K).
-  eexists bc'. split; simpl; try congruence.
-  econstructor; eauto.
-  apply sound_stack_new_bound with (Mem.nextblock m).
-  apply sound_stack_exten with bc; auto.
-  apply sound_stack_inv with m; auto.
-  eapply external_call_nextblock; eauto.
+  intros (bc' & A & B & C & D & E & F & G & K & UNCH).
+  eexists bc'. split.
+  * econstructor; eauto.
+    apply sound_stack_new_bound with (Mem.nextblock m).
+    apply sound_stack_exten with bc; auto.
+    apply sound_stack_inv with m; auto.
+    eapply external_call_nextblock; eauto.
+  * simplify_option.
+    intros LOOKUP. revert H. unfold builtin_or_external_sem.
+    rewrite LOOKUP. intros SEM. inv SEM; auto.
 
 - (* return *)
   inv STK.
   + (* from public call *)
    exploit (return_from_public_call ge); eauto.
    intros; rewrite SAME; auto.
-   intros (bc1 & A & B & C & D & E & F & G & _).
+   intros (bc1 & A & B & C & D & E & F & G & _ & UNCH).
    destruct (analyze relax rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
-   exists bc1. split; simpl; try congruence.
-   eapply sound_regular_state; eauto.
-   eapply sound_stack_exten; eauto.
-   eapply ematch_ge; eauto. apply ematch_update. auto. auto.
+   exists bc1. split.
+   * eapply sound_regular_state; eauto.
+     eapply sound_stack_exten; eauto.
+     eapply ematch_ge; eauto. apply ematch_update. auto. auto.
+   * intros sp1 X; inv X; auto.
   + (* from private call *)
    exploit (return_from_private_call ge); eauto.
    intros; rewrite SAME; auto.
-   intros (bc1 & A & B & C & D & E & F & G & _).
+   intros (bc1 & A & B & C & D & E & F & G & _ & UNCH).
    destruct (analyze relax rm f)#pc as [ |ae' am'] eqn:EQ; simpl in AN; try contradiction. destruct AN as [A1 A2].
-   exists bc1; split; simpl; try congruence. 
-   eapply sound_regular_state with (bc := bc1); eauto.
-   eapply sound_stack_exten; eauto.
-   eapply ematch_ge; eauto. apply ematch_update. auto. auto.
+   exists bc1; split. 
+   * eapply sound_regular_state with (bc := bc1); eauto.
+     eapply sound_stack_exten; eauto.
+     eapply ematch_ge; eauto. apply ematch_update. auto. auto.
+   * intros sp1 X; inv X; auto.
+Qed.
+
+Definition eventually := Smallstep.eventually RTL.step RTL.final_state ge.
+
+Theorem sound_step_bc_known_EF bc st t st'
+  (STEP: RTL.step ge st t st')
+  (SOUND: sound_state_base bc st)
+  (OK: bc_known_EF st = true)
+  : eventually 2%nat st' (sound_state_base bc).
+Proof.
+  exploit sound_step_base; eauto.
+  intros (bc1 & SOUND1 & UNCH1).
+  inv STEP; cbn in *; try_simplify_someHyps; try congruence.
+  intros OK PC FIND. revert OK; rewrite FIND; simplify_option.
+  intros. apply Smallstep.eventually_later. intros rr F; inv F.
+  intros t s1 STEP1.
+  exploit sound_step_base. eapply STEP1. eapply SOUND1.
+  intros (bc2 & SOUND2 & UNCH2).
+  inv STEP1.
+  hnf in H5. rewrite EQ1 in H5. inv H5. rename H into SEM.
+  rename m' into m. cbn in *.
+  rewrite EQ1 in UNCH2. subst.
+  split; auto.
+  apply Smallstep.eventually_later. intros rr F; inv F.
+  intros t s2 STEP2.
+  exploit sound_step_base. eapply STEP2. eapply SOUND2.
+  intros (bc3 & SOUND3 & UNCH3).
+  inv STEP2.
+  split; auto. apply Smallstep.eventually_now.
+  inv SOUND.
+  cbn in *.
+  replace bc with bc3; auto.
+  apply bc_ext.
+  exploit UNCH3; eauto. clear UNCH3.
+  intros (SP3 & UNCH3).
+  intros b0; case (peq b0 sp0).
+  { intros; subst. congruence. } 
+  intros X; rewrite UNCH3; eauto.
 Qed.
 
 End SOUNDNESS.

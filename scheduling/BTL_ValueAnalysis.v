@@ -423,7 +423,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
   Proof.
     case VCS as [].
     rewrite Forall_forall in ARGS.
-    ecase (ValueAnalysis.external_call_match ge) as (bc' & A & B & C & D & E & F & G & K); eauto.
+    ecase (ValueAnalysis.external_call_match ge) as (bc' & A & B & C & D & E & F & G & K & _); eauto.
     exists bc'; split; [constructor; auto|constructor].
     - apply B.
     - intros; rewrite <- K; auto.

@@ -124,8 +124,6 @@ Global Hint Resolve wf_num_eqs wf_num_reg wf_num_val: cse.
 
 Section SEMANTICS.
 
-Variable bc: block_classification.
-
 (** Satisfiability of numberings.  A numbering holds in a concrete
   execution state if there exists a valuation assigning values to
   value numbers that satisfies the equations and register mapping
@@ -145,15 +143,6 @@ Inductive rhs_eval_to (valu: valuation) (ge: genv) (sp: val) (m: mem):
        *)
       (v=match Mem.loadv chunk m a with Some v' => v' | None => Vundef end) ->
       rhs_eval_to valu ge sp m (Load chunk addr vl p) v
-(*  | load_notrap1_eval_to: forall chunk addr vl,
-      eval_addressing ge sp addr (map valu vl) = None ->
-      rhs_eval_to valu ge sp m (Load NOTRAP chunk addr vl)
-                  Vundef
-  | load_notrap2_eval_to: forall chunk addr vl a,
-      eval_addressing ge sp addr (map valu vl) = Some a ->
-      Mem.loadv chunk m a = None ->
-      rhs_eval_to valu ge sp m (Load NOTRAP chunk addr vl)
-                  Vundef *)
   | builtin_eval_to: forall bf args vargs v,
       eval_builtin_args ge valu sp m args vargs ->
       builtin_function_sem bf vargs = Some v ->
@@ -168,17 +157,23 @@ Proof.
   intros. inv H; inv H0; econstructor; eauto.
 Qed.
 
+Variable bc: block_classification.
+
 (** A [Load] equation carries a region (abstract pointer) [p],
     characterizing which part of memory is being read.
     The following predicate makes sure the actual address
-    belongs to the given region. *)
+    belongs to the given region. 
+
+NB: the explicit dependency on [bc] is needed for leveraging read-only memory preservation during CSE.
+See for example lemma [CSEproof.kill_all_loads_hold].
+*)
 
 Inductive rhs_valid (valu: valuation) (ge: genv): val -> rhs -> Prop :=
   | op_valid: forall sp op vl,
       rhs_valid valu ge sp (Op op vl)
   | load_valid: forall sp chunk addr vl p b ofs,
       eval_addressing ge (Vptr sp Ptrofs.zero) addr (map valu vl) = Some (Vptr b ofs) ->
-      pmatch bc b ofs p ->
+      pmatch bc b ofs p -> 
       rhs_valid valu ge (Vptr sp Ptrofs.zero) (Load chunk addr vl p)
   | builtin_valid: forall sp bf args,
       rhs_valid valu ge sp (Builtin bf args)
