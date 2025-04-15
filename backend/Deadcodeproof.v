@@ -20,7 +20,7 @@ Require Import Registers Op RTL.
 Require Import ValueDomain ValueAnalysis NeedDomain NeedOp Deadcode.
 
 Definition match_prog (prog tprog: RTL.program) :=
-  match_program (fun cu f tf => transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf) eq prog tprog.
+  match_program (fun cu f tf => transf_fundef (vc_for cu) f = OK tf) eq prog tprog.
 
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = OK tprog -> match_prog prog tprog.
@@ -398,19 +398,19 @@ Lemma functions_translated:
   forall (v: val) (f: RTL.fundef),
   Genv.find_funct ge v = Some f ->
   exists cu tf,
-  Genv.find_funct tge v = Some tf /\ transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf /\ linkorder cu prog.
+  Genv.find_funct tge v = Some tf /\ transf_fundef (vc_for cu) f = OK tf /\ linkorder cu prog.
 Proof (Genv.find_funct_match TRANSF).
 
 Lemma function_ptr_translated:
   forall (b: block) (f: RTL.fundef),
   Genv.find_funct_ptr ge b = Some f ->
   exists cu tf,
-  Genv.find_funct_ptr tge b = Some tf /\ transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf /\ linkorder cu prog.
+  Genv.find_funct_ptr tge b = Some tf /\ transf_fundef (vc_for cu) f = OK tf /\ linkorder cu prog.
 Proof (Genv.find_funct_ptr_match TRANSF).
 
 Lemma sig_function_translated:
-  forall dm rm f tf,
-  transf_fundef dm rm f = OK tf ->
+  forall vc f tf,
+  transf_fundef vc f = OK tf ->
   funsig tf = funsig f.
 Proof.
   intros; destruct f; monadInv H.
@@ -420,21 +420,21 @@ Proof.
 Qed.
 
 Lemma stacksize_translated:
-  forall dm rm f tf,
-  transf_function dm rm f = OK tf -> tf.(fn_stacksize) = f.(fn_stacksize).
+  forall vc f tf,
+  transf_function vc f = OK tf -> tf.(fn_stacksize) = f.(fn_stacksize).
 Proof.
   unfold transf_function; intros. destruct analyze; inv H; auto.
 Qed.
 
 Definition vanalyze (cu: program) (f: function) :=
-  ValueAnalysis.analyze vrelax (romem_for cu) f.
+  ValueAnalysis.analyze vrelax (vc_for cu) f.
 
 Lemma transf_function_at:
   forall cu f tf an pc instr,
-  transf_function (prog_defmap cu) (romem_for cu) f = OK tf ->
-  analyze f (prog_defmap cu) (vanalyze cu f) = Some an ->
+  transf_function (vc_for cu) f = OK tf ->
+  analyze f (vc_for cu) (vanalyze cu f) = Some an ->
   f.(fn_code)!pc = Some instr ->
-  tf.(fn_code)!pc = Some(transf_instr (prog_defmap cu) (vanalyze cu f) an pc instr).
+  tf.(fn_code)!pc = Some(transf_instr (vc_for cu) (vanalyze cu f) an pc instr).
 Proof.
   intros. unfold transf_function in H. unfold vanalyze in H0. rewrite H0 in H. inv H; simpl.
   rewrite PTree.gmap. rewrite H1; auto.
@@ -467,7 +467,7 @@ Lemma find_function_translated:
   eagree rs trs (add_ros_need_all ros ne) ->
   exists cu tfd,
      find_function tge ros trs = Some tfd
-  /\ transf_fundef (prog_defmap cu) (romem_for cu) fd = OK tfd
+  /\ transf_fundef (vc_for cu) fd = OK tfd
   /\ linkorder cu prog.
 Proof.
   intros. destruct ros as [r|id]; simpl in *.
@@ -484,12 +484,12 @@ Inductive match_stackframes: stackframe -> stackframe -> Prop :=
   | match_stackframes_intro:
       forall res f sp pc e tf te cu an
         (LINK: linkorder cu prog)
-        (FUN: transf_function (prog_defmap cu) (romem_for cu) f = OK tf)
-        (ANL: analyze f (prog_defmap cu) (vanalyze cu f) = Some an)
+        (FUN: transf_function (vc_for cu) f = OK tf)
+        (ANL: analyze f (vc_for cu) (vanalyze cu f) = Some an)
         (RES: forall v tv,
               Val.lessdef v tv ->
               eagree (e#res <- v) (te#res<- tv)
-                     (fst (transfer f (prog_defmap cu) (vanalyze cu f) pc an!!pc))),
+                     (fst (transfer f (vc_for cu) (vanalyze cu f) pc an!!pc))),
       match_stackframes (Stackframe res f (Vptr sp Ptrofs.zero) pc e)
                         (Stackframe res tf (Vptr sp Ptrofs.zero) pc te).
 
@@ -498,17 +498,17 @@ Inductive match_states: state -> state -> Prop :=
       forall s f sp pc e m ts tf te tm cu an
         (STACKS: list_forall2 match_stackframes s ts)
         (LINK: linkorder cu prog)
-        (FUN: transf_function (prog_defmap cu) (romem_for cu) f = OK tf)
-        (ANL: analyze f (prog_defmap cu) (vanalyze cu f) = Some an)
-        (ENV: eagree e te (fst (transfer f (prog_defmap cu) (vanalyze cu f) pc an!!pc)))
-        (MEM: magree m tm (nlive ge sp (snd (transfer f (prog_defmap cu) (vanalyze cu f) pc an!!pc)))),
+        (FUN: transf_function (vc_for cu) f = OK tf)
+        (ANL: analyze f (vc_for cu) (vanalyze cu f) = Some an)
+        (ENV: eagree e te (fst (transfer f (vc_for cu) (vanalyze cu f) pc an!!pc)))
+        (MEM: magree m tm (nlive ge sp (snd (transfer f (vc_for cu) (vanalyze cu f) pc an!!pc)))),
       match_states (State s f (Vptr sp Ptrofs.zero) pc e m)
                    (State ts tf (Vptr sp Ptrofs.zero) pc te tm)
   | match_call_states:
       forall s f args m ts tf targs tm cu
         (STACKS: list_forall2 match_stackframes s ts)
         (LINK: linkorder cu prog)
-        (FUN: transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf)
+        (FUN: transf_fundef (vc_for cu) f = OK tf)
         (ARGS: Val.lessdef_list args targs)
         (MEM: Mem.extends m tm),
       match_states (Callstate s f args m)
@@ -525,10 +525,10 @@ Inductive match_states: state -> state -> Prop :=
 
 Lemma analyze_successors:
   forall cu f an pc instr pc',
-  analyze f (prog_defmap cu) (vanalyze cu f) = Some an ->
+  analyze f (vc_for cu) (vanalyze cu f) = Some an ->
   f.(fn_code)!pc = Some instr ->
   In pc' (successors_instr instr) ->
-  NA.ge an!!pc (transfer f (prog_defmap cu) (vanalyze cu f) pc' an!!pc').
+  NA.ge an!!pc (transfer f (vc_for cu) (vanalyze cu f) pc' an!!pc').
 Proof.
   intros. eapply DS.fixpoint_solution; eauto.
   intros. unfold transfer; rewrite H2. destruct a. apply DS.L.eq_refl.
@@ -538,8 +538,8 @@ Lemma match_succ_states:
   forall s f sp pc e m ts tf te tm an pc' cu instr ne nm
     (LINK: linkorder cu prog)
     (STACKS: list_forall2 match_stackframes s ts)
-    (FUN: transf_function (prog_defmap cu) (romem_for cu) f = OK tf)
-    (ANL: analyze f (prog_defmap cu) (vanalyze cu f) = Some an)
+    (FUN: transf_function (vc_for cu) f = OK tf)
+    (ANL: analyze f (vc_for cu) (vanalyze cu f) = Some an)
     (INSTR: f.(fn_code)!pc = Some instr)
     (SUCC: In pc' (successors_instr instr))
     (ANPC: an!!pc = (ne, nm))
@@ -756,7 +756,7 @@ Proof.
 Ltac TransfInstr :=
   match goal with
   | [INSTR: (fn_code _)!_ = Some _,
-     FUN: transf_function _ _ _ = OK _,
+     FUN: transf_function _ _ = OK _,
      ANL: analyze _ _ _ = Some _ |- _ ] =>
        generalize (transf_function_at _ _ _ _ _ _ FUN ANL INSTR);
        let TI := fresh "TI" in
@@ -776,7 +776,7 @@ Ltac UseTransfer :=
   induction 1; intros S1' MS SS; inv MS.
 
 - (* nop *)
-  TransfInstr; UseTransfer.
+  TransfInstr. UseTransfer.
   left; econstructor; split.
   eapply exec_Inop; eauto.
   eapply match_succ_states; eauto. simpl; auto.
@@ -959,7 +959,7 @@ Ltac UseTransfer :=
 
 - (* call *)
   TransfInstr; UseTransfer.
-  destruct (is_known_runtime_function (prog_defmap cu) ros) as [bf|] eqn:KNOWN.
+  destruct (is_known_runtime_function (defmap_for cu) ros) as [bf|] eqn:KNOWN.
 + (* known runtime function *)
   exploit is_known_runtime_function_sound; eauto. intros (name & sg & EQ & LK). subst fd.
   assert (EV: forall (P: state -> Prop),
@@ -1006,7 +1006,7 @@ Ltac UseTransfer :=
   eapply match_call_states with (cu := cu'); eauto.
   constructor; auto. eapply match_stackframes_intro with (cu := cu); eauto.
   intros.
-  edestruct analyze_successors; eauto. simpl; eauto.
+  edestruct analyze_successors. eapply ANL. simpl; eauto. simpl; eauto.
   eapply eagree_ge; eauto. rewrite ANPC. simpl.
   apply eagree_update; eauto with na.
   eauto 2 with na.

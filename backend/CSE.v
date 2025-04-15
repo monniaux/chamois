@@ -695,22 +695,22 @@ Definition vanalyze := ValueAnalysis.analyze vrelax.
 
 Definition globdefs := PTree.t (globdef fundef unit).
 
-Definition transf_function (dm: defmap) (rm: romem) (f: function) : res function :=
-  let approx := vanalyze rm f in
-  match analyze f dm rm approx with
+Definition transf_function (vc: va_ctx) (f: function) : res function :=
+  let approx := vanalyze vc f in
+  match analyze f vc vc approx with
   | None => Error (msg "CSE failure")
   | Some approxs =>
       OK(mkfunction
            f.(fn_sig)
            f.(fn_params)
            f.(fn_stacksize)
-           (transf_code dm approxs f.(fn_code))
+           (transf_code vc approxs f.(fn_code))
            f.(fn_entrypoint))
   end.
 
-Definition transf_fundef (dm: defmap) (rm: romem) (f: fundef) : res fundef :=
-  AST.transf_partial_fundef (transf_function dm rm) f.
+Definition transf_fundef vc (f: fundef) : res fundef :=
+  AST.transf_partial_fundef (transf_function vc) f.
 
 Definition transf_program (p: program) : res program :=
-  transform_partial_program (transf_fundef (prog_defmap p) (romem_for p)) p.
+  transform_partial_program (transf_fundef (vc_for p)) p.
 

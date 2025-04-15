@@ -21,7 +21,7 @@ Require Import ValueDomain ValueAOp ValueAnalysis.
 Require Import CSEdomain CombineOp CombineOpproof CSE.
 
 Definition match_prog (prog tprog: RTL.program) :=
-  match_program (fun cu f tf => transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf) eq prog tprog.
+  match_program (fun cu f tf => transf_fundef (vc_for cu) f = OK tf) eq prog tprog.
 
 Lemma transf_program_match:
   forall prog tprog, transf_program prog = OK tprog -> match_prog prog tprog.
@@ -1227,7 +1227,7 @@ Lemma functions_translated:
   forall (v: val) (f: RTL.fundef),
   Genv.find_funct ge v = Some f ->
   exists cu tf, Genv.find_funct tge v = Some tf
-             /\ transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf
+             /\ transf_fundef (vc_for cu) f = OK tf
              /\ linkorder cu prog.
 Proof (Genv.find_funct_match TRANSF).
 
@@ -1235,12 +1235,12 @@ Lemma funct_ptr_translated:
   forall (b: block) (f: RTL.fundef),
   Genv.find_funct_ptr ge b = Some f ->
   exists cu tf, Genv.find_funct_ptr tge b = Some tf
-             /\ transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf
+             /\ transf_fundef (vc_for cu) f = OK tf
              /\ linkorder cu prog.
 Proof (Genv.find_funct_ptr_match TRANSF).
 
 Lemma sig_preserved:
-  forall dm rm f tf, transf_fundef dm rm f = OK tf -> funsig tf = funsig f.
+  forall vc f tf, transf_fundef vc f = OK tf -> funsig tf = funsig f.
 Proof.
   unfold transf_fundef; intros. destruct f; monadInv H; auto.
   unfold transf_function in EQ.
@@ -1252,7 +1252,7 @@ Definition transf_function' (f: function) (cu: program) (approxs: PMap.t numberi
     f.(fn_sig)
     f.(fn_params)
     f.(fn_stacksize)
-    (transf_code (prog_defmap cu) approxs f.(fn_code))
+    (transf_code (defmap_for cu) approxs f.(fn_code))
     f.(fn_entrypoint).
 
 Definition regs_lessdef (rs1 rs2: regset) : Prop :=
@@ -1289,7 +1289,7 @@ Lemma find_function_translated:
   find_function ge ros rs = Some fd ->
   regs_lessdef rs rs' ->
   exists cu tfd, find_function tge ros rs' = Some tfd
-              /\ transf_fundef (prog_defmap cu) (romem_for cu) fd = OK tfd
+              /\ transf_fundef (vc_for cu) fd = OK tfd
               /\ linkorder cu prog.
 Proof.
   unfold find_function; intros; destruct ros.
@@ -1318,7 +1318,8 @@ Qed.
 *)
 
 Definition analyze (cu: program) (f: function) :=
-  CSE.analyze f (prog_defmap cu) (romem_for cu) (vanalyze (romem_for cu) f).
+  let vc := (vc_for cu) in
+  CSE.analyze f vc vc (vanalyze vc f).
 
 Inductive match_stackframes: list stackframe -> list stackframe -> Prop :=
   | match_stackframes_nil:
@@ -1340,7 +1341,7 @@ Inductive match_states: state -> state -> Prop :=
       forall bc s sp pc rs m s' rs' m' f cu approx
              (LINK: linkorder cu prog)
              (ANALYZE: analyze cu f = Some approx)
-             (SOUND: sound_state_base vrelax cu ge bc (State s f sp pc rs m)) (** the abstract state remains synchronized with the numbering *)
+             (SOUND: sound_state_base vrelax cu prog bc (State s f sp pc rs m)) (** the abstract state remains synchronized with the numbering *)
              (SAT: exists valu, numbering_holds bc valu ge sp rs m approx!!pc)
              (RLD: regs_lessdef rs rs')
              (MEXT: Mem.extends m m')
@@ -1350,9 +1351,9 @@ Inductive match_states: state -> state -> Prop :=
   | match_states_call:
       forall bc s f tf args m s' args' m' cu
              (LINK: linkorder cu prog)
-             (SOUND: sound_state_base vrelax cu ge bc (Callstate s f args m))
+             (SOUND: sound_state_base vrelax cu prog bc (Callstate s f args m))
              (STACKS: match_stackframes s s')
-             (TFD: transf_fundef (prog_defmap cu) (romem_for cu) f = OK tf)
+             (TFD: transf_fundef (vc_for cu) f = OK tf)
              (ARGS: Val.lessdef_list args args')
              (MEXT: Mem.extends m m'),
       match_states (Callstate s f args m)
@@ -1370,7 +1371,7 @@ Ltac TransfInstr :=
   | f: function, approx: PMap.t numbering,
     H1: (PTree.get ?pc ?c = Some ?instr), H2: linkorder ?cu prog 
     |- _ =>
-      cut ((transf_function' f cu approx).(fn_code)!pc = Some(transf_instr (prog_defmap cu) approx!!pc instr));
+      cut ((transf_function' f cu approx).(fn_code)!pc = Some(transf_instr (defmap_for cu) approx!!pc instr));
       [ simpl transf_instr
       | unfold transf_function', transf_code; simpl; rewrite PTree.gmap;
         unfold option_map; rewrite H1; reflexivity ]
@@ -1389,7 +1390,7 @@ Lemma transf_step_correct:
   forall s1 t s2, step ge s1 t s2 ->
   forall s1' (MS: match_states s1 s1') (NXT_SOUND: sound_state vrelax prog s2),
      (exists s2', step tge s1' t s2' /\ match_states s2 s2')
-  \/ (exists s2' n, plus step tge s1' t s2' /\ eventually ge n s2 (fun s3 => match_states s3 s2')).
+  \/ (exists s2' n, plus step tge s1' t s2' /\ eventually prog n s2 (fun s3 => match_states s3 s2')).
 Proof.
   intros s1 t s2 STEP. generalize STEP.
   destruct 1; intros; inv MS; try (TransfInstr; intro C);
@@ -1398,7 +1399,7 @@ Proof.
 
 - (* Inop *)
  left; eexists; split.
- { eapply exec_Inop; eauto. }
+ { eapply exec_Inop; eauto.  }
  econstructor; eauto.
  eapply analysis_correct_1; eauto. simpl; auto.
  unfold transfer; rewrite H; eauto.
@@ -1592,20 +1593,20 @@ Proof.
 - (* Icall *)
   exploit find_function_translated; eauto. intros (cu' & tf & FIND' & TRANSF' & LINK').
   destruct SAT as [valu NH].
-  destruct (is_known_runtime_function (prog_defmap cu) ros) as [bf|] eqn:IK.
+  destruct (is_known_runtime_function (defmap_for cu) ros) as [bf|] eqn:IK.
 + (* known runtime function *)
   exploit is_known_runtime_function_sound; eauto. intros (name & sg & E1 & E2). subst fd.
   simpl in TRANSF'. inv TRANSF'.
   assert (EV: forall (P: state -> Prop),
               (forall v, builtin_function_sem bf rs##args = Some v ->
-               ((*exists bc,*) sound_state_base vrelax cu ge bc (State s f sp pc' (rs#res <- v) m)) ->
+               ((*exists bc,*) sound_state_base vrelax cu prog bc (State s f sp pc' (rs#res <- v) m)) ->
                P (State s f sp pc' (rs#res <- v) m)) ->
-    eventually ge 2%nat
+    eventually prog 2%nat
       (Callstate (Stackframe res f sp pc' rs :: s) (External (EF_runtime name sg)) rs##args m) P).
   { intros P PSPEC.
     exploit sound_step_bc_known_EF; eauto.
     { unfold bc_known_EF.
-      rewrite H, H0, E2; eauto.
+      unfold ge in H0. rewrite H, H0, E2; eauto.
     }
     intros EV; inv EV.
     apply eventually_later; auto.
@@ -1635,7 +1636,7 @@ Proof.
   ++ apply plus_one. eapply exec_Iop; eauto. simpl; eauto.
   ++ apply EV. intros. econstructor; eauto.
      eapply analysis_correct_1; eauto. simpl; auto.
-     unfold transfer; rewrite H, IK.
+     unfold transfer. rewrite H. simpl. rewrite IK.
      eapply add_builtin_holds with (res := BR res); eauto using kill_cheap_computations_hold, eval_builtin_args_trivial.
      replace v0 with v by congruence.
      apply set_reg_lessdef; auto.
@@ -1654,7 +1655,7 @@ Proof.
   ++ apply EV. intros. inv H1.
      econstructor; eauto.
      eapply analysis_correct_1; eauto. simpl; auto.
-     unfold transfer; rewrite H, IK.
+     unfold transfer; rewrite H; simpl; rewrite IK.
      eapply add_builtin_holds with (res := BR res); eauto using kill_cheap_computations_hold, eval_builtin_args_trivial.
      apply set_reg_lessdef; auto.
 ** (* the builtin function fails *)
@@ -1673,7 +1674,7 @@ Proof.
   econstructor; eauto.
   -- eapply match_stackframes_cons with (cu := cu); eauto.
      intros. eapply analysis_correct_1; eauto. simpl; auto.
-     unfold transfer; rewrite H, IK.
+     unfold transfer; rewrite H; simpl; rewrite IK.
      exists (fun _ => Vundef); apply empty_numbering_holds.
   -- apply regs_lessdef_regs; auto.
 
@@ -1693,7 +1694,7 @@ Proof.
   exploit sound_exec_builtin_aux; eauto.
  -- intros (bc' & ae' & am' & TR & EM' & RO' & MM' & GE' & SP' & STP & EQbc & UNCH).
   set (sp:=Vptr sp0 Ptrofs.zero).
-  assert (SOUND2: sound_state_base vrelax cu ge bc' (State s f sp pc' (regmap_setres res vres rs) m')).
+  assert (SOUND2: sound_state_base vrelax cu prog bc' (State s f sp pc' (regmap_setres res vres rs) m')).
   { eapply sound_succ_state; eauto.
     * unfold ValueAnalysis.transfer. rewrite H. rewrite TR; simpl. intuition eauto.
     * eapply sound_stack_preserved; eauto.
@@ -1798,7 +1799,8 @@ Proof.
   inv SOUND.
   exploit (allocate_stack ge); eauto.
   intros (bc' & A1 & B1 & C1 & D1 & E1 & F1 & G1).
-  exploit (analyze_entrypoint vrelax (romem_for cu) f args m' bc'); eauto.
+  exploit (analyze_entrypoint vrelax (vc_for cu) f args m' bc'); eauto.
+  simpl in *.
   intros (ae & am & AN & EM & MM').
   econstructor; eauto.
   -- (* sound *)

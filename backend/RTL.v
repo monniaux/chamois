@@ -789,37 +789,68 @@ Qed.
 
 End EVAL_ASSERT_ARG_LESSDEF.
 
-(** Recognition of function calls to runtime functions with known semantics. *)
+(** Recognition of function calls to runtime functions with known semantics. 
 
-Definition defmap := QITree.t (globdef fundef unit).
+TODO: move this in ValueAnalysis ??
+*)
+
+Definition defmap := qualident -> option builtin_function.
+
+Definition defmap_for {F: Type} (prog : AST.program (AST.fundef F) unit) : defmap :=
+  let dm := prog_defmap prog in
+  fun id => match dm!.id with
+            | Some(Gfun(External(EF_runtime name sg))) => lookup_builtin_function name sg
+            | _ => None
+            end.
 
 Definition is_known_runtime_function (dm: defmap) (ros: reg + qualident) : option builtin_function :=
   match ros with
   | inl r => None
-  | inr id =>
-      match dm!.id with
-      | Some(Gfun(External(EF_runtime name sg))) => lookup_builtin_function name sg
-      | _ => None
-      end
+  | inr id => dm id
   end.
+
+(* TODO: do we need a parametric lemma ? NB: we might prove an equivalence.
+*)
+Lemma defmap_for_find_function_base prog id bf rs:
+  defmap_for prog id = Some bf ->
+  exists name sg, find_function (Genv.globalenv prog) (inr id) rs = Some (External(EF_runtime name sg))
+                  /\ lookup_builtin_function name sg = Some bf.
+Proof.
+  unfold defmap_for.
+  destruct (prog_defmap prog)!.id as [[[|[]]|]|] eqn:D; try discriminate.
+  intros L. simpl. unfold fundef.
+  rewrite Genv.find_def_symbol in D. destruct D as (d & -> & F2).
+  do 2 eexists; split; eauto.
+  rewrite Genv.find_funct_ptr_iff; auto.
+Qed.
+
+Lemma defmap_for_find_function cu prog id bf rs:
+  defmap_for cu id = Some bf ->
+  linkorder cu prog ->
+  exists name sg, find_function (Genv.globalenv prog) (inr id) rs = Some (External(EF_runtime name sg))
+                  /\ lookup_builtin_function name sg = Some bf.
+Proof.
+  unfold defmap_for; intros.
+  destruct (prog_defmap _)!.id as [[[|[]]|]|] eqn:D; try discriminate.
+  exploit (prog_defmap_linkorder cu prog); eauto.
+  intros (gd & D2 & LD). inv LD. inv H2.
+  eapply defmap_for_find_function_base.
+  { unfold defmap_for. rewrite D2; eauto. }
+Qed.
 
 Lemma is_known_runtime_function_sound:
   forall cu prog ros bf rs fd,
-  is_known_runtime_function (prog_defmap cu) ros = Some bf ->
+  is_known_runtime_function (defmap_for cu) ros = Some bf ->
   linkorder cu prog ->
   find_function (Genv.globalenv prog) ros rs = Some fd ->
-  exists name sg, fd = External(EF_runtime name sg)
-               /\ lookup_builtin_function name sg = Some bf.
+  exists name sg (* id *),
+       fd = External(EF_runtime name sg)
+    /\ lookup_builtin_function name sg = Some bf
+    (* /\ ros = inr id *).
 Proof.
   unfold is_known_runtime_function; intros.
-  destruct ros as [r|id]; try discriminate.
-  destruct (prog_defmap cu)!.id as [gd|] eqn:D; try discriminate.
-  destruct gd as [f|v]; try discriminate.
-  destruct f as [f|ef]; try discriminate.
-  destruct ef; try discriminate.
-  exploit (prog_defmap_linkorder cu prog); eauto.
-  intros (gd & D2 & LD). inv LD. inv H3.
-  apply Genv.find_def_symbol in D2. fold ge in D2. destruct D2 as (b & F1 & F2).
-  simpl in H1. rewrite F1 in H1. apply Genv.find_funct_ptr_iff in H1.
-  exists name, sg; intuition congruence.
-Qed. 
+  destruct ros as [|id] eqn: ID; try discriminate.
+  exploit (defmap_for_find_function cu prog); eauto.
+  intros (? & ? & F1 & F2).
+  rewrite H1 in F1. inv F1; eauto 20.
+Qed.
