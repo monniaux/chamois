@@ -173,8 +173,8 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
-  | EF_memcpy sz al =>
-      if zle sz 32 then CX :: X7 :: nil else CX :: SI :: DI :: nil
+  | EF_memcpy ochk =>
+      if zle (ocpy_sz ochk) 32 then CX :: X7 :: nil else CX :: SI :: DI :: nil
   | EF_vstore (Mint8unsigned|Mint8signed) =>
       if Archi.ptr64 then nil else AX :: CX :: nil
   | EF_builtin name sg =>
@@ -230,8 +230,8 @@ Definition mregs_for_operation (op: operation): list (option mreg) * option mreg
 
 Definition mregs_for_builtin (ef: external_function): list (option mreg) * list (option mreg) :=
   match ef with
-  | EF_memcpy sz al =>
-     if zle sz 32 then (Some AX :: Some DX :: nil, nil) else (Some DI :: Some SI :: nil, nil)
+  | EF_memcpy ochk =>
+     if zle (ocpy_sz ochk) 32 then (Some AX :: Some DX :: nil, nil) else (Some DI :: Some SI :: nil, nil)
   | EF_builtin name sg =>
      if string_dec name "__builtin_negl" then
        (Some DX :: Some AX :: nil, Some DX :: Some AX :: nil)
@@ -367,7 +367,7 @@ Definition builtin_constraints (ef: external_function) :
   match ef with
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addrstack :: OK_addrstack :: nil
+  | EF_memcpy _ => OK_addrstack :: OK_addrstack :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

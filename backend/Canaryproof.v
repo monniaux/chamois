@@ -82,15 +82,14 @@ Proof.
   - unfold canary_offset.
     pose proof (f_padding_nonneg f).
     lia.
-  - unfold Ptrofs.max_unsigned.
-    pose proof canary_size_pos. lia.
+  - pose proof canary_size_pos. lia.
 Qed.
 
 Lemma no_huge_stacksize2 : forall f,
     canary_needed f = true -> 
      (fn_stacksize f +
      (padding (fn_stacksize f) (align_chunk canary_chunk) + canary_size)) <=
-       Ptrofs.modulus.
+       Ptrofs.max_unsigned.
 Proof.
   unfold canary_needed. intros. destruct getcanary. 2: discriminate.
   destruct zle. 2: discriminate.

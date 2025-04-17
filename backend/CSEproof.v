@@ -1458,8 +1458,10 @@ Proof.
      apply set_res_unknown_holds.
      exploit EQbc; auto; intros; subst.
      eapply kill_loads_after_vstore_holds; eauto.
-   + (* EF_memcpy *) inv H0; auto. inv H3; auto. inv H4; auto.
-     simpl in H1. inv H1.
+   + (* EF_memcpy *) 
+     destruct chunk; auto.
+     inv H0; auto. inv H3; auto. inv H4; auto.
+     simpl in H1. inv H1; try congruence. inv H5.
      exists valu.
      apply set_res_unknown_holds.
      unfold vanalyze, vrelax in *; rewrite AN.
@@ -1469,7 +1471,7 @@ Proof.
      by (eapply xaaddr_arg_sound_1; eauto).
      exploit EQbc; auto; intros; subst.
      eapply add_memcpy_holds; eauto.
-     ++ eapply kill_loads_after_storebytes_holds; eauto.
+     ++ eapply kill_loads_after_storebytes_holds; eauto with zarith.
         eapply Mem.loadbytes_length; eauto.
      ++ simpl. apply Ple_refl.
   * apply set_res_lessdef; auto.

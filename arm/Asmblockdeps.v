@@ -460,7 +460,7 @@ Definition memcpy_eval (ns nd: int) (sz: Z) (l: list value) :=
   | [Val v1; Val v2; Memstate m] =>
       match Val.add v1 (Vint ns), Val.add v2 (Vint nd) with
       | Vptr bsrc osrc, Vptr bdst odst =>
-          ASSERT decide (memcpy_args_ok true sz sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN
+          (*ASSERT decide (memcpy_args_ok true sz sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN*)
           SOME bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz IN
           SOME m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes IN
           Some (Memstate m')
@@ -1620,7 +1620,6 @@ Proof.
       rewrite H0. auto.
   (* Memcpy *)
   - Local Opaque PregEq.eq.
-    Local Opaque decide.
     destruct cp; simpl; unfold exec_memcpy_aux;
     try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
     try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;

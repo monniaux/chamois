@@ -156,7 +156,7 @@ VLIB=Axioms.v Coqlib.v Intv.v Maps.v Heaps.v Lattice.v Ordered.v \
 COMMON=Errors.v AST.v Linking.v \
   Events.v Globalenvs.v Memdata.v Memtype.v Memory.v \
   Values.v Smallstep.v Behaviors.v Switch.v Determinism.v Unityping.v \
-  Separation.v Builtins0.v Builtins1.v Builtins.v
+  Separation.v Builtins0.v Builtins1.v Builtins.v Memcpy.v
 
 # Back-end modules (in backend/, $(ARCH)/)
 
@@ -203,8 +203,6 @@ BACKEND=\
   Mach.v \
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
-	BTL_SEsimplify.v BTL_SEsimplifyproof.v \
-	BTL_ExpanseMemcpy.v \
   MultiFixpoint.v \
   IPass.v \
   $(BACKENDLIB)
@@ -212,10 +210,12 @@ BACKEND=\
 BTL= \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
   BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
-	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v \
-	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
-	BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
-	BTL_ResetAnnots.v BTL_SEsimplifyMem.v BTL_XP_Monad.v BTL_XP_Monadproof.v
+  BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v \
+  BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
+  BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
+  BTL_ResetAnnots.v BTL_SEsimplifyMem.v BTL_XP_Monad.v BTL_XP_Monadproof.v \
+  BTL_SEsimplify.v BTL_SEsimplifyproof.v \
+	BTL_ExpanseMemcpy.v
 
 # C front-end modules (in cfrontend/)
 

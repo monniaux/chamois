@@ -207,7 +207,7 @@ Fixpoint hrs_imem_subst_aux (an : meminv_annot_t) (im : imem) (hrs : ristate) {s
       let (an0, an) := an in
       DO args <~ @hrs_lr_get HCF hrs0 iargs;;
       DO src  <~ @hrs_sreg_get HCF hrs0 isrc;;
-      DO hrs1 <~ @hrs_set_store HCF HC RRULES se_mode (ris_smem hrs) chk addr args src
+      DO hrs1 <~ @hrs_set_store HCF HC RRULES se_mode chk addr args src
                       (apply_meminv_annot an0 sinfo) hrs;;
       hrs_imem_subst_aux an im hrs1
   end.

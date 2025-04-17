@@ -168,15 +168,20 @@ Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
   end.
 
 Local Open Scope Z_scope.
+ 
+(* TODO: this should disappear in the future *)
+Definition destroyed_by_builtin_memcpy := R2 :: R3 :: R12 :: F7 :: nil.
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
-  | EF_memcpy sz al =>
-      (* TODO: in principle, on ARM, Archi.expanse_memcpy should be true. *)
+  | EF_memcpy (Some chk) =>
+      let sz := Zpos (cpy_sz chk) in
+      let al := cpy_al chk in
       match (sz =? al) && Archi.expanse_memcpy, Z_to_memcpy_typ sz with
       | true, Some sz => destroyed_by_memcpy sz
-      | _, _ => R2 :: R3 :: R12 :: F7 :: nil
+      | _, _ => destroyed_by_builtin_memcpy
       end
+  | EF_memcpy None => destroyed_by_builtin_memcpy
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
   | EF_profiling _ _ => R2 :: R3 :: R12 :: nil
   | _ => nil
@@ -230,7 +235,7 @@ Definition builtin_constraints (ef: external_function) :
   match ef with
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addressing :: OK_addressing :: nil
+  | EF_memcpy _ => OK_addressing :: OK_addressing :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

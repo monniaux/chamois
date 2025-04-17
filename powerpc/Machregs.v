@@ -208,7 +208,7 @@ Definition destroyed_by_builtin (ef: external_function): list mreg :=
   | EF_vload _ => R11 :: nil
   | EF_vstore Mint64 => R10 :: R11 :: R12 :: nil
   | EF_vstore _ => R11 :: R12 :: nil
-  | EF_memcpy _ _ => R11 :: R12 :: F13 :: nil
+  | EF_memcpy _ => R11 :: R12 :: F13 :: nil
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
   | _ => nil
   end.
@@ -277,7 +277,7 @@ Definition builtin_constraints (ef: external_function) :
       else nil
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addrstack :: OK_addrstack :: nil
+  | EF_memcpy _ => OK_addrstack :: OK_addrstack :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

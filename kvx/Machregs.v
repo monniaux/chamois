@@ -171,8 +171,8 @@ Definition destroyed_by_memcpy (m: memcpy_typ): list mreg := R62 :: R63 :: R61 :
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
-  | EF_memcpy sz al =>
-    if Z.leb sz 15
+  | EF_memcpy ochk =>
+    if Z.leb (ocpy_sz ochk) 15
     then R62 :: R63 :: R61 :: nil
     else R62 :: R63 :: R61 :: R60 :: nil
   | EF_profiling _ _ => R62 :: R63 ::nil
@@ -245,7 +245,7 @@ Definition builtin_constraints (ef: external_function) :
     else nil
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addrstack :: OK_addrstack :: nil
+  | EF_memcpy _ => OK_addrstack :: OK_addrstack :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

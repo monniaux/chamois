@@ -34,9 +34,9 @@ let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
     | Itailcall (sign, fn, lr) -> BF (Btailcall (sign, fn, lr), iinfo)
     | Ibuiltin (ef, lr, rd, s) ->
         (match ef with
-         | EF_memcpy (sz, al) ->
+         | EF_memcpy Some chk ->
              osucc := Some s;
-             Bmemcpy (sz, al, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo)
+             Bmemcpy (chk, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo)
          | _ -> BF (Bbuiltin (ef, lr, rd, s), iinfo))
     | Icond (cond, lr, ifso, ifnot, info) ->
         osucc := Some ifnot;

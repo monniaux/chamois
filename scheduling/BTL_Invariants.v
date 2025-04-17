@@ -42,6 +42,12 @@ Record store_info : Set := mk_store_info {
   store_aaddr: option aval;
 }.
 
+Record memcpy_info : Set := mk_memcpy_info {
+  memcpy_num: store_num_t;
+  memcpy_daaddr: option aval;
+  memcpy_saaddr: option aval;
+}.
+
 Definition set_store_num (n : store_num_t) (si : store_info) : store_info :=
   mk_store_info n si.(store_aaddr).
 
@@ -62,7 +68,7 @@ with smem: Set :=
   | Sinit (hid: hashcode)
   | Sstore (sm: smem) (chunk:memory_chunk)
       (addr:addressing) (lsv:list_sval) (sinfo: store_info) (srce: sval) (hid: hashcode)
-  | Smemcpy (sm: smem) (sz al: Z) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (hid: hashcode)
+  | Smemcpy (sm: smem) (chk:cpychunk) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (readonly: smem) (minfo: memcpy_info) (hid: hashcode)
 (** symbolic clauses used to represent boolean conditions *)
 with okclause: Set :=
   | OKfalse (hid : hashcode)
@@ -72,7 +78,7 @@ with okclause: Set :=
   | OKaddrMatch (addr : addressing) (lsv : list_sval) (av : aval) (hid : hashcode)
   | OKvalidAccess (perm : Memtype.permission) (chunk : memory_chunk)
       (addr : addressing) (lsv : list_sval) (hid : hashcode)
-  | OKvalidMemcpy (sz al: Z) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (hid : hashcode)
+  | OKvalidMemcpy (chk:cpychunk) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (minfo: memcpy_info) (hid : hashcode)
 .
 
 Definition fst_lsv lsv :=
@@ -102,8 +108,8 @@ Definition fScons (sv: sval) (lsv: list_sval) := Scons sv lsv unknown_hid.
 Definition fSinit := Sinit unknown_hid.
 Definition fSstore (sm: smem) (chunk:memory_chunk) (addr:addressing) (lsv:list_sval) (sinfo:store_info) (srce: sval)
   := Sstore sm chunk addr lsv sinfo srce unknown_hid.
-Definition fSmemcpy (sm: smem) (sz al: Z) (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) 
-  := Smemcpy sm sz al daddr dargs saddr sargs unknown_hid.
+Definition fSmemcpy (sm: smem) chk (daddr: addressing) (dargs:list_sval) (saddr:addressing) (sargs:list_sval) (rom: smem) minfo
+  := Smemcpy sm chk daddr dargs saddr sargs rom minfo unknown_hid.
 
 
 Definition fOKfalse
@@ -470,8 +476,8 @@ with smdep (sm: smem) trg r: Prop :=
   | Sinit _ => False
   | Sstore sm _ _ lsv _ srce _ =>
      smdep sm trg r \/ lsvdep lsv trg r \/ svdep srce trg r
-  | Smemcpy sm _ _ _ dlsv _ slsv _ =>
-     smdep sm trg r \/ lsvdep dlsv trg r \/ lsvdep slsv trg r
+  | Smemcpy sm _ _ dlsv _ slsv rom _ _ =>
+     smdep sm trg r \/ smdep rom trg r \/ lsvdep dlsv trg r \/ lsvdep slsv trg r
   end
 with okclausedep (okc : okclause) trg r: Prop :=
   match okc with
@@ -479,7 +485,7 @@ with okclausedep (okc : okclause) trg r: Prop :=
   | OKalive sv _ => svdep sv trg r
   | OKpromotableOp _ _ sargs _ | OKpromotableCond _ _ sargs _ => lsvdep sargs trg r
   | OKaddrMatch _ sargs _ _ | OKvalidAccess _ _ _ sargs _ => lsvdep sargs trg r
-  | OKvalidMemcpy _ _ _ dargs _ sargs _ => lsvdep dargs trg r \/ lsvdep sargs trg r
+  | OKvalidMemcpy _ _ dargs _ sargs _ _ => lsvdep dargs trg r \/ lsvdep sargs trg r
   end.
 
 (* [svfree sv r] holds when [sv] does not depend on [r] *)

@@ -1,3 +1,4 @@
+Require Import AST.
 Require Import Coqlib.
 Require Import OptionMonad.
 
@@ -25,8 +26,7 @@ Definition memcpy_typ_to_Z (m: memcpy_typ) :=
   end.
 
 Lemma memcpy_typ_Z: forall n x,
-  Z_to_memcpy_typ n = Some x <->
-  memcpy_typ_to_Z x = n.
+  Z_to_memcpy_typ n = Some x <-> memcpy_typ_to_Z x = n.
 Proof.
   split; intros.
   unfold memcpy_typ_to_Z, Z_to_memcpy_typ in *.

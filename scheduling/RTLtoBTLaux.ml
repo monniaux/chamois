@@ -96,9 +96,9 @@ let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
         Bstore (chk, addr, lr, src, iinfo)
     | Icall (sign, fn, lr, rd, s) -> BF (Bcall (sign, fn, lr, rd, s), iinfo)
     | Itailcall (sign, fn, lr) -> BF (Btailcall (sign, fn, lr), iinfo)
-    | Ibuiltin (EF_memcpy (sz, al), lr, rd, s) when with_Bmemcpy ->
+    | Ibuiltin (EF_memcpy (Some chk), lr, rd, s) when with_Bmemcpy ->
        osucc := Some s;
-       Bmemcpy (sz, al, List.map (fun x -> Option.get (Op.to_abarg x)) lr, iinfo)
+       Bmemcpy (chk, List.map (fun x -> Option.get (Op.to_abarg x)) lr, iinfo)
     | Ibuiltin (ef, lr, rd, s) -> BF (Bbuiltin (ef, lr, rd, s), iinfo)
     | Icond (cond, lr, ifso, ifnot, info) ->
         osucc := Some ifnot;

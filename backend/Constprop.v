@@ -15,7 +15,7 @@
   and the corresponding code rewriting. *)
 
 Require Import Coqlib Maps Integers Floats Lattice Kildall.
-Require Import AST Linking Builtins.
+Require Import AST Memcpy Linking Builtins.
 Require Compopts Machregs.
 Require Import Op Registers RTL.
 Require Import Liveness ValueDomain ValueAOp ValueAnalysis.
@@ -164,16 +164,16 @@ Definition transf_builtin
   end.
 *)
 
-Definition al_of_aptr (ap : aptr) :=
+Definition ofs_of_aptr (ap : aptr): option Z :=
   match ap with
-  | Gl _ ofs | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs) (* max alignment = 8 = 2^3 *)
-  | _ => 0%nat
+  | Gl _ ofs | Stk ofs => Some (Ptrofs.unsigned ofs)
+  | _ => None
   end.
 
-Definition al_of_aval (av : aval) :=
+Definition ofs_of_aval (av : aval) :=
   match av with
-  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => al_of_aptr ap
-  | _ => 0%nat
+  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => ofs_of_aptr ap
+  | _ => None
   end.
 
 (*
@@ -230,24 +230,32 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
       | Ibuiltin ef args res s =>
           let red_args := builtin_strength_reduction ae ef args in
           let dfl := Ibuiltin ef red_args res s in
-          match ef, res with
-          | EF_memcpy sz al, _ =>
+          match ef with
+          | EF_memcpy None => 
+             match res with
+             | BR_none => Inop s (** elimination of 0 memcpy *)
+             | _ => dfl
+             end
+          | EF_memcpy (Some chk) =>
+              let sz := Zpos (cpy_sz chk) in
+              let al := cpy_al chk in
               if Compopts.optim_reduce_memcpy tt
               then
                 match args with
                 | dst :: src :: nil =>
                     let adst := abuiltin_arg ae am rm dst in
                     let asrc := abuiltin_arg ae am rm src in
-                    let al' := Z_power2_min (Nat.min (al_of_aval adst)
-                                                     (al_of_aval asrc))
-                                            sz in
-                    Ibuiltin (EF_memcpy sz (Z.max al (two_power_nat al'))) red_args res s
+                    match ofs_of_aval adst, ofs_of_aval asrc with
+                    | Some odst, Some osrc =>
+                       Ibuiltin (EF_memcpy (Some (update_bal chk odst osrc))) red_args res s
+                    | _, _ => dfl
+                    end
                 | _ => dfl
                 end
               else dfl
-          | EF_builtin name sg, BR rd =>
-              match lookup_builtin_function name sg with
-              | Some bf => 
+          | EF_builtin name sg =>
+              match res, lookup_builtin_function name sg with
+              | BR rd, Some bf => 
                   match eval_static_builtin_function ae am rm bf args with
                   | Some a =>
                       match const_for_result a with
@@ -256,9 +264,9 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
                       end
                  | None => dfl
                  end
-             | None => dfl
+             | _, _ => dfl
              end
-          | _, _ => dfl
+          | _ => dfl
           end
       | Icond cond args s1 s2 i =>
           let aargs := aregs ae args in

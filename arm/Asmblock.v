@@ -644,7 +644,6 @@ Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (sz: Z)
                            (rs: regset) (m: mem) :=
   match addr1, addr2 with
   | Vptr bsrc osrc, Vptr bdst odst =>
-      if decide (memcpy_args_ok true sz sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
       match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
           match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with
@@ -653,7 +652,6 @@ Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (sz: Z)
           end
       | None => Stuck
       end
-      else Stuck
   | _, _ => Stuck
   end.
 

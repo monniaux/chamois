@@ -269,6 +269,7 @@ Cd "extraction".
 
 Separate Extraction 
    Z.ldiff Z.lnot Nat.leb
+   AST.ocpy_sz AST.ocpy_al AST.ocpy_mode
    CSE3analysis.eq_cond_depends_on_mem CSE3analysis.apply_instr'
    Compiler.transf_c_program Compiler.transf_cminor_program
    Cexec.do_initial_state Cexec.do_step Cexec.at_final_state

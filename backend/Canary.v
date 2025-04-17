@@ -23,7 +23,7 @@ Definition canary_needed (f : function) : bool :=
   | Some _ =>
       zle 0 f.(fn_stacksize) &&
         zle (canary_size + (canary_offset f))
-            Ptrofs.modulus &&  
+            Ptrofs.max_unsigned &&
       Compopts.stack_protector tt &&
       (Compopts.stack_protector_all tt ||
          zlt 0 f.(fn_stacksize))

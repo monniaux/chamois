@@ -32,6 +32,7 @@ Require Import Linking.
 Require Import Lia.
 Require Import OptionMonad.
 Require Import MemcpyTypes.
+Require Import Memcpy.
 
 (** * Abstract Syntax *)
 
@@ -43,7 +44,7 @@ Inductive basic_inst: Type :=
   | MBop: operation -> list mreg -> mreg -> basic_inst
   | MBload: trapping_mode -> memory_chunk -> addressing -> list mreg -> mreg -> basic_inst
   | MBstore: memory_chunk -> addressing -> list mreg -> mreg -> basic_inst
-  | MBmemcpy: Z -> Z -> list (builtin_arg mreg) -> basic_inst
+  | MBmemcpy: memcpy_typ -> list (builtin_arg mreg) -> basic_inst
   .
 
 Definition bblock_body := list basic_inst.
@@ -256,12 +257,12 @@ Inductive basic_step (s: list stackframe) (fb: block) (sp: val) (rs: regset) (m:
       rs' = undef_regs (destroyed_by_store chunk addr) rs ->
       basic_step s fb sp rs m (MBstore chunk addr args src) rs' m'
   | exec_MBmemcpy:
-      forall sz sz' al args vargs m' rs',
+      forall sz sz' args vargs m' rs',
       evalopt_builtin_args ge (fun r => rs r) sp m args = Some vargs ->
-      memcpy_run true sz al vargs m = Some m' ->
-      Z_to_memcpy_typ sz = Some sz' ->
+      memcpy_run (atomic sz) vargs m = Some m' ->
+      Z_to_memcpy_typ (Zpos sz) = Some sz' ->
       rs' = undef_regs (destroyed_by_memcpy sz') rs ->
-      basic_step s fb sp rs m (MBmemcpy sz al args) rs' m'
+      basic_step s fb sp rs m (MBmemcpy sz' args) rs' m'
   .
 
 Inductive body_step (s: list stackframe) (f: block) (sp: val): bblock_body -> regset -> mem -> regset -> mem -> Prop :=

@@ -20,6 +20,7 @@ Require Import Values Memory Events Globalenvs Smallstep.
 Require Import Op Locations Machblock Conventions Asmblock.
 Require Import Asmblockgen Asmblockgenproof0 Asmblockgenproof1 Asmblockprops.
 Require Import Lia.
+Require Import Memcpy.
 
 Local Transparent Archi.ptr64.
 
@@ -1126,7 +1127,7 @@ Local Transparent destroyed_by_op.
     exploit memcpy_extends; eauto. intros [m2' [C D]].
     rewrite (sp_val _ _ _ AG) in A.
     exploit transl_memcpy_correct.
-    eauto. eauto. exact A. exact H1. eexact C.
+    eauto. eauto. eauto. exact A. unfold Memcpy.atomic. eexact C.
     intros [rs2 [P Q]].
     eapply exec_straight_body in P. destruct P as [l [ll EXECB]].
     exists rs2, m2', l.

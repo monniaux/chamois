@@ -129,9 +129,9 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
                   (areg ae src) in
     VA.State ae am'.
 
-  Definition transfer_memcpy (rm : prog_info) (sz al: Z) (args: list (builtin_arg reg)) (aa : astate) : VA.t :=
+  Definition transfer_memcpy (rm : prog_info) chk (args: list (builtin_arg reg)) (aa : astate) : VA.t :=
      let (ae, am) := aa in
-     ValueAnalysis.transfer_builtin ae am rm (EF_memcpy sz al) args BR_none.
+     ValueAnalysis.transfer_builtin ae am rm (EF_memcpy (Some chk)) args BR_none.
 
   Notation filter_condition := ValueAnalysis.filter_condition.
   Definition transfer_condition (_ : prog_info) (cond : condition) (args : list reg) (aa : astate) : VA.t * VA.t :=
@@ -515,12 +515,12 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       eapply match_not_invalid; eauto.
   Qed.
 
-  Lemma transfer_memcpy_correct sz al args m' vargs
+  Lemma transfer_memcpy_correct chk args m' vargs
     (MATCH : asmatch pi ge gh sp rs m s0)
     (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
-    (MEMCPY : memcpy_run true sz al vargs m = Some m'):
+    (MEMCPY : memcpy_run chk vargs m = Some m'):
     exists s1,
-      transfer_memcpy pi sz al args s0 = Astate s1 /\
+      transfer_memcpy pi chk args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\
       succ_state pi ge sp gh m gh m'.
   Proof.
@@ -529,9 +529,9 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     eapply memcpy_run_sound with (ge:=ge) in MEMCPY.
     unfold transfer_memcpy. cbn.
     generalize MEMCPY.
-    inv MEMCPY. unfold evalopt_builtin_args.
+    inv MEMCPY; try congruence. inv H. unfold evalopt_builtin_args.
     repeat autodestruct; try_simplify_someHyps.
-    erewrite! evalopt_builtin_arg_spec.
+    erewrite !evalopt_builtin_arg_spec.
     intros LOAD STORE ARG1 ARG2.
     exploit (ValueAnalysis.abuiltin_arg_sound ge). 6: eexact ARG1. 
     all: eauto.
@@ -548,7 +548,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
       * intros. eapply loadbytes_sound; eauto. apply match_aptr_of_aval; auto.
     + exploit ValueAnalysis.storebytes_stack_preserving; eauto.
       destruct 1; econstructor; eauto.
-      eapply external_call_nextblock with (ef:=EF_memcpy sz al).
+      eapply external_call_nextblock with (ef:=EF_memcpy (Some chk0)).
       cbn; eauto.
   Qed.
 

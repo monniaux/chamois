@@ -18,33 +18,23 @@ Require Import Values Builtins Events Memory Globalenvs Smallstep.
 Require Compopts Machregs.
 Require Import Op Registers RTL.
 Require Import Liveness ValueDomain ValueAOp ValueAnalysis.
-Require Import ConstpropOp ConstpropOpproof Constprop.
+Require Import ConstpropOp ConstpropOpproof Constprop OptionMonad.
 
-Lemma al_of_aptr_sound: forall bc b ofs ap (MATCH: pmatch bc b ofs ap),
-    (two_power_nat (al_of_aptr ap) | Ptrofs.unsigned ofs).
+Lemma ofs_of_aptr_sound: forall bc b ofs ap r
+    (MATCH: pmatch bc b ofs ap)
+    (GET: ofs_of_aptr ap = Some r),
+    r = Ptrofs.unsigned ofs.
 Proof.
-  intros. inv MATCH; cbn.
-  all: try (apply Z.divide_1_l; fail).
-  all: apply Z_power2_min_div.
+  unfold ofs_of_aptr; intros.
+  repeat (inv MATCH); inv GET; auto.
 Qed.
 
-Lemma al_of_aval_sound: forall bc b ofs av (MATCH: vmatch bc (Vptr b ofs) av),
-    (two_power_nat (al_of_aval av) | Ptrofs.unsigned ofs).
+Lemma ofs_of_aval_sound: forall bc b ofs av r
+    (MATCH: vmatch bc (Vptr b ofs) av)
+    (GET: ofs_of_aval av = Some r),
+    r = Ptrofs.unsigned ofs.
 Proof.
-  intros. inv MATCH; cbn.
-  all: eapply al_of_aptr_sound; eassumption.
-Qed.
-
-Lemma al_of_aptr_bounded : forall a, (al_of_aptr a <= 3)%nat.
-Proof.
-  destruct a; cbn; try lia.
-  all: apply Z_power2_min_min.
-Qed.
-
-Lemma al_of_aval_bounded: forall a, (al_of_aval a <= 3)%nat.
-Proof.
-  destruct a; cbn; try lia.
-  all: apply al_of_aptr_bounded.
+  intros. inv MATCH; inv GET; eapply ofs_of_aptr_sound; eauto.
 Qed.
 
 Definition match_prog (prog tprog: program) :=
@@ -602,56 +592,37 @@ Opaque builtin_strength_reduction.
     eapply exec_Iop; eauto.
     eapply match_states_succ; eauto.
     apply set_reg_lessdef; auto.
-  + destruct (Compopts.optim_reduce_memcpy tt). 2: auto; fail.
+  + (* EF_memcpy *)
+    destruct chunk as [chk|]. 2: { (* Inop translation *)
+       inv H1; simpl in *; try congruence.
+       destruct res; auto.
+       TransfInstr; intros.
+       left; econstructor; econstructor; split.
+       eapply exec_Inop; eauto.
+       eapply match_states_succ; eauto.
+    }
+    destruct (Compopts.optim_reduce_memcpy tt). 2: auto; fail.
     destruct args as [ | dst args1] eqn:STR. { auto. }
     destruct args1 as [ | src args2]. { auto. }
     destruct args2. 2: auto; fail.
-    set (al' := (Z.max al
-                  (two_power_nat
-                     (Z_power2_min
-                        (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
-                           (al_of_aval (abuiltin_arg ae am rm src))) sz)))) in *.
+    destruct (ofs_of_aval (abuiltin_arg _ _ _ dst)) as [odst|] eqn: ODST. 2: auto; fail.
+    destruct (ofs_of_aval (abuiltin_arg _ _ _ src)) as [osrc|] eqn: OSRC. 2: auto; fail.
     rename H0 into EVAL.
-    assert (external_call (EF_memcpy sz al') ge vargs m t vres m') as EXTCALL.
-    { assert (forall x y, Z.max x y = x \/ Z.max x y = y) as MAX_CASES by lia.
-      pose proof (MAX_CASES al
-                   (two_power_nat
-                     (Z_power2_min
-                        (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
-                           (al_of_aval (abuiltin_arg ae am rm src))) sz))) as CASES.
-      fold al' in CASES.
-      destruct CASES as [EQ | EQ]; rewrite EQ. assumption.
-      pose proof (Z_power2_min_min
-        (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
-                 (al_of_aval (abuiltin_arg ae am rm src))) sz) as MIN.
+    assert (external_call (EF_memcpy (Some (update_bal chk odst osrc))) ge vargs m t vres m') as EXTCALL.
+    {
       inv EVAL. inv H6. inv H8.
-      inv H1. econstructor; eauto.
-      - set (k := (Nat.min (al_of_aval (abuiltin_arg ae am rm dst))
-                           (al_of_aval (abuiltin_arg ae am rm src)))) in *.
-        assert (k <= 3)%nat as RANGE.
-        { pose proof (al_of_aval_bounded (abuiltin_arg ae am rm dst)).
-          pose proof (al_of_aval_bounded (abuiltin_arg ae am rm src)).
-          unfold k. lia.
-        }
-        pose proof (Z_power2_min_min k sz) as MINksz.
-        set (mk := (Z_power2_min k sz)) in *.
-        assert (mk=0 \/ mk=1 \/ mk=2 \/ mk=3)%nat as POSSIBLE by lia.
-        repeat (destruct POSSIBLE as [REW | POSSIBLE]; [rewrite REW; left; reflexivity | right]). rewrite POSSIBLE. reflexivity.
-      - apply Z_power2_min_div.
-      - intro SZ.
-        apply Z.divide_trans with
-          (m := (two_power_nat
-                   (al_of_aval (abuiltin_arg ae am rm src)))).
-        + apply power2_less. lia.
-        + eapply al_of_aval_sound.
-          eapply abuiltin_arg_sound; eassumption.
-      - intro SZ.
-        apply Z.divide_trans with
-          (m := (two_power_nat
-                   (al_of_aval (abuiltin_arg ae am rm dst)))).
-        + apply power2_less. lia.
-        + eapply al_of_aval_sound.
-          eapply abuiltin_arg_sound; eassumption.
+      exploit extcall_memcpy_sem_trace_vres; eauto.
+      intros (-> & ->).
+      exploit memcpy_run_Some_complete; eauto.
+      cbn. do 2 autodestruct.
+      intros _ _ MEMCPY.
+      eapply ofs_of_aval_sound in ODST. 2: {
+        eapply abuiltin_arg_sound; eauto; fail.
+      }
+      eapply ofs_of_aval_sound in OSRC. 2: {
+        eapply abuiltin_arg_sound; eauto; fail.
+      }
+      subst; eapply memcpy_run_sound, memcpy_update_bal; auto; fail.
     }
     destruct (builtin_strength_reduction_correct _ _ _ _ _ _ _ _ _ _ _ EM EVAL EXTCALL) as (red_vargs & red_EVAL & red_EXTCALL).
     destruct (eval_builtin_args_lessdef _ REGS MEM red_EVAL) as (vargs' & EVAL' & LESSDEF').

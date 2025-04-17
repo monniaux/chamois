@@ -906,26 +906,30 @@ Definition extract_memcpy_builtin_arg (barg: builtin_arg mreg) :=
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid argument")
   end.
 
-Definition select_memcpy_inst (sz: Z) (rad: ireg) :=
-  match Z_to_memcpy_typ sz with
-  | Some SZ1 => OK (Pmemcpy8 IR14)
-  | Some SZ2 => OK (Pmemcpy16 IR14)
-  | Some SZ4 => OK (Pmemcpy32 IR14)
-  | Some SZ8 =>
-      if fpu tt then OK (Pmemcpyf64 FR7)
-      else if thumb tt then
-        if preg_eq rad IR11 then OK (Pmemcpy64 IR10 IR14)
-        else OK (Pmemcpy64 IR11 IR14)
-      else if preg_eq rad IR8 || preg_eq rad IR9 then OK (Pmemcpy64 IR10 IR11)
-      else OK (Pmemcpy64 IR8 IR9)
-  | None => Error (msg "select_memcpy_inst: invalid memcpy size")
+Definition select_memcpy_inst (sz: memcpy_typ) (rad: ireg) :=
+  match sz with
+  | SZ1 => OK (Pmemcpy8 IR14)
+  | SZ2 => OK (Pmemcpy16 IR14)
+  | SZ4 => OK (Pmemcpy32 IR14)
+  | SZ8 =>
+      match fpu tt, thumb tt  with
+      | true, _ =>
+          OK (Pmemcpyf64 FR7)
+      | false, true =>
+          if preg_eq rad IR11 
+          then OK (Pmemcpy64 IR10 IR14)
+          else OK (Pmemcpy64 IR11 IR14)
+      | _, _ =>
+          if preg_eq rad IR8 || preg_eq rad IR9
+          then OK (Pmemcpy64 IR10 IR11)
+          else OK (Pmemcpy64 IR8 IR9)
+      end
   end.
 
 (* TODO: define a more global function for expansions in BTL too? *)
-Definition transl_memcpy (sz al: Z) (bargs: list (builtin_arg mreg)) (k: bcode) :=
+Definition transl_memcpy (sz: memcpy_typ) (bargs: list (builtin_arg mreg)) (k: bcode) :=
   match bargs with
   | ba1 :: ba2 :: nil =>
-      assertion (sz =? al);
       do (rad, nd) <- extract_memcpy_builtin_arg ba1;
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
       do inst <- select_memcpy_inst sz rad;
@@ -953,8 +957,8 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
       transl_load trap chunk addr args dst k
   | MBstore chunk addr args src =>
       transl_store chunk addr args src k
-  | MBmemcpy sz al bargs =>
-      transl_memcpy sz al bargs k
+  | MBmemcpy sz bargs =>
+      transl_memcpy sz bargs k
   end.
 
 (** Translation of a code sequence *)

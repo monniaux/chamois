@@ -16,7 +16,7 @@ Require Import Coqlib Errors Maps Integers Floats.
 Require Import AST Linking.
 Require Import Values Events Memory Globalenvs Smallstep.
 Require Import Ctypes Ctyping Cop Clight Cminor Csharpminor.
-Require Import Cshmgen.
+Require Import Cshmgen OptionMonad.
 
 (** * Relational specification of the transformation *)
 
@@ -1063,10 +1063,26 @@ Proof.
   change le with (set_optvar None Vundef le) at 2.
   econstructor.
   econstructor. eauto. econstructor. eauto. constructor.
-  econstructor; eauto.
-  apply alignof_blockcopy_1248.
-  apply sizeof_pos.
-  apply sizeof_alignof_blockcopy_compat.
+  unfold ocpy. 
+  case (zlt _ _). 
+  + intro SIZE.
+    set (sz := Z.to_pos (Ctypes.sizeof (prog_comp_env prog) ty)).
+    assert (EQsz: Zpos sz = Ctypes.sizeof (prog_comp_env prog) ty). {
+       unfold sz. rewrite Z2Pos.id; auto with zarith.
+    }
+    econstructor; eauto.
+    * repeat (split; simpl; rewrite ?EQsz; congruence || auto with zarith).
+       - apply alignof_blockcopy_1248.
+       - apply sizeof_alignof_blockcopy_compat.
+       - intros; unfold noover. lia.
+   * simpl. rewrite EQsz. auto.
+  + intros SIZE1. generalize (sizeof_pos (prog_comp_env prog) ty). intros SIZE2.
+    replace (Ctypes.sizeof (prog_comp_env prog) ty) with 0 in * by auto with zarith.
+    rewrite Mem.loadbytes_empty in *; eauto with zarith.
+    try_simplify_someHyps.
+    rewrite Mem.storebytes_empty.
+    try_simplify_someHyps.
+    econstructor. auto.
 Qed.
 
 Lemma make_store_correct:

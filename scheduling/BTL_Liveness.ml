@@ -37,7 +37,7 @@ let transfer btl need_dce pc after =
           iinfo.iinfo_shadow.visited <- true;
           after)
     | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
-    | Bmemcpy (_, _, args, _) -> reg_list_live (AST.params_of_builtin_args (List.map Op.from_abarg args)) after
+    | Bmemcpy (_, args, _) -> reg_list_live (AST.params_of_builtin_args (List.map Op.from_abarg args)) after
     | Bcond (_, args, ib1, ib2, _) ->
         reg_list_live args
           (Regset.union (transfer_iblock ib1 after) (transfer_iblock ib2 after))

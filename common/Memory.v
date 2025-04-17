@@ -81,7 +81,7 @@ Record mem' : Type := mkmem {
   nextblock_noaccess:
     forall b ofs k, ~(Plt b nextblock) -> mem_access#b ofs k = None;
   only_representable_ofs:
-    forall b ofs k, mem_access#b ofs k <> None -> min_ofs <= ofs <= Ptrofs.max_unsigned;
+    forall b ofs k, mem_access#b ofs k <> None -> min_ofs <= ofs < Ptrofs.max_unsigned;
 }.
 
 Definition mem := mem'.
@@ -370,7 +370,7 @@ Program Definition alloc (m: mem) (lo hi: Z) :=
                     (ZXMap.init memval_default)
                    m.(mem_contents))
          (PMap.set m.(nextblock)
-                   (fun ofs k => if zle (Z.max min_ofs lo) ofs && zlt ofs (Z.min hi Ptrofs.modulus) then Some Freeable else None)
+                   (fun ofs k => if zle (Z.max min_ofs lo) ofs && zlt ofs (Z.min hi Ptrofs.max_unsigned) then Some Freeable else None)
                    m.(mem_access))
          (Pos.succ m.(nextblock))
          _ _ _,
@@ -391,7 +391,7 @@ Next Obligation.
   rewrite !PMap.gsspec. destruct (peq b (nextblock m)).
   destruct (zle _ _); simpl; try congruence.
   destruct (zlt _ _); simpl; try congruence.
-  unfold Ptrofs.max_unsigned; lia.
+  lia.
   - intros; eapply only_representable_ofs; eauto.
 Qed.
 
@@ -2064,7 +2064,7 @@ Proof.
 Qed.
 
 Theorem perm_alloc_2:
-  forall ofs k, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b ofs k Freeable.
+  forall ofs k, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b ofs k Freeable.
 Proof.
   unfold perm; intros. injection ALLOC; intros. rewrite <- H1; simpl.
   subst b. rewrite PMap.gss.
@@ -2077,7 +2077,7 @@ Qed.
 Theorem perm_alloc_full_inv:
   forall b' ofs k p,
   perm m2 b' ofs k p ->
-  if eq_block b' b then Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus else perm m1 b' ofs k p.
+  if eq_block b' b then Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned else perm m1 b' ofs k p.
 Proof.
   intros until p; unfold perm. inv ALLOC. simpl.
   rewrite PMap.gsspec. unfold eq_block. destruct (peq b' (nextblock m1)); intros.
@@ -2098,7 +2098,7 @@ Proof.
 Qed.
 
 Theorem perm_alloc_full_3:
-  forall ofs k p, perm m2 b ofs k p -> Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus.
+  forall ofs k p, perm m2 b ofs k p -> Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned.
 Proof.
   intros. exploit perm_alloc_full_inv; eauto. rewrite dec_eq_true; auto.
 Qed.
@@ -2128,7 +2128,7 @@ Qed.
 
 Theorem valid_access_alloc_same:
   forall chunk ofs,
-  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.modulus -> (align_chunk chunk | ofs) ->
+  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.max_unsigned -> (align_chunk chunk | ofs) ->
   valid_access m2 chunk b ofs Freeable.
 Proof.
   intros. constructor; auto with mem.
@@ -2193,7 +2193,7 @@ Qed.
 
 Theorem load_alloc_same':
   forall chunk ofs,
-  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.modulus -> (align_chunk chunk | ofs) ->
+  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.max_unsigned -> (align_chunk chunk | ofs) ->
   load chunk m2 b ofs = Some Vundef.
 Proof.
   intros. assert (exists v, load chunk m2 b ofs = Some v).
@@ -3016,7 +3016,7 @@ Lemma alloc_left_mapped_inj:
   alloc m1 lo hi = (m1', b1) ->
   valid_block m2 b2 ->
   inj_offset_aligned delta (hi-lo) ->
-  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b2 (ofs + delta) k p) ->
+  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b2 (ofs + delta) k p) ->
   f b1 = Some(b2, delta) ->
   mem_inj f m1' m2.
 Proof.
@@ -3795,6 +3795,22 @@ Proof.
   intuition auto with zarith.
 Qed.
 
+Theorem over_lt_inject:
+  forall f m m' b1 b1' delta1 b2 b2' delta2 ofs1 ofs2 sz,
+  inject f m m' ->
+  f b1 = Some(b1', delta1) ->
+  f b2 = Some(b2', delta2) ->
+  range_perm m b1 ofs1 (ofs1 + sz) Max Nonempty ->
+  range_perm m b2 ofs2 (ofs2 + sz) Max Nonempty ->
+  b1 = b2 ->
+  ofs1 < ofs2 ->
+  b1' = b2' /\ ofs1 + delta1 < ofs2 + delta2.
+Proof.
+  intros.
+  assert (b1' = b2') by congruence. assert (delta1 = delta2) by congruence. subst.
+  lia.
+Qed.
+
 Theorem aligned_area_inject:
   forall f m m' b ofs al sz b' delta,
   inject f m m' ->
@@ -4146,7 +4162,7 @@ Theorem alloc_left_mapped_inject:
   valid_block m2 b2 ->
   0 <= delta <= Ptrofs.max_unsigned ->
   (forall ofs k p, perm m2 b2 ofs k p -> delta = 0 \/ 0 <= ofs < Ptrofs.max_unsigned) ->
-  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b2 (ofs + delta) k p) ->
+  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b2 (ofs + delta) k p) ->
   inj_offset_aligned delta (hi-lo) ->
   (forall b delta' ofs k p,
    f b = Some (b2, delta') ->
@@ -4216,7 +4232,7 @@ Proof.
 (* perm inv *)
   intros. unfold f' in H9; destruct (eq_block b0 b1).
   inversion H9; clear H9; subst b0 b3 delta0.
-  assert (EITHER: Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus)) by lia.
+  assert (EITHER: Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned)) by lia.
   destruct EITHER.
   left. apply perm_implies with Freeable; auto with mem. eapply perm_alloc_2; eauto.
   right; intros A. eapply perm_alloc_full_inv in A; eauto. rewrite dec_eq_true in A. tauto.
@@ -4247,9 +4263,9 @@ Proof.
   eapply alloc_right_inject; eauto.
   eauto.
   instantiate (1 := b2). eauto with mem.
-  instantiate (1 := 0). unfold Ptrofs.max_unsigned. generalize Ptrofs.modulus_pos; lia.
-  auto.
-  intros. apply perm_implies with Freeable; auto with mem.
+  instantiate (1 := 0); generalize (Ptrofs.unsigned_range_2 Ptrofs.zero); lia.
+  eauto.
+  intros; apply perm_implies with Freeable; auto with mem.
   eapply perm_alloc_2; eauto. lia.
   red; intros. apply Z.divide_0_r.
   intros. apply (valid_not_valid_diff m2 b2 b2); eauto with mem.

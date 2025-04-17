@@ -1004,9 +1004,32 @@ Ltac UseTransfer :=
   simpl; eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_set_res; auto.
-+ (* memcpy *)
-  rewrite e1 in TI.
++ (* memcpy None*)
   inv H0. inv H6. inv H7. rename b1 into v1. rename b0 into v2.
+  set (adst := aaddr_arg (vanalyze cu f) # pc dst) in *.
+  set (asrc := aaddr_arg (vanalyze cu f) # pc src) in *.
+  destruct (transfer_builtin_arg All (kill_builtin_res res ne, nm) dst)
+           as (ne2, nm2) eqn: TR2.
+  destruct (transfer_builtin_arg All (ne2, nm2) src) as (ne1, nm1) eqn: TR1.
+  InvSoundState.
+  exploit transfer_builtin_arg_sound. eexact H3. eauto. eauto. eauto. eauto. eauto.
+  intros (tv1 & A1 & B1 & C1 & D1).
+  exploit transfer_builtin_arg_sound. eexact H4. eauto. eauto. eauto. eauto. eauto.
+  intros (tv2 & A2 & B2 & C2 & D2).
+  inv H1; try congruence.
+  econstructor; split.
+  eapply exec_Ibuiltin; eauto.
+  apply eval_builtin_args_preserved with (ge1 := ge); eauto. exact symbols_preserved.
+  constructor. eauto. constructor. eauto. constructor.
+  eapply external_call_symbols_preserved. apply senv_preserved.
+  simpl in B1; inv B1. simpl in B2; inv B2.
+  econstructor; eauto.
+  eapply match_succ_states; eauto. simpl; auto.
+  apply eagree_set_res; auto.
++ (* memcpy *)
+  rewrite e2 in TI.
+  inv H0. inv H6. inv H7. rename b1 into v1. rename b0 into v2.
+  set (sz := Zpos (cpy_sz chk)) in *. 
   set (adst := aaddr_arg (vanalyze cu f) # pc dst) in *.
   set (asrc := aaddr_arg (vanalyze cu f) # pc src) in *.
   destruct (transfer_builtin_arg All
@@ -1019,7 +1042,7 @@ Ltac UseTransfer :=
   intros (tv1 & A1 & B1 & C1 & D1).
   exploit transfer_builtin_arg_sound. eexact H4. eauto. eauto. eauto. eauto. eauto.
   intros (tv2 & A2 & B2 & C2 & D2).
-  inv H1.
+  inv H1; try congruence. inv H5.
   exploit magree_loadbytes. eauto. eauto.
   intros. eapply nlive_add; eauto.
   unfold asrc, vanalyze, vrelax in *; rewrite AN; eapply aaddr_arg_sound_1; eauto.
@@ -1041,15 +1064,16 @@ Ltac UseTransfer :=
   apply eval_builtin_args_preserved with (ge1 := ge). exact symbols_preserved.
   constructor. eauto. constructor. eauto. constructor.
   eapply external_call_symbols_preserved. apply senv_preserved.
-  simpl in B1; inv B1. simpl in B2; inv B2. econstructor; eauto.
+  simpl in B1; inv B1. simpl in B2; inv B2.
+  eapply extcall_memcpy_sem_Some; eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_set_res; auto.
 + (* memcpy eliminated *)
-  rewrite e1 in TI.
+  rewrite e2 in TI.
   inv H0. inv H6. inv H7. rename b1 into v1. rename b0 into v2.
   set (adst := aaddr_arg (vanalyze cu f) # pc dst) in *.
   set (asrc := aaddr_arg (vanalyze cu f) # pc src) in *.
-  inv H1.
+  inv H1; try congruence. inv H5.
   econstructor; split.
   eapply exec_Inop; eauto.
   eapply match_succ_states; eauto. simpl; auto.

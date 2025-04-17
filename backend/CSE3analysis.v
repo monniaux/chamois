@@ -456,7 +456,7 @@ Section OPERATIONS.
       then kill_mem rel
       else RELATION.top
     | EF_vstore _ 
-    | EF_memcpy _ _ (* FIXME *)
+    | EF_memcpy _ (* FIXME *)
     | EF_inline_asm _ _ _ => kill_mem rel
     | _ => rel
     end.

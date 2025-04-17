@@ -13,7 +13,7 @@
 Require Import Coqlib Maps.
 Require Import AST Smallstep Linking IPass Globalenvs.
 Require Import BTL_Invariants BTL.
-Require Import OptionMonad.
+Require Import OptionMonad Memcpy.
 
 (* We use this pass to reset any semantic information annotated on the BTL code.
    The semantics at the end of this pass can be considered strict (AnnotUndef or AnnotTrap).
@@ -24,6 +24,9 @@ Definition reset_iinfo (num : positive) (ii : inst_info) : inst_info := {|
   istore_num     := SNumSrc num;
   inst_promotion := IPromNone;
   meminv_annot   := None;
+  memcpy_saval   := None;
+  memcpy_merge   := nil;
+  memcpy_balp    := 0%nat;
   iinfo_shadow   := ii.(iinfo_shadow);
 |}.
 
@@ -35,10 +38,9 @@ Fixpoint transf_iblock (ib : iblock) (n : positive) {struct ib}: iblock * positi
   | Bload trap chk addr args dst ii =>
       (Bload trap chk addr args dst (reset_iinfo n ii), n)
   | Bstore chk addr args src ii =>
-      (Bstore chk addr args src (reset_iinfo n ii),
-       Pos.succ n)
-  | Bmemcpy sz al args ii =>
-      (Bmemcpy sz al args (reset_iinfo n ii), n)
+      (Bstore chk addr args src (reset_iinfo n ii), Pos.succ n)
+  | Bmemcpy chk args ii =>
+      (Bmemcpy chk args (reset_iinfo n ii), Pos.succ n)
   | Bseq ib1 ib2 =>
       let (ib1', n1) := transf_iblock ib1 n  in
       let (ib2', n2) := transf_iblock ib2 n1 in
@@ -130,7 +132,12 @@ Proof.
     + erewrite Op.eval_addressing_preserved; eauto.
     + eapply AssertTrue; constructor.
   - econstructor; eauto.
-    erewrite Events.evalopt_builtin_args_preserved; eauto.
+    + erewrite Events.evalopt_builtin_args_preserved; eauto.
+    + eapply AssertTrue.
+      revert MEMCPY.
+      unfold memcpy_run, adp_memcpy.
+      repeat autodestruct. 
+      split; constructor.
   - specialize (IHISTEP n).
     do 2 autodestruct; simpl in *; intros.
     apply exec_seq_stop; assumption.

@@ -641,7 +641,7 @@ Axiom perm_alloc_1:
   forall b' ofs k p, perm m1 b' ofs k p -> perm m2 b' ofs k p.
 Axiom perm_alloc_2:
   forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
-  forall ofs k, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b ofs k Freeable.
+  forall ofs k, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b ofs k Freeable.
 Axiom perm_alloc_3:
   forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
   forall ofs k p, perm m2 b ofs k p -> lo <= ofs < hi.
@@ -664,7 +664,7 @@ Axiom valid_access_alloc_other:
 Axiom valid_access_alloc_same:
   forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
   forall chunk ofs,
-  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.modulus -> (align_chunk chunk | ofs) ->
+  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.max_unsigned -> (align_chunk chunk | ofs) ->
   valid_access m2 chunk b ofs Freeable.
 Axiom valid_access_alloc_inv:
   forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
@@ -694,7 +694,7 @@ Axiom load_alloc_same:
 Axiom load_alloc_same':
   forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
   forall chunk ofs,
-  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.modulus -> (align_chunk chunk | ofs) ->
+  Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.max_unsigned -> (align_chunk chunk | ofs) ->
   load chunk m2 b ofs = Some Vundef.
 
 (** ** Properties of [free]. *)
@@ -1157,7 +1157,7 @@ Axiom alloc_left_mapped_inject:
   valid_block m2 b2 ->
   0 <= delta <= Ptrofs.max_unsigned ->
   (forall ofs k p, perm m2 b2 ofs k p -> delta = 0 \/ 0 <= ofs < Ptrofs.max_unsigned) ->
-  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.modulus -> perm m2 b2 (ofs + delta) k p) ->
+  (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b2 (ofs + delta) k p) ->
   inj_offset_aligned delta (hi-lo) ->
   (forall b delta' ofs k p,
    f b = Some (b2, delta') ->

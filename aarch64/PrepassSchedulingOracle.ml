@@ -222,7 +222,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
 
   let store chk addr args src = () in
   
-  let memcpy sz al args = () in
+  let memcpy chk args = () in
 
   let condition cond rs = () in
 
@@ -351,7 +351,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
           lr
       | Bstore (_, _, lr, src, _) ->
           (src :: lr)
-      | Bmemcpy (_, _, args, _) ->
+      | Bmemcpy (_, args, _) ->
           (AST.params_of_builtin_args (List.map Op.from_abarg args)) (* FIXME ? *)
       | Bseq (ib1, ib2) ->
           (ibso_input_regs ib1 i @ ibso_input_regs ib2 i)
@@ -368,7 +368,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
       match ib with
       | Bstore (_, _, _, _, _) ->
         add_output_mem_formality i
-      | Bmemcpy (_, _, _, _) -> (* FIXME: latency !  *)
+      | Bmemcpy (_, _, _) -> (* FIXME: latency !  *)
         add_output_mem_formality i
       | Bseq (ib1, ib2) ->
           ibso_output_mem ib1 i;
@@ -398,9 +398,9 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
         add_input_regs i lr;
         add_input_reg i src;
         add_output_mem i (loc_of_access addr lr iinfo.addr_aval chk)
-    | Bmemcpy (sz, al, args, iinfo) ->
+    | Bmemcpy (chk, args, iinfo) ->
        irreversible_action i;
-        memcpy sz al args;
+        memcpy chk args;
         List.iter (fun arg -> add_builtin_arg i (Op.from_abarg arg)) args;
         add_output_mem_formality i (* FIXME: latency + alias analysis ! *)
     | Bcond (cond, lr, ibso, ibnot, iinfo) ->
@@ -480,7 +480,7 @@ let get_inum seqa_elem =
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
-  | Bmemcpy (_, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo)
   | Bcond (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
     iinfo.iinfo_shadow.inumb
@@ -502,7 +502,7 @@ let resources_of_instruction (opweights : opweights) = function
       opweights.resources_of_load trap chunk addressing (List.length addr_regs)
   | Bstore (chunk, addressing, addr_regs, input, _) ->
       opweights.resources_of_store chunk addressing (List.length addr_regs)
-  | Bmemcpy (sz, al, args, _) ->
+  | Bmemcpy (chk, args, _) ->
       opweights.pipelined_resource_bounds (* FIXME! *)
   | BF (Bcall (signature, ef, inputs, output, _), _) ->
       opweights.resources_of_call signature ef

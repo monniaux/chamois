@@ -4,7 +4,9 @@
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
 (*                                                                     *)
-(*  Copyright Institut National de Recherstestche en Informatique et en     *)
+(*  with a few contributions from Boulmé, Monniaux, Verimag            *)
+(*                                                                     *)
+(*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
 (*  under the terms of the GNU Lesser General Public License as        *)
 (*  published by the Free Software Foundation, either version 2.1 of   *)
@@ -22,68 +24,8 @@ Require Archi.
 Require Import Lia.
 
 (* Some general arithmetic lemmas *)
-Fixpoint positive_power2 (x : positive) :=
-  match x with
-  | xH | xI _ => O
-  | xO z => S (positive_power2 z)
-  end.
 
-Definition Z_power2 (x : Z) : option nat :=
-  match x with
-  | Z0 => None
-  | Zpos x | Zneg x => Some (positive_power2 x)
-  end.
-
-Lemma positive_power2_div: forall x,
-    (two_power_nat (positive_power2 x) | Zpos x).
-Proof.
-  unfold two_power_nat. induction x; simpl.
-  1,3: apply Z.divide_1_l; fail.
-  destruct IHx as [d EQ].
-  exists d. lia.
-Qed.
-  
-Lemma Z_power2_div: forall x n (EQ: Z_power2 x = Some n),
-    (two_power_nat n | x).
-Proof.
-  destruct x; cbn. discriminate.
-  - intros. inv EQ. apply positive_power2_div.
-  - intros. inv EQ. change (Z.neg p) with (- (Z.pos p)).
-    apply Zdivide_opp_r. apply positive_power2_div.
-Qed.
-
-Lemma Z_power2_none: forall x (EQ: Z_power2 x = None), x = 0.
-Proof.
-  destruct x; cbn. reflexivity. all: discriminate.
-Qed.
-
-Definition Z_power2_max m x :=
-  match Z_power2 x with
-  | Some n => n
-  | None => m
-  end.
-
-Lemma Z_power2_max_div : forall m x, (two_power_nat (Z_power2_max m x) | x).
-Proof.
-  unfold Z_power2_max. intros.
-  destruct (Z_power2 x) eqn:EQ.
-  - apply (Z_power2_div _ _ EQ).
-  - rewrite (Z_power2_none _ EQ). apply Z.divide_0_r.
-Qed.
-
-Definition Z_power2_min m x :=
-  match Z_power2 x with
-  | Some n => (min m n)%nat
-  | None => m
-  end.
-
-Lemma Z_power2_min_min : forall m x, (Z_power2_min m x <= m)%nat.
-Proof.
-  unfold Z_power2_min. intros.
-  destruct (Z_power2 x); lia.
-Qed.
-
-Lemma power2_less: forall m n (LESS : (m <= n)%nat),
+Lemma two_power_nat_less_div: forall m n (LESS : (m <= n)%nat),
     (two_power_nat m | two_power_nat n).
 Proof.
   intros.
@@ -93,15 +35,250 @@ Proof.
   f_equal. lia.
 Qed.
 
-Lemma Z_power2_min_div : forall m x, (two_power_nat (Z_power2_min m x) | x).
+Lemma two_power_nat_div_iff: forall m n, (two_power_nat m | two_power_nat n) <-> (m <= n)%nat.
 Proof.
-  unfold Z_power2_min. intros.
-  destruct (Z_power2 x) eqn:EQ.
-  - eapply Z.divide_trans. 2: apply (Z_power2_div _ _ EQ).
-    apply power2_less. lia.
-  - rewrite (Z_power2_none _ EQ). apply Z.divide_0_r.
+  split. 2: intros; apply two_power_nat_less_div; auto.
+  revert m; induction n; cbn.
+  - unfold two_power_nat; cbn. intros m H; apply Z.divide_1_r_nonneg in H; auto with zarith.
+    inv H. destruct m; cbn in *; auto. inv H1.
+  - destruct m; cbn; auto with arith.
+    rewrite !two_power_nat_S, Z.mul_divide_cancel_l; auto with arith. lia.
 Qed.
-    
+
+Lemma two_power_nat_monotonic: forall m n (LESS : (m <= n)%nat),
+  (two_power_nat m <= two_power_nat n).
+Proof.
+  intros. eapply Z.divide_pos_le.
+  specialize (two_power_nat_pos n). auto with zarith.
+  apply two_power_nat_less_div; auto.
+Qed.
+
+Lemma two_power_nat_order: forall n m, two_power_nat m <= two_power_nat n -> (m <= n)%nat.
+Proof.
+  induction n; cbn.
+  - intros m; rewrite two_power_nat_O. destruct m; auto with arith. rewrite two_power_nat_S. 
+    specialize (two_power_nat_pos m). lia.
+  - intros m. destruct m; auto with arith.
+Qed.
+
+Lemma two_power_nat_div_le: forall n m, (two_power_nat m | two_power_nat n) <-> two_power_nat m <= two_power_nat n.
+Proof.
+  intros; rewrite two_power_nat_div_iff. split. 
+  - apply two_power_nat_monotonic.
+  - apply two_power_nat_order.
+Qed.
+
+Lemma two_power_nat_div: forall m n, (n | two_power_nat m) -> 0 <= n -> exists k, n = two_power_nat k.
+Proof.
+  induction m.
+  - intros n; rewrite two_power_nat_O. intros ? ?. rewrite (Z.divide_1_r_nonneg n); auto.
+    exists O. auto.
+  - intros n. rewrite two_power_nat_S. intros DIV H.
+    destruct n as [ | [ p | p | ] | ]; try lia. 
+    + (* absurd: 0 *) apply Z.divide_0_l in DIV. specialize (two_power_nat_pos m). lia.
+    + (* absurd: odd > 1 *)
+      apply Z.gauss in DIV; eauto.
+      rewrite Z.gcd_comm, <- Z.gcd_mod; auto with zarith.
+      replace (Zpos p~1) with ((1+(Zpos p)*2)) by auto with zarith.
+      rewrite Z.mod_add; auto with zarith.
+    + (* recursive case *)
+      replace (Zpos p~0) with (2*(Zpos p)) in DIV by auto with zarith.
+      rewrite Z.mul_divide_cancel_l in DIV; auto with zarith.
+      exploit IHm; eauto. intros (k & EQ).
+      exists (S k). rewrite two_power_nat_S. rewrite <- EQ. auto.
+    + exists O. auto.
+Qed.
+
+(** computes [Nat.min n (log2 x)] *)
+Fixpoint bpos_log2 (n: nat) (x : positive) { struct n } : nat :=
+  match n with
+  | O => O
+  | S n =>
+     match x with
+     | xH => O
+     | xI z | xO z => S (bpos_log2 n z)
+     end
+  end.
+
+Lemma bpos_log2_le: forall n x, two_power_nat (bpos_log2 n x) <= Zpos x.
+Proof.
+  induction n; cbn.
+  + unfold two_power_nat. cbn. intros; auto with zarith.
+  + intros x; destruct x; auto with zarith;
+    rewrite two_power_nat_S; specialize (IHn x); lia.
+Qed.
+
+Lemma bpos_log2_bnd: forall n x, (bpos_log2 n x <= n)%nat.
+Proof.
+  induction n; cbn; auto with arith.
+  intros x; destruct x; auto with arith.
+Qed.
+
+(** computes the greatest power of 2 bounded by [n] that divides [x]
+    (aka the best alignment of [x] on [n] bits).
+ *)
+Fixpoint al_pos (n: nat) (x : positive) { struct n } : nat :=
+  match n with
+  | O => O
+  | S n => match x with
+          | xH | xI _ => O
+          | xO z => S (al_pos n z)
+          end
+  end.
+
+Lemma al_pos_div: forall n x, (two_power_nat (al_pos n x) | Zpos x).
+Proof.
+  induction n; cbn.
+  + unfold two_power_nat. cbn. intros. apply Z.divide_1_l.
+  + destruct x as [|x|]; auto with zarith.
+    replace (Zpos x~0) with (2 * Zpos x) by reflexivity.
+    rewrite two_power_nat_S, Z.mul_divide_cancel_l; auto with zarith.
+Qed.
+
+Lemma al_pos_bpos_log2: forall n x, (al_pos n x <= bpos_log2 n x)%nat.
+Proof.
+  induction n; cbn; auto with zarith.
+  destruct x as [|x|]; auto with zarith.
+  specialize (IHn x); auto with zarith.
+Qed.
+
+Lemma al_pos_bnd: forall n z, (al_pos n z <= n)%nat.
+Proof.
+  intros; etransitivity.
+  + apply al_pos_bpos_log2.
+  + apply bpos_log2_bnd.
+Qed.
+
+Lemma al_pos_min n: forall m, (n <= m)%nat -> forall x, al_pos n x = Nat.min n (al_pos m x).
+Proof.
+  induction n; cbn; auto.
+  intros m H; inv H.
+  + destruct x; cbn; auto with arith.
+  + destruct x; cbn; auto with arith.
+Qed.
+
+Lemma al_pos_shift_nat m: forall n, al_pos m (shift_nat n 1) = Nat.min m n.
+Proof.
+  induction m; cbn; auto.
+  destruct n; cbn; auto.
+  rewrite <- IHm; auto.
+Qed.
+
+Lemma al_pos_mul n: forall x p, (al_pos n x <= al_pos n (x*p))%nat.
+Proof.
+  induction n; cbn; auto with zarith.
+  destruct x as [|x|]; auto with zarith.
+  intros p; replace (x~0*p)%positive with ((x*p)~0)%positive by lia.
+  specialize (IHn x p); auto with zarith.
+Qed.
+
+Definition al_Z (n: nat) (x : Z) : nat :=
+ match x with
+ | Z0 => n
+ | Zneg p | Zpos p => al_pos n p
+ end.
+
+Lemma al_Z_destruct (n: nat) (x: Z):
+  (x = 0 \/ exists p, Z.abs x = Zpos p /\ al_Z n x = al_pos n p).
+Proof.
+  destruct x as [|p|p]; cbn; eauto.
+Qed.
+
+Lemma al_Z_div n z: (two_power_nat (al_Z n z) | z).
+Proof.
+  destruct (al_Z_destruct n z) as [->|(p & H1 & ->)].
+  - apply Z.divide_0_r.
+  - rewrite <- Z.divide_abs_r, H1. apply al_pos_div.
+Qed.
+
+Lemma al_Z_bnd: forall n z, (al_Z n z <= n)%nat.
+Proof.
+  destruct z as [|p|p]; auto with arith; apply al_pos_bnd.
+Qed.
+
+Lemma al_Z_min n m: (n <= m)%nat -> forall x, al_Z n x = Nat.min n (al_Z m x).
+Proof.
+  intros H.
+  destruct x as [|p|p]; cbn; try apply al_pos_min; auto.
+  apply Nat.min_l in H. auto.
+Qed.
+
+Lemma al_Z_al_Z n x y: al_Z (al_Z n x) y = Nat.min (al_Z n x) (al_Z n y).
+Proof.
+  intros; apply al_Z_min, al_Z_bnd.
+Qed.
+
+Lemma al_Z_two_power_nat m: forall n, al_Z m (two_power_nat n) = Nat.min m n.
+Proof.
+  intros; cbn; apply al_pos_shift_nat.
+Qed.
+
+Local Opaque Z.mul.
+
+Lemma al_Z_div_mono n x y: (x | y) -> (al_Z n x <= al_Z n y)%nat.
+Proof.
+  intros H; destruct (al_Z_destruct n x) as [->|(p & H1 & ->)].
+  + inv H. replace (x * 0) with 0; cbn; auto with zarith.
+  + rewrite <- Z.divide_abs_l in H. rewrite H1 in H. erewrite Zdivide_Zdiv_eq with (b:=y). 3: eapply H. 2: eauto with zarith.
+    clear H1. destruct (al_Z_destruct n (Z.pos p * (y / Z.pos p))) as [H0|(q & H1 & ->)].
+    - assert (X: y = 0). {
+        eapply Z.mul_eq_0_r in H0; auto with zarith.
+        rewrite Z.div_small_iff in H0; auto with zarith.
+        case (zeq 0 y); auto.
+        intros; case H0.
+        + intros. apply Z.divide_pos_le in H; lia.
+        + intros. rewrite <- Z.divide_abs_r in H. apply Z.divide_pos_le in H; lia.
+      }
+      subst. cbn. apply al_pos_bnd.
+    - rewrite Z.abs_mul in H1. Local Opaque Z.mul. cbn in H1. Transparent Z.mul.
+      destruct (y / Z.pos p) eqn: X.
+      * cbn in H1. lia.
+      * cbn in H1. injection H1. intros <-. apply al_pos_mul.
+      * cbn in H1. injection H1. intros <-. apply al_pos_mul.
+Qed.
+
+Lemma al_Z_full_mono n m x y:
+  (n <= m)%nat -> (x | y) -> (al_Z n x <= al_Z m y)%nat.
+Proof.
+  intros; etransitivity. eapply al_Z_div_mono. eauto.
+  erewrite al_Z_min; eauto.
+  lia.
+Qed.
+
+Lemma al_Z_gcd n x y: al_Z (al_Z n x) y = al_Z n (Z.gcd x y).
+Proof.
+  apply Nat.le_antisymm.
+  - (* <= *)
+    set (k:=(al_Z (al_Z n x) y)%nat).
+    assert (X: (two_power_nat k | x)). {
+      eapply Z.divide_trans. 2: eapply al_Z_div.
+      apply two_power_nat_less_div, al_Z_bnd.
+    }
+    assert (Y: (two_power_nat k | y)). {
+      eapply al_Z_div.
+    }
+    exploit Z.gcd_greatest. apply X. apply Y.
+    intros G. eapply al_Z_div_mono in G.
+    etransitivity. 2: eauto.
+    rewrite al_Z_two_power_nat, Nat.min_r; auto.
+    unfold k. etransitivity; apply al_Z_bnd.
+ - (* >= *)
+   rewrite al_Z_al_Z. apply Nat.min_case.
+   + apply al_Z_div_mono, Z.gcd_divide_l.
+   + apply al_Z_div_mono, Z.gcd_divide_r.
+Qed.
+
+(** division *)
+Lemma Z_sub_mod_eq_zero a b p: p <> 0 -> (a - b) mod p = 0 <-> (a mod p) = (b mod p).
+Proof.
+  intros POS; split.
+  - intros; replace (b mod p) with ((b mod p) mod p). 2: apply Zmod_mod.
+    replace (b mod p) with ((a - b) mod p + b mod p) by lia.
+    rewrite <- Z.add_mod; auto.
+    replace (a - b + b) with a; lia.
+  - rewrite Zminus_mod; intros. replace (a mod p - b mod p) with 0; auto. lia.
+Qed.
+
 Definition multiplicative_inverse (n x : Z) :=
   match euclid n x with
   | Euclid_intro _ _ u v d EQ GCD =>

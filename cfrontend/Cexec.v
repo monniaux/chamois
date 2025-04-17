@@ -17,7 +17,7 @@ Require Import Axioms Classical.
 Require Import String Coqlib Decidableplus.
 Require Import Errors Maps Integers Floats.
 Require Import AST Values Memory Events Globalenvs Builtins Determinism.
-Require Import Ctypes Cop Csyntax Csem.
+Require Import Ctypes Cop Csyntax Csem OptionMonad.
 Require Cstrategy.
 
 Local Open Scope string_scope.
@@ -521,17 +521,17 @@ Definition do_ef_free
   | _ => None
   end.
 
-(* NB: memcpy_args_ok (used below) is now in Events *)
-Definition do_ef_memcpy (sz al: Z)
+Definition do_ef_memcpy ochk
        (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
-  match vargs with
-  | Vptr bdst odst :: Vptr bsrc osrc :: nil =>
-      if decide (memcpy_args_ok true sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
-        do bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz;
-        do m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes;
-        Some(w, E0, Vundef, m')
-      else None
-  | _ => None
+  match ochk with
+  | Some chk => 
+    do m' <- memcpy_run chk vargs m;
+    Some(w, E0, Vundef, m')
+  | None => 
+    match vargs with
+    | Vptr bdst odst :: Vptr bsrc osrc :: nil => Some(w, E0, Vundef, m)
+    | _ => None
+    end
   end.
 
 Definition do_ef_annot (text: string) (targs: list typ)
@@ -573,7 +573,7 @@ Definition do_external (ef: external_function):
   | EF_vstore chunk => do_ef_volatile_store chunk
   | EF_malloc => do_ef_malloc
   | EF_free => do_ef_free
-  | EF_memcpy sz al => do_ef_memcpy sz al
+  | EF_memcpy ochk => do_ef_memcpy ochk
   | EF_annot kind text targs => do_ef_annot text targs
   | EF_annot_val kind text targ => do_ef_annot_val text targ
   | EF_inline_asm text sg clob => do_inline_assembly text sg ge
@@ -630,12 +630,12 @@ Proof with try congruence.
   split. apply SIZE in Heqo0. econstructor; eauto. congruence.
   constructor.
 - (* EF_memcpy *)
-  unfold do_ef_memcpy. destruct vargs... destruct v... destruct vargs...
-  destruct v... destruct vargs... mydestr. 
-  apply Decidable_sound in Heqb1.
-  feapply memcpy_args_ok_true_disjoint.
-  unfold memcpy_disjoint_ok. red in Heqb1. decompose [and] Heqb1.
-  split; econstructor; eauto.
+  destruct chunk as [chk|]; simpl.
+  + destruct (memcpy_run chk vargs m) eqn: X; try congruence.
+    intros H; inv H. feapply memcpy_run_sound.
+    split; eauto. econstructor; eauto.
+  + intros H; inv H. simplify_option.
+    split; econstructor; eauto.
 - (* EF_annot *)
   unfold do_ef_annot. mydestr.
   split. constructor. apply list_eventval_of_val_sound; auto.
@@ -691,9 +691,11 @@ Proof.
 + inv H0. rewrite H1. erewrite SIZE by eauto. rewrite H2. auto.
 + inv H0. unfold Vnullptr; destruct Archi.ptr64; auto.
 - (* EF_memcpy *)
-  inv H; unfold do_ef_memcpy.
-  inv H0. rewrite Decidable_complete. rewrite H7; rewrite H8; auto.
-  red. unfold memcpy_disjoint_ok. repeat (split; auto).
+  feapply extcall_memcpy_sem_trace_vres; subst.
+  inv H0.
+  destruct chunk as [chk|]; simpl.
+  * erewrite memcpy_run_Some_complete; eauto.
+  * feapply extcall_memcpy_sem_vargs; subst. erewrite (@extcall_memcpy_sem_0 m'); eauto.
 - (* EF_annot *)
   inv H; unfold do_ef_annot. inv H0. inv H6. inv H4.
   rewrite (list_eventval_of_val_complete _ _ _ H1). auto.
@@ -1902,7 +1904,7 @@ Proof.
   assert (exists C', In (C', Stuckred) (step_expr k a m)).
     destruct (classic (exists C', In (C', Stuckred) (step_expr k a m))); auto.
     elim H0. apply not_stuckred_imm_safe. apply not_ex_all_not. auto.
-  destruct H1 as [C' IN].
+  destruct H1 as [C' IN0].
   specialize (step_expr_context _ _ _ H a m). unfold reducts_incl.
   intro.
   exists (fun x => (C (C' x))). apply H1; auto.
@@ -2271,7 +2273,7 @@ Proof with (unfold ret; eauto with coqlib).
   apply extensionality; auto.
 (* stuck *)
   exploit not_imm_safe_stuck_red. eauto. red; intros; elim H1. eapply imm_safe_t_imm_safe. eauto.
-  instantiate (1 := w). intros [C' IN].
+  instantiate (1 := w). intros [C' IN0].
   simpl do_step. rewrite NOTVAL.
   exists "step_stuck".
   change (TR "step_stuck" E0 Stuckstate) with (expr_final_state f k e (C', Stuckred)).

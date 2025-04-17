@@ -63,7 +63,14 @@ Definition se_mode_set_ok_equiv (eqv : bool) (m : se_mode) : se_mode :=
 (** [OKset] *)
 
 (* An [OKset.t] represents a predicate [okpred] on the context.
-   It is implemented as the conjunction of a list of [okclause]. *)
+   It is implemented as the conjunction of a list of [okclause].
+
+TODO introduce a more efficient data-structure for [hrs_okset_union] ?
+
+Idea of a generic data structure for sets of hash-consed values:
+- as a positive map, with keys built from untrusted hid. (consistency by defensive check).
+
+*)
 
 Module OKset.
 
@@ -119,13 +126,20 @@ Module OKset.
     reflexivity.
   Qed.
 
-  Definition union (s0 s1 : t) : t := s0 ++ s1.
+  Definition union (s0 s1 : t) : t := List.rev_append s0 s1.
+
+  (* TODO: move this in Coq lib *)
+  Lemma Forall_rev {A} (P: A -> Prop) (l:list A): Forall P (rev l) <-> Forall P l.
+  Proof.
+    split. 2: apply Forall_rev.
+    intros H. rewrite <- rev_involutive. apply Forall_rev; auto.
+  Qed.
 
   Lemma eval_union ctx s0 s1:
     eval ctx (union s0 s1) <-> eval ctx s0 /\ eval ctx s1.
   Proof.
     unfold eval, union; simpl.
-    rewrite Forall_app; reflexivity.
+    rewrite rev_append_rev, Forall_app, Forall_rev. reflexivity.
   Qed.
 
   Global Opaque t pred.
@@ -147,7 +161,7 @@ Definition list_sval_get_hid (lsv: list_sval): hashcode :=
 
 Definition smem_get_hid (sm: smem): hashcode :=
   match sm with
-  | Sinit hid | Sstore _ _ _ _ _ _ hid | Smemcpy _ _ _ _ _ _ _ hid => hid
+  | Sinit hid | Sstore _ _ _ _ _ _ hid | Smemcpy _ _ _ _ _ _ _ _ hid => hid
   end.
 
 Definition okclause_get_hid (okc : okclause) : hashcode :=
@@ -176,7 +190,7 @@ Definition smem_set_hid (sm: smem) (hid: hashcode): smem :=
   match sm with
   | Sinit _ => Sinit hid
   | Sstore sm chunk addr lsv sinfo srce _ => Sstore sm chunk addr lsv sinfo srce hid
-  | Smemcpy sm sz al da dl sa sl _ =>  Smemcpy sm sz al da dl sa sl hid
+  | Smemcpy sm chk da dl sa sl rm info _ =>  Smemcpy sm chk da dl sa sl rm info hid
   end.
 
 Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
@@ -187,7 +201,7 @@ Definition okclause_set_hid (okc : okclause) (hid : hashcode) : okclause :=
   | OKpromotableCond cond prom args _ => OKpromotableCond cond prom args hid
   | OKaddrMatch addr args aa _ => OKaddrMatch addr args aa hid
   | OKvalidAccess perm chk addr args _ => OKvalidAccess perm chk addr args hid
-  | OKvalidMemcpy sz al da dl sa sl _ => OKvalidMemcpy sz al da dl sa sl hid
+  | OKvalidMemcpy chk da dl sa sl info _ => OKvalidMemcpy chk da dl sa sl info hid
   end.
 
 Lemma sval_set_hid_correct ctx x y:
