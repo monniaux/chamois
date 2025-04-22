@@ -2110,7 +2110,7 @@ Definition check_almost_bal chk balp :=
         end
   end.
 
-Local Opaque Decidable_witness.
+Local Opaque Decidable_witness Decidable_and.
 
 Lemma check_almost_bal_correct chk balp 
   (VALID: check_almost_bal chk balp = true)
