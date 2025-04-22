@@ -17,7 +17,7 @@
 *)
 
 Require Import Coqlib Maps.
-Require Import AST Integers Values Events Memory Globalenvs Smallstep.
+Require Import AST Linking Integers Values Builtins Events Memory Globalenvs Smallstep.
 Require Import Op Registers.
 
 (** * Abstract syntax *)
@@ -100,22 +100,13 @@ Defined.
 Definition eq_builtin_res : forall br1 br2 : (builtin_res reg),
     { br1 = br2 } + { br1 <> br2 }.
 Proof.
-  generalize peq.
-  induction br1; decide equality.
+  apply AST.eq_builtin_res. apply peq.
 Defined.
 
 Definition eq_builtin_arg : forall ba1 ba2 : (builtin_arg reg),
     { ba1 = ba2 } + { ba1 <> ba2 }.
 Proof.
-  generalize peq.
-  generalize ptrofs_eq.
-  generalize int_eq.
-  generalize int64_eq.
-  generalize Floats.float_eq.
-  generalize Floats.float32_eq.
-  generalize chunk_eq.
-  generalize QualIdent.eq.
-  induction ba1; repeat decide equality.
+  apply AST.eq_builtin_arg. apply peq.
 Defined.
 
 Definition eq_assert_arg : forall ba1 ba2 : assert_arg,
@@ -785,3 +776,69 @@ Proof.
 Qed.
 
 End EVAL_ASSERT_ARG_LESSDEF.
+
+(** Recognition of function calls to runtime functions with known semantics. 
+
+TODO: move this in ValueAnalysis ??
+*)
+
+Definition defmap := qualident -> option builtin_function.
+
+Definition defmap_for {F: Type} (prog : AST.program (AST.fundef F) unit) : defmap :=
+  let dm := prog_defmap prog in
+  fun id => match dm!.id with
+            | Some(Gfun(External(EF_runtime name sg))) => lookup_builtin_function name sg
+            | _ => None
+            end.
+
+Definition is_known_runtime_function (dm: defmap) (ros: reg + qualident) : option builtin_function :=
+  match ros with
+  | inl r => None
+  | inr id => dm id
+  end.
+
+(* TODO: do we need a parametric lemma ? NB: we might prove an equivalence.
+*)
+Lemma defmap_for_find_function_base prog id bf rs:
+  defmap_for prog id = Some bf ->
+  exists name sg, find_function (Genv.globalenv prog) (inr id) rs = Some (External(EF_runtime name sg))
+                  /\ lookup_builtin_function name sg = Some bf.
+Proof.
+  unfold defmap_for.
+  destruct (prog_defmap prog)!.id as [[[|[]]|]|] eqn:D; try discriminate.
+  intros L. simpl. unfold fundef.
+  rewrite Genv.find_def_symbol in D. destruct D as (d & -> & F2).
+  do 2 eexists; split; eauto.
+  rewrite Genv.find_funct_ptr_iff; auto.
+Qed.
+
+Lemma defmap_for_find_function cu prog id bf rs:
+  defmap_for cu id = Some bf ->
+  linkorder cu prog ->
+  exists name sg, find_function (Genv.globalenv prog) (inr id) rs = Some (External(EF_runtime name sg))
+                  /\ lookup_builtin_function name sg = Some bf.
+Proof.
+  unfold defmap_for; intros.
+  destruct (prog_defmap _)!.id as [[[|[]]|]|] eqn:D; try discriminate.
+  exploit (prog_defmap_linkorder cu prog); eauto.
+  intros (gd & D2 & LD). inv LD. inv H2.
+  eapply defmap_for_find_function_base.
+  { unfold defmap_for. rewrite D2; eauto. }
+Qed.
+
+Lemma is_known_runtime_function_sound:
+  forall cu prog ros bf rs fd,
+  is_known_runtime_function (defmap_for cu) ros = Some bf ->
+  linkorder cu prog ->
+  find_function (Genv.globalenv prog) ros rs = Some fd ->
+  exists name sg (* id *),
+       fd = External(EF_runtime name sg)
+    /\ lookup_builtin_function name sg = Some bf
+    (* /\ ros = inr id *).
+Proof.
+  unfold is_known_runtime_function; intros.
+  destruct ros as [|id] eqn: ID; try discriminate.
+  exploit (defmap_for_find_function cu prog); eauto.
+  intros (? & ? & F1 & F2).
+  rewrite H1 in F1. inv F1; eauto 20.
+Qed.

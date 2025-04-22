@@ -167,7 +167,11 @@ Definition loadimm_word (r: ireg) (n: int) (k: code) :=
   let hi := Int.shru n (Int.repr 16) in
   if Int.eq hi Int.zero
   then Pmovw r n :: k
-  else Pmovw r (Int.zero_ext 16 n) :: Pmovt r hi :: k.
+  else
+    let lo := Int.zero_ext 16 n in
+    (if Compopts.thumb tt && (zlt (Int.unsigned lo) 256)
+     then Pmov r (SOimm lo)
+    else Pmovw r lo) :: Pmovt r hi :: k.
 
 Definition loadimm (r: ireg) (n: int) (k: code) :=
   let d1 := decompose_int n in
@@ -615,6 +619,10 @@ Definition transl_op
       do r <- ireg_of res;
       do r1 <- freg_of a1;
       OK (Pbits_of_single r r1 :: k)
+  | Ohibits_of_float, a1 :: nil =>
+      do r <- ireg_of res;
+      do r1 <- freg_of a1;
+      OK (Phibits_of_float r r1 :: k)
   | Osingle_of_bits, a1 :: nil =>
       do r <- freg_of res;
       do r1 <- ireg_of a1;
@@ -803,6 +811,105 @@ Definition transl_store (chunk: memory_chunk) (addr: addressing)
       Error (msg "Asmgen.transl_store")
   end.
 
+(* TODO correct size *)
+Definition ireg_is_low r :=
+  match r with
+  | IR0 | IR1 | IR2 | IR3 | IR4 | IR5 | IR6 | IR7 => true
+  | _ => false
+  end.
+
+Definition is_sp r := match r with IR13 => true | _ => false end.
+Definition is_mul4 n := zeq (Z.land n 3) 0.
+Definition is_mul2 n := zeq (Z.land n 1) 0.
+
+Definition thumb_instruction_size_bound (i : Asm.instruction) :=
+  match i with
+  | Pnop false => 0 | Pnop true => 2
+  | Pmovite _ _ _ _ | Pfmovite _ _ _ _ => 10
+  | Pbtbl _ l => 2 + 2*(Zlength l)
+  | Pldr rdata raddr (SOimm imm)
+  | Pldr_a rdata raddr (SOimm imm)
+  | Pstr rdata raddr (SOimm imm)
+  | Pstr_a rdata raddr (SOimm imm) =>
+      let imm' := Int.unsigned imm in
+      if (ireg_is_low rdata) && (is_mul4 imm') &&
+         (((ireg_is_low raddr) && (zle imm' 124)) ||
+          ((is_sp raddr) && (zle imm' 1020)))
+      then 2 else 4
+  | Pldrh rdata raddr (SOimm imm)
+  | Pstrh rdata raddr (SOimm imm) =>
+      let imm' := Int.unsigned imm in
+      if (ireg_is_low rdata) && (is_mul2 imm') &&
+         (ireg_is_low raddr) && (zle imm' 62)
+      then 2 else 4
+  | Pldrb rdata raddr (SOimm imm)
+  | Pstrb rdata raddr (SOimm imm) =>
+      let imm' := Int.unsigned imm in
+      if (ireg_is_low rdata) &&
+         (ireg_is_low raddr) && (zle imm' 31)
+      then 2 else 4
+  | Pmov r (SOimm n) | Pcmp r (SOimm n) | Pcmn r (SOimm n) =>
+      if (ireg_is_low r) && (zlt (Int.unsigned n) 256)
+      then 2 else 4
+  | Pmov rd (SOreg rs) | Pcmp rd (SOreg rs) | Pcmn rd (SOreg rs) =>
+      if (ireg_is_low rd) && (ireg_is_low rs)
+      then 2 else 4
+  (* | Pand rd rs (SOimm n) | Porr rd rs (SOimm n) | Peor rd rs (SOimm n) *)
+  | Padd rd rs (SOimm n) | Psub rd rs (SOimm n)
+  | Padds rd rs (SOimm n) | Psubs rd rs (SOimm n) =>
+      let n' := Int.unsigned n in
+      if (ireg_is_low rd) &&
+           (((ireg_is_low rs) && (zle (Int.unsigned n) 7)) ||
+            ((is_sp rs) && (is_mul4 n') && (zle n' 1020)))
+      then 2 else 4
+  | Pand rd rs (SOreg rs') | Porr rd rs (SOreg rs') | Peor rd rs (SOreg rs')
+  | Padd rd rs (SOreg rs') | Psub rd rs (SOreg rs')
+  | Padds rd rs (SOreg rs') | Psubs rd rs (SOreg rs') =>
+      if (ireg_is_low rd) && (ireg_is_low rs) && (ireg_is_low rs')
+      then 2 else 4                                                             
+  | Pcbz _ _ | Pcbnz _ _ => 2
+  | Ploadsymbol _ _ _ => 8 
+  | Pbuiltin _ _ _ => 60
+  | _ => 4%Z
+  end.
+
+Fixpoint label_found_before isize lbl bound k :=
+  if zle bound 0%Z
+  then false
+  else
+    match k with
+    | nil => false
+    | i::t =>
+        match i with
+        | Plabel lbl' => (peq lbl lbl') || (label_found_before isize lbl bound t)
+        | _ => label_found_before isize lbl (bound - isize i) t
+        end
+    end.
+
+Definition transl_zero_branch cond args lbl k :=
+  if (Compopts.thumb tt) && (Compopts.short_branches tt)
+  then
+    match cond, args with
+    | Ccompimm Ceq n, a1 :: nil | Ccompuimm Ceq n, a1 :: nil =>
+        if Int.eq n Int.zero
+        then do r1 <- ireg_of a1;
+             if (is_low a1) &&
+                  (label_found_before thumb_instruction_size_bound lbl 130 k)
+             then OK (Pcbz r1 lbl)
+             else Error nil
+        else Error nil
+    | Ccompimm Cne n, a1 :: nil | Ccompuimm Cne n, a1 :: nil =>
+        if Int.eq n Int.zero
+        then do r1 <- ireg_of a1;
+             if (is_low a1) &&
+                  (label_found_before thumb_instruction_size_bound lbl 130 k)
+             then OK (Pcbnz r1 lbl)
+             else Error nil
+        else Error nil
+    | _, _ => Error nil
+    end
+  else Error nil.
+
 (** Translation of a Mach instruction. *)
 
 Definition transl_instr (f: Mach.function) (i: Mach.instruction)
@@ -841,7 +948,11 @@ Definition transl_instr (f: Mach.function) (i: Mach.instruction)
   | Mgoto lbl =>
       OK (Pb lbl :: k)
   | Mcond cond args lbl =>
-      transl_cond cond args (Pbc (cond_for_cond cond) lbl :: k)
+      match transl_zero_branch cond args lbl k with
+      | OK z => OK (Pnop false :: z :: k)
+      | Error _=>
+          transl_cond cond args (Pbc (cond_for_cond cond) lbl :: k)
+      end
   | Mjumptable arg tbl =>
       do r <- ireg_of arg;
       OK (Pbtbl r tbl :: k)

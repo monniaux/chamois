@@ -4,11 +4,12 @@
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
 (*          Jacques-Henri Jourdan, INRIA Paris-Rocquencourt            *)
+(*          David Monniaux, CNRS / VERIMAG                             *)
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
 (*  under the terms of the GNU Lesser General Public License as        *)
-(*  published by the Free Software Foundation, either version 2.1 of   *)
+(*  published by the Free Software Foundation, either vesion 2.1 of   *)
 (*  the License, or  (at your option) any later version.               *)
 (*  This file is also distributed under the terms of the               *)
 (*  INRIA Non-Commercial License Agreement.                            *)
@@ -34,65 +35,15 @@ Definition float := binary64. (**r the type of IEE754 double-precision FP number
 
 Definition float_eq: forall (i1 i2: float), {i1=i2} + {i1<>i2}.
 Proof.
-  intros. destruct i1.
-(* B754_zero *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ.
-    + apply eqb_prop in BEQ. subst. left. reflexivity.
-    + apply eqb_false_iff in BEQ. right. intro. inv H. contradiction.
-(* B754_infinity *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ.
-    + apply eqb_prop in BEQ. subst. left. reflexivity.
-    + apply eqb_false_iff in BEQ. right. intro. inv H. contradiction.
-(* B754_nan *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ.
-    + generalize (Pos.eq_dec pl pl0). intro. inv H.
-      ++ left. apply eqb_prop in BEQ. subst.
-         assert (e = e0) by (apply proof_irr). congruence.
-      ++ right. intro. inv H. contradiction.
-    + apply eqb_false_iff in BEQ. right. intro. inv H. contradiction.
-(* B754_finite *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ; [apply eqb_prop in BEQ | apply eqb_false_iff in BEQ].
-    generalize (Pos.eq_dec m m0). intro. inv H.
-    generalize (Z.eq_dec e e1). intro. inv H.
-    1: { left. assert (e0 = e2) by (apply proof_irr). congruence. }
-    all: right; intro; inv H; contradiction.
-Qed.
+  apply Beq_dec.
+Defined.
 
 Definition float32 := binary32. (**r the type of IEE754 single-precision FP numbers *)
 
 Definition float32_eq: forall (i1 i2: float32), {i1=i2} + {i1<>i2}.
 Proof.
-  intros. destruct i1.
-(* B754_zero *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ.
-    + apply eqb_prop in BEQ. subst. left. reflexivity.
-    + apply eqb_false_iff in BEQ. right. intro. inv H. contradiction.
-(* B754_infinity *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ.
-    + apply eqb_prop in BEQ. subst. left. reflexivity.
-    + apply eqb_false_iff in BEQ. right. intro. inv H. contradiction.
-(* B754_nan *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ.
-    + generalize (Pos.eq_dec pl pl0). intro. inv H.
-      ++ left. apply eqb_prop in BEQ. subst.
-         assert (e = e0) by (apply proof_irr). congruence.
-      ++ right. intro. inv H. contradiction.
-    + apply eqb_false_iff in BEQ. right. intro. inv H. contradiction.
-(* B754_finite *)
-  - destruct i2; try (right; discriminate).
-    destruct (eqb s s0) eqn:BEQ; [apply eqb_prop in BEQ | apply eqb_false_iff in BEQ].
-    generalize (Pos.eq_dec m m0). intro. inv H.
-    generalize (Z.eq_dec e e1). intro. inv H.
-    1: { left. assert (e0 = e2) by (apply proof_irr). congruence. }
-    all: right; intro; inv H; contradiction.
-Qed.
+  apply Beq_dec.
+Defined.
 
 Lemma integer_representable_n :
   forall n : Z, - 2 ^ 53 <= n <= 2 ^ 53 -> integer_representable 53 1024 n.
@@ -363,6 +314,8 @@ Definition ordered (f1 f2: float) : bool :=
 
 Definition of_single: float32 -> float := Bconv _ _ 53 1024 __ __ of_single_nan mode_NE.
 Definition to_single: float -> float32 := Bconv _ _ 24 128 __ __ to_single_nan mode_NE.
+Definition to_single_UP: float -> float32 := Bconv _ _ 24 128 __ __ to_single_nan mode_UP.
+Definition to_single_DN: float -> float32 := Bconv _ _ 24 128 __ __ to_single_nan mode_DN.
 
 Definition to_int (f:float): option int := (**r conversion to signed 32-bit int *)
   option_map Int.repr (ZofB_range _ _ f Int.min_signed Int.max_signed).
@@ -1551,6 +1504,209 @@ Proof.
 Qed.
 
 End Float32.
+
+Theorem ge_single_float: forall x y,
+    Float.cmp Cge (Float.of_single x) y =
+      Float32.cmp Cge x (Float.to_single_UP y).
+Proof.
+  intros. unfold Float.of_single, Float.to_single_UP. simpl.
+  unfold Float.compare, Float32.compare.
+  apply Bcompare_Bconv_widen_ge; lia.
+Qed.
+
+Remark cmp_lt_is_neg_ge: forall cmp,
+  match cmp
+  with
+  | Some Lt => true
+  | _ => false
+  end = negb (cmp_ge_nan true cmp).
+Proof.
+  destruct cmp. 2: reflexivity.
+  destruct c; reflexivity.
+Qed.
+  
+Theorem lt_single_float: forall x y,
+    Float.cmp Clt (Float.of_single x) y =
+      Float32.cmp Clt x (Float.to_single_UP y).
+Proof.
+  intros. unfold Float.of_single, Float.to_single_UP. simpl.
+  repeat rewrite cmp_lt_is_neg_ge.
+  f_equal.
+  apply Bcompare_Bconv_widen_ge; lia.
+Qed.
+
+Remark pseudo_nan64:
+   {x : binary_float 53 1024 | is_nan 53 1024 x = true}.
+Proof.
+  exists (B754_nan 53 1024 false 1 (eq_refl _)).
+  reflexivity.
+Qed.
+
+Remark pseudo_nan32:
+   {x : binary_float 24 128 | is_nan 24 128 x = true}.
+Proof.
+  exists (B754_nan 24 128 false 1 (eq_refl _)).
+  reflexivity.
+Qed.
+
+Lemma cmp_le_expand: forall cmp,
+    match cmp 
+  with
+  | Some Eq | Some Lt => true
+  | _ => false
+    end = cmp_ge_nan false (option_map CompOpp cmp).
+Proof.
+  destruct cmp. 2: reflexivity. destruct c; reflexivity.
+Qed.
+
+(*
+Lemma Bcompare_nan_l: forall prec emax x y (NAN: is_nan _ _ x = true),
+    Bcompare prec emax x y = None.
+Proof.
+  intros.
+  destruct x; try discriminate. reflexivity.
+Qed.
+
+Lemma Bcompare_nan_r: forall prec emax x y (NAN: is_nan _ _ y = true),
+    Bcompare prec emax x y = None.
+Proof.
+  intros. rewrite Bcompare_swap.
+  destruct y; try discriminate. reflexivity.
+Qed.
+ *)
+
+Lemma option_map_CompOpp_invol:
+  forall x, option_map CompOpp (option_map CompOpp x) = x.
+Proof.
+  destruct x. 2: reflexivity. destruct c; reflexivity.
+Qed.
+
+Theorem le_single_float: forall x y,
+    Float.cmp Cle (Float.of_single x) y =
+      Float32.cmp Cle x (Float.to_single_DN y).
+Proof.
+  intros. unfold Float.of_single, Float.to_single_DN. simpl.
+  unfold Float.compare, Float32.compare.
+  destruct (is_nan _ _ y || is_nan _ _ x) eqn:NAN.
+  { rewrite orb_true_iff in NAN.
+    destruct NAN.
+    - rewrite (Bcompare_swap _ _ y).
+      rewrite (Bcompare_swap _ _ _ x).
+      destruct y; try discriminate. reflexivity.
+    - destruct x; try discriminate. reflexivity.
+  }
+  rewrite orb_false_iff in NAN.
+  destruct NAN as (NAN_y & NAN_x).
+  rewrite (Bcompare_opp 53 1024
+             (Bconv 24 128 53 1024 __ __ Float.of_single_nan mode_NE x) y (fun _ => pseudo_nan64) (fun _ => pseudo_nan64)).
+  rewrite (Bcompare_opp 24 128
+            x
+            (Bconv 53 1024 24 128 __ __ Float.to_single_nan mode_DN y)
+            (fun _ => pseudo_nan32) (fun _ => pseudo_nan32)).
+  repeat rewrite cmp_le_expand by (assumption || lia).
+  repeat rewrite option_map_CompOpp_invol.
+  erewrite Bopp_Bconv_DN by (constructor || lia || assumption).
+  erewrite <- Bcompare_Bconv_widen_ge by lia.
+  erewrite Bopp_Bconv_NE by (constructor || lia || assumption).
+  reflexivity.
+
+  Unshelve.
+  exact (fun _ => pseudo_nan32).
+  exact (fun _ => pseudo_nan64).
+Qed.
+
+Lemma cmp_gt_expand: forall cmp,
+    match cmp 
+  with
+  | Some Gt => true
+  | _ => false
+    end = negb (cmp_ge_nan true (option_map CompOpp cmp)).
+Proof.
+  destruct cmp. 2: reflexivity. destruct c; reflexivity.
+Qed.
+
+Theorem gt_single_float: forall x y,
+    Float.cmp Cgt (Float.of_single x) y =
+      Float32.cmp Cgt x (Float.to_single_DN y).
+Proof.
+  intros. unfold Float.of_single, Float.to_single_DN. simpl.
+  unfold Float.compare, Float32.compare.
+  destruct (is_nan _ _ y || is_nan _ _ x) eqn:NAN.
+  { rewrite orb_true_iff in NAN.
+    destruct NAN.
+    - rewrite (Bcompare_swap _ _ y).
+      rewrite (Bcompare_swap _ _ _ x).
+      destruct y; try discriminate. reflexivity.
+    - destruct x; try discriminate. reflexivity.
+  }
+  rewrite orb_false_iff in NAN.
+  destruct NAN as (NAN_y & NAN_x).
+  rewrite (Bcompare_opp 53 1024
+             (Bconv 24 128 53 1024 __ __ Float.of_single_nan mode_NE x) y (fun _ => pseudo_nan64) (fun _ => pseudo_nan64)).
+  rewrite (Bcompare_opp 24 128
+            x
+            (Bconv 53 1024 24 128 __ __ Float.to_single_nan mode_DN y)
+            (fun _ => pseudo_nan32) (fun _ => pseudo_nan32)).
+  repeat rewrite cmp_gt_expand by (assumption || lia).
+  repeat rewrite option_map_CompOpp_invol.
+  erewrite Bopp_Bconv_DN by (constructor || lia || assumption).
+  erewrite <- Bcompare_Bconv_widen_ge by lia.
+  erewrite Bopp_Bconv_NE by (constructor || lia || assumption).
+  reflexivity.
+
+  Unshelve.
+  exact (fun _ => pseudo_nan32).
+  exact (fun _ => pseudo_nan64).
+Qed.
+
+Definition double_representable_as_single y :=
+  (Float.of_single (Float.to_single y)) = y.
+
+Definition double_representable_as_single_dec y :
+  { double_representable_as_single y } +
+    { ~(double_representable_as_single y) } :=
+  Beq_dec _ _ (Float.of_single (Float.to_single y)) y.
+  
+Theorem cmp_single_float_exact:
+  forall op x y
+    (EQ: double_representable_as_single y),
+    Float.cmp op (Float.of_single x) y = Float32.cmp op x (Float.to_single y).
+Proof.
+  intros.
+  unfold Float.cmp, Float.compare, Float.of_single.
+  erewrite Bcompare_Bconv_widen_eq1. 4: exact EQ. 2,3: lia.
+  reflexivity.
+Qed.
+  
+Theorem eq_single_float_not_exact:
+  forall x y
+    (NEQ: ~(double_representable_as_single y)),
+    (Float.cmp Ceq (Float.of_single x) y) = false.
+Proof.
+  intros.
+  unfold Float.cmp, Float.compare, Float.of_single. simpl.
+  assert (Bcompare 53 1024
+            (Bconv 24 128 53 1024 __ __ Float.of_single_nan mode_NE x) y <> Some Eq).
+  { eapply Bcompare_Bconv_widen_eq3.
+    lia. lia. exact NEQ. }
+  destruct Bcompare. 2: reflexivity.
+  destruct c; congruence.
+Qed.
+  
+Theorem ne_single_float_not_exact:
+  forall x y
+    (NEQ: ~(double_representable_as_single y)),
+    (Float.cmp Cne (Float.of_single x) y) = true.
+Proof.
+  intros.
+  unfold Float.cmp, Float.compare, Float.of_single. simpl.
+  assert (Bcompare 53 1024
+            (Bconv 24 128 53 1024 __ __ Float.of_single_nan mode_NE x) y <> Some Eq).
+  { eapply Bcompare_Bconv_widen_eq3.
+    lia. lia. exact NEQ. }
+  destruct Bcompare. 2: reflexivity.
+  destruct c; congruence.
+Qed.
 
 Global Opaque
   Float.zero Float.eq_dec Float.neg Float.abs Float.of_single Float.to_single

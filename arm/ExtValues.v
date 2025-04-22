@@ -14,6 +14,7 @@ Require Import Coqlib.
 Require Import Integers.
 Require Import Values.
 Require Import Lia.
+Require ExtFloats.
 
 Open Scope Z_scope.
 
@@ -174,3 +175,37 @@ Definition clearf lsb sz prev :=
 
 Definition zbitfield_mask zstop zstart :=
   Z.shiftl (Z.ones (Z.succ (zstop - zstart))) zstart.
+
+Definition fast_isfinitef1 (x : val) :=
+  let mask := Vint (Int.repr ExtFloats.isfinitef1_mask) in
+  Val.cmp_bool Cne (Val.and (Val.bits_of_single x) mask) mask.
+
+Lemma fast_isfinitef1_correct: forall x, fast_isfinitef1 x = Val.isfinitef x.
+Proof.
+  destruct x; trivial.
+  cbn. f_equal. apply ExtFloats.fast_isfinitef1_correct.
+Qed.
+
+Definition fast_isfinitef2 (x : val) :=
+  let mask := Vint (Int.repr ExtFloats.isfinitef2_mask) in
+  Val.cmp_bool Cne (Val.zero_ext 8 (Val.shru (Val.bits_of_single x) (Vint (Int.repr 23)))) mask.
+
+Lemma fast_isfinitef2_correct: forall x, fast_isfinitef2 x = Val.isfinitef x.
+Proof.
+  destruct x; trivial.
+  unfold fast_isfinitef2. simpl.
+  change (Int.ltu (Int.repr 23) Int.iwordsize) with true. simpl.
+  f_equal. apply ExtFloats.fast_isfinitef2_correct.
+Qed.
+
+Definition fast_isfinite (x : val) :=
+  let mask := Vint (Int.repr ExtFloats.isfinite_mask) in
+  Val.cmp_bool Cne (Val.zero_ext 11 (Val.shru (Val.hiword (Val.bits_of_float x)) (Vint (Int.repr 20)))) mask.
+
+Lemma fast_isfinite_correct: forall x, fast_isfinite x = Val.isfinite x.
+Proof.
+  destruct x; trivial.
+  unfold fast_isfinite. simpl.
+  change (Int.ltu (Int.repr 20) Int.iwordsize) with true. simpl.
+  f_equal. apply ExtFloats.fast_isfinite_correct.
+Qed.

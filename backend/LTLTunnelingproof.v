@@ -585,8 +585,8 @@ Proof.
     generalize (Nat.le_max_l (bound (branch_target f) pc1) (bound (branch_target f) pc2)); lia.
     generalize (Nat.le_max_r (bound (branch_target f) pc1) (bound (branch_target f) pc2)); lia.
   + destruct b.
-    -- repeat (constructor; auto).
-    -- rewrite e; repeat (constructor; auto).
+    -- repeat (constructor; auto using locmap_undef_regs_lessdef_1).
+    -- rewrite e; repeat (constructor; auto using locmap_undef_regs_lessdef_1).
 - (* Ljumptable *)
   assert (tls (R arg) = Vint n).
   { generalize (LS (R arg)); rewrite H; intros LD; inv LD; auto. }

@@ -748,6 +748,9 @@ Nondetfunction gen_fmaf args :=
   | _ => None
   end.
 
+Definition fast_isfinitef (e: expr) : option expr := None.
+Definition fast_isfinite (e: expr) : option expr := None.
+
 Definition select_abs (e1 : expr) :=
   Eop (Oabsdiffimm Int.zero) (e1 ::: Enil).
 

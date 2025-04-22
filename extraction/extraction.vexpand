@@ -157,6 +157,8 @@ Extract Constant Compopts.optim_xsaddr =>
   "fun _ -> !Clflags.option_fxsaddr".
 Extract Constant Compopts.optim_addx =>
   "fun _ -> !Clflags.option_faddx".
+Extract Constant Compopts.optim_fast_isxx =>
+  "fun _ -> !Clflags.option_fast_isxx".
 Extract Constant Compopts.optim_madd =>
   "fun _ -> !Clflags.option_fmadd".
 Extract Constant Compopts.optim_leaf =>
@@ -177,6 +179,10 @@ Extract Constant Compopts.aarch64_has_pac =>
   "fun _ -> !Clflags.option_aarch64_has_pac".
 Extract Constant Compopts.optims_expanse =>
   "fun _ -> Clflags.get_optims_expanse()".
+Extract Constant Compopts.short_branches =>
+  "fun _ -> !Clflags.option_short_branches".
+Extract Constant Compopts.optim_float_compare =>
+  "fun _ -> !Clflags.option_float_compare".
 Extract Constant Compopts.optim_lct =>
   "fun _ -> !Clflags.option_flct".
 Extract Constant Compopts.optim_store_motion =>

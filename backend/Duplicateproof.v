@@ -193,7 +193,7 @@ Proof.
     destruct x. eapply verify_is_copy_correct in EQ.
     destruct (external_function_eq _ _); try discriminate.
     destruct (list_eq_dec _ _ _); try discriminate.
-    destruct (builtin_res_eq_pos _ _); try discriminate. subst.
+    destruct (eq_builtin_res _ _); try discriminate. subst.
     constructor. assumption.
 (* Icond *)
   - destruct i'; try (inversion H; fail).

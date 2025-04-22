@@ -22,6 +22,8 @@ Notation aregs := ValueAnalysis.aregs.
 Notation ae_set_multiple := ValueAnalysis.ae_set_multiple.
 Notation ematch_restrict := ValueAnalysis.ematch_restrict.
 Notation ematch_restrict_multiple := ValueAnalysis.ematch_restrict_multiple.
+Notation vctx := ValueAnalysis.va_ctx.
+
 
 Lemma match_not_invalid bc b ofs x
   (MATCH : vmatch bc (Vptr b ofs) x):
@@ -104,15 +106,18 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     VA.State (einit_regs (IR.fn_params f) (IR.fn_sig f).(sig_args)) ValueAnalysis.mfunction_entry.
 
   Definition program := AST.program (fundef IR.function) unit.
-  Definition prog_info : Type := romem.
-  Definition get_prog_info (p : program) : prog_info := ValueAnalysis.romem_for p.
- 
+  Definition prog_info : Type := vctx.
+  Definition get_prog_info (p : program) : prog_info := ValueAnalysis.vc_for p.
+
+  Local Coercion ValueAnalysis.va_dm: vctx >-> RTL.defmap.
+  Local Coercion ValueAnalysis.va_rm: vctx >-> romem.
+
   Definition transfer_op (_ : prog_info) (op : operation) (args : list reg) (res : reg) (aa : astate) : VA.t :=
     let (ae, am) := aa in
     let a := eval_static_operation op (aregs ae args) in
     VA.State (AE.set res a ae) am.
 
-  Definition transfer_load (rm : prog_info) (trap : trapping_mode) (chunk : memory_chunk) (addr : addressing)
+  Definition transfer_load (rm : vctx) (trap : trapping_mode) (chunk : memory_chunk) (addr : addressing)
                            (args : list reg) (dst : reg) (aa : astate) : VA.t :=
     let (ae, am) := aa in
     let v := match trap with
@@ -146,10 +151,12 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
         (VA.State (filter_condition cond args ae) am,
          VA.State (filter_condition (negate_condition cond) args ae) am)
     end.
-  
-  Definition transfer_call (_ : prog_info) (args : list reg) (res : reg) (aa : astate) : VA.t :=
+
+  Definition stub_ros : reg + qualident := (inl 1%positive).
+
+  Definition transfer_call (vc : vctx) (args : list reg) (res : reg) (aa : astate) : VA.t :=
     let (ae, am) := aa in
-    ValueAnalysis.transfer_call ae am args res.
+    ValueAnalysis.transfer_call vc stub_ros ae am args res.
 
   Definition transfer_builtin (rm : prog_info) (ef : external_function) (args : list (builtin_arg reg))
                               (res : builtin_res reg) (aa : astate) : VA.t :=
@@ -359,7 +366,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
   Proof.
     intros.
     ecase initial_mem_matches as (bc & GE & ? & NS & RO & ?); eauto.
-    exists bc; constructor; auto.
+    exists bc; constructor; simpl; auto.
     apply mmatch_inj_top with m.
     replace (inj_of_bc bc) with (Mem.flat_inj (Mem.nextblock m)).
     eapply Genv.initmem_inject; eauto.
@@ -426,7 +433,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
   Proof.
     case VCS as [].
     rewrite Forall_forall in ARGS.
-    ecase (ValueAnalysis.external_call_match ge) as (bc' & A & B & C & D & E & F & G & K); eauto.
+    ecase (ValueAnalysis.external_call_match ge) as (bc' & A & B & C & D & E & F & G & K & _); eauto.
     exists bc'; split; [constructor; auto|constructor].
     - apply B.
     - intros; rewrite <- K; auto.
@@ -698,7 +705,7 @@ End ValueAADomain.
 
 Module AAD := ValueAADomain BTL_AnalysisLib.BTL_IRspec.
 Module AA  := BTL_AnalysisLib.BTL_AbstractAnalysis AAD.
-Definition analyze : romem -> BTL.function -> Maps.PMap.t VA.t := AA.analyze.
+Definition analyze : vctx -> BTL.function -> Maps.PMap.t VA.t := AA.analyze.
 
 (* Annotation *)
 

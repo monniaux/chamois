@@ -253,8 +253,8 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           | Some (Ibuiltin ef' la' br' pc2) =>
               do u <- verify_is_copy dupmap cfg indirect pc1 pc2;
               if (external_function_eq ef ef') then
-                if (list_eq_dec builtin_arg_eq_pos la la') then
-                  if (builtin_res_eq_pos br br') then OK None
+                if (list_eq_dec eq_builtin_arg la la') then
+                  if (eq_builtin_res br br') then OK None
                   else Error (msg "BTL.verify_block: different brr in Bbuiltin")
                 else Error (msg "BTL.verify_block: different lbar in Bbuiltin")
               else Error (msg "BTL.verify_block: different ef in Bbuiltin")
@@ -325,7 +325,7 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
       match cfg'!pc with
       | Some (Ibuiltin (EF_memcpy (Some chk')) args BR_none pc') =>
           if cpychunk_eq chk chk' then
-            if (list_eq_dec builtin_arg_eq_pos (map from_abarg aba) args) then OK (Some pc')
+            if (list_eq_dec eq_builtin_arg (map from_abarg aba) args) then OK (Some pc')
             else Error (msg "BTL.verify_block: incorrect builtin args lr in Bmemcpy")
           else Error (msg "BTL.verify_block: different cpychunk in Bmemcpy")
       | _ => Error (msg "BTL.verify_block: incorrect cfg Bmemcpy")
@@ -396,7 +396,7 @@ Proof.
       eapply verify_is_copy_correct in EQ.
       destruct (external_function_eq _ _); try discriminate.
       destruct (list_eq_dec _ _ _); try discriminate.
-      destruct (builtin_res_eq_pos _ _); try discriminate. subst.
+      destruct (eq_builtin_res _ _); try discriminate. subst.
       inv EQ0. eapply mib_BF; eauto. constructor; assumption.
     + (* Bjumptable *)
       destruct (cfg'!pc) eqn:EQCFG; try destruct i; try discriminate.
