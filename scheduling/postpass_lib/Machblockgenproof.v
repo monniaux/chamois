@@ -504,13 +504,13 @@ Proof.
     all: cbn; rewrite <- parent_sp_preserved; auto.
   - eapply exec_MBop; eauto. rewrite <- H10. destruct o; cbn; auto. destruct (rs ## l); cbn; auto.
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
-  - eapply exec_MBload; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
+  - eapply exec_MBload; eauto; rewrite <- H12; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
-  - eapply exec_MBload_notrap1; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
+  - eapply exec_MBload_notrap1; eauto; rewrite <- H12; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
-  - eapply exec_MBload_notrap2; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
+  - eapply exec_MBload_notrap2; eauto; rewrite <- H12; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
-  - eapply exec_MBstore; eauto; rewrite <- H; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
+  - eapply exec_MBstore; eauto; rewrite <- H11; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
   - inv H11; auto.
   - apply evalopt_builtin_args_spec in H10.
@@ -520,7 +520,7 @@ Proof.
     destruct Archi.expanse_memcpy;
     try rewrite andb_false_r in EQ0; try discriminate.
     rewrite andb_true_r in EQ0. rewrite Pos.eqb_eq in EQ0.
-    subst. rewrite Pos.eqb_refl; simpl. rewrite EQ3.
+    subst. try rewrite Pos.eqb_refl; simpl. try rewrite EQ3.
     eapply exec_MBmemcpy; eauto. apply memcpy_Some_intros.
     * unfold memmove. simpl. rewrite H1. auto.
     * eauto.

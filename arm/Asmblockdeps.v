@@ -2085,6 +2085,7 @@ Definition string_of_name_ArithPP (n: arith_pp): pstring :=
   | Pfuitos => "Pfuitos"
   | Psingle_of_bits => "Psingle_of_bits"
   | Pbits_of_single => "Pbits_of_single"
+  | Phibits_of_float => "Phibits_of_float"
   end.
 
 Definition string_of_name_ArithAPP (n: arith_app): pstring :=

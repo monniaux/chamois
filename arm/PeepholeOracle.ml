@@ -263,9 +263,8 @@ let perform_peephole (bb: bblock) =
     | Some i when i < nr_instructions ->
         debug_print "scheduling %d...\n" i;
         (* consume current instruction *)
-        let ready = IS.remove i ready in
-        let c1 = insta.(i) in
         let ready = recompute_ready i ready in
+        let c1 = insta.(i) in
         debug_print "ready list:";
         IS.iter (fun i -> debug_print " %d" i) ready;
         debug_print "\n";

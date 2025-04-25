@@ -191,7 +191,8 @@ Inductive arith_pp: Type :=
 *)
   | Psingle_of_bits
   | Pbits_of_single
-  .
+  | Phibits_of_float
+ .
 
 Inductive arith_ro: Type :=
   | Pmov            (**r integer move *)
@@ -726,6 +727,7 @@ Definition arith_eval_pp i v :=
   | Pfuitos => Val.maketotal (Val.singleofintu v)
   | Psingle_of_bits => Val.single_of_bits v
   | Pbits_of_single => Val.bits_of_single v
+  | Phibits_of_float => Val.hiword (Val.bits_of_float v)
   end.
 
 Definition arith_eval_ro i v :=

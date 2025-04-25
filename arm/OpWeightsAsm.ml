@@ -41,6 +41,7 @@ module Cortex_R5 = struct
          | Pfsitod | Pfuitod -> 8
          | Pfsitos | Pfuitos -> 3
          | Psingle_of_bits
+         | Phibits_of_float
          | Pbits_of_single -> 1)
     | PBasic (PArith (PArithRO (i', _, _))) ->
         (match i' with Pmov | Pmvn -> 1)
@@ -136,6 +137,7 @@ module Cortex_R5 = struct
          | Pfsitod | Pfuitod -> res_all
          | Pfsitos | Pfuitos -> res_all
          | Psingle_of_bits
+         | Phibits_of_float
          | Pbits_of_single -> res_all)
     | PBasic (PArith (PArithRO (i', _, o))) ->
         (match i' with Pmov | Pmvn ->

@@ -280,6 +280,10 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       do rd' <- freg_of_preg rd;
       do rs' <- ireg_of_preg rs;
       OK (Asm.Psingle_of_bits rd' rs')
+  | PArith (PArithPP Phibits_of_float rd rs) =>
+      do rd' <- ireg_of_preg rd;
+      do rs' <- freg_of_preg rs;
+      OK (Asm.Phibits_of_float rd' rs')
   | PArith (PArithPP Pbits_of_single rd rs) =>
       do rd' <- ireg_of_preg rd;
       do rs' <- freg_of_preg rs;
