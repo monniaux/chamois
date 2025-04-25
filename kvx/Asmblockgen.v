@@ -1149,7 +1149,7 @@ Definition fp_is_parent (before: bool) (i: Machblock.basic_inst) : bool :=
   | MBop op args res => before && negb (mreg_eq res MFP)
   | MBload trapping_mode chunk addr args dst => before && negb (mreg_eq dst MFP)
   | MBstore chunk addr args res => before
-  | MBmemcpy sz al bargs => before
+  | MBmemcpy chk bargs => before
   end.
 
 (** This is the naive definition, which is not tail-recursive unlike the other backends *)

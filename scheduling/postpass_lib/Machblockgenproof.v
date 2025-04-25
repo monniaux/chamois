@@ -513,17 +513,19 @@ Proof.
   - eapply exec_MBstore; eauto; rewrite <- H11; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
   - inv H11; auto.
-  - apply evalopt_builtin_args_spec in H10.
+  - assert (HCPY := EQ3). apply memcpy_typ_Z in HCPY.
+    apply evalopt_builtin_args_spec in H10.
     erewrite evalopt_builtin_args_preserved in H10; eauto.
     inv H11; try discriminate. inv H.
     destruct chk; simpl in *; subst.
     destruct Archi.expanse_memcpy;
     try rewrite andb_false_r in EQ0; try discriminate.
     rewrite andb_true_r in EQ0. rewrite Pos.eqb_eq in EQ0.
-    subst. try rewrite Pos.eqb_refl; simpl. try rewrite EQ3.
-    eapply exec_MBmemcpy; eauto. apply memcpy_Some_intros.
-    * unfold memmove. simpl. rewrite H1. auto.
-    * eauto.
+    subst. try rewrite Pos.eqb_refl; simpl.
+    try (destruct m0; rewrite <- HCPY; simpl);
+    try (rewrite EQ3);
+    eapply exec_MBmemcpy; eauto; apply memcpy_Some_intros; eauto;
+    unfold memmove; simpl; rewrite H1; auto.
 Qed.
 
 Lemma star_step_simu_body_step s f sp c bdy c':

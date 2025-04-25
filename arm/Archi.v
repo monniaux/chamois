@@ -37,7 +37,7 @@ Qed.
 
 (* FIXME: all architectures should expanse memcpy of size 1 in Machblockgen *)
 (* it corrently doesn't work because memcpy blocks are not expansed in BTL *)
-Definition expanse_memcpy := true.
+Definition expanse_memcpy := false.
 
 Definition default_nan_64 := (false, iter_nat 51 _ xO xH).
 Definition default_nan_32 := (false, iter_nat 22 _ xO xH).
