@@ -4,6 +4,7 @@
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
 (*          Jacques-Henri Jourdan, INRIA Paris-Rocquencourt            *)
+(*          David Monniaux, CNRS / Verimag                             *)
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -2068,7 +2069,428 @@ Proof.
   now destruct binary_normalize.
 Qed.
 
+Lemma is_finite_Bopp: forall prec emax map x, is_finite prec emax (Bopp _ _ map x) = is_finite _ _ x.
+Proof.
+  intros; destruct x; reflexivity.
+Qed.
+
+Lemma is_nan_Bopp: forall prec emax map x, is_nan prec emax (Bopp _ _ map x) = is_nan _ _ x.
+Proof.
+  intros; destruct x; reflexivity.
+Qed.
+
+Lemma B2R_negb : forall s m e e0,
+    (B2R prec1 emax1 (B754_finite prec1 emax1 (negb s) m e e0)) =
+      (- (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0)))%R.
+Proof.
+  simpl. intros.
+  rewrite cond_Zopp_negb.
+  rewrite <- F2R_opp. reflexivity.
+Qed.
+
+Lemma is_nan_Bconv: forall map_nan mode x,
+    is_nan _ _ (Bconv map_nan mode x) = is_nan _ _ x.
+Proof.
+  destruct x; try reflexivity. simpl.
+  unfold binary_normalize, BinarySingleNaN.binary_normalize.
+  destruct s; apply is_nan_BSN2B'.
+Qed.
+
+Lemma Rcompare_F2R_0:
+  forall s m e,
+    Rcompare (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) 0 =
+      if s then Lt else Gt.
+Proof.
+  intros. unfold F2R. simpl.
+  pose proof (bpow_gt_0 radix2 e) as BPOW.
+  destruct s; simpl.
+  - apply Rcompare_Lt.
+    assert (IZR (Z.neg m) < 0)%R.
+    { apply IZR_lt. lia. }
+    nra.
+  - apply Rcompare_Gt.
+    assert (0 < IZR (Z.pos m))%R.
+    { apply IZR_lt. lia. }
+    nra.
+Qed.
+
+Lemma Rlt_bool_F2R_0:
+  forall s m e,
+    (Rlt_bool (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) 0) = s.
+Proof.
+  intros.
+  pose proof (Rcompare_spec (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) 0).
+  rewrite Rcompare_F2R_0 in H.
+  destruct s; inversion H.
+  - apply Rlt_bool_true. assumption.
+  - apply Rlt_bool_false. lra.
+Qed.
+
+Lemma Bsign_Bconv_f:
+  forall map_nan mode s m e e0,
+  (Bsign prec2 emax2
+     (Bconv map_nan mode (B754_finite prec1 emax1 s m e e0))) = s.
+Proof.
+  intros. unfold Bconv, binary_normalize.
+  rewrite Bsign_BSN2B'.
+  pose proof (BinarySingleNaN.binary_normalize_correct
+                prec2 emax2 prec2_gt_0_ Hmax2 mode
+                (cond_Zopp s (Z.pos m)) e s) as CORRECT.
+  simpl in CORRECT.
+  destruct Rlt_bool.
+  { destruct CORRECT as (VAL & FINITE & SIGN).
+    rewrite SIGN.
+    rewrite Rcompare_F2R_0. destruct s; reflexivity.
+  }
+  unfold BinarySingleNaN.binary_normalize in *.
+  rewrite Rlt_bool_F2R_0 in CORRECT.
+  destruct s; simpl in *; rewrite B2SF_SF2B in CORRECT; rewrite Bsign_SF2B; rewrite CORRECT.
+  all: unfold BinarySingleNaN.binary_overflow, overflow_to_inf;
+    destruct mode; reflexivity.
+Qed.
+
+Theorem Bopp_Bconv_DN:
+  forall map_nan1 map_nan1' map_nan2 map_nan2' (x: binary_float1) (NOT_NAN: is_nan _ _ x = false),
+    (Bopp _ _ map_nan2 (Bconv map_nan1 mode_DN x)) =
+      Bconv map_nan2' mode_UP (Bopp _ _ map_nan1' x).
+Proof.
+  intros.
+  destruct x. 1,2: reflexivity. discriminate.
+  destruct ((is_finite _ _  (Bconv map_nan1 mode_DN (B754_finite prec1 emax1 s m e e0))) && (is_finite _ _ (Bconv map_nan2' mode_UP
+                                                                                                              (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))))) eqn:FINITE.
+  { rewrite andb_true_iff in FINITE.
+    destruct FINITE as (FINITE1 & FINITE2).
+    change  (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))
+              with (B754_finite prec1 emax1 (negb s) m e e0).
+    apply B2R_Bsign_inj.
+    { rewrite is_finite_Bopp. assumption. }
+    assumption.
+    { rewrite B2R_Bopp.
+      assert (is_finite _ _ (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0)) = true) as FINITE3'.
+      { apply is_finite_Bopp. }
+      pose proof (Bconv_correct map_nan1 mode_DN (B754_finite prec1 emax1 s m e e0) (eq_refl _)) as CORRECT1.
+      pose proof (Rlt_bool_spec
+                (Rabs
+                   (round radix2 fexp2 (round_mode mode_DN)
+                      (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0))))
+                (bpow radix2 emax2)) as RLT1.
+      destruct Rlt_bool; inversion RLT1; clear RLT1.
+      { destruct CORRECT1 as (VAL1 & FIN1 & SIGN1).
+        rewrite VAL1.
+        pose proof (Bconv_correct map_nan2' mode_UP (B754_finite prec1 emax1 (negb s) m e e0)) as CORRECT2.
+        pose proof (Rlt_bool_spec (Rabs
+                   (round radix2 fexp2 (round_mode mode_UP)
+                      (B2R prec1 emax1
+                         (B754_finite prec1 emax1 (negb s) m e e0))))
+                (bpow radix2 emax2)) as RLT2.
+        destruct Rlt_bool; inversion RLT2; clear RLT2.
+        { destruct CORRECT2 as (VAL2 & FIN2 & SIGN2).
+          reflexivity.
+          rewrite VAL2.
+          change (round_mode mode_DN) with Zfloor.
+          change (round_mode mode_UP) with Zceil.
+          rewrite <- round_UP_opp.
+          simpl.
+          rewrite cond_Zopp_negb.
+          rewrite <- F2R_opp.
+          reflexivity.
+        }
+        change (round_mode mode_DN) with Zfloor in *.
+        change (round_mode mode_UP) with Zceil in *.
+        rewrite B2R_negb in H0.
+        rewrite round_UP_opp in H0.
+        rewrite Rabs_Ropp in H0.
+        lra.
+      }
+      pose proof (Bconv_correct map_nan2' mode_UP (B754_finite prec1 emax1 (negb s) m e e0) (eq_refl _)) as CORRECT2.
+      pose proof (Rlt_bool_spec (Rabs
+                     (round radix2 fexp2 (round_mode mode_UP)
+                      (B2R prec1 emax1
+                         (B754_finite prec1 emax1 (negb s) m e e0))))
+                (bpow radix2 emax2)) as RLT2.
+      destruct Rlt_bool; inversion RLT2; clear RLT2.
+      { change (round_mode mode_DN) with Zfloor in *.
+        change (round_mode mode_UP) with Zceil in *.
+        rewrite B2R_negb in H0.
+        rewrite round_UP_opp in H0.
+        rewrite Rabs_Ropp in H0.
+        lra.
+      }
+      repeat rewrite <- FF2R_B2FF.
+      rewrite CORRECT1. rewrite CORRECT2. simpl.
+      destruct s; simpl. lra.
+      rewrite <- F2R_opp. reflexivity.
+    }
+    rewrite Bsign_Bopp.
+    2: { apply is_nan_Bconv. }
+    repeat rewrite Bsign_Bconv_f.
+    reflexivity.
+  }
+  rewrite andb_false_iff in FINITE.
+  destruct FINITE as [INFINITE | INFINITE].
+  - pose proof (Bconv_correct map_nan1 mode_DN (B754_finite prec1 emax1 s m e e0) (eq_refl _)) as CORRECT1.
+    pose proof (Rlt_bool_spec
+               (Rabs
+                  (round radix2 fexp2 (round_mode mode_DN)
+                     (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0))))
+               (bpow radix2 emax2)) as RLT.
+    destruct Rlt_bool; inversion RLT; clear RLT.
+    { destruct CORRECT1 as (VAL & FINITE & SIGN).
+      congruence. }
+    assert (is_nan  _ _ (Bconv map_nan1 mode_DN (B754_finite prec1 emax1 s m e e0)) = false) as NOT_NAN1.
+    { apply is_nan_Bconv. }
+    assert (Bsign _ _ (Bconv map_nan1 mode_DN (B754_finite prec1 emax1 s m e e0)) = s) as SIGN.
+    { apply Bsign_Bconv_f. }
+    destruct (Bconv map_nan1 mode_DN (B754_finite prec1 emax1 s m e e0)); try discriminate.
+    simpl in SIGN. subst s0. simpl.
+    pose proof (binary_normalize_correct prec2 emax2 prec2_gt_0_ Hmax2 mode_UP
+                  (cond_Zopp (negb s) (Z.pos m)) e (negb s)) as CORRECT2.
+    pose proof (Rlt_bool_spec
+                (Rabs
+                   (round radix2 (fexp prec2 emax2) 
+                      (round_mode mode_UP)
+                      (@F2R radix2
+                         {| Fnum := cond_Zopp (negb s) (Z.pos m); Fexp := e |})))
+                (bpow radix2 emax2)) as SPEC.
+    destruct Rlt_bool; inversion SPEC; clear SPEC; cycle 1.
+    { rewrite Rlt_bool_F2R_0 in CORRECT2.
+      unfold binary_overflow,BinarySingleNaN.binary_overflow, overflow_to_inf in CORRECT2.
+      destruct s;
+        destruct binary_normalize; simpl in *; try discriminate.
+      injection CORRECT2; intro. subst s. reflexivity.
+    }
+    destruct CORRECT2 as (VAL2 & FINITE2 & SIGN2).
+    change (round_mode mode_DN) with Zfloor in *.
+    change (round_mode mode_UP) with Zceil in *.
+    rewrite cond_Zopp_negb in H0.
+    change {| Fnum := - cond_Zopp s (Z.pos m); Fexp := e |} with
+      (@Fopp radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) in H0.
+    rewrite F2R_opp in H0.
+    rewrite round_UP_opp in H0.
+    rewrite Rabs_Ropp in H0.
+    change (round radix2 fexp2 Zfloor
+               (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0))) with
+             (round radix2 (fexp prec2 emax2) Zfloor
+                (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |})) in H.
+    lra.
+  - pose proof (Bconv_correct map_nan2' mode_UP
+                  (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0)) (eq_refl _)) as CORRECT2.
+    pose proof (Rlt_bool_spec (Rabs
+                   (round radix2 fexp2 (round_mode mode_UP)
+                      (B2R prec1 emax1
+                         (Bopp prec1 emax1 map_nan1'
+                            (B754_finite prec1 emax1 s m e e0)))))
+                (bpow radix2 emax2)) as RLT.
+    destruct Rlt_bool; inversion RLT; clear RLT.
+    { destruct CORRECT2 as (VAL & FINITE & SIGN).
+      congruence. }
+    assert (is_nan _ _ (Bconv map_nan2' mode_UP
+                          (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))) = false) as NOT_NAN2.
+    { apply is_nan_Bconv. }
+    assert (Bsign _ _ (Bconv map_nan2' mode_UP
+    (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))) = (negb s)) as SIGN.
+    { apply Bsign_Bconv_f. }
+    destruct (Bconv map_nan2' mode_UP
+    (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))); try discriminate.
+    simpl in SIGN. subst s0. simpl.
+    pose proof
+           (binary_normalize_correct prec2 emax2 prec2_gt_0_ Hmax2 mode_DN
+       (cond_Zopp s (Z.pos m)) e s) as CORRECT1.
+    pose proof (Rlt_bool_spec
+                   (Rabs
+                   (round radix2 (fexp prec2 emax2) 
+                      (round_mode mode_DN)
+                      (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |})))
+                (bpow radix2 emax2)) as SPEC.
+    destruct Rlt_bool; inversion SPEC; clear SPEC; cycle 1.
+    { rewrite Rlt_bool_F2R_0 in CORRECT1.
+      unfold binary_overflow,BinarySingleNaN.binary_overflow, overflow_to_inf in CORRECT1.
+      destruct s;
+        destruct binary_normalize; simpl in *; try discriminate.
+      injection CORRECT1; intro. subst s. reflexivity.
+    }
+    destruct CORRECT1 as (VAL1 & FINITE1 & SIGN1).
+    change (round_mode mode_DN) with Zfloor in *.
+    change (round_mode mode_UP) with Zceil in *.
+    rewrite <- Rabs_Ropp in H0.    
+    rewrite <- round_UP_opp in H0.
+    simpl in H.
+    rewrite cond_Zopp_negb in H.
+    change {| Fnum := - cond_Zopp s (Z.pos m); Fexp := e |}
+      with (@Fopp radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) in H.
+    rewrite F2R_opp in H.
+    change fexp2 with (fexp prec2 emax2) in H.
+    lra.
+Qed.
+      
+Theorem Bopp_Bconv_NE:
+  forall map_nan1 map_nan1' map_nan2 map_nan2' (x: binary_float1) (NOT_NAN: is_nan _ _ x = false),
+    (Bopp _ _ map_nan2 (Bconv map_nan1 mode_NE x)) =
+      Bconv map_nan2' mode_NE (Bopp _ _ map_nan1' x).
+Proof.
+  intros.
+  destruct x. 1,2: reflexivity. discriminate.
+  destruct ((is_finite _ _  (Bconv map_nan1 mode_NE (B754_finite prec1 emax1 s m e e0))) && (is_finite _ _ (Bconv map_nan2' mode_NE
+                                                                                                              (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))))) eqn:FINITE.
+  { rewrite andb_true_iff in FINITE.
+    destruct FINITE as (FINITE1 & FINITE2).
+    change  (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))
+              with (B754_finite prec1 emax1 (negb s) m e e0).
+    apply B2R_Bsign_inj.
+    { rewrite is_finite_Bopp. assumption. }
+    assumption.
+    { rewrite B2R_Bopp.
+      assert (is_finite _ _ (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0)) = true) as FINITE3'.
+      { apply is_finite_Bopp. }
+      pose proof (Bconv_correct map_nan1 mode_NE (B754_finite prec1 emax1 s m e e0) (eq_refl _)) as CORRECT1.
+      pose proof (Rlt_bool_spec
+                (Rabs
+                   (round radix2 fexp2 (round_mode mode_NE)
+                      (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0))))
+                (bpow radix2 emax2)) as RLT1.
+      destruct Rlt_bool; inversion RLT1; clear RLT1.
+      { destruct CORRECT1 as (VAL1 & FIN1 & SIGN1).
+        rewrite VAL1.
+        pose proof (Bconv_correct map_nan2' mode_NE (B754_finite prec1 emax1 (negb s) m e e0)) as CORRECT2.
+        pose proof (Rlt_bool_spec (Rabs
+                   (round radix2 fexp2 (round_mode mode_NE)
+                      (B2R prec1 emax1
+                         (B754_finite prec1 emax1 (negb s) m e e0))))
+                (bpow radix2 emax2)) as RLT2.
+        destruct Rlt_bool; inversion RLT2; clear RLT2.
+        { destruct CORRECT2 as (VAL2 & FIN2 & SIGN2).
+          reflexivity.
+          rewrite VAL2.
+          change (round_mode mode_NE) with ZnearestE.
+          rewrite <- round_NE_opp.
+          simpl.
+          rewrite cond_Zopp_negb.
+          rewrite <- F2R_opp.
+          reflexivity.
+        }
+        change (round_mode mode_NE) with ZnearestE in *.
+        rewrite B2R_negb in H0.
+        rewrite round_NE_opp in H0.
+        rewrite Rabs_Ropp in H0.
+        lra.
+      }
+      pose proof (Bconv_correct map_nan2' mode_NE (B754_finite prec1 emax1 (negb s) m e e0) (eq_refl _)) as CORRECT2.
+      pose proof (Rlt_bool_spec (Rabs
+                     (round radix2 fexp2 (round_mode mode_NE)
+                      (B2R prec1 emax1
+                         (B754_finite prec1 emax1 (negb s) m e e0))))
+                (bpow radix2 emax2)) as RLT2.
+      destruct Rlt_bool; inversion RLT2; clear RLT2.
+      { change (round_mode mode_NE) with ZnearestE in *.
+        rewrite B2R_negb in H0.
+        rewrite round_NE_opp in H0.
+        rewrite Rabs_Ropp in H0.
+        lra.
+      }
+      repeat rewrite <- FF2R_B2FF.
+      rewrite CORRECT1. rewrite CORRECT2. simpl. lra.
+    }
+    rewrite Bsign_Bopp.
+    2: { apply is_nan_Bconv. }
+    repeat rewrite Bsign_Bconv_f.
+    reflexivity.
+  }
+  rewrite andb_false_iff in FINITE.
+  destruct FINITE as [INFINITE | INFINITE].
+  - pose proof (Bconv_correct map_nan1 mode_NE (B754_finite prec1 emax1 s m e e0) (eq_refl _)) as CORRECT1.
+    pose proof (Rlt_bool_spec
+               (Rabs
+                  (round radix2 fexp2 (round_mode mode_NE)
+                     (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0))))
+               (bpow radix2 emax2)) as RLT.
+    destruct Rlt_bool; inversion RLT; clear RLT.
+    { destruct CORRECT1 as (VAL & FINITE & SIGN).
+      congruence. }
+    assert (is_nan  _ _ (Bconv map_nan1 mode_NE (B754_finite prec1 emax1 s m e e0)) = false) as NOT_NAN1.
+    { apply is_nan_Bconv. }
+    assert (Bsign _ _ (Bconv map_nan1 mode_NE (B754_finite prec1 emax1 s m e e0)) = s) as SIGN.
+    { apply Bsign_Bconv_f. }
+    destruct (Bconv map_nan1 mode_NE (B754_finite prec1 emax1 s m e e0)); try discriminate.
+    simpl in SIGN. subst s0. simpl.
+    pose proof (binary_normalize_correct prec2 emax2 prec2_gt_0_ Hmax2 mode_NE
+                  (cond_Zopp (negb s) (Z.pos m)) e (negb s)) as CORRECT2.
+    pose proof (Rlt_bool_spec
+                (Rabs
+                   (round radix2 (fexp prec2 emax2) 
+                      (round_mode mode_NE)
+                      (@F2R radix2
+                         {| Fnum := cond_Zopp (negb s) (Z.pos m); Fexp := e |})))
+                (bpow radix2 emax2)) as SPEC.
+    destruct Rlt_bool; inversion SPEC; clear SPEC; cycle 1.
+    { rewrite Rlt_bool_F2R_0 in CORRECT2.
+      unfold binary_overflow,BinarySingleNaN.binary_overflow, overflow_to_inf in CORRECT2.
+      destruct s;
+        destruct binary_normalize; simpl in *; try discriminate;
+      injection CORRECT2; intro; subst s; reflexivity.
+    }
+    destruct CORRECT2 as (VAL2 & FINITE2 & SIGN2).
+    change (round_mode mode_NE) with ZnearestE in *.
+    rewrite cond_Zopp_negb in H0.
+    change {| Fnum := - cond_Zopp s (Z.pos m); Fexp := e |} with
+      (@Fopp radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) in H0.
+    rewrite F2R_opp in H0.
+    rewrite round_NE_opp in H0.
+    rewrite Rabs_Ropp in H0.
+    change (round radix2 fexp2 ZnearestE
+               (B2R prec1 emax1 (B754_finite prec1 emax1 s m e e0))) with
+             (round radix2 (fexp prec2 emax2) ZnearestE
+                (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |})) in H.
+    lra.
+  - pose proof (Bconv_correct map_nan2' mode_NE
+                  (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0)) (eq_refl _)) as CORRECT2.
+    pose proof (Rlt_bool_spec (Rabs
+                   (round radix2 fexp2 (round_mode mode_NE)
+                      (B2R prec1 emax1
+                         (Bopp prec1 emax1 map_nan1'
+                            (B754_finite prec1 emax1 s m e e0)))))
+                (bpow radix2 emax2)) as RLT.
+    destruct Rlt_bool; inversion RLT; clear RLT.
+    { destruct CORRECT2 as (VAL & FINITE & SIGN).
+      congruence. }
+    assert (is_nan _ _ (Bconv map_nan2' mode_NE
+                          (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))) = false) as NOT_NAN2.
+    { apply is_nan_Bconv. }
+    assert (Bsign _ _ (Bconv map_nan2' mode_NE
+    (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))) = (negb s)) as SIGN.
+    { apply Bsign_Bconv_f. }
+    destruct (Bconv map_nan2' mode_NE
+    (Bopp prec1 emax1 map_nan1' (B754_finite prec1 emax1 s m e e0))); try discriminate.
+    simpl in SIGN. subst s0. simpl.
+    pose proof
+           (binary_normalize_correct prec2 emax2 prec2_gt_0_ Hmax2 mode_NE
+       (cond_Zopp s (Z.pos m)) e s) as CORRECT1.
+    pose proof (Rlt_bool_spec
+                   (Rabs
+                   (round radix2 (fexp prec2 emax2) 
+                      (round_mode mode_NE)
+                      (@F2R radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |})))
+                (bpow radix2 emax2)) as SPEC.
+    destruct Rlt_bool; inversion SPEC; clear SPEC; cycle 1.
+    { rewrite Rlt_bool_F2R_0 in CORRECT1.
+      unfold binary_overflow,BinarySingleNaN.binary_overflow, overflow_to_inf in CORRECT1.
+      destruct s;
+        destruct binary_normalize; simpl in *; try discriminate;
+      injection CORRECT1; intro; subst s; reflexivity.
+    }
+    destruct CORRECT1 as (VAL1 & FINITE1 & SIGN1).
+    change (round_mode mode_DN) with ZnearestE in *.
+    rewrite <- Rabs_Ropp in H0.    
+    rewrite <- round_NE_opp in H0.
+    simpl in H.
+    rewrite cond_Zopp_negb in H.
+    change {| Fnum := - cond_Zopp s (Z.pos m); Fexp := e |}
+      with (@Fopp radix2 {| Fnum := cond_Zopp s (Z.pos m); Fexp := e |}) in H.
+    rewrite F2R_opp in H.
+    change fexp2 with (fexp prec2 emax2) in H.
+    lra.
+Qed.
 End Conversions.
+
 
 Section Compose_Conversions.
 
@@ -2109,3 +2531,691 @@ Proof.
 Qed.
 
 End Compose_Conversions.
+
+(* What happens when a lower precision value is cast to higher precision then compared to a higher precision value: possibility of using a lower precision comaprison. *)
+Lemma Bcompare_refl:
+  forall prec emax (x : binary_float prec emax)
+         (not_NaN: is_nan _ _ x = false),
+    Bcompare _ _ x x = Some Eq.
+Proof.
+  intros.
+  destruct (is_finite  _ _ x) eqn:FINITE.
+  { rewrite (Bcompare_correct _ _ _ _ FINITE FINITE).
+    f_equal.
+    pose proof (Rcompare_spec (B2R prec emax x) (B2R prec emax x)) as SPEC.
+    destruct Rcompare; inversion SPEC; try lra. reflexivity.
+  }
+  destruct x; try discriminate.
+  destruct s; reflexivity.
+Qed.
+
+Lemma Bcompare_eq_swap:
+  forall prec emax (x y : binary_float prec emax),
+    Bcompare _ _ x y = Some Eq -> Bcompare _ _ y x = Some Eq.
+Proof.
+  intros.
+  rewrite Bcompare_swap. rewrite H. reflexivity.
+Qed.
+
+Definition option_comparison_eq_dec:
+  forall (x y : option comparison), {x=y}+{x<>y}.
+Proof.
+  decide equality. decide equality.
+Defined.
+
+Lemma round_up_ge: forall r e (VALID: Valid_exp e) x,
+    (round r e (round_mode mode_UP) x >= x)%R.
+Proof.
+  intros. simpl.
+  destruct (@round_UP_pt r e VALID x) as (FORMAT & LE & H).
+  apply Rle_ge. assumption.
+Qed.
+
+Lemma is_nan_binary_normalize:
+  forall prec emax prec_gt_0_ Hmax mode m e s,
+    is_nan _ _ (binary_normalize prec emax prec_gt_0_ Hmax mode m e s) = false.
+Proof.
+  unfold binary_normalize.
+  intros.
+  apply is_nan_BSN2B'.
+Qed.
+
+Definition cmp_ge_nan nan_answer cmp_opt :=
+  match cmp_opt with
+  | Some (Gt | Eq) => true
+  | Some _ => false
+  | None => nan_answer
+  end.
+
+Lemma Bcompare_plus_infinity:
+  forall nan_ans prec emax x (x_NOT_NAN : is_nan _ _ x = false),
+    cmp_ge_nan nan_ans (Bcompare prec emax (B754_infinity prec emax false) x) = true.
+Proof.
+  destruct x; intros; try discriminate; trivial.
+  destruct s; reflexivity.
+Qed.
+
+Lemma sfcompare_infinity: forall x (FINITE : is_finite_SF x = true) s,
+    (SFcompare x (S754_infinity s)) = Some (if s then Gt else Lt).
+Proof.
+  destruct x; try discriminate; reflexivity.
+Qed.
+
+Lemma is_finite_B2SF:
+  forall prec emax x,
+    (is_finite_SF (B2SF prec emax x)) = is_finite _ _ x.
+Proof.
+  destruct x; reflexivity.
+Qed.
+
+Lemma Bsign_false_B2R: forall prec emax x,
+    Bsign prec emax x = false -> (0 <= B2R prec emax x)%R.
+Proof.
+  destruct x; simpl; intro; try lra.
+  subst. simpl. unfold F2R. simpl.
+  assert (1 <= IZR (Z.pos m))%R.
+  { change 1%R with (IZR 1).
+    apply IZR_le. lia. }
+  assert (0 < bpow radix2 e)%R.
+  { apply bpow_gt_0. }
+  nra.
+Qed.
+                  
+Lemma Bsign_true_B2R:
+  forall (prec emax : Z) (x : binary_float prec emax),
+    Bsign prec emax x = true -> (B2R prec emax x <= 0)%R.
+Proof.
+  destruct x; simpl; intro; try lra.
+  subst. simpl. unfold F2R. simpl.
+  change (Z.neg m) with (- (Z.pos m)).
+  rewrite Ropp_Ropp_IZR.
+  assert (1 <= IZR (Z.pos m))%R.
+  { change 1%R with (IZR 1).
+    apply IZR_le. lia. }
+  assert (0 < bpow radix2 e)%R.
+  { apply bpow_gt_0. }
+  nra.
+Qed.
+
+Lemma Rabs_neg_eq: forall x (NEG: (x <= 0)%R), Rabs x = (-x)%R.
+Proof.
+  unfold Rabs. intros.
+  destruct Rcase_abs. reflexivity. lra.
+Qed.
+
+Lemma  beta_pnm1_pos: forall beta (BETA: 2 <= beta) n (POS: 1 <= n),
+    0 < beta ^ n - 1.
+Proof.
+  intros.
+  replace n with (1 + (n-1)) by ring.
+  rewrite Z.pow_add_r by lia.
+  assert (1 ^(n-1) <= beta^(n-1)) as YY.
+  { apply Z.pow_le_mono_l. lia. }
+  rewrite Z.pow_1_l in YY by lia.
+  rewrite Z.pow_1_r.
+  nia.
+Qed.
+  
+Lemma Zdigits_beta_m1: forall beta n (POS: 1 <= n), (Zdigits beta (beta ^ n - 1)) = n.
+Proof.
+  intros.
+  assert (beta ^ (n - 1) <= Z.abs (beta ^ n - 1) < beta ^ n) as ITV.
+  { destruct beta as (beta & LO). simpl.
+    rewrite Z.abs_eq; cycle 1.
+    { assert (1 ^n <= beta^n).
+      { apply Z.pow_le_mono_l. lia. }
+      lia.
+    }
+    replace (beta ^n) with (beta * (beta ^ (n - 1))). nia.
+    replace beta with (beta ^ 1) at 1.
+    { rewrite <- Z.pow_add_r by lia. f_equal. lia. }
+    apply Z.pow_1_r.
+  }
+  apply (Zdigits_unique beta (beta ^ n - 1) n ITV).
+Qed.
+
+Remark is_finite_pos0' : forall prec emax x,
+    is_finite_pos0 prec emax x = true -> is_finite _ _ x = true.
+Proof.
+  intros. destruct x; try reflexivity; try discriminate.
+Qed.
+
+Lemma Bcompare_eq_maps:
+  forall prec emax (x x' y : binary_float prec emax)
+    (EQ : Bcompare _ _ x x' = Some Eq), Bcompare _ _ x y = Bcompare _ _ x' y.
+Proof.
+  intros.
+  destruct (is_finite  _ _ x && is_finite _ _ x' && is_finite _ _ y) eqn:FINITE.
+  { repeat rewrite andb_true_iff in FINITE.
+    destruct FINITE as [[FINITE_x FINITE_x'] FINITE_y].
+    rewrite (Bcompare_correct _ _ _ _ FINITE_x FINITE_x') in EQ.
+    inversion EQ. clear EQ.
+    pose proof (Rcompare_spec (B2R prec emax x) (B2R prec emax x')) as SPEC.
+    rewrite H0 in SPEC. clear H0. inversion SPEC.
+    rename H into x_eq_x'.
+    rewrite (Bcompare_correct _ _ _ _ FINITE_x FINITE_y).
+    rewrite (Bcompare_correct _ _ _ _ FINITE_x' FINITE_y).
+    rewrite x_eq_x'. reflexivity.
+  }
+
+  repeat rewrite andb_false_iff in FINITE.
+  destruct FINITE as [[INFINITE_x | INFINITE_x'] | INFINITE_y].
+  { destruct x; try discriminate.
+    destruct x'; try discriminate; destruct s, s0; try discriminate; reflexivity.
+  }
+  { destruct x'; try discriminate; try (rewrite Bcompare_swap in EQ; discriminate).
+    destruct x; try discriminate; destruct s, s0; try discriminate; reflexivity.
+  }
+  rewrite (Bcompare_swap _ _ y x).
+  rewrite (Bcompare_swap _ _ y x').
+  destruct y; try discriminate; try reflexivity.
+  destruct x; try discriminate; destruct s;
+    destruct x'; try discriminate; destruct s0; simpl; try reflexivity.
+  all: destruct s; try discriminate; reflexivity.
+Qed.
+
+
+Lemma Bconv_is_finite:
+  forall {prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan mode x},
+    is_finite _ _ (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan mode x) = true
+    -> is_finite _ _ x = true.
+Proof.
+  intros. destruct x; try discriminate; reflexivity.
+Qed.
+
+Section Conversions2.
+  
+Variable prec1 emax1 prec2 emax2 : Z.
+Context (prec1_gt_0_ : Prec_gt_0 prec1) (prec2_gt_0_ : Prec_gt_0 prec2).
+Let emin1 := (3 - emax1 - prec1)%Z.
+Let fexp1 := FLT_exp emin1 prec1.
+Let emin2 := (3 - emax2 - prec2)%Z.
+Let fexp2 := FLT_exp emin2 prec2.
+Hypothesis Hmax1 : (prec1 < emax1)%Z.
+Hypothesis Hmax2 : (prec2 < emax2)%Z.
+Let binary_float1 := binary_float prec1 emax1.
+Let binary_float2 := binary_float prec2 emax2.
+Hypothesis Hprec: prec2 >= prec1.
+Hypothesis Hemax: emax2 >= emax1.
+
+Lemma Bcompare_min_float: forall nan_ans x (FINITE: is_finite _ _ x = true) bounded,
+  cmp_ge_nan nan_ans (Bcompare prec1 emax1 x
+       (B754_finite prec1 emax1 true (Z.to_pos (2 ^ prec1 - 1))
+          (emax1 - prec1) bounded)) = true.
+Proof.
+  intros.
+  rewrite Bcompare_correct. 2: assumption. 2: reflexivity.
+  assert (NONNEG : 0 < 2 ^ prec1 - 1).
+  { apply beta_pnm1_pos. lia. assert (0 < prec1) by assumption. lia. }
+  simpl.
+  replace (Z.neg (Z.to_pos (2 ^ prec1 - 1))) with (- (2 ^ prec1 - 1)); cycle 1.
+  { change (Z.neg (Z.to_pos (2 ^ prec1 - 1))) with
+      (- (Z.pos (Z.to_pos (2 ^ prec1 - 1)))).
+    rewrite Z2Pos.id. reflexivity. assumption. }
+  change  {| Fnum := - (2 ^ prec1 - 1); Fexp := emax1 - prec1 |} with
+    (@Fopp radix2 {| Fnum := (2 ^ prec1 - 1); Fexp := emax1 - prec1 |}).
+  rewrite F2R_opp.
+  pose proof (BinarySingleNaN.bounded_lt_emax _ _ _ _ bounded) as BOUND.
+  pose proof (abs_B2R_le_emax_minus_prec prec1 emax1 prec1_gt_0_ x) as BOUND2.
+  pose proof (Rcompare_spec (B2R prec1 emax1 x)
+                (- @F2R radix2 {| Fnum := 2 ^ prec1 - 1; Fexp := emax1 - prec1 |})) as SPEC.
+  destruct Rcompare; try reflexivity.
+  exfalso. inversion SPEC. clear SPEC.
+  replace (Z.pos (Z.to_pos (2 ^ prec1 - 1))) with (2 ^ prec1 - 1) in BOUND; cycle 1.
+  { rewrite Z2Pos.id. reflexivity. assumption. }
+  set (x' := B2R prec1 emax1 x) in *.
+  set (fltmax := F2R {| Fnum := 2 ^ prec1 - 1; Fexp := emax1 - prec1 |}) in *.
+  assert (fltmax > 0)%R.
+  { unfold fltmax. unfold F2R. simpl.
+    assert (0 < IZR (2 ^ prec1 - 1))%R.
+    { change 0%R with (IZR 0).
+      apply IZR_lt. assumption.
+    }
+    pose proof (bpow_gt_0 radix2 (emax1 - prec1)).
+    nra.
+  }
+  unfold Rabs in BOUND2. destruct Rcase_abs.
+  2: lra.
+  assert (fltmax = (bpow radix2 emax1 - bpow radix2 (emax1 - prec1))%R).
+  { unfold fltmax, F2R. simpl.
+    rewrite minus_IZR.
+    rewrite Rmult_minus_distr_r.
+    rewrite Rmult_1_l.
+    change (2 ^ prec1) with (radix2 ^ prec1).
+    rewrite IZR_Zpower by (assert (0 < prec1) by assumption; lia).
+    rewrite <- bpow_plus.
+    f_equal. f_equal. ring.
+  }
+  lra.
+Qed.
+ 
+Theorem Bcompare_Bconv_widen_ge:
+  forall nan_ans conv_nan1 conv_nan2 m (x: binary_float1) (y: binary_float2),
+    cmp_ge_nan nan_ans (Bcompare _ _ (Bconv _ _ _ _ _ Hmax2 conv_nan1 m x) y) =
+      cmp_ge_nan nan_ans (Bcompare _ _ x (Bconv _ _ _ _ _ Hmax1 conv_nan2 mode_UP y)).
+Proof.
+  intros.
+  destruct ((is_finite _ _ x) && (is_finite _ _ y)) eqn:FINITE; cycle 1.
+  { destruct x, y; simpl in FINITE; try reflexivity; try discriminate; try (rewrite Bcompare_swap; reflexivity).
+    - simpl.
+      
+      pose proof  (binary_normalize_correct prec1 emax1 prec1_gt_0_ Hmax1 mode_UP
+                     (cond_Zopp s0 (Z.pos m0)) e s0) as CORRECT.
+      destruct Rlt_bool.
+      { destruct CORRECT as (VAL' & FINITE' & SIGN').
+        destruct binary_normalize; simpl in FINITE; try discriminate; reflexivity.
+      }
+      destruct s; cycle 1.
+      { rewrite Bcompare_plus_infinity. reflexivity.
+        apply is_nan_binary_normalize.
+      }
+      unfold Bcompare, BinarySingleNaN.Bcompare.
+      repeat rewrite B2SF_B2BSN.
+      rewrite <- (FF2SF_B2FF _ _ (binary_normalize prec1 emax1 prec1_gt_0_ Hmax1 mode_UP
+                                    (cond_Zopp s0 (Z.pos m0)) e s0)).
+      rewrite CORRECT.
+      unfold binary_overflow, BinarySingleNaN.binary_overflow.
+      rewrite FF2SF_SF2FF.
+      unfold overflow_to_inf.
+      destruct Rlt_bool; reflexivity.
+    - change (B754_infinity prec2 emax2 s0)
+        with (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 m
+                (B754_infinity prec1 emax1 s0)).
+      rewrite Bcompare_Bconv_widen; trivial.
+  }
+  rewrite andb_true_iff in FINITE.
+  destruct FINITE as (x_FINITE & y_FINITE).
+  destruct (Bconv_widen_exact _ _ _ _ prec1_gt_0_ prec2_gt_0_ Hmax2 Hprec Hemax conv_nan1 m x x_FINITE) as (VAL & FINITE & SIGN).
+  rewrite Bcompare_correct by assumption.
+  rewrite VAL.
+  pose proof (Bconv_correct _ _ _ _ prec1_gt_0_ Hmax1 conv_nan2 mode_UP y y_FINITE) as CONV.
+  pose proof (Rlt_bool_spec (Rabs
+               (round radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+                  (round_mode mode_UP) (B2R prec2 emax2 y)))
+            (bpow radix2 emax1)) as BOUND.
+  assert (VALID_EXP: Valid_exp (FLT_exp (3 - emax1 - prec1) prec1)).
+  { apply FLT_exp_valid; assumption. }
+  pose proof (round_up_ge radix2 _ VALID_EXP (B2R prec2 emax2 y)) as ROUND_GE.
+  destruct (@round_UP_pt radix2 (FLT_exp (3 - emax1 - prec1) prec1) VALID_EXP (B2R prec2 emax2 y)) as (FORMAT & UP & BOUNDS).
+  assert (GENF: generic_format radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+                  (B2R prec1 emax1 x)).
+  { apply generic_format_B2R. }
+  destruct Rlt_bool; inversion BOUND; clear BOUND; rename H into BOUND; cycle 1.
+  {
+    destruct (Bsign prec2 emax2 y) eqn:SIGN2; simpl; cycle 1.
+    {
+      unfold Bcompare, BinarySingleNaN.Bcompare.
+      repeat rewrite B2SF_B2BSN.
+      rewrite <- (FF2SF_B2FF prec1 emax1
+                    (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_UP y)).
+      rewrite CONV.
+      unfold binary_overflow, BinarySingleNaN.binary_overflow.
+      rewrite FF2SF_SF2FF.
+      unfold overflow_to_inf. simpl.
+      rewrite sfcompare_infinity by (rewrite is_finite_B2SF; assumption).
+      assert (0 <= (B2R prec2 emax2 y))%R as NONNEG.
+      { apply  Bsign_false_B2R. assumption. } 
+      rewrite Rabs_pos_eq in BOUND by lra.
+      simpl.
+      (*pose proof (Rcompare_spec (B2R prec1 emax1 x) (B2R prec2 emax2 y)) as CMP. *)
+      destruct (Rle_lt_dec  (B2R prec2 emax2 y) (B2R prec1 emax1 x)) as [GE|LT]; cycle 1.
+      { rewrite Rcompare_Lt by assumption. reflexivity. }
+      pose proof (BOUNDS _ GENF GE) as BOUNDS'.
+      assert (ZZ: (bpow radix2 emax1 <= B2R prec1 emax1 x)%R).
+      { eapply Rle_trans. eassumption. exact BOUNDS'. }
+      pose proof (abs_B2R_lt_emax _ _ x) as YY.
+      pose proof (Rle_abs (B2R prec1 emax1 x)).
+      exfalso. lra.
+    }
+    assert ((B2R prec2 emax2 y) <= 0)%R as NEG.
+    { apply  Bsign_true_B2R. assumption. }
+    assert ((round radix2 (FLT_exp (3 - emax1 - prec1) prec1) 
+               (round_mode mode_UP) (B2R prec2 emax2 y) <= 0)%R) as NEG'.
+    {  erewrite <- round_0 by (apply valid_rnd_UP).
+      apply round_le. 1,3: assumption.
+      apply valid_rnd_UP. }
+    rewrite Rabs_neg_eq in BOUND by assumption.
+    unfold Bcompare, BinarySingleNaN.Bcompare.
+    rewrite (B2SF_B2BSN prec1 emax1 (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2
+                                       mode_UP y)).
+    rewrite <- FF2SF_B2FF.
+    rewrite CONV.
+    unfold binary_overflow, BinarySingleNaN.binary_overflow, overflow_to_inf.
+    simpl.
+    assert (BOUNDED : bounded prec1 emax1 (Z.to_pos (2 ^ prec1 - 1)) (emax1 - prec1) = true).
+    { assert (1 <= prec1) as PREC1.
+      { assert (0 < prec1) by assumption. lia. }
+      unfold bounded, canonical_mantissa.
+      rewrite Zpos_digits2_pos.
+      rewrite Z2Pos.id.
+      2: { apply beta_pnm1_pos. lia. assumption. }
+      rewrite Zdigits_beta_m1 by assumption.
+      rewrite andb_true_iff. split.
+      2: { apply Z.leb_refl. }
+      replace (prec1 + (emax1 - prec1)) with emax1 by lia.
+      rewrite fexp_emax by assumption.
+      apply Zeq_bool_diag.
+    }
+    assert (RLT : Rlt_bool
+                      (Rabs
+                         (round radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+                            (round_mode mode_UP) (B2R prec2 emax2 y))) 
+                      (bpow radix2 emax1) = false).
+    { apply Rlt_bool_false. rewrite Rabs_neg_eq by assumption. lra. }
+    change (S754_finite true (Z.to_pos (2 ^ prec1 - 1)) (emax1 - prec1))
+      with (B2SF _ _ (B754_finite _ _ true (Z.to_pos (2 ^ prec1 - 1)) (emax1 - prec1) BOUNDED)).
+    change (SFcompare (BinarySingleNaN.B2SF (B2BSN prec1 emax1 x))
+       (B2SF prec1 emax1
+          (B754_finite prec1 emax1 true (Z.to_pos (2 ^ prec1 - 1))
+             (emax1 - prec1) BOUNDED)))
+       with (Bcompare _ _ x (B754_finite prec1 emax1 true (Z.to_pos (2 ^ prec1 - 1))
+                               (emax1 - prec1) BOUNDED)).
+    rewrite Bcompare_min_float by assumption.
+    pose proof (Rcompare_spec (B2R prec1 emax1 x) (B2R prec2 emax2 y)) as SPEC.
+    destruct Rcompare; inversion SPEC; try reflexivity.
+    exfalso.
+    rename H into LT. clear RLT. clear SPEC.
+    pose proof (abs_B2R_lt_emax prec1 emax1 x) as BOUND2.
+    rewrite Rabs_neg_eq in BOUND2 by lra.
+    lra.
+  }
+  destruct CONV as (VAL' & FINITE' & SIGN').
+  rewrite Bcompare_correct by assumption.
+  rewrite VAL'.
+  assert (Vep : Valid_exp (FLT_exp (3 - emax1 - prec1) prec1)).
+  { apply FLT_exp_valid; assumption.
+  }
+  pose proof (round_up_ge radix2 (FLT_exp (3 - emax1 - prec1) prec1) Vep
+                (B2R prec2 emax2 y)) as GE.
+  simpl round_mode in *.
+  pose proof (Rcompare_spec (B2R prec1 emax1 x) (B2R prec2 emax2 y)) as CMP.
+  pose proof (Rcompare_spec (B2R prec1 emax1 x)
+          (round radix2 (FLT_exp (3 - emax1 - prec1) prec1) Zceil
+             (B2R prec2 emax2 y))) as CMP'.
+  destruct (Rcompare  (B2R prec1 emax1 x)
+          (round radix2 (FLT_exp (3 - emax1 - prec1) prec1) Zceil
+             (B2R prec2 emax2 y))); inversion CMP'.
+  { destruct Rcompare; try reflexivity. exfalso.
+    inversion CMP. lra. }
+  { destruct Rcompare; inversion CMP.
+    { assert ((round radix2 (FLT_exp (3 - emax1 - prec1) prec1) Zceil
+                 (B2R prec2 emax2 y)) <=  (B2R prec1 emax1 x))%R as ZZ.
+      { apply BOUNDS; trivial. lra. }
+      lra.
+    }
+    reflexivity.
+    exfalso.
+    assert ((round radix2 (FLT_exp (3 - emax1 - prec1) prec1) Zceil
+               (B2R prec2 emax2 y)) <=  (B2R prec1 emax1 x))%R as ZZ.
+    { apply BOUNDS; trivial. lra. }
+    lra.
+  }
+  f_equal. f_equal. apply Rcompare_Gt. lra.
+Qed.
+
+Theorem Bcompare_Bconv_widen_eq1:
+  forall conv_nan1 conv_nan2 m m' (x: binary_float1) (y: binary_float2)
+     (CV: (Bconv _ _ _ _ _ Hmax2 conv_nan1 m (Bconv _ _ _ _ _ Hmax1 conv_nan2 m' y)) = y),
+    Bcompare _ _ (Bconv _ _ _ _ _ Hmax2 conv_nan1 m x) y =
+      Bcompare _ _ x (Bconv _ _ _ _ _ Hmax1 conv_nan2 m' y).
+Proof.
+  intros.
+  erewrite <- (Bcompare_Bconv_widen prec1) with (Hmax2:=Hmax2) (conv_nan:=conv_nan1) (m:=m) by assumption.
+  rewrite CV.
+  reflexivity.
+Qed.
+
+Theorem Bconv_is_exact1:
+  forall (x : binary_float1) (y : binary_float2)
+         conv_nan1 conv_nan2
+         (FINITE_x: is_finite _ _ x = true)
+         (FINITE_y': is_finite _ _  (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE y) = true)
+         (EQ : (B2R _ _ x) = (B2R _ _ y)),
+    Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE
+      (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE y) = y.
+Proof.
+  intros.
+  pose proof (Bconv_is_finite FINITE_y') as FINITE_y. 
+  destruct (is_finite_pos0 _ _
+              (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE
+                 (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE y))
+            && is_finite_pos0 _ _ y) eqn:FINITE_pos0.
+  { rewrite andb_true_iff in FINITE_pos0.
+    destruct FINITE_pos0 as (FINITE_pos1 & FINITE_pos2).
+    apply B2R_inj_pos0; trivial.
+    destruct (Bconv_widen_exact
+                prec1 emax1 prec2 emax2 prec1_gt_0_ prec2_gt_0_ Hmax2 Hprec Hemax conv_nan1 mode_NE _ FINITE_y') as (VAL & FINITE & SIGN).
+    rewrite VAL.
+    pose proof (Bconv_correct  prec2 emax2  prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE y FINITE_y) as CONV.
+    pose proof (Rlt_bool_spec (Rabs
+                                 (round radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+                                    (round_mode mode_NE) (B2R prec2 emax2 y))) 
+                  (bpow radix2 emax1)) as RANGE.
+    destruct Rlt_bool; inversion RANGE; clear RANGE.
+    { destruct CONV as (VAL' & FINITE' & SIGN').
+      rewrite VAL'.
+      rewrite <- EQ.
+      apply round_generic.
+      { apply valid_rnd_round_mode. }
+      apply generic_format_B2R.
+    }
+    exfalso.
+    unfold binary_overflow, BinarySingleNaN.binary_overflow, overflow_to_inf in CONV. simpl in CONV.
+    rewrite <- is_finite_B2FF in FINITE_y'.
+    rewrite CONV in FINITE_y'.
+    discriminate.
+  }
+  destruct y; try discriminate.
+  reflexivity.
+  rewrite andb_true_r in FINITE_pos0.
+  destruct (Bconv_widen_exact prec1 emax1 prec2 emax2 prec1_gt_0_ prec2_gt_0_ Hmax2 Hprec Hemax conv_nan1 mode_NE _ FINITE_y') as (VAL & FINITE & SIGN).
+  destruct (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1
+              mode_NE
+              (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1
+                 conv_nan2 mode_NE (B754_finite prec2 emax2 s m e e0))); try discriminate.
+  exfalso.
+  destruct s0; try discriminate. clear FINITE_pos0 FINITE.
+  rewrite Bsign_Bconv_f in SIGN. simpl in SIGN. subst s.
+  destruct x; try discriminate.
+  { simpl in EQ.
+    pose proof (F2R_neq_0 radix2 {| Fnum := Z.neg m; Fexp := e |}).
+    apply H. discriminate. symmetry. assumption.
+  }
+  clear FINITE_x FINITE_y.
+  change (B2R prec2 emax2 (B754_zero prec2 emax2 true)) with 0%R in VAL.
+  pose proof (Bconv_correct prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2
+                mode_NE (B754_finite prec2 emax2 true m e e0) (eq_refl _)) as CORRECT.
+  pose proof (Rlt_bool_spec  (Rabs
+         (round radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+                     (round_mode mode_NE)
+                     (B2R prec2 emax2 (B754_finite prec2 emax2 true m e e0))))
+                   (bpow radix2 emax1)) as SPEC.
+  destruct Rlt_bool; inversion SPEC; clear SPEC.
+  2: { unfold binary_overflow, BinarySingleNaN.binary_overflow, overflow_to_inf in CORRECT.
+       simpl in FINITE_y'. simpl in CORRECT.
+       destruct binary_normalize; discriminate.
+  }
+  destruct CORRECT as (VAL1 & FINITE1 & SIGN1). clear FINITE1.
+  rewrite VAL1 in VAL. clear VAL1.
+  rewrite <- EQ in VAL.
+  rewrite round_B2R in VAL.
+  simpl in VAL.
+  pose proof (F2R_neq_0 radix2 {| Fnum := cond_Zopp s (Z.pos m0); Fexp := e1 |}).
+  apply H0. destruct s; discriminate.
+  symmetry. assumption.
+Qed.
+
+Theorem Bconv_is_exact:
+  forall x y conv_nan1 conv_nan2
+  (CMP : Bcompare prec2 emax2
+          (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE x) y =
+        Some Eq),
+  Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE
+    (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE y) = y.
+Proof.
+  intros.
+  destruct ((is_finite _ _ x) && (is_finite _ _ (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE y))) eqn:FINITE.
+  { rewrite andb_true_iff in FINITE.
+    destruct FINITE as (FINITE_x & FINITE_y').
+    pose proof (Bconv_is_finite FINITE_y') as FINITE_y. 
+    
+    apply Bconv_is_exact1 with (x:=x); trivial.
+    destruct (Bconv_widen_exact prec1 emax1 prec2 emax2
+                prec1_gt_0_ prec2_gt_0_ Hmax2 Hprec Hemax conv_nan1 mode_NE x FINITE_x)
+      as (VAL & FINITE & SIGN).
+    rewrite (Bcompare_correct _ _ _ _ FINITE FINITE_y) in CMP.
+    inversion CMP. clear CMP.
+    rewrite <- (Rcompare_Eq_inv _ _ H0).
+    symmetry. assumption.
+  }
+  destruct y; try reflexivity.
+  { rewrite Bcompare_swap in CMP. discriminate. }
+  destruct x; try discriminate.
+  1,2: destruct s, s0; discriminate.
+  pose proof (Bconv_correct prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2
+                mode_NE (B754_finite prec2 emax2 s m e e0) (eq_refl _)) as CORRECT.
+  pose proof (Rlt_bool_spec (Rabs
+                  (round radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+                     (round_mode mode_NE)
+                     (B2R prec2 emax2 (B754_finite prec2 emax2 s m e e0))))
+                (bpow radix2 emax1)) as SPEC.
+  destruct Rlt_bool; inversion SPEC; clear SPEC.
+  { destruct CORRECT as (VAL' & FINITE' & SIGN').
+    rewrite FINITE' in FINITE. discriminate. }
+  clear FINITE.
+  destruct (is_finite _ _  (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE
+                              (B754_finite prec1 emax1 s0 m0 e1 e2))) eqn:FINITE2.
+  2: { destruct (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE
+                   (B754_finite prec1 emax1 s0 m0 e1 e2)); try discriminate.
+       destruct s1; discriminate. }
+  rewrite (Bcompare_correct _ _ _ (B754_finite prec2 emax2 s m e e0) FINITE2 (eq_refl _)) in CMP.
+  Local Opaque Bconv B2R.
+  injection CMP. clear CMP. intro EQ.
+  apply Rcompare_Eq_inv in EQ.
+  destruct (Bconv_widen_exact prec1 emax1 prec2 emax2 prec1_gt_0_ prec2_gt_0_ Hmax2 Hprec Hemax conv_nan1 mode_NE (B754_finite prec1 emax1 s0 m0 e1 e2) (eq_refl _)) as (VAL & FINITE & SIGN).
+  rewrite VAL in EQ.
+  rewrite <- EQ in H.
+  pose proof (abs_B2R_le_emax_minus_prec prec1 emax1 prec1_gt_0_ (B754_finite prec1 emax1 s0 m0 e1 e2)) as BOUND.
+  assert (Rabs (round radix2 (FLT_exp (3 - emax1 - prec1) prec1)
+            (round_mode mode_NE)
+            (B2R prec1 emax1 (B754_finite prec1 emax1 s0 m0 e1 e2)))
+          <= bpow radix2 emax1 - bpow radix2 (emax1 - prec1))%R.
+  { 
+    apply abs_round_le_generic.
+    { apply FLT_exp_valid; assumption. }
+    { apply valid_rnd_round_mode. }
+    { apply generic_format_FLT.
+      eapply FLT_spec with (f := {| Fnum := (2^prec1) - 1; Fexp := emax1-prec1 |}).
+      3: { unfold Prec_gt_0 in *. simpl Fexp. lia. }
+      { unfold F2R. simpl.
+        rewrite minus_IZR.
+        change 2 with (radix_val radix2).
+        rewrite IZR_Zpower. 2: { unfold Prec_gt_0 in *. lia. }
+        rewrite Rmult_minus_distr_r.
+        rewrite <- bpow_plus.
+        rewrite Rmult_1_l. f_equal. f_equal. ring.
+      }
+      simpl.
+      rewrite Z.abs_eq. lia.
+      assert (radix2 ^ 0 <= radix2 ^ prec1) as LE.
+      { apply Zpower_le. unfold Prec_gt_0 in *. lia. }
+      simpl in LE. lia.
+    }
+    assumption.
+  }
+  assert (bpow radix2 (emax1 - prec1) > 0)%R.
+  { apply bpow_gt_0. }
+  lra.
+Qed.
+                                                                      
+Theorem Bcompare_Bconv_widen_eq2:
+  forall conv_nan1 conv_nan2 (x: binary_float1) (y: binary_float2)
+    (COMPARE: (Bcompare _ _ (Bconv _ _ _ _ _ Hmax2 conv_nan1 mode_NE (Bconv _ _ _ _ _ Hmax1 conv_nan2 mode_NE y)) y) <> Some Eq),
+    (Bcompare _ _ (Bconv _ _ _ _ _ Hmax2 conv_nan1 mode_NE x) y <> Some Eq).
+Proof.
+  intros.
+  destruct (is_nan _ _ y) eqn:NAN_Y.
+  { rewrite Bcompare_swap in COMPARE.
+    destruct y; try discriminate.
+    rewrite Bcompare_swap. discriminate.
+  }
+  intro CMP. apply COMPARE. clear COMPARE.
+  destruct (Beq_dec _ _ (Bconv prec1 emax1 prec2 emax2 prec2_gt_0_ Hmax2 conv_nan1 mode_NE
+                 (Bconv prec2 emax2 prec1 emax1 prec1_gt_0_ Hmax1 conv_nan2 mode_NE
+                    y)) y).
+  { rewrite <- e at 2.
+    rewrite Bcompare_Bconv_widen by assumption.
+    apply Bcompare_refl.
+    rewrite is_nan_Bconv. assumption.
+  }
+  exfalso. apply n. clear n.
+  eapply Bconv_is_exact. eassumption.
+Qed.
+
+Theorem Bcompare_eqv_eq: forall prec emax (x y : binary_float prec emax),
+    Bcompare _ _ x y = Some Eq <->
+      (x=y /\ is_nan _ _ x = false)
+            \/ ((x = B754_zero _ _ true  /\ y = B754_zero _ _ false) \/
+                (x = B754_zero _ _ false /\ y = B754_zero _ _ true )).
+Proof.
+  split; cycle 1.
+  - intro CASES.
+    destruct CASES as [[EQ NOT_NAN] | [[ZEROx ZEROy] | [ZEROx ZEROy]]]; subst; try reflexivity.
+    apply Bcompare_refl. assumption.
+  - intro COMPARE.
+    destruct x, y; try discriminate.
+    all: try (destruct s, s0; try discriminate; tauto).
+    left. split. 2: reflexivity.
+    rewrite Bcompare_correct in COMPARE by reflexivity.
+    Local Opaque B2R.
+    injection COMPARE. clear COMPARE. intro EQ.
+    apply B2R_inj. 1, 2: reflexivity.
+    apply Rcompare_Eq_inv. assumption.
+Qed.
+                                                                      
+Theorem Bcompare_Bconv_widen_eq3:
+  forall conv_nan1 conv_nan2 (x: binary_float1) (y: binary_float2)
+    (CV: (Bconv _ _ _ _ _ Hmax2 conv_nan1 mode_NE (Bconv _ _ _ _ _ Hmax1 conv_nan2 mode_NE y)) <> y),
+    (Bcompare _ _ (Bconv _ _ _ _ _ Hmax2 conv_nan1 mode_NE x) y <> Some Eq).
+Proof.
+  intros.
+  Local Transparent Bconv.
+  destruct y; try (simpl in CV; contradiction).
+  { rewrite Bcompare_swap. discriminate. }
+  eapply Bcompare_Bconv_widen_eq2.
+  intro EQ.
+  apply Bcompare_eqv_eq in EQ.
+  destruct EQ as [[EQ NOT_NAN] | [[ZERO1 ZERO2] | [ZERO1 ZERO2] ]].
+  contradiction.
+  congruence.
+  congruence.
+Qed.
+
+End Conversions2.
+
+Lemma F2R_opp_sign: forall radix x e,
+         @F2R radix {| Fnum := -x ; Fexp := e |}
+         = (-@F2R radix {| Fnum := x; Fexp := e |})%R.
+Proof.
+  intros.
+  change   {| Fnum := -x; Fexp := e |}
+    with (@Fopp radix {| Fnum := x; Fexp := e |}).
+  apply F2R_opp.
+Qed.
+
+Theorem Bcompare_opp: forall prec emax (x y : binary_float prec emax) nanx nany,
+    Bcompare _ _ x y = option_map CompOpp (Bcompare _ _ (Bopp _ _ nanx x) (Bopp _ _ nany y)).
+Proof.
+  intros.
+  destruct x, y.
+  reflexivity.
+  all: try (destruct s; reflexivity).
+  all: try (destruct s, s0; reflexivity).
+  repeat rewrite Bcompare_correct by reflexivity.
+  simpl. f_equal.
+  
+  repeat rewrite cond_Zopp_negb.  
+  repeat rewrite F2R_opp_sign.
+  rewrite Rcompare_opp.
+  apply Rcompare_sym.
+Qed.

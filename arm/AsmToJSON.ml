@@ -41,8 +41,9 @@ let mnemonic_names = StringSet.of_list
       "Pubfx"; "Psbfx"; "Pbfc"; "Pbfi";
       "Psdiv"; "Psmull";
       "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
-      "Pudiv";"Pumull"; "Psingle_of_bits"; "Pbits_of_single";
-      "Pldrd"; "Pstrd" ]
+      "Pudiv";"Pumull";
+      "Psingle_of_bits"; "Pbits_of_single"; "Phibits_of_float";
+      "Pcbz"; "Pcbzn" ]
 
 type instruction_arg =
   | ALabel of positive
@@ -288,6 +289,7 @@ let pp_instructions pp ic =
     | Pmov(r1, so) -> instruction pp "Pmov" [Ireg r1; Shift so]
     | Pbits_of_single(r1, r2) -> instruction pp "Pbits_of_single" [Ireg r1; SFreg r2]
     | Psingle_of_bits(r1, r2) -> instruction pp "Pbits_of_single" [SFreg r1; Ireg r2]
+    | Phibits_of_float(r1, r2) -> instruction pp "Phibits_of_float" [Ireg r1; SFreg r2]
     | Pmovite(cond, r1, so1, so2) -> instruction pp "Pmovite" [Ireg r1; Condition (TargetPrinter.condition_name cond); Shift so1; Condition (TargetPrinter.neg_condition_name cond); Shift so2]
     | Pfmovite(cond, r1, r2, r3) -> instruction pp "Pfmovite" [DFreg r1; Condition (TargetPrinter.condition_name cond); DFreg r2; Condition (TargetPrinter.neg_condition_name cond); DFreg r3] 
    | Pmovt(r1, n) -> instruction pp "Pmovt" [Ireg r1; Long n]
@@ -341,6 +343,8 @@ let pp_instructions pp ic =
     | Ploadsymbol_lbl (r1,lbl,id,ofs) -> instruction pp "Ploadsymbol_lbl" [Ireg r1; ALabel lbl; Symbol (id,ofs)]
     | Pgetcanary rd -> instruction pp "Pgetcanary" [Ireg rd]
     | Pstack_chk_fail -> instruction pp "Pstack_chk_fail" []
+    | Pcbz(r,lbl) -> instruction pp "Pcbz" [Ireg r; ALabel lbl]
+    | Pcbnz(r,lbl) -> instruction pp "Pcbnz" [Ireg r; ALabel lbl]
   in
     pp_jarray instruction pp ic
 

@@ -162,6 +162,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Osel c, v1::v2::vl => select (eval_static_condition c vl) v1 v2
   | Obits_of_single, v1::nil => bits_of_single v1
   | Osingle_of_bits, v1::nil => single_of_bits v1
+  | Ohibits_of_float, v1::nil => hiword (bits_of_float v1)
   | (Osbfx lsb sz), v1::nil =>
        sign_ext (Int.unsigned sz) (shru v1 (I lsb))
   | (Oubfx lsb sz), v1::nil =>
@@ -324,7 +325,7 @@ Proof.
   fold (Val.sub (Vint i) a1). auto with va.
   apply of_optbool_sound. eapply eval_static_condition_sound; eauto.
   apply select_sound; auto. eapply eval_static_condition_sound; eauto.
-  fold (Val.sub (Vint i) a1). 
+  fold (Val.sub (Vint i) a1).
   all: repeat ((try unfold notint); auto with va).
 Qed.
 

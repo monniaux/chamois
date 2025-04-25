@@ -54,6 +54,12 @@ Definition all_mregs :=
   :: F0  :: F1  :: F2  :: F3  :: F4  :: F5  :: F6  :: F7
   :: F8  :: F9  :: F10 :: F11 :: F12 :: F13 :: F14 :: F15 :: nil.
 
+Definition is_low r :=
+  match r with
+  | R0 | R1 | R2 | R3 | R4 | R5 | R6 | R7 => true
+  | _ => false
+  end.
+
 Lemma all_mregs_complete:
   forall (r: mreg), In r all_mregs.
 Proof.

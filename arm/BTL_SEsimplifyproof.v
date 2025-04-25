@@ -209,7 +209,7 @@ Proof.
   - repeat (rewrite List.fold_left_app). simpl. rewrite H.
     rewrite H3. reflexivity.
 Qed.
- 
+
 Lemma decompose_int_nil: forall n, decompose_int n <> nil.
 Proof.
   intros n. destruct (decompose_int n) eqn:DI.

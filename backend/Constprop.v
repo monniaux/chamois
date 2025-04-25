@@ -302,18 +302,17 @@ Definition print_if_debug {A: Type} (printer: A -> unit) (v: A) (flag: bool) : A
 
 Parameter print_va_fn : function -> PMap.t VA.t -> unit.
 
-Definition transf_function (rm: romem) (f: function) : function :=
-  let an := print_if_debug (print_va_fn f) (ValueAnalysis.analyze vrelax rm f) (Compopts.print_constprop_va tt) in
+Definition transf_function (vc:va_ctx) (f: function) : function :=
+  let an := print_if_debug (print_va_fn f) (ValueAnalysis.analyze vrelax vc f) (Compopts.print_constprop_va tt) in
   mkfunction
     f.(fn_sig)
     f.(fn_params)
     f.(fn_stacksize)
-    (PTree.map (transf_instr f an rm) f.(fn_code))
+    (PTree.map (transf_instr f an vc) f.(fn_code))
     f.(fn_entrypoint).
 
-Definition transf_fundef (rm: romem) (fd: fundef) : fundef :=
-  AST.transf_fundef (transf_function rm) fd.
+Definition transf_fundef (vc:va_ctx) (fd: fundef) : fundef :=
+  AST.transf_fundef (transf_function vc) fd.
 
 Definition transf_program (p: program) : program :=
-  let rm := romem_for p in
-  transform_program (transf_fundef rm) p.
+  transform_program (transf_fundef (vc_for p)) p.

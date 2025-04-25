@@ -64,13 +64,13 @@ Definition has_builtin(bb: bblock): bool :=
 Remark builtin_arg_eq_dreg: forall (a b: builtin_arg dreg), {a=b} + {a<>b}.
 Proof.
   intros.
-  apply (builtin_arg_eq dreg_eq).
+  apply (eq_builtin_arg dreg_eq).
 Qed.
 
 Remark builtin_res_eq_dreg: forall (a b: builtin_res dreg), {a=b} + {a<>b}.
 Proof. 
   intros. 
-  apply (builtin_res_eq dreg_eq).
+  apply (eq_builtin_res dreg_eq).
 Qed.
 
 Definition assert_same_builtin (bb1 bb2: bblock): ?? unit := 
