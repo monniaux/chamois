@@ -1242,6 +1242,10 @@ Proof.
   - contradiction.
   (* Osel *)
   - contradiction.
+  (* Oaddimm_reg *)
+  - generalize (addimm_correct x x0 i k rs m).
+    intros [rs' [A [B C]]].
+    exists rs'; auto with asmgen.
 Qed.
 
 Lemma transl_op_correct:
@@ -1525,18 +1529,17 @@ Lemma exec_memcpy_aux_general:
   extract_memcpy_builtin_arg b0 = OK (x1, x2) ->
   extract_memcpy_builtin_arg b = OK (x3, x4) ->
   memcpy_run (atomic sz) vargs' m = Some m' ->
+  (forall r: preg, In r (map DR l) -> (DR x3) <> r) ->
   exec_memcpy_aux
-    (Val.add (rs x1) (Vint (Ptrofs.to_int x2)))
-    (Val.add (rs x3) (Vint (Ptrofs.to_int x4)))
-    l (Zpos sz) rs m = Next (undef_regs (map DR l) rs) m'.
+    l x1 x3 (Ptrofs.to_int x2) (Ptrofs.to_int x4) (Zpos sz) false false rs m = Next (undef_regs (map DR l) rs) m'.
 Proof.
 Local Opaque DecidableClass.decide.
   intros.
-  revert H. do 2 autodestruct. intros. inv H. simpl in *.
+  revert H. do 2 autodestruct. intros. inv H. simpl in *;
   revert H2. unfold memcpy, memmove. simpl. do 4 autodestruct. intros. subst.
   unfold exec_memcpy_aux.
-
   eapply extract_memcpy_builtin_arg_correct in EQ; eauto. rewrite EQ.
+  rewrite undef_regs_other; auto.
   eapply extract_memcpy_builtin_arg_correct in EQ0; eauto. rewrite EQ0.
   rewrite EQ1. rewrite H2. auto.
 Qed.
@@ -1567,8 +1570,8 @@ Proof.
       assert (EQ' := EQ);
       apply extract_memcpy_builtin_arg_not_scratch in EQ';
       destruct (PregEq.eq x IR14); try congruence;
-      rewrite Pregmap.gso; try congruence;
-      eapply exec_memcpy_aux_general; eauto |];
+      eapply exec_memcpy_aux_general; eauto;
+      simpl; destruct 1; subst; auto |];
     intros; rewrite Pregmap.gso; auto with asmgen.
   revert EQ0; repeat autodestruct; intros.
   (* sz = 8 /\ fpu = true *)
@@ -1576,8 +1579,8 @@ Proof.
     simpl in *; try congruence.
     exists (rs # FR7 <- Vundef). inv EQ2. split.
     * apply exec_straight_one. simpl.
-      rewrite Pregmap.gso; try congruence.
       eapply exec_memcpy_aux_general; eauto.
+      simpl. destruct 1; subst; congruence.
     * intros. simpl in *. rewrite HFPU in H4. simpl in *.
       rewrite Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = true (1) *)
@@ -1586,8 +1589,8 @@ Proof.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
       destruct (PregEq.eq IR11 IR14); try congruence.
       destruct (PregEq.eq IR11 IR10); try congruence. simpl.
-      rewrite !Pregmap.gso; auto.
       eapply exec_memcpy_aux_general; eauto.
+      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
     * intros. simpl in *.
       rewrite EQ3 in H4. rewrite EQ2 in H4. simpl in *.
       destruct H4. rewrite !Pregmap.gso; auto with asmgen.
@@ -1598,8 +1601,8 @@ Proof.
       assert (EQ' := EQ).
       apply extract_memcpy_builtin_arg_not_scratch in EQ'.
       destruct (PregEq.eq x IR14); try congruence. simpl.
-      rewrite !Pregmap.gso; auto.
       eapply exec_memcpy_aux_general; eauto.
+      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
     * intros. simpl in *. rewrite EQ3 in H4. rewrite EQ2 in H4. simpl in *.
       destruct H4. rewrite !Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = false (1) *)
@@ -1613,8 +1616,8 @@ Proof.
       destruct (PregEq.eq x IR10); try congruence.
       destruct (PregEq.eq x IR11); try congruence.
       destruct (PregEq.eq IR11 IR11); try congruence. simpl.
-      rewrite !Pregmap.gso; auto.
       eapply exec_memcpy_aux_general; eauto.
+      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
     * intros. simpl in *. rewrite EQ2 in H4. rewrite EQ3 in H4. simpl in H4.
       destruct H4 as (H5 & H6 & H7 & H8). rewrite !Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = false (2) *)
@@ -1625,8 +1628,8 @@ Proof.
       destruct (PregEq.eq x IR8). rewrite e in H1. simpl in *. congruence.
       destruct (PregEq.eq x IR9). rewrite e in H4. simpl in *. congruence.
       destruct (PregEq.eq IR9 IR9); try congruence. simpl.
-      rewrite !Pregmap.gso; auto.
       eapply exec_memcpy_aux_general; eauto.
+      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
     * intros. simpl in *. rewrite EQ2 in H4. rewrite EQ3 in H4. simpl in H4.
       destruct H4 as (H5 & H6 & H7 & H8). rewrite !Pregmap.gso; auto with asmgen.
 Qed.

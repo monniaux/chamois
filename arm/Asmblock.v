@@ -288,7 +288,7 @@ Inductive arith_comparison_ro: Type :=
  * - PArith=PArithComparison: flags are written *)
 Inductive ar_instruction: Type :=
   | PArithP (i: arith_p) (rd: dreg)
-  | PArithPP (i: arith_pp) (rd: dreg) (rs: dreg)
+  | PArithPP (i: arith_pp) (rd rs: dreg)
   | PArithRO (i: arith_ro) (rd : ireg) (o: shift_op)
   | PArithAPP (i: arith_app) (rd: dreg) (rs: dreg)
   | PArithPPP (i: arith_ppp) (rd r1 r2: dreg)
@@ -317,7 +317,7 @@ Inductive basic: Type :=
   | PArith (i: ar_instruction)
   | PLoad (ld: ld_instruction)
   | PStore (st: st_instruction)
-  | PMemcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int)
+  | PMemcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int) (si di: bool) (** atomic copy instruction *)
   | Pallocframe (sz: Z) (linkofs: ptrofs)                 (**r allocate new stack frame *)
   | Pfreeframe (sz: Z) (linkofs: ptrofs)                  (**r deallocate stack frame and restore previous frame *)
   | Ploadsymbol (rd: ireg) (id: qualident) (p: ptrofs)        (**r load the address of a symbol *)
@@ -641,14 +641,28 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   end.
 
 (** execution of memcpys *)
-Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (sz: Z)
-                           (rs: regset) (m: mem) :=
+Definition exec_memcpy_aux (tr: list dreg) (ras rad: ireg)
+                           (ns nd: int) (sz: Z) (si di: bool) (rs: regset) (m: mem) :=
+  let addr1 := if si then rs#ras else Val.add rs#ras (Vint ns) in
+  let addr2 := if di then rs#rad else Val.add (undef_regs (map DR tr) rs)#rad (Vint nd) in
+  let addr1' := Val.add rs#ras (Vint ns) in
+  let addr2' := Val.add rs#rad (Vint nd) in
   match addr1, addr2 with
   | Vptr bsrc osrc, Vptr bdst odst =>
       match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
           match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with
-          | Some m' => Next (undef_regs (map DR tr) rs) m'
+          | Some m' =>
+              match si, di with
+              | true, true =>
+                  Next (undef_flags ((undef_regs (map DR tr) (rs#ras <- addr1')) #rad <- addr2')) m'
+              | true, false =>
+                  Next (undef_flags (undef_regs (map DR tr) (rs#ras <- addr1'))) m'
+              | false, true =>
+                  Next (undef_flags ((undef_regs (map DR tr) rs) #rad <- addr2')) m'
+              | false, false =>
+                  Next (undef_regs (map DR tr) rs) m'
+              end
           | None => Stuck
           end
       | None => Stuck
@@ -657,33 +671,29 @@ Definition exec_memcpy_aux (addr1 addr2: val) (tr: list dreg) (sz: Z)
   end.
 
 Definition exec_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int)
-                       (rs: regset) (m: mem) :=
+                       (si di: bool) (rs: regset) (m: mem) :=
   match cp with
   | Pmemcpy8 tr =>
-      if PregEq.eq rad tr then Stuck else
-      let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
-      exec_memcpy_aux v1 v2 (IR tr :: nil) 1 rs m
+      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      then Stuck
+      else exec_memcpy_aux (IR tr :: nil) ras rad ns nd 1 si di rs m
   | Pmemcpy16 tr =>
-      if PregEq.eq rad tr then Stuck else
-      let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
-      exec_memcpy_aux v1 v2 (IR tr :: nil) 2 rs m
+      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      then Stuck
+      else exec_memcpy_aux (IR tr :: nil) ras rad ns nd 2 si di rs m
   | Pmemcpy32 tr =>
-      if PregEq.eq rad tr then Stuck else
-      let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
-      exec_memcpy_aux v1 v2 (IR tr :: nil) 4 rs m
+      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      then Stuck
+      else exec_memcpy_aux (IR tr :: nil) ras rad ns nd 4 si di rs m
   | Pmemcpy64 tr1 tr2 =>
       if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
-         negb (thumb tt || ls_valid_regs tr1 tr2) then Stuck else
-      let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add (undef_regs (DR tr1 :: DR tr2 :: nil) rs)#rad (Vint nd) in
-      exec_memcpy_aux v1 v2 (IR tr1 :: IR tr2 :: nil) 8 rs m
+         (si && di && PregEq.eq ras rad) ||
+         negb (thumb tt || ls_valid_regs tr1 tr2)
+      then Stuck
+      else exec_memcpy_aux (IR tr1 :: IR tr2 :: nil) ras rad ns nd 8 si di rs m
   | Pmemcpyf64 tr =>
-      let v1 := Val.add rs#ras (Vint ns) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#rad (Vint nd) in
-      exec_memcpy_aux v1 v2 (FR tr :: nil) 8 rs m
+      if (si || di) then Stuck
+      else exec_memcpy_aux (FR tr :: nil) ras rad ns nd 8 si di rs m
   end.
 
 (** execution of arithmetics *)
@@ -877,7 +887,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
   | PArith ai => Next (exec_arith_instr ai rs m) m
   | PLoad ldi => exec_load ldi rs m
   | PStore sti => exec_store sti rs m
-  | PMemcpy cp ras rad ns nd => exec_memcpy cp ras rad ns nd rs m
+  | PMemcpy cp ras rad ns nd si di => exec_memcpy cp ras rad ns nd si di rs m
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in
       let sp := (Vptr stk Ptrofs.zero) in

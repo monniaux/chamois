@@ -10,6 +10,8 @@
 (*                                                                     *)
 (* *********************************************************************)
 
+Require Import ZArith.
+
 (** Compilation options *)
 
 (** This file collects Coq functions to query the command-line
@@ -146,6 +148,9 @@ Parameter optim_lct_promote : unit -> bool.
 
 (* fstore-motion *)
 Parameter optim_store_motion : unit -> bool.
+
+(* fmemcpy-expanse-loop *)
+Parameter optim_memcpy_expanse_loop : unit -> Z.
 
 (* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.

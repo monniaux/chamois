@@ -672,7 +672,7 @@ let expand_instruction instr =
       fixup_arguments Outgoing sg;
       emit instr;
       fixup_result Incoming sg
-  | Pmemcpy8 (r1, n1, r2, n2, tr) ->
+  | Pmemcpy8 (r1, n1, r2, n2, tr, si, di) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
      begin
        (if !Clflags.option_mthumb then
@@ -689,10 +689,10 @@ let expand_instruction instr =
             assert (n2' >= -4095l);
             assert (n2' <= 4095l)
           end);
-       emit (Pldrb (tr, r1, SOimm n1));
-       emit (Pstrb (tr, r2, SOimm n2))
+       if si then emit (Pldrb_pi (tr, r1, SOimm n1)) else emit (Pldrb (tr, r1, SOimm n1));
+       if di then emit (Pstrb_pi (tr, r2, SOimm n2)) else emit (Pstrb (tr, r2, SOimm n2))
      end
-  | Pmemcpy16 (r1, n1, r2, n2, tr) ->
+  | Pmemcpy16 (r1, n1, r2, n2, tr, si, di) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
        (if !Clflags.option_mthumb then
@@ -709,10 +709,10 @@ let expand_instruction instr =
             assert (n2' >= -255l);
             assert (n2' <= 255l)
           end);
-       emit (Pldrh (tr, r1, SOimm n1));
-       emit (Pstrh (tr, r2, SOimm n2))
+       if si then emit (Pldrh_pi (tr, r1, SOimm n1)) else emit (Pldrh (tr, r1, SOimm n1));
+       if di then emit (Pstrh_pi (tr, r2, SOimm n2)) else emit (Pstrh (tr, r2, SOimm n2))
       end
-  | Pmemcpy32 (r1, n1, r2, n2, tr) ->
+  | Pmemcpy32 (r1, n1, r2, n2, tr, si, di) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
        (if !Clflags.option_mthumb then
@@ -730,10 +730,10 @@ let expand_instruction instr =
             assert (n2' >= -4095l);
             assert (n2' <= 4095l)
           end);
-       emit (Pldr (tr, r1, SOimm n1));
-       emit (Pstr (tr, r2, SOimm n2))
+       if si then emit (Pldr_pi (tr, r1, SOimm n1)) else emit (Pldr (tr, r1, SOimm n1));
+       if di then emit (Pstr_pi (tr, r2, SOimm n2)) else emit (Pstr (tr, r2, SOimm n2))
       end
-  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2) ->
+  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, si, di) ->
      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
      begin
        (if !Clflags.option_mthumb then
@@ -752,10 +752,14 @@ let expand_instruction instr =
            assert(n2' >= -255l);
            assert(n2' <= 255l)
          end);
-       emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
-       emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
+       if si
+       then emit (Pldrd_pi (tr1, tr2, r1, Many32, Many32, n1))
+       else emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
+       if di
+       then emit (Pstrd_pi (tr1, tr2, r2, Many32, Many32, n2)) 
+       else emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2));
      end
-  | Pmemcpyf64 (r1, n1, r2, n2, tr) ->
+  | Pmemcpyf64 (r1, n1, r2, n2, tr, si, di) ->
       let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
       begin
         assert(n1' >= -1020l);
@@ -764,8 +768,8 @@ let expand_instruction instr =
         assert(n2' >= -1020l);
         assert(n2' <= 1020l);
         assert((Int32.logand n2' 3l) = 0l);
-        emit (Pfldd (tr, r1, n1));
-        emit (Pfstd (tr, r2, n2))
+        if si then assert false else emit (Pfldd (tr, r1, n1));
+        if di then assert false else emit (Pfstd (tr, r2, n2))
       end
   | _ ->
       emit instr

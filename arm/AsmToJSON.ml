@@ -34,14 +34,15 @@ let mnemonic_names = StringSet.of_list
       "Pfsqrt"; "Pfstd"; "Pfsts"; "Pfsubd";
       "Pfsubs"; "Pftosizd"; "Pftosizs"; "Pftouizd"; "Pftouizs"; "Pfuitod";
       "Pfuitos"; "Pinlineasm"; "Pisb"; "Plabel"; "Pldr"; "Ploadsymbol_lbl";
-      "Pldr_p"; "Pldrb"; "Pldrb_p"; "Pldrh"; "Pldrh_p"; "Pldrsb"; "Pldrsh";
+      "Pldr_pi"; "Pldr_p"; "Pldrb"; "Pldrb_pi"; "Pldrb_p"; "Pldrh"; "Pldrh_pi"; "Pldrh_p";
+      "Pldrsb"; "Pldrsb_pi"; "Pldrsh"; "Pldrsh_pi";
       "Plsl"; "Plsr"; "Pmla"; "Pmls"; "Pmov"; "Pmovite"; "Pfmovite"; "Pmovt"; "Pmovw";
       "Pmul"; "Pmvn";  "Ploadsymbol_imm"; "Pnop"; "Porr"; "Ppush"; "Prev";
       "Prev16"; "Prsb"; "Prsbs"; "Prsc"; "Psbc";
       "Pubfx"; "Psbfx"; "Pbfc"; "Pbfi";
       "Psdiv"; "Psmull";
-      "Pstr"; "Pstr_p"; "Pstrb"; "Pstrb_p"; "Pstrh"; "Pstrh_p"; "Psub"; "Psubs";
-      "Pudiv";"Pumull";
+      "Pstr"; "Pstr_pi"; "Pstr_p"; "Pstrb"; "Pstrb_pi"; "Pstrb_p"; "Pstrh"; "Pstrh_pi"; "Pstrh_p";
+      "Psub"; "Psubs"; "Pudiv";"Pumull";
       "Psingle_of_bits"; "Pbits_of_single"; "Phibits_of_float";
       "Pcbz"; "Pcbzn" ]
 
@@ -282,6 +283,7 @@ let pp_instructions pp ic =
     | Pldrh_pi(r1, r2, so) -> instruction pp "Pldrh_pi" [Ireg r1; Ireg r2; Shift so]
     | Pldrsb_pi(r1, r2, so) -> instruction pp "Pldrsb_pi" [Ireg r1; Ireg r2; Shift so]
     | Pldrsh_pi(r1, r2, so) -> instruction pp "Pldrsh_pi" [Ireg r1; Ireg r2; Shift so]
+    | Pldrd_pi(r1, r2, r3, _, _, n) -> instruction pp "Pldrd_pi" [Ireg r1; Ireg r2; Ireg r3; Long n]
     | Plsl(r1, r2, r3) -> instruction pp "Plsl" [Ireg r1; Ireg r2; Ireg r3]
     | Plsr(r1, r2, r3) -> instruction pp "Plsr" [Ireg r1; Ireg r2; Ireg r3]
     | Pmla(r1, r2, r3, r4) -> instruction pp "Pmla" [Ireg r1; Ireg r2; Ireg r3; Ireg r4]
@@ -322,6 +324,7 @@ let pp_instructions pp ic =
     | Pstr_api(r1, r2, so) -> instruction pp "Pstr_api" [Ireg r1; Ireg r2; Shift so]
     | Pstrb_pi(r1, r2, so) -> instruction pp "Pstrb_pi" [Ireg r1; Ireg r2; Shift so]
     | Pstrh_pi(r1, r2, so) -> instruction pp "Pstrh_pi" [Ireg r1; Ireg r2; Shift so]
+    | Pstrd_pi(r1, r2, r3, _, _, n) -> instruction pp "Pstrd_pi" [Ireg r1; Ireg r2; Ireg r3; Long n]
     | Psub(r1, r2, so) -> instruction pp "Psub" [Ireg r1; Ireg r2; Shift so]
     | Psubs(r1, r2, so) -> instruction pp "Psubs" [Ireg r1; Ireg r2; Shift so]
     | Pudiv (r1, r2, r3) -> instruction pp "Pudiv" [Ireg r1; Ireg r2; Ireg r3]

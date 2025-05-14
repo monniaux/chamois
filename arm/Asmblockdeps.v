@@ -460,7 +460,6 @@ Definition memcpy_eval (ns nd: int) (sz: Z) (l: list value) :=
   | [Val v1; Val v2; Memstate m] =>
       match Val.add v1 (Vint ns), Val.add v2 (Vint nd) with
       | Vptr bsrc osrc, Vptr bdst odst =>
-          (*ASSERT decide (memcpy_args_ok true sz sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) IN*)
           SOME bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz IN
           SOME m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes IN
           Some (Memstate m')
@@ -1044,11 +1043,11 @@ Definition trans_store (st: st_instruction) :=
   | Pcstipi sti rd ra o =>
       match shift_op_reg o with
       | inl i =>
-          (pmem, Op (Store (Ostore1 (chunk_stipi sti) Int.zero)) (PReg (#rd) @ PReg (#ra) @ PReg (pmem) @ Enil)) ::
-          (#ra, Op (Arith (OArithRRO0 Padd i)) (PReg (#ra) @ Enil)) :: undef_flags_llist
+          (#ra, Op (Arith (OArithRRO0 Padd i)) (PReg (#ra) @ Enil)) ::
+          (pmem, Op (Store (Ostore1 (chunk_stipi sti) Int.zero)) (Old (PReg (#rd)) @ Old (PReg (#ra)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
       | inr (r, s) =>
-          (pmem, Op (Store (Ostore1 (chunk_stipi sti) Int.zero)) (PReg (#rd) @ PReg (#ra) @ PReg (pmem) @ Enil)) ::
-          (#ra, Op (Arith (OArithRRO1 Padd s)) (PReg (#ra) @ PReg (#r) @ Enil)) :: undef_flags_llist
+          (#ra, Op (Arith (OArithRRO1 Padd s)) (PReg (#ra) @ PReg (#r) @ Enil)) ::
+          (pmem, Op (Store (Ostore1 (chunk_stipi sti) Int.zero)) (Old (PReg (#rd)) @ Old (PReg (#ra)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
       end
   | Pcstdi rs1 rs2 ra chk1 chk2 i1 i2 =>
       [(pmem, Op (Store (Ostore1 chk1 i1)) (PReg (#rs1) @ PReg (#ra) @ PReg (pmem) @ Enil));
@@ -1057,29 +1056,48 @@ Definition trans_store (st: st_instruction) :=
       [(pmem, Op (Store (Ostore1 (chunk_stf stf) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
   end.
 
-Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int) :=
+Definition memcpy_postincrement (ras rad: ireg) (sz: Z) (ns nd: int) (si di: bool)
+                                (ow: list (R.t * exp)) :=
+  match si, di with
+  | true, true =>
+      (#ras, Op (Arith (OArithRRO0 Padd ns)) (PReg (#ras) @ Enil)) :: ow ++
+      (#rad, Op (Arith (OArithRRO0 Padd nd)) (PReg (#rad) @ Enil)) ::
+      (pmem, Op (Memcpy (Int.repr 0) (Int.repr 0) sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
+  | true, false =>
+      (#ras, Op (Arith (OArithRRO0 Padd ns)) (PReg (#ras) @ Enil)) :: ow ++
+      (pmem, Op (Memcpy (Int.repr 0) nd sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
+  | false, true =>
+      ow ++ (#rad, Op (Arith (OArithRRO0 Padd nd)) (PReg (#rad) @ Enil)) ::
+      (pmem, Op (Memcpy ns (Int.repr 0) sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
+  | false, false =>
+      ow ++ (pmem, Op (Memcpy ns nd sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: nil
+  end.
+
+Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int)
+                        (si di: bool) :=
   match cp with
   | Pmemcpy8 tr =>
-      if PregEq.eq rad tr then [(#PC, Op OError Enil)] else
-      [(#tr, Op (Constant Vundef) Enil);
-       (pmem, Op (Memcpy ns nd 1) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
+      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      then [(#PC, Op OError Enil)] else
+      memcpy_postincrement ras rad 1 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy16 tr =>
-      if PregEq.eq rad tr then [(#PC, Op OError Enil)] else
-      [(#tr, Op (Constant Vundef) Enil);
-       (pmem, Op (Memcpy ns nd 2) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
+      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      then [(#PC, Op OError Enil)] else
+      memcpy_postincrement ras rad 2 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy32 tr =>
-      if PregEq.eq rad tr then [(#PC, Op OError Enil)] else
-      [(#tr, Op (Constant Vundef) Enil);
-       (pmem, Op (Memcpy ns nd 4) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
+      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      then [(#PC, Op OError Enil)] else
+      memcpy_postincrement ras rad 4 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy64 tr1 tr2 =>
       if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
-         negb (thumb tt || ls_valid_regs tr1 tr2) then [(#PC, Op OError Enil)] else
-      [(#tr1, Op (Constant Vundef) Enil);
-       (#tr2, Op (Constant Vundef) Enil);
-       (pmem, Op (Memcpy ns nd 8) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
+         (si && di && PregEq.eq ras rad) ||
+         negb (thumb tt || ls_valid_regs tr1 tr2)
+      then [(#PC, Op OError Enil)] else
+      memcpy_postincrement ras rad 8 ns nd si di [(#tr1, Op (Constant Vundef) Enil); (#tr2, Op (Constant Vundef) Enil)]
   | Pmemcpyf64 tr =>
-      [(#tr, Op (Constant Vundef) Enil);
-       (pmem, Op (Memcpy ns nd 8) (Old (PReg (#ras)) @ PReg (#rad) @ PReg (pmem) @ Enil))]
+      if (si || di)
+      then [(#PC, Op OError Enil)] else
+      memcpy_postincrement ras rad 8 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
   end.
 
 Definition trans_basic (b: basic): inst :=
@@ -1087,7 +1105,7 @@ Definition trans_basic (b: basic): inst :=
   | PArith ai => trans_arith ai
   | PLoad ld => trans_load ld
   | PStore st => trans_store st
-  | PMemcpy cp ras rad ns nd => trans_memcpy cp ras rad ns nd
+  | PMemcpy cp ras rad ns nd si di => trans_memcpy cp ras rad ns nd si di
   | Pallocframe sz pos =>
       [(#IR12, PReg (#SP));
        (#SP, Op (Allocframe (OAllocf_SP sz pos)) (PReg (#SP) @ PReg pmem @ Enil));
@@ -1349,8 +1367,8 @@ Qed.
 Lemma undef_flags_same': forall sr (rd: dreg) v rsr mr
   (HEQV: forall r: preg, sr (#r) = Val (rsr r)),
   exists sw,
-    Some ((((((sr <[ pmem <- Memstate mr ]>)
-                  <[ #rd <- Val v ]>)
+    Some ((((((sr <[ #rd <- Val v ]>)
+                  <[ pmem <- Memstate mr ]>)
                   <[ 2 <- Val Vundef ]>)
                   <[ 3 <- Val Vundef ]>)
                   <[ 4 <- Val Vundef ]>)
@@ -1359,18 +1377,16 @@ Lemma undef_flags_same': forall sr (rd: dreg) v rsr mr
     (forall r: preg, sw (#r) = Val (undef_flags rsr #rd <- v r)).
 Proof.
   intros. eexists. split; [| split ]; eauto.
-  - do 5 (rewrite assign_diff; try discriminate).
-    rewrite sr_gss. reflexivity. apply dreg_not_pmem.
-  - intros. unfold undef_flags. destruct r.
-    + rewrite assign_diff; try apply dreg_not_CV.
-      rewrite assign_diff; try apply dreg_not_CC.
-      rewrite assign_diff; try apply dreg_not_CZ.
-      rewrite assign_diff; try apply dreg_not_CN.
-      apply sr_update_both. intros. rewrite assign_diff. auto. apply preg_not_pmem.
-    + destruct c; repeat (try apply sr_gss; rewrite assign_diff); discriminate.
-    + do 4 (rewrite assign_diff; try discriminate).
-      apply sr_update_both; auto.
-      intros. rewrite assign_diff. auto. apply preg_not_pmem.
+  intros. unfold undef_flags. destruct r.
+  + rewrite assign_diff; try apply dreg_not_CV.
+    rewrite assign_diff; try apply dreg_not_CC.
+    rewrite assign_diff; try apply dreg_not_CZ.
+    rewrite assign_diff; try apply dreg_not_CN.
+    rewrite assign_diff; try apply preg_not_pmem.
+    apply sr_update_both. auto.
+  + destruct c; repeat (try apply sr_gss; rewrite assign_diff); discriminate.
+  + do 4 (rewrite assign_diff; try discriminate).
+    apply sr_update_both; auto.
 Qed.
 
 Lemma compare_float32_same: forall sr mr rsr v1 v2
@@ -1556,6 +1572,15 @@ Qed.
 
 Local Transparent Archi.ptr64.
 
+Lemma ptr_add_zero (i: ptrofs):
+  Ptrofs.add i (Ptrofs.of_int (Int.repr 0)) = i.
+Proof.
+  assert (Ptrofs.agree32 (Ptrofs.zero) (Int.repr 0)).
+  - apply Ptrofs.agree32_to_int. unfold Archi.ptr64. auto.
+  - erewrite Ptrofs.agree32_of_int_eq; eauto.
+    apply Ptrofs.add_zero.
+Qed.
+
 Theorem bisimu_basic rsr mr sr bi:
   match_states (State rsr mr) sr ->
   match_outcome (exec_basic Ge.(_genv) bi rsr mr) (inst_run Ge (trans_basic bi) sr sr).
@@ -1604,39 +1629,57 @@ Proof.
     1-4:
     destruct o; simpl;
     unfold exec_store_pi_aux, call_ll_storev;
-    rewrite !H0, H;
-    destruct (rsr ra) eqn:HRA; simpl; auto; rewrite Ptrofs.add_zero;
+    rewrite !H0; rewrite assign_diff; try congruence; rewrite H;
+    destruct (rsr ra); simpl; auto; rewrite Ptrofs.add_zero;
     destruct (Mem.store _ _ _ _ _); try reflexivity;
-    repeat rewrite assign_diff;
-    try apply preg_not_pmem; try apply ireg_not_pmem; rewrite !H0;
-    rewrite HRA; simpl;
     apply undef_flags_same'; auto.
     (* STR double *)
     + simpl. unfold exec_store_double_aux, call_ll_storev.
       rewrite !H0, H. destruct (Mem.storev _ _ _ _); simpl; auto.
-      rewrite !assign_diff; try congruence. rewrite !H0. destruct (Mem.storev _ _ _ _); try reflexivity.
+      rewrite !assign_diff; try congruence. rewrite !H0.
+      destruct (Mem.storev _ _ _ _); try reflexivity.
       eexists; split; auto; split; intros; try apply sr_gss.
       rewrite !assign_diff; try apply preg_not_pmem.
       rewrite H0. auto.
   (* Memcpy *)
   - Local Opaque PregEq.eq.
-    destruct cp; simpl; unfold exec_memcpy_aux;
+    destruct si, di; simpl.
+    (* some post-increments *)
+    1-3:
+    destruct cp; simpl; unfold exec_memcpy_aux, memcpy_postincrement;
+    destruct (PregEq.eq ras rad);
     try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
     try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;
          destruct (PregEq.eq rad tr2); simpl; destruct Ge; auto;
          desif; simpl; auto);
-    rewrite !assign_diff; try apply ppos_discr; auto; try congruence; rewrite !H0, H;
-    destruct (Val.add (rsr ras) (Vint ns)); simpl; auto;
-    rewrite !Pregmap.gso; auto;
-    destruct (Val.add (rsr rad) (Vint nd)); simpl; auto;
-    autodestruct; intros; simpl; auto;
+    repeat (rewrite assign_diff; try apply ppos_discr); auto;
+    rewrite H0, !assign_diff;
+    try apply dreg_not_pmem; try apply ppos_discr; auto;
+    rewrite H0; repeat rewrite assign_diff; try congruence; rewrite H;
+    destruct (rsr ras) eqn:HRAS; simpl; auto;
+    try rewrite !Pregmap.gso; auto;
+    destruct (rsr rad) eqn:HRAD; simpl; auto;
+    rewrite !ptr_add_zero;
     destruct (Mem.loadbytes _ _ _); simpl; auto;
     destruct (Mem.storebytes _ _ _ _); simpl; auto;
-    eexists; split; eauto;
-    split; try apply sr_gss;
-    intros; rewrite assign_diff; try congruence;
-    erewrite sr_update_both; eauto;
-    intros; erewrite sr_update_both; eauto.
+    apply undef_flags_same';
+    repeat (intros; apply sr_update_both); auto.
+    (* no post-increment *)
+    + destruct cp; simpl; unfold exec_memcpy_aux, memcpy_postincrement;
+      try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
+      try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;
+           destruct (PregEq.eq rad tr2); simpl; destruct Ge; auto;
+           desif; simpl; auto); try congruence;
+      rewrite !H0, !assign_diff; try apply dreg_not_pmem; auto;
+      rewrite H; destruct (Val.add (rsr ras) (Vint ns)); simpl; auto;
+      rewrite !Pregmap.gso; auto;
+      destruct (Val.add (rsr rad) (Vint nd)); simpl; auto;
+      destruct (Mem.loadbytes _ _ _); simpl; auto;
+      destruct (Mem.storebytes _ _ _ _); simpl; auto;
+      eexists; split; eexists; intros;
+      repeat (intros; apply sr_update_both); auto;
+      rewrite assign_diff; try congruence;
+      repeat (apply sr_update_both; intros); auto.
   (* Alloc *)
   - destruct Mem.alloc eqn:MEMAL. destruct Mem.store eqn:MEMS.
     + eexists; repeat split.

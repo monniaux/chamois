@@ -193,10 +193,11 @@ Definition gen_load_double (rd1 rd2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 
     then if negb (Asm.preg_eq rd1 rd2) && Int.eq (Int.add i1 (Int.repr 4)) i2
          then OK (Asm.Pldrd rd1 rd2 ra chk1 chk2 i1)
          else Error (msg "Asmgen.gen_load_double: Pldrd_thumb construction is wrong")
-    else match ls_double_constraints rd1 rd2 chk1 chk2 i1 i2 with
-         | Some (rd1, rd2, chk1, chk2, i) => OK (Asm.Pldrd rd1 rd2 ra chk1 chk2 i)
-         | _ => Error (msg "Asmgen.gen_load_double: Pldrd construction is wrong")
-         end
+    else
+      match ls_double_constraints rd1 rd2 chk1 chk2 i1 i2 with
+      | Some (rd1, rd2, chk1, chk2, i) => OK (Asm.Pldrd rd1 rd2 ra chk1 chk2 i)
+      | _ => Error (msg "Asmgen.gen_load_double: Pldrd construction is wrong")
+      end
   else Error (msg "Asmgen.gen_store_double: Pstrd chunks are wrong").
 
 Definition gen_store_double (rf1 rf2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 i2: int) :=
@@ -205,7 +206,7 @@ Definition gen_store_double (rf1 rf2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1
     if thumb tt
     then if negb (Asm.preg_eq rf1 rf2) && Int.eq (Int.add i1 (Int.repr 4)) i2
          then OK (Asm.Pstrd rf1 rf2 ra chk1 chk2 i1)
-         else Error (msg "Asmgen.gen_store_double: Pstrd_thumb construction is wrong")
+         else Error (msg "Asmgen.gen_store_double: Pstrd construction is wrong (Thumb)")
     else match ls_double_constraints rf1 rf2 chk1 chk2 i1 i2 with
          | Some (rf1, rf2, chk1, chk2, i) => OK (Asm.Pstrd rf1 rf2 ra chk1 chk2 i)
          | _ => Error (msg "Asmgen.gen_store_double: Pstrd construction is wrong")
@@ -483,16 +484,16 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PStore (Pcstipi Pstrh_pi rd ra o) =>
       OK (Asm.Pstrh_pi rd ra o)
   (* Memcpy *)
-  | PMemcpy (Pmemcpy8 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpy8 ras ns rad nd tr)
-  | PMemcpy (Pmemcpy16 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpy16 ras ns rad nd tr)
-  | PMemcpy (Pmemcpy32 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpy32 ras ns rad nd tr)
-  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad ns nd =>
-      OK (Asm.Pmemcpy64 ras ns rad nd tr1 tr2)
-  | PMemcpy (Pmemcpyf64 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpyf64 ras ns rad nd tr)
+  | PMemcpy (Pmemcpy8 tr) ras rad ns nd si di =>
+      OK (Asm.Pmemcpy8 ras ns rad nd tr si di)
+  | PMemcpy (Pmemcpy16 tr) ras rad ns nd si di =>
+      OK (Asm.Pmemcpy16 ras ns rad nd tr si di)
+  | PMemcpy (Pmemcpy32 tr) ras rad ns nd si di =>
+      OK (Asm.Pmemcpy32 ras ns rad nd tr si di)
+  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad ns nd si di =>
+      OK (Asm.Pmemcpy64 ras ns rad nd tr1 tr2 si di)
+  | PMemcpy (Pmemcpyf64 tr) ras rad ns nd si di =>
+      OK (Asm.Pmemcpyf64 ras ns rad nd tr si di)
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)

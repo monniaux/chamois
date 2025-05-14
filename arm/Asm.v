@@ -281,16 +281,18 @@ Inductive instruction : Type :=
   | Pstrh_p: ireg -> ireg -> shift_op -> instruction  (**r unsigned int16 store with post increment *)
 
   (* Load/Stores with indexed operations *)
-  | Pldr_pi: ireg -> ireg -> shift_op -> instruction   (**r int32 load with post increment *)
+  | Pldr_pi: ireg -> ireg -> shift_op -> instruction    (**r int32 load with post increment *)
   | Pldr_api: ireg -> ireg -> shift_op -> instruction   (**r any32 load with post increment *)
   | Pldrb_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int8 load with post increment *)
   | Pldrh_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int16 load with post increment *)
-  | Pldrsb_pi: ireg -> ireg -> shift_op -> instruction   (**r signed int8 load with post increment *)
-  | Pldrsh_pi: ireg -> ireg -> shift_op -> instruction   (**r signed int16 load with post increment *)
-  | Pstr_pi: ireg -> ireg -> shift_op -> instruction   (**r int32 store with post increment *)
+  | Pldrsb_pi: ireg -> ireg -> shift_op -> instruction  (**r signed int8 load with post increment *)
+  | Pldrsh_pi: ireg -> ireg -> shift_op -> instruction  (**r signed int16 load with post increment *)
+  | Pldrd_pi: ireg -> ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r load double with post increment *)
+  | Pstr_pi: ireg -> ireg -> shift_op -> instruction    (**r int32 store with post increment *)
   | Pstr_api: ireg -> ireg -> shift_op -> instruction   (**r any32 store with post increment *)
   | Pstrb_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int8 store with post increment *)
   | Pstrh_pi: ireg -> ireg -> shift_op -> instruction   (**r unsigned int16 store with post increment *)
+  | Pstrd_pi: ireg -> ireg -> ireg -> memory_chunk -> memory_chunk -> int -> instruction (**r store double with post increment *)
 
   (* Instructions for fixup of calling conventions *)
   | Pfcpy_fs: freg -> sreg -> instruction            (**r single precision float move for incoming arguments *)
@@ -315,11 +317,11 @@ Inductive instruction : Type :=
   | Pstack_chk_fail
 
   (* Instructions for __builtin_memcpy substitution *)
-  | Pmemcpy8: ireg -> int -> ireg -> int -> ireg -> instruction           (**r byte memory copy *)
-  | Pmemcpy16: ireg -> int -> ireg -> int -> ireg -> instruction          (**r halfword memory copy *)
-  | Pmemcpy32: ireg -> int -> ireg -> int -> ireg -> instruction          (**r word memory copy *)
-  | Pmemcpy64: ireg -> int -> ireg -> int -> ireg -> ireg -> instruction  (**r doubleword memory copy *)
-  | Pmemcpyf64: ireg -> int -> ireg -> int -> freg -> instruction.        (**r doubleword memory copy *)
+  | Pmemcpy8: ireg -> int -> ireg -> int -> ireg -> bool -> bool -> instruction           (**r byte memory copy *)
+  | Pmemcpy16: ireg -> int -> ireg -> int -> ireg -> bool -> bool -> instruction          (**r halfword memory copy *)
+  | Pmemcpy32: ireg -> int -> ireg -> int -> ireg -> bool -> bool -> instruction          (**r word memory copy *)
+  | Pmemcpy64: ireg -> int -> ireg -> int -> ireg -> ireg -> bool -> bool -> instruction  (**r doubleword memory copy *)
+  | Pmemcpyf64: ireg -> int -> ireg -> int -> freg -> bool -> bool -> instruction.        (**r doubleword memory copy *)
 
 (** The pseudo-instructions are the following:
 
@@ -591,14 +593,28 @@ Definition exec_store_pi (chunk: memory_chunk) (addr: val) (rf ra: preg)
   end.
 
 (** Memcpy *)
-Definition exec_memcpy (addr1 addr2: val) (tr: list dreg) (sz: Z)
-                       (rs: regset) (m: mem) :=
+Definition exec_memcpy (tr: list dreg) (ras rad: ireg) (ns nd: int)
+                       (sz: Z) (si di: bool) (rs: regset) (m: mem) :=
+  let addr1 := if si then rs#ras else Val.add rs#ras (Vint ns) in
+  let addr2 := if di then rs#rad else Val.add (undef_regs (map DR tr) rs)#rad (Vint nd) in
+  let addr1' := Val.add rs#ras (Vint ns) in
+  let addr2' := Val.add rs#rad (Vint nd) in
   match addr1, addr2 with
   | Vptr bsrc osrc, Vptr bdst odst =>
       match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
           match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with
-          | Some m' => Next (nextinstr (undef_regs (map DR tr) rs)) m'
+          | Some m' =>
+              match si, di with
+              | true, true =>
+                  Next (nextinstr_nf ((undef_regs (map DR tr) (rs#ras <- addr1')) #rad <- addr2')) m'
+              | true, false =>
+                  Next (nextinstr_nf (undef_regs (map DR tr) (rs#ras <- addr1'))) m'
+              | false, true =>
+                  Next (nextinstr_nf ((undef_regs (map DR tr) rs) #rad <- addr2')) m'
+              | false, false =>
+                  Next (nextinstr (undef_regs (map DR tr) rs)) m'
+              end
           | None => Stuck
           end
       | None => Stuck
@@ -1029,31 +1045,27 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr rs) m
   | Pnop _ => Next (nextinstr rs) m
   | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
-  | Pmemcpy8 r1 n1 r2 n2 tr =>
-      if PregEq.eq r2 tr then Stuck else
-      let v1 := Val.add rs#r1 (Vint n1) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr :: nil) 1 rs m
-  | Pmemcpy16 r1 n1 r2 n2 tr =>
-      if PregEq.eq r2 tr then Stuck else
-      let v1 := Val.add rs#r1 (Vint n1) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr :: nil) 2 rs m
-  | Pmemcpy32 r1 n1 r2 n2 tr =>
-      if PregEq.eq r2 tr then Stuck else
-      let v1 := Val.add rs#r1 (Vint n1) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr :: nil) 4 rs m
-  | Pmemcpy64 r1 n1 r2 n2 tr1 tr2 =>
+  | Pmemcpy8 r1 n1 r2 n2 tr si di =>
+      if PregEq.eq r2 tr || (si && di && PregEq.eq r1 r2)
+      then Stuck
+      else exec_memcpy (IR tr :: nil) r1 r2 n1 n2 1 si di rs m
+  | Pmemcpy16 r1 n1 r2 n2 tr si di =>
+      if PregEq.eq r2 tr || (si && di && PregEq.eq r1 r2)
+      then Stuck
+      else exec_memcpy (IR tr :: nil) r1 r2 n1 n2 2 si di rs m
+  | Pmemcpy32 r1 n1 r2 n2 tr si di =>
+      if PregEq.eq r2 tr || (si && di && PregEq.eq r1 r2)
+      then Stuck
+      else exec_memcpy (IR tr :: nil) r1 r2 n1 n2 4 si di rs m
+  | Pmemcpy64 r1 n1 r2 n2 tr1 tr2 si di =>
       if PregEq.eq r2 tr1 || PregEq.eq r2 tr2 ||
-         negb (thumb tt || ls_valid_regs tr1 tr2) then Stuck else
-      let v1 := Val.add rs#r1 (Vint n1) in
-      let v2 := Val.add (undef_regs (DR tr1 :: DR tr2 :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (IR tr1 :: IR tr2 :: nil) 8 rs m
-  | Pmemcpyf64 r1 n1 r2 n2 tr =>
-      let v1 := Val.add rs#r1 (Vint n1) in
-      let v2 := Val.add (undef_regs (DR tr :: nil) rs)#r2 (Vint n2) in
-      exec_memcpy v1 v2 (FR tr :: nil) 8 rs m
+         (si && di && PregEq.eq r1 r2) ||
+         negb (thumb tt || ls_valid_regs tr1 tr2)
+      then Stuck
+      else exec_memcpy (IR tr1 :: IR tr2 :: nil) r1 r2 n1 n2 8 si di rs m
+  | Pmemcpyf64 r1 n1 r2 n2 tr si di =>
+      if (si || di) then Stuck
+      else exec_memcpy (FR tr :: nil) r1 r2 n1 n2 8 si di rs m
   | Pbuiltin ef args res => Stuck    (**r treated specially below *)
   (** The following instructions and directives are not generated directly by Asmgen,
       so we do not model them. *)
@@ -1093,6 +1105,8 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pflis_imm _ _
   | Ploadsymbol_lbl _ _ _ _
   | Pstack_chk_fail
+  | Pldrd_pi _ _ _ _ _ _ (* TODO: select this instruction in Asmblock? *)
+  | Pstrd_pi _ _ _ _ _ _ (* TODO: select this instruction in Asmblock? *)
     =>
     Stuck
   end.

@@ -164,6 +164,8 @@ Inductive operation : Type :=
   (* | Ofloat_of_bits TODO *)
   | Ohibits_of_float
   | Ogetcanary
+  (* Forced two-address instructions *)
+  | Oaddimm_reg: int -> operation           (**r [rd = rd + n] *)
   (* Expansed instructions *)
   | OEaddimm: int -> operation          (**r [rd = r1 + n] *)
   | OEsubimm: int -> operation          (**r [rd = r1 - n] *)
@@ -347,6 +349,7 @@ Definition eval_operation
   | (Obfc lsb sz), v1::nil => Some (clearf lsb sz v1)
   | (Obfi lsb sz), v1::v2::nil => Some (insf lsb sz v1 v2)
   | Ogetcanary, nil => Some (canary_val tt)
+  | Oaddimm_reg n, v1 :: nil => Some (Val.add v1 (Vint n))
   | OEaddimm n, v1 :: nil => Some (Val.add v1 (Vint n))
   | OEsubimm n, v1 :: nil => Some (Val.sub v1 (Vint n))
   | OErsbimm n, v1 :: nil => Some (Val.sub (Vint n) v1)
@@ -497,6 +500,8 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | (Oubfx _ _) | (Osbfx _ _) | (Obfc _ _ ) => (Tint :: nil, Tint)
   | (Obfi _ _ ) => (Tint :: Tint :: nil, Tint)
   | Ogetcanary => (nil, canary_type)
+
+  | Oaddimm_reg _ => (Tint :: nil, Tint)
 
   | OEaddimm _ => (Tint :: nil, Tint)
   | OEsubimm _ => (Tint :: nil, Tint)
@@ -730,6 +735,7 @@ Proof with (try exact I; try reflexivity).
     destruct v0; cbn; trivial.
     destruct v1; cbn; trivial.
     destruct Int.ltu; cbn; trivial.
+  - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
@@ -1272,6 +1278,7 @@ Proof.
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.
   - constructor.
+  - apply Val.add_inject; auto.
 
   - apply Val.add_inject; auto.
   - apply Val.sub_inject; auto.

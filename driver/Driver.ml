@@ -573,6 +573,7 @@ let cmdline_actions =
   @ [ Exact "-flct-tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct-nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "lct-alias-abs" option_flct_alias_abs
+  @ [ Exact "-fmemcpy-expanse-loop", Integer (fun n -> option_memcpy_expanse_loop := n) ]
   @ f_opt "store-motion" option_fstore_motion
   @ [ Exact "-fstore-motion-alias-abs", Integer (fun n -> option_fstore_motion_alias_abs := n) ]
   @ f_opt "prepass" option_fprepass

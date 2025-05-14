@@ -227,7 +227,8 @@ Global Opaque
 Definition two_address_op (op: operation) : bool :=
   match op with
   | Ocopy | Ocopyimm _
-  | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _ => true
+  | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _
+  | Oaddimm_reg _ => true
   | Osel _ => Compopts.binary_cmov tt
   | _ => false
   end.

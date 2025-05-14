@@ -137,6 +137,7 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Osbfx _ _ | Oubfx _ _ => op1 (default nv)
   | Obfc lsb sz => op1 (clearf lsb sz nv)
   | Obfi lsb sz => (insf1 lsb sz nv)::(insf2 lsb sz nv)::nil
+  | Oaddimm_reg _ => op1 (modarith nv)
   | Ogetcanary => nil
   | OEaddimm _ => nil
   | OEsubimm _ => nil
@@ -319,6 +320,7 @@ Proof.
   simpl; auto with na.
 - apply clearf_sound; auto.
 - apply insf_sound; auto.
+- apply add_sound; auto with na.
 Qed.
 
 Lemma operation_is_redundant_sound:

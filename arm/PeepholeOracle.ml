@@ -24,12 +24,86 @@ open InstructionSchedulerTypes
 
 module IS = Set.Make (Int)
 
+(** Printing utilities *)
+
 (* If true, the oracle will print a msg for each applied peephole *)
 let debug = false
 
 let debug_print fmt =
   if debug then (flush stderr; flush stdout; eprintf fmt)
   else Printf.ifprintf stderr fmt
+
+let ireg oc r = output_string oc (TargetPrinter.int_reg_name r)
+let freg oc r = output_string oc (TargetPrinter.float_reg_name r)
+let dreg oc r = match r with IR r -> ireg oc r | FR r -> freg oc r
+
+let shift_op oc = function
+  | SOimm n -> fprintf oc "#%a" PrintAsmaux.coqint n
+  | SOreg r -> ireg oc r
+  | SOlsl(r, n) -> fprintf oc "%a, lsl #%a" ireg r PrintAsmaux.coqint n
+  | SOlsr(r, n) -> fprintf oc "%a, lsr #%a" ireg r PrintAsmaux.coqint n
+  | SOasr(r, n) -> fprintf oc "%a, asr #%a" ireg r PrintAsmaux.coqint n
+  | SOror(r, n) -> fprintf oc "%a, ror #%a" ireg r PrintAsmaux.coqint n
+
+let dummy_print_arith oc ai =
+  match ai with
+  | PArithP (_, rd) ->
+      fprintf oc "PArithP %a" dreg rd
+  | PArithPP (_, rd, rs) ->
+      fprintf oc "PArithPP %a %a" dreg rd dreg rs
+  | PArithRO (_, rd, o) ->
+      fprintf oc "PArithRO %a %a" ireg rd shift_op o
+  | PArithAPP (_, rd, rs) ->
+      fprintf oc "PArithAPP %a %a" dreg rd dreg rs
+  | PArithPPP (_, rd, r1, r2) ->
+      fprintf oc "PArithPPP %a %a %a" dreg rd dreg r1 dreg r2
+  | PArithRRO (_, rd, rs, o) ->
+      fprintf oc "PArithRRO %a %a %a" ireg rd ireg rs shift_op o
+  | PArithAFFF (_, rd, r1, r2) ->
+      fprintf oc "PArithAFFF %a %a %a" freg rd freg r1 freg r2
+  | PArithRRRR (_, rd, r1, r2, r3) ->
+      fprintf oc "PArithRRRR %a %a %a %a" ireg rd ireg r1 ireg r2 ireg r3
+  | PArithDRRRR (_, rd1, rd2, r1, r2) ->
+      fprintf oc "PArithDRRRR %a %a %a %a" ireg rd1 ireg rd2 ireg r1 ireg r2
+  | PArithComparisonF (_, r1) ->
+      fprintf oc "PArithComparisonF %a" freg r1
+  | PArithComparisonFF (_, r1, r2) ->
+      fprintf oc "PArithComparisonFF %a %a" freg r1 freg r2
+  | PArithComparisonRO (_, r1, o) ->
+      fprintf oc "PArithComparisonRO %a %a" ireg r1 shift_op o
+  | _ ->
+      fprintf oc "PArithUnknown"
+
+let dummy_print_load oc ld =
+  match ld with
+  | Pcldi (_, rd, ra, o) ->
+      fprintf oc "Pcldi %a, [%a, %a]" ireg rd ireg ra shift_op o
+  | Pcldf (_, rd, ra, i) ->
+      fprintf oc "Pcldf %a, [%a, #%a]" freg rd ireg ra PrintAsmaux.coqint i
+  | Pcldipi (_, rd, ra, o) ->
+      fprintf oc "Pcldipi %a, [%a], %a" ireg rd ireg ra shift_op o
+  | Pclddi (rd1, rd2, ra, _, _, i1, i2) ->
+      fprintf oc "Pclddi %a, %a [%a, #%a, #%a]" ireg rd1 ireg rd2 ireg ra PrintAsmaux.coqint i1 PrintAsmaux.coqint i2
+
+let dummy_print_basic oc inst =
+  match inst with
+  | PArith ai ->
+      dummy_print_arith oc ai
+  | PLoad ld ->
+      dummy_print_load oc ld
+  | PStore _ ->
+      fprintf oc "PStore"
+  | PMemcpy (cp, ras, rad, ns, nd, si, di) ->
+      fprintf oc "PMemcpy %a %a %a %a %b %b" ireg ras ireg rad PrintAsmaux.coqint ns PrintAsmaux.coqint nd si di
+  | Pnop _ ->
+      fprintf oc "Pnop"
+  | _ ->
+      fprintf oc "Punknown"
+
+let dummy_print_insta insta =
+  Array.iteri (fun i inst -> debug_print ".(%d): %a\n" i dummy_print_basic inst) insta
+
+(** Peephole algorithm *)
 
 let get_successors problem =
   let nr_instructions = get_nr_instructions problem in
@@ -98,23 +172,6 @@ let ls_double_prev_reg = function
      | FR _ -> None)
   | _ -> None
 
-let reg_name = function
-  | IR0 -> "R0"
-  | IR1 -> "R1"
-  | IR2 -> "R2"
-  | IR3 -> "R3"
-  | IR4 -> "R4"
-  | IR5 -> "R5"
-  | IR6 -> "R6"
-  | IR7 -> "R7"
-  | IR8 -> "R8"
-  | IR9 -> "R9"
-  | IR10 -> "R10"
-  | IR11 -> "R11"
-  | IR12 -> "R12"
-  | IR13 -> "R13"
-  | _ -> "I?"
-
 let valid_ldrd ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
   let z1 = to_int @@ camlint_of_coqint i1
   and z2 = to_int @@ camlint_of_coqint i2 in
@@ -122,8 +179,11 @@ let valid_ldrd ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
           && ld_is_valid_ldi ldi2
           && ireg_eq ra1 ra2
           && sld_is_valid_regs rd1 rd2 ra1 in
+  debug_print "cond c: %b\n" c;
   if !Clflags.option_mthumb
-  then if c && (z1 + 4 = z2) && sld_is_valid_immofs_f_thumb z1
+  then if c && (z2 = z1 + 4) && sld_is_valid_immofs_f_thumb z1
+       then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
+       else if c && (z2 + 4 = z1) && sld_is_valid_immofs_f_thumb z1
        then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
        else None
   else
@@ -153,7 +213,7 @@ let valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
       Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
   | _ -> None
 
-let pi_is_valid_ldi = function
+let pi_transl_ldi = function
   | Asmblock.Pldr -> Asmblock.Pldr_pi
   | Asmblock.Pldr_a -> Asmblock.Pldr_api
   | Asmblock.Pldrb -> Asmblock.Pldrb_pi
@@ -161,7 +221,7 @@ let pi_is_valid_ldi = function
   | Asmblock.Pldrsb -> Asmblock.Pldrsb_pi
   | Asmblock.Pldrsh -> Asmblock.Pldrsh_pi
 
-let pi_is_valid_sti = function
+let pi_transl_sti = function
   | Asmblock.Pstr -> Asmblock.Pstr_pi
   | Asmblock.Pstr_a -> Asmblock.Pstr_api
   | Asmblock.Pstrb -> Asmblock.Pstrb_pi
@@ -178,7 +238,7 @@ let lpi_valid_shiftop so rd1 =
 
 let valid_ldr_pi ldi rd1 rd2 ra1 ra2 i so =
   (* no need to check for offset as it's the same *)
-  let chk = pi_is_valid_ldi ldi in
+  let chk = pi_transl_ldi ldi in
   let c = ireg_eq ra1 ra2 && ireg_eq ra2 rd2
           && not (ireg_eq ra1 rd1)
           && pi_valid_addressing so
@@ -189,7 +249,7 @@ let valid_ldr_pi ldi rd1 rd2 ra1 ra2 i so =
 
 let valid_str_pi sti rs1 rd2 ra1 ra2 i so =
   (* no need to check for offset as it's the same *)
-  let chk = pi_is_valid_sti sti in
+  let chk = pi_transl_sti sti in
   let c = ireg_eq ra1 ra2 && ireg_eq ra2 rd2
           && not (ireg_eq ra1 rs1)
           && pi_valid_addressing so
@@ -197,7 +257,42 @@ let valid_str_pi sti rs1 rd2 ra1 ra2 i so =
   if c then Some (PStore (Pcstipi (chk, rs1, ra1, so)))
   else None
 
-let perform_peephole (bb: bblock) =
+let pi_is_valid_memcpy = function
+  | Asmblock.Pmemcpy8 _  | Asmblock.Pmemcpy16 _
+  | Asmblock.Pmemcpy32 _ | Asmblock.Pmemcpy64 _ -> true
+  | Asmblock.Pmemcpyf64 _ -> false
+
+let memcpy_tr_list = function
+  | Asmblock.Pmemcpy8 tr
+  | Asmblock.Pmemcpy16 tr
+  | Asmblock.Pmemcpy32 tr -> [IR tr]
+  | Asmblock.Pmemcpyf64 tr -> [FR tr]
+  | Asmblock.Pmemcpy64 (tr1, tr2) -> [IR tr1; IR tr2]
+
+let valid_memcpy_pi cp ras rad ns nd si di rd raa i =
+  let trl = memcpy_tr_list cp in
+  match si, di with
+  | si, false ->
+    (* placing post incr. on store (dest.) *)
+    let c = pi_is_valid_memcpy cp
+            && ireg_eq rad raa && ireg_eq rd raa
+            && not (List.mem (IR rad) trl)
+            && not (ireg_eq ras rad)
+            && nd = Z.zero in
+    if c then Some (Asmblock.PMemcpy (cp, ras, rad, ns, i, si, true))
+    else None
+  | false, di ->
+    (* placing post incr. on load (src.) *)
+    let c = pi_is_valid_memcpy cp
+            && ireg_eq ras raa && ireg_eq rd raa
+            && not (List.mem (IR ras) trl)
+            && not (ireg_eq ras rad)
+            && ns = Z.zero in
+    if c then Some (Asmblock.PMemcpy (cp, ras, rad, i, nd, true, di))
+    else None
+  | _, _ -> None
+
+let rec perform_peephole (bb: bblock) =
   let problem = build_problem bb in
   let insta = Array.of_list bb.body in
   let nr_instructions = Array.length insta in
@@ -218,25 +313,31 @@ let perform_peephole (bb: bblock) =
              | Some inst ->
                  debug_print "found LDRD candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
-             | None -> None)
+             | None -> find_peephole_cand (c1, i) (IS.remove j is))
         | PLoad (Pcldi (ldi, rd1, ra1, SOimm i1)), PArith (PArithRRO (Padd, rd2, ra2, so)) ->
             (match valid_ldr_pi ldi rd1 rd2 ra1 ra2 i1 so with
              | Some inst ->
                  debug_print "found post incr. LDR candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
-             | None -> None)
+             | None -> find_peephole_cand (c1, i) (IS.remove j is))
         | PStore (Pcsti (sti1, rs1, ra1, SOimm i1)), PStore (Pcsti (sti2, rs2, ra2, SOimm i2)) ->
             (match valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 with
              | Some inst ->
                  debug_print "found STRD candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
-             | None -> None)
+             | None -> find_peephole_cand (c1, i) (IS.remove j is))
         | PStore (Pcsti (sti, rs1, ra1, SOimm i1)), PArith (PArithRRO (Padd, rd2, ra2, so)) ->
             (match valid_str_pi sti rs1 rd2 ra1 ra2 i1 so with
              | Some inst ->
                  debug_print "found post incr. STR candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
-             | None -> None)
+             | None -> find_peephole_cand (c1, i) (IS.remove j is))
+        | PMemcpy (cp, ras, rad, ns, nd, si, di), PArith (PArithRRO (Padd, rd, raa, SOimm i')) ->
+            (match valid_memcpy_pi cp ras rad ns nd si di rd raa i' with
+             | Some inst ->
+                 debug_print "found post incr. MEMCPY candidate | fusing (%d, %d)\n" i j;
+                 Some (j, inst)
+             | None -> find_peephole_cand (c1, i) (IS.remove j is))
         | _ -> find_peephole_cand (c1, i) (IS.remove j is)
         end
     | _ -> None in
@@ -281,18 +382,26 @@ let perform_peephole (bb: bblock) =
         loop ready
     | _ -> () in
 
-  debug_print "ready:";
-  IS.iter (fun n -> debug_print " %d" n) ready;
-  debug_print "\n";
-  loop ready;
-
   debug_print "successors:";
   Array.iteri (fun i l ->
     debug_print "\n .(%d):" i;
     List.iter (fun i -> debug_print " %d" i) l) successors;
   debug_print "\n";
+  debug_print "insta:\n";
+  dummy_print_insta insta;
+  debug_print "\n";
 
-  Array.to_list insta
+  debug_print "ready:";
+  IS.iter (fun n -> debug_print " %d" n) ready;
+  debug_print "\n";
+
+  loop ready;
+
+  let bb' = Array.to_list insta in
+  if bb.body = bb' then bb'
+  else
+    (debug_print "peephole updated, restarting...\n";
+     perform_peephole { header = bb.header; body = bb'; exit = bb.exit })
 
 (* peephole will use scheduling structures for data dependency purposes *)
 let optimize_bb (bb: bblock) =

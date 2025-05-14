@@ -42,6 +42,7 @@ module Cortex_R5=
       | Osub
       | Osubshift _
       | Orsubshift _
+      | Oaddimm_reg _
       | Orsubimm _ 
       | OEaddimm _ 
       | OEsubimm _
@@ -208,6 +209,7 @@ module Cortex_R5=
       | Ohighlong
       | Ocmp _
       | Osel _
+      | Oaddimm_reg _
 
       | Ohibits_of_float
       | Osingle_of_bits

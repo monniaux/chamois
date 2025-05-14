@@ -794,10 +794,11 @@ Proof.
     inv BASIC; auto.
   - unfold exec_memcpy in BASIC; destruct cp;
     unfold exec_memcpy_aux in BASIC;
-    generalize BASIC;
+    revert BASIC;
     try (desif; try congruence);
     repeat (desmatch; try congruence);
-    simpl; inv BASIC; rewrite Pregmap.gso; auto; congruence.
+    simpl; intros; inv BASIC; intros;
+    unfold undef_flags; repeat (rewrite Pregmap.gso; try congruence).
   - destruct Mem.alloc, Mem.store. 2: { discriminate BASIC. }
     inv BASIC. repeat (rewrite Pregmap.gso; try discriminate). reflexivity.
   - destruct Mem.loadv. 2: { discriminate BASIC. }
@@ -1362,7 +1363,7 @@ Proof.
     econstructor; auto; simpl;
     try (apply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc;
-    intros; repeat assign_once.
+    intros; unfold undef_flags; repeat assign_once.
     Local Transparent PregEq.eq.
   (* Pallocframe *)
   - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.

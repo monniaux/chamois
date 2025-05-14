@@ -704,6 +704,9 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
   | Ogetcanary, nil =>
       do r <- ireg_of res;
       OK (Pgetcanary r ::bi k)
+  | Oaddimm_reg n, a1 :: nil =>
+      do r <- ireg_of res; do r1 <- ireg_of a1;
+      OK (addimm r r1 n k)
   | OEaddimm n, a1 :: nil =>
       do r <- ireg_of res; do r1 <- ireg_of a1;
       OK (Padd r r1 (SOimm n) ::bi k)
@@ -937,7 +940,7 @@ Definition transl_memcpy (sz: memcpy_typ) (bargs: list (builtin_arg mreg)) (k: b
       do (rad, nd) <- extract_memcpy_builtin_arg ba1;
       do (ras, ns) <- extract_memcpy_builtin_arg ba2;
       do inst <- select_memcpy_inst sz rad;
-      OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) :: k)
+      OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) false false :: k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.
 
