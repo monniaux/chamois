@@ -204,7 +204,7 @@ Inductive op_wrap :=
   | Arith (op: arith_op)
   | Load (ld: load_op)
   | Store (st: store_op)
-  | Memcpy (ns nd: int) (sz: Z)
+  | Memcpy (sz: Z)
   | Allocframe (al: allocf_op)
   | Freeframe (fr: freef_op)
   | Loadsymbol (lbl: qualident) (ofs: ptrofs)
@@ -455,10 +455,10 @@ Definition store_op_eval (st: store_op) (l: list value) :=
   | _, _ => None
   end.
 
-Definition memcpy_eval (ns nd: int) (sz: Z) (l: list value) :=
+Definition memcpy_eval (sz: Z) (l: list value) :=
   match l with
   | [Val v1; Val v2; Memstate m] =>
-      match Val.add v1 (Vint ns), Val.add v2 (Vint nd) with
+      match v1, v2 with
       | Vptr bsrc osrc, Vptr bdst odst =>
           SOME bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz IN
           SOME m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes IN
@@ -536,7 +536,7 @@ Definition op_eval (op: op) (l:list value) :=
   | Arith ai, l => arith_op_eval ai l
   | Load ld, l => load_op_eval ld l
   | Store st, l => store_op_eval st l
-  | Memcpy ns nd sz, l => memcpy_eval ns nd sz l
+  | Memcpy sz, l => memcpy_eval sz l
   | Allocframe al, l => eval_allocf al l
   | Freeframe o, l => eval_freef o l
   | Loadsymbol lbl pos, [] => Some (Val (Genv.symbol_address Ge.(_genv) lbl pos))
@@ -743,8 +743,7 @@ Definition op_eq (o1 o2: op): ?? bool :=
   | Control c1, Control c2 => control_op_eq c1 c2
   | Load ld1, Load ld2 => load_op_eq ld1 ld2
   | Store st1, Store st2 => store_op_eq st1 st2
-  | Memcpy ns1 nd1 sz1, Memcpy ns2 nd2 sz2 =>
-      iandb (iandb (phys_eq ns1 ns2) (phys_eq nd1 nd2)) (phys_eq sz1 sz2)
+  | Memcpy sz1, Memcpy sz2 => phys_eq sz1 sz2
   | Allocframe a1, Allocframe a2 => allocf_op_eq a1 a2
   | Freeframe f1, Freeframe f2 => freef_op_eq f1 f2
   | Loadsymbol lbl1 ofs1, Loadsymbol lbl2 ofs2 => iandb (phys_eq lbl1 lbl2) (RET (Ptrofs.eq ofs1 ofs2))
@@ -1056,48 +1055,44 @@ Definition trans_store (st: st_instruction) :=
       [(pmem, Op (Store (Ostore1 (chunk_stf stf) i)) (PReg (#rs) @ PReg (#ra) @ PReg (pmem) @ Enil))]
   end.
 
-Definition memcpy_postincrement (ras rad: ireg) (sz: Z) (ns nd: int) (si di: bool)
+Definition trans_memcpy_postincrement (ras rad: ireg) (sz: Z) (ns nd: option int)
                                 (ow: list (R.t * exp)) :=
-  match si, di with
-  | true, true =>
-      (#ras, Op (Arith (OArithRRO0 Padd ns)) (PReg (#ras) @ Enil)) :: ow ++
-      (#rad, Op (Arith (OArithRRO0 Padd nd)) (PReg (#rad) @ Enil)) ::
-      (pmem, Op (Memcpy (Int.repr 0) (Int.repr 0) sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
-  | true, false =>
-      (#ras, Op (Arith (OArithRRO0 Padd ns)) (PReg (#ras) @ Enil)) :: ow ++
-      (pmem, Op (Memcpy (Int.repr 0) nd sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
-  | false, true =>
-      ow ++ (#rad, Op (Arith (OArithRRO0 Padd nd)) (PReg (#rad) @ Enil)) ::
-      (pmem, Op (Memcpy ns (Int.repr 0) sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: undef_flags_llist
-  | false, false =>
-      ow ++ (pmem, Op (Memcpy ns nd sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil)) :: nil
-  end.
+  let add_rn := fun x y => (#x, Op (Arith (OArithRRO0 Padd y)) (PReg (#x) @ Enil)) in
+  let (pre_list, suf_list) :=
+    match ns, nd with
+    | Some ns', Some nd' => ((add_rn ras ns') :: ow ++ (add_rn rad nd') :: nil, undef_flags_llist)
+    | Some ns', None => ((add_rn ras ns') :: ow, undef_flags_llist)
+    | None, Some nd' => (ow ++ (add_rn rad nd') :: nil, undef_flags_llist)
+    | None, None => (ow, nil)
+    end in
+  pre_list ++ [(pmem, Op (Memcpy sz) (Old (PReg (#ras)) @ Old (PReg (#rad)) @ PReg (pmem) @ Enil))] ++ suf_list.
 
-Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: int)
-                        (si di: bool) :=
+Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: option int) :=
+  let si := match ns with None => false | _ => true end in
+  let di := match nd with None => false | _ => true end in
   match cp with
   | Pmemcpy8 tr =>
       if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
       then [(#PC, Op OError Enil)] else
-      memcpy_postincrement ras rad 1 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
+      trans_memcpy_postincrement ras rad 1 ns nd [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy16 tr =>
       if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
       then [(#PC, Op OError Enil)] else
-      memcpy_postincrement ras rad 2 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
+      trans_memcpy_postincrement ras rad 2 ns nd [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy32 tr =>
       if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
       then [(#PC, Op OError Enil)] else
-      memcpy_postincrement ras rad 4 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
+      trans_memcpy_postincrement ras rad 4 ns nd [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy64 tr1 tr2 =>
       if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
          (si && di && PregEq.eq ras rad) ||
          negb (thumb tt || ls_valid_regs tr1 tr2)
       then [(#PC, Op OError Enil)] else
-      memcpy_postincrement ras rad 8 ns nd si di [(#tr1, Op (Constant Vundef) Enil); (#tr2, Op (Constant Vundef) Enil)]
+      trans_memcpy_postincrement ras rad 8 ns nd [(#tr1, Op (Constant Vundef) Enil); (#tr2, Op (Constant Vundef) Enil)]
   | Pmemcpyf64 tr =>
       if (si || di)
       then [(#PC, Op OError Enil)] else
-      memcpy_postincrement ras rad 8 ns nd si di [(#tr, Op (Constant Vundef) Enil)]
+      trans_memcpy_postincrement ras rad 8 ns nd [(#tr, Op (Constant Vundef) Enil)]
   end.
 
 Definition trans_basic (b: basic): inst :=
@@ -1105,7 +1100,7 @@ Definition trans_basic (b: basic): inst :=
   | PArith ai => trans_arith ai
   | PLoad ld => trans_load ld
   | PStore st => trans_store st
-  | PMemcpy cp ras rad ns nd si di => trans_memcpy cp ras rad ns nd si di
+  | PMemcpy cp ras rad ns nd => trans_memcpy cp ras rad ns nd
   | Pallocframe sz pos =>
       [(#IR12, PReg (#SP));
        (#SP, Op (Allocframe (OAllocf_SP sz pos)) (PReg (#SP) @ PReg pmem @ Enil));
@@ -1572,15 +1567,6 @@ Qed.
 
 Local Transparent Archi.ptr64.
 
-Lemma ptr_add_zero (i: ptrofs):
-  Ptrofs.add i (Ptrofs.of_int (Int.repr 0)) = i.
-Proof.
-  assert (Ptrofs.agree32 (Ptrofs.zero) (Int.repr 0)).
-  - apply Ptrofs.agree32_to_int. unfold Archi.ptr64. auto.
-  - erewrite Ptrofs.agree32_of_int_eq; eauto.
-    apply Ptrofs.add_zero.
-Qed.
-
 Theorem bisimu_basic rsr mr sr bi:
   match_states (State rsr mr) sr ->
   match_outcome (exec_basic Ge.(_genv) bi rsr mr) (inst_run Ge (trans_basic bi) sr sr).
@@ -1643,10 +1629,10 @@ Proof.
       rewrite H0. auto.
   (* Memcpy *)
   - Local Opaque PregEq.eq.
-    destruct si, di; simpl.
+    destruct ns, nd; simpl.
     (* some post-increments *)
     1-3:
-    destruct cp; simpl; unfold exec_memcpy_aux, memcpy_postincrement;
+    destruct cp; simpl; unfold exec_memcpy_aux, trans_memcpy_postincrement;
     destruct (PregEq.eq ras rad);
     try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
     try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;
@@ -1659,21 +1645,19 @@ Proof.
     destruct (rsr ras) eqn:HRAS; simpl; auto;
     try rewrite !Pregmap.gso; auto;
     destruct (rsr rad) eqn:HRAD; simpl; auto;
-    rewrite !ptr_add_zero;
     destruct (Mem.loadbytes _ _ _); simpl; auto;
     destruct (Mem.storebytes _ _ _ _); simpl; auto;
     apply undef_flags_same';
     repeat (intros; apply sr_update_both); auto.
     (* no post-increment *)
-    + destruct cp; simpl; unfold exec_memcpy_aux, memcpy_postincrement;
+    + destruct cp; simpl; unfold exec_memcpy_aux, trans_memcpy_postincrement;
       try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
       try (destruct (PregEq.eq rad tr1); simpl; destruct Ge; auto;
            destruct (PregEq.eq rad tr2); simpl; destruct Ge; auto;
            desif; simpl; auto); try congruence;
       rewrite !H0, !assign_diff; try apply dreg_not_pmem; auto;
-      rewrite H; destruct (Val.add (rsr ras) (Vint ns)); simpl; auto;
-      rewrite !Pregmap.gso; auto;
-      destruct (Val.add (rsr rad) (Vint nd)); simpl; auto;
+      rewrite H; destruct (rsr ras); simpl; auto;
+      destruct (rsr rad); simpl; auto;
       destruct (Mem.loadbytes _ _ _); simpl; auto;
       destruct (Mem.storebytes _ _ _ _); simpl; auto;
       eexists; split; eexists; intros;
@@ -2436,11 +2420,6 @@ Definition string_of_store (op: store_op): ?? pstring :=
       RET ((Str "Ostore2=>") +; (string_of_chunk_st c) +; " " +; i')
   end.
 
-Definition string_of_memcpy (ns nd: int) (sz: Z): ?? pstring :=
-  DO ns' <~ string_of_int ns;;
-  DO nd' <~ string_of_int nd;;
-  RET ((Str "Memcpy(") +; ns' +; ", " +; nd' +; ")").
-
 Definition string_of_control (op: control_op) : pstring :=
   match op with
   | Ob _ => "Ob"
@@ -2469,7 +2448,7 @@ Definition string_of_op (op: P.op): ?? pstring :=
   | Arith op => RET (string_of_arith op)
   | Load op => string_of_load op
   | Store op => string_of_store op
-  | Memcpy ns nd sz => string_of_memcpy ns nd sz
+  | Memcpy sz => RET (Str "Memcpy")
   | Allocframe op => RET (string_of_allocf op)
   | Freeframe op => RET (string_of_freef op)
   | Loadsymbol _ _ => RET (Str "Loadsymbol")

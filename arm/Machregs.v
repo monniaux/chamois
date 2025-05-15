@@ -168,9 +168,9 @@ Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
   match m with
   | SZ1 | SZ2 | SZ4 => nil
   | SZ8 =>
-      if fpu tt then        F7 :: nil
+      if Archi.expanse_memcpy_fpu then F7 :: nil
       else if thumb tt then R10 :: R11 :: nil
-      else                  R8 :: R9 :: R10 :: R11 :: nil
+      else R8 :: R9 :: R10 :: R11 :: nil
   end.
 
 Local Open Scope Z_scope.

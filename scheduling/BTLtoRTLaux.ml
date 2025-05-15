@@ -339,7 +339,7 @@ let btl2rtl (f : BTL.coq_function) =
       factorize_cfg rtl new_entry dm
     else
       (rtl, new_entry), dm in
-  (*debug_flag := true;*)
+  debug_flag := true;
   debug "Entry %d\n" (p2i new_entry);
   debug "BTL Code:\n";
   print_btl_code stderr btl'';
@@ -348,5 +348,5 @@ let btl2rtl (f : BTL.coq_function) =
   debug "Dupmap:\n";
   print_ptree print_pint dm;
   debug "\n";
-  (*debug_flag := false;*)
+  debug_flag := false;
   ((rtl, new_entry), dm)

@@ -18,7 +18,7 @@
 (** Architecture-dependent parameters for ARM *)
 
 From Flocq Require Import Binary Bits.
-Require Import ZArith List.
+Require Import Maps ZArith List.
 
 Definition ptr64 := false.
 Definition canary64 := false.
@@ -35,9 +35,11 @@ Proof.
   unfold splitlong, ptr64; congruence.
 Qed.
 
-(* FIXME: all architectures should expanse memcpy of size 1 in Machblockgen *)
-(* it corrently doesn't work because memcpy blocks are not expansed in BTL *)
+(* TODO: when BTL expansions are done, we can get rid of this *)
 Definition expanse_memcpy := true.
+(* TODO: remove fpu memcpy? they can't use post-increment *)
+Parameter expanse_memcpy_fpu: bool.
+Extract Constant expanse_memcpy_fpu => "false".
 
 Definition default_nan_64 := (false, iter_nat 51 _ xO xH).
 Definition default_nan_32 := (false, iter_nat 22 _ xO xH).

@@ -1348,14 +1348,12 @@ Proof.
   (* PMemcpy *)
   - Local Opaque PregEq.eq.
     destruct cp; simpl in BASIC;
-    monadInv TRANSBI; simpl;
+    destruct ns, nd; monadInv TRANSBI; simpl;
     unfold exec_memcpy_aux in BASIC; simpl in BASIC;
     inversion MATCHI; subst;
     unfold Asm.exec_memcpy;
-    try destruct (PregEq.eq rad tr); simpl in *; try congruence;
-    try destruct (PregEq.eq rad tr1); simpl in *; try congruence;
-    try destruct (PregEq.eq rad tr2); simpl in *; try congruence;
-    rewrite !Pregmap.gso; rewrite !Pregmap.gso in BASIC; auto;
+    try desifH BASIC; simpl in *; try congruence;
+    try rewrite Heqb;
     rewrite <- !AG; try congruence;
     repeat (desmatch; try congruence);
     eexists; eexists; split; auto;
@@ -1658,6 +1656,7 @@ Proof.
   unfold gen_load_double, gen_store_double, ls_double_constraints in H;
   try (destruct rs1, rs2; repeat desifH H; simpl in H; try discriminate);
   try (destruct rd1, rd2; repeat desifH H; simpl in H; try discriminate);
+  try (destruct ns, nd; try discriminate);
   try monadInv H;
   try hdmatchinv;
   simpl; reflexivity.

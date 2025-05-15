@@ -484,16 +484,19 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PStore (Pcstipi Pstrh_pi rd ra o) =>
       OK (Asm.Pstrh_pi rd ra o)
   (* Memcpy *)
-  | PMemcpy (Pmemcpy8 tr) ras rad ns nd si di =>
-      OK (Asm.Pmemcpy8 ras ns rad nd tr si di)
-  | PMemcpy (Pmemcpy16 tr) ras rad ns nd si di =>
-      OK (Asm.Pmemcpy16 ras ns rad nd tr si di)
-  | PMemcpy (Pmemcpy32 tr) ras rad ns nd si di =>
-      OK (Asm.Pmemcpy32 ras ns rad nd tr si di)
-  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad ns nd si di =>
-      OK (Asm.Pmemcpy64 ras ns rad nd tr1 tr2 si di)
-  | PMemcpy (Pmemcpyf64 tr) ras rad ns nd si di =>
-      OK (Asm.Pmemcpyf64 ras ns rad nd tr si di)
+  | PMemcpy (Pmemcpy8 tr) ras rad ns nd =>
+      OK (Asm.Pmemcpy8 ras ns rad nd tr)
+  | PMemcpy (Pmemcpy16 tr) ras rad ns nd =>
+      OK (Asm.Pmemcpy16 ras ns rad nd tr)
+  | PMemcpy (Pmemcpy32 tr) ras rad ns nd =>
+      OK (Asm.Pmemcpy32 ras ns rad nd tr)
+  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad ns nd =>
+      OK (Asm.Pmemcpy64 ras ns rad nd tr1 tr2)
+  | PMemcpy (Pmemcpyf64 tr) ras rad ns nd =>
+      match ns, nd with
+      | None, None => OK (Asm.Pmemcpyf64 ras rad tr)
+      | _, _ => Error (msg "Asmgen.basic_to_instruction: memcpy using FPU can't be post-incremented")
+      end
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)

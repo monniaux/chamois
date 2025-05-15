@@ -672,105 +672,85 @@ let expand_instruction instr =
       fixup_arguments Outgoing sg;
       emit instr;
       fixup_result Incoming sg
-  | Pmemcpy8 (r1, n1, r2, n2, tr, si, di) ->
-     let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-     begin
-       (if !Clflags.option_mthumb then
-          begin
-            assert(n1' >= -255l);
-            assert(n1' <= 4095l);
-            assert(n2' >= -255l);
-            assert(n2' <= 4095l);
-          end
-        else
-          begin
-            assert (n1' >= -4095l);
-            assert (n1' <= 4095l);
-            assert (n2' >= -4095l);
-            assert (n2' <= 4095l)
-          end);
-       if si then emit (Pldrb_pi (tr, r1, SOimm n1)) else emit (Pldrb (tr, r1, SOimm n1));
-       if di then emit (Pstrb_pi (tr, r2, SOimm n2)) else emit (Pstrb (tr, r2, SOimm n2))
-     end
-  | Pmemcpy16 (r1, n1, r2, n2, tr, si, di) ->
-      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-      begin
-       (if !Clflags.option_mthumb then
-          begin
-            assert(n1' >= -255l);
-            assert(n1' <= 4095l);
-            assert(n2' >= -255l);
-            assert(n2' <= 4095l);
-          end
-        else
-          begin
-            assert (n1' >= -255l);
-            assert (n1' <= 255l);
-            assert (n2' >= -255l);
-            assert (n2' <= 255l)
-          end);
-       if si then emit (Pldrh_pi (tr, r1, SOimm n1)) else emit (Pldrh (tr, r1, SOimm n1));
-       if di then emit (Pstrh_pi (tr, r2, SOimm n2)) else emit (Pstrh (tr, r2, SOimm n2))
-      end
-  | Pmemcpy32 (r1, n1, r2, n2, tr, si, di) ->
-      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-      begin
-       (if !Clflags.option_mthumb then
-          begin
-            assert(n1' >= -255l);
-            assert(n1' <= 4095l);
-            assert(n2' >= -255l);
-            assert(n2' <= 4095l);
-            assert((Int32.logand n1' 3l) = 0l)
-          end
-        else
-          begin
-            assert (n1' >= -4095l);
-            assert (n1' <= 4095l);
-            assert (n2' >= -4095l);
-            assert (n2' <= 4095l)
-          end);
-       if si then emit (Pldr_pi (tr, r1, SOimm n1)) else emit (Pldr (tr, r1, SOimm n1));
-       if di then emit (Pstr_pi (tr, r2, SOimm n2)) else emit (Pstr (tr, r2, SOimm n2))
-      end
-  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2, si, di) ->
-     let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-     begin
-       (if !Clflags.option_mthumb then
-         begin
-           assert(n1' >= -1020l);
-           assert(n1' <= 1020l);
-           assert((Int32.logand n1' 3l) = 0l);
-           assert(n2' >= -1020l);
-           assert(n2' <= 1020l);
-           assert((Int32.logand n2' 3l) = 0l)
-         end
-       else
-         begin
-           assert(n1' >= -255l);
-           assert(n1' <= 255l);
-           assert(n2' >= -255l);
-           assert(n2' <= 255l)
-         end);
-       if si
-       then emit (Pldrd_pi (tr1, tr2, r1, Many32, Many32, n1))
-       else emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1));
-       if di
-       then emit (Pstrd_pi (tr1, tr2, r2, Many32, Many32, n2)) 
-       else emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2));
-     end
-  | Pmemcpyf64 (r1, n1, r2, n2, tr, si, di) ->
-      let n1' = Z.to_int32 n1 and n2' = Z.to_int32 n2 in
-      begin
-        assert(n1' >= -1020l);
-        assert(n1' <= 1020l);
-        assert((Int32.logand n1' 3l) = 0l);
-        assert(n2' >= -1020l);
-        assert(n2' <= 1020l);
-        assert((Int32.logand n2' 3l) = 0l);
-        if si then assert false else emit (Pfldd (tr, r1, n1));
-        if di then assert false else emit (Pfstd (tr, r2, n2))
-      end
+  | Pmemcpy8 (r1, n1, r2, n2, tr) ->
+      let offset_check_thumb n = assert (n >= -255l); assert (n <= 4095l) in
+      let offset_check_arm n = assert (n >= -4095l); assert (n <= 4095l) in
+      begin match n1 with
+      | Some n1 ->
+          emit (Pldrb_pi (tr, r1, SOimm n1));
+          let n1' = Z.to_int32 n1 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n1'
+          else offset_check_arm n1'
+      | None -> emit (Pldrb (tr, r1, SOimm Z.zero)) end;
+      begin match n2 with
+      | Some n2 ->
+          emit (Pstrb_pi (tr, r2, SOimm n2));
+          let n2' = Z.to_int32 n2 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n2'
+          else offset_check_arm n2'
+      | None -> emit (Pstrb (tr, r2, SOimm Z.zero)) end;
+  | Pmemcpy16 (r1, n1, r2, n2, tr) ->
+      let offset_check_thumb n = assert (n >= -255l); assert (n <= 4095l) in
+      let offset_check_arm n = assert (n >= -255l); assert (n <= 255l) in
+      begin match n1 with
+      | Some n1 ->
+          emit (Pldrh_pi (tr, r1, SOimm n1));
+          let n1' = Z.to_int32 n1 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n1'
+          else offset_check_arm n1'
+      | None -> emit (Pldrh (tr, r1, SOimm Z.zero)) end;
+      begin match n2 with
+      | Some n2 ->
+          emit (Pstrh_pi (tr, r2, SOimm n2));
+          let n2' = Z.to_int32 n2 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n2'
+          else offset_check_arm n2'
+      | None -> emit (Pstrh (tr, r2, SOimm Z.zero)) end;
+  | Pmemcpy32 (r1, n1, r2, n2, tr) ->
+      let offset_check_thumb n = assert (n >= -255l); assert (n <= 4095l) in
+      let offset_check_arm n = assert (n >= -4095l); assert (n <= 4095l) in
+      begin match n1 with
+      | Some n1 ->
+          emit (Pldr_pi (tr, r1, SOimm n1));
+          let n1' = Z.to_int32 n1 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n1'
+          else offset_check_arm n1'
+      | None -> emit (Pldr (tr, r1, SOimm Z.zero)) end;
+      begin match n2 with
+      | Some n2 ->
+          emit (Pstr_pi (tr, r2, SOimm n2));
+          let n2' = Z.to_int32 n2 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n2'
+          else offset_check_arm n2'
+      | None -> emit (Pstr (tr, r2, SOimm Z.zero)) end;
+  | Pmemcpy64 (r1, n1, r2, n2, tr1, tr2) ->
+      let offset_check_thumb n = assert (n >= -1020l); assert (n <= 1020l); assert ((Int32.logand n 3l) = 0l) in
+      let offset_check_arm n = assert (n >= -255l); assert (n <= 255l) in
+      begin match n1 with
+      | Some n1 ->
+          emit (Pldrd_pi (tr1, tr2, r1, Many32, Many32, n1));
+          let n1' = Z.to_int32 n1 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n1'
+          else offset_check_arm n1'
+      | None -> emit (Pldrd (tr1, tr2, r1, Many32, Many32, Z.zero)) end;
+      begin match n2 with
+      | Some n2 ->
+          emit (Pstrd_pi (tr1, tr2, r2, Many32, Many32, n2));
+          let n2' = Z.to_int32 n2 in
+          if !Clflags.option_mthumb
+          then offset_check_thumb n2'
+          else offset_check_arm n2'
+      | None -> emit (Pstrd (tr1, tr2, r2, Many32, Many32, Z.zero)) end;
+  | Pmemcpyf64 (r1, r2, tr) ->
+      emit (Pfldd (tr, r1, Z.zero));
+      emit (Pfstd (tr, r2, Z.zero))
   | _ ->
       emit instr
 

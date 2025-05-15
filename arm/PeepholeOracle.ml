@@ -93,8 +93,10 @@ let dummy_print_basic oc inst =
       dummy_print_load oc ld
   | PStore _ ->
       fprintf oc "PStore"
-  | PMemcpy (cp, ras, rad, ns, nd, si, di) ->
-      fprintf oc "PMemcpy %a %a %a %a %b %b" ireg ras ireg rad PrintAsmaux.coqint ns PrintAsmaux.coqint nd si di
+  | PMemcpy (cp, ras, rad, ns, nd) ->
+      let ns' = match ns with Some ns -> Z.to_int ns | None -> 0 in
+      let nd' = match nd with Some nd -> Z.to_int nd | None -> 0 in
+      fprintf oc "PMemcpy %a %a %d %d" ireg ras ireg rad ns' nd'
   | Pnop _ ->
       fprintf oc "Pnop"
   | _ ->
@@ -269,26 +271,24 @@ let memcpy_tr_list = function
   | Asmblock.Pmemcpyf64 tr -> [FR tr]
   | Asmblock.Pmemcpy64 (tr1, tr2) -> [IR tr1; IR tr2]
 
-let valid_memcpy_pi cp ras rad ns nd si di rd raa i =
+let valid_memcpy_pi cp ras rad ns nd rd raa i =
   let trl = memcpy_tr_list cp in
-  match si, di with
-  | si, false ->
+  match ns, nd with
+  | ns, None ->
     (* placing post incr. on store (dest.) *)
     let c = pi_is_valid_memcpy cp
             && ireg_eq rad raa && ireg_eq rd raa
             && not (List.mem (IR rad) trl)
-            && not (ireg_eq ras rad)
-            && nd = Z.zero in
-    if c then Some (Asmblock.PMemcpy (cp, ras, rad, ns, i, si, true))
+            && not (ireg_eq ras rad) in
+    if c then Some (Asmblock.PMemcpy (cp, ras, rad, ns, Some i))
     else None
-  | false, di ->
+  | None, nd ->
     (* placing post incr. on load (src.) *)
     let c = pi_is_valid_memcpy cp
             && ireg_eq ras raa && ireg_eq rd raa
             && not (List.mem (IR ras) trl)
-            && not (ireg_eq ras rad)
-            && ns = Z.zero in
-    if c then Some (Asmblock.PMemcpy (cp, ras, rad, i, nd, true, di))
+            && not (ireg_eq ras rad) in
+    if c then Some (Asmblock.PMemcpy (cp, ras, rad, Some i, nd))
     else None
   | _, _ -> None
 
@@ -332,8 +332,8 @@ let rec perform_peephole (bb: bblock) =
                  debug_print "found post incr. STR candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
              | None -> find_peephole_cand (c1, i) (IS.remove j is))
-        | PMemcpy (cp, ras, rad, ns, nd, si, di), PArith (PArithRRO (Padd, rd, raa, SOimm i')) ->
-            (match valid_memcpy_pi cp ras rad ns nd si di rd raa i' with
+        | PMemcpy (cp, ras, rad, ns, nd), PArith (PArithRRO (Padd, rd, raa, SOimm i')) ->
+            (match valid_memcpy_pi cp ras rad ns nd rd raa i' with
              | Some inst ->
                  debug_print "found post incr. MEMCPY candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)

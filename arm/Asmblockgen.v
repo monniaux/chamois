@@ -903,13 +903,7 @@ Definition transl_store (chunk: memory_chunk) (addr: addressing)
 (** Translation of memory copies *)
 Definition extract_memcpy_builtin_arg (barg: builtin_arg mreg) :=
   match barg with
-  | BA r =>
-      do r' <- ireg_of r;
-      OK (r', Ptrofs.repr 0)
-  | BA_addrstack ofs => OK (IR13, ofs)
-  | BA_addptr (BA r) (BA_int i) =>
-      do r' <- ireg_of r;
-      OK (r', Ptrofs.of_int i)
+  | BA r => do r' <- ireg_of r; OK r'
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid argument")
   end.
 
@@ -919,7 +913,7 @@ Definition select_memcpy_inst (sz: memcpy_typ) (rad: ireg) :=
   | SZ2 => OK (Pmemcpy16 IR14)
   | SZ4 => OK (Pmemcpy32 IR14)
   | SZ8 =>
-      match fpu tt, thumb tt  with
+      match Archi.expanse_memcpy_fpu, thumb tt  with
       | true, _ =>
           OK (Pmemcpyf64 FR7)
       | false, true =>
@@ -937,10 +931,10 @@ Definition select_memcpy_inst (sz: memcpy_typ) (rad: ireg) :=
 Definition transl_memcpy (sz: memcpy_typ) (bargs: list (builtin_arg mreg)) (k: bcode) :=
   match bargs with
   | ba1 :: ba2 :: nil =>
-      do (rad, nd) <- extract_memcpy_builtin_arg ba1;
-      do (ras, ns) <- extract_memcpy_builtin_arg ba2;
+      do rad <- extract_memcpy_builtin_arg ba1;
+      do ras <- extract_memcpy_builtin_arg ba2;
       do inst <- select_memcpy_inst sz rad;
-      OK (PMemcpy inst ras rad (Ptrofs.to_int ns) (Ptrofs.to_int nd) false false :: k)
+      OK (PMemcpy inst ras rad None None :: k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.
 
