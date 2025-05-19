@@ -57,11 +57,11 @@ let btl_passes =
   PARTIAL, (Option "btl_bb"), NoRequire, (Some "BTL BBpasses"), "BTL_BBpasses";
   PARTIAL, (Option "lct_tun"), NoRequire, (Some "RTL Tunneling post LCT"), "RTLTunneling";
   TOTAL, (Option "optim_constprop2"), NoRequire, (Some "Post-BTL constant propagation"), "Constprop";
-  TOTAL, Always, NoRequire, (Some "Renumbering pre BTL (Memcpy)"), "Renumber";
-  PARTIAL, Always, NoRequire, (Some "BTL Memcpy passes"), "BTL_MemcpyPasses";
   TOTAL, (Option "btl_sb"), NoRequire, (Some "Renumbering pre BTL (SB)"), "Renumber";
   PARTIAL, (Option "btl_sb"), NoRequire, (Some "BTL SBpasses"), "BTL_SBpasses";
   TOTAL, (Option "optim_forward_moves"), Require, (Some "Forwarding moves post scheduling"), "ForwardMoves";
+  TOTAL, Always, NoRequire, (Some "Renumbering pre BTL (Memcpy)"), "Renumber";
+  PARTIAL, Always, NoRequire, (Some "BTL Memcpy passes"), "BTL_MemcpyPasses";
 |];;
 
 let post_btl_passes =

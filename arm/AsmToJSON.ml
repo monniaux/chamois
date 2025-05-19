@@ -23,6 +23,7 @@ module StringSet = Set.Make(String)
 
 let mnemonic_names = StringSet.of_list
     [ "Padc"; "Padd"; "Padds"; "Pand";"Pannot"; "Pasr"; "Pb"; "Pbc"; "Pbic";
+      "Psub"; "Psubs";
       "Pblreg"; "Pblsymb"; "Pbne"; "Pbreg"; "Pbsymb"; "Pbtbl"; "Pclz"; "Pcmp";
       "Pcmn"; "Pconstants"; "Pfcpy_iif"; "Pfcpy_fii"; "Pfcpy_fi"; "Pfcpy_sf";
       "Pflid_lbl"; "Pflis_lbl"; "Pdmb"; "Pdsb"; "Peor"; "Pfabsd"; "Pfabss";
@@ -36,13 +37,12 @@ let mnemonic_names = StringSet.of_list
       "Pfuitos"; "Pinlineasm"; "Pisb"; "Plabel"; "Pldr"; "Ploadsymbol_lbl";
       "Pldr_pi"; "Pldr_p"; "Pldrb"; "Pldrb_pi"; "Pldrb_p"; "Pldrh"; "Pldrh_pi"; "Pldrh_p";
       "Pldrsb"; "Pldrsb_pi"; "Pldrsh"; "Pldrsh_pi";
+      "Pstr"; "Pstr_pi"; "Pstr_p"; "Pstrb"; "Pstrb_pi"; "Pstrb_p"; "Pstrh"; "Pstrh_pi"; "Pstrh_p";
       "Plsl"; "Plsr"; "Pmla"; "Pmls"; "Pmov"; "Pmovite"; "Pfmovite"; "Pmovt"; "Pmovw";
       "Pmul"; "Pmvn";  "Ploadsymbol_imm"; "Pnop"; "Porr"; "Ppush"; "Prev";
       "Prev16"; "Prsb"; "Prsbs"; "Prsc"; "Psbc";
       "Pubfx"; "Psbfx"; "Pbfc"; "Pbfi";
-      "Psdiv"; "Psmull";
-      "Pstr"; "Pstr_pi"; "Pstr_p"; "Pstrb"; "Pstrb_pi"; "Pstrb_p"; "Pstrh"; "Pstrh_pi"; "Pstrh_p";
-      "Psub"; "Psubs"; "Pudiv";"Pumull";
+      "Psdiv"; "Psmull"; "Pudiv"; "Pumull";
       "Psingle_of_bits"; "Pbits_of_single"; "Phibits_of_float";
       "Pcbz"; "Pcbzn" ]
 

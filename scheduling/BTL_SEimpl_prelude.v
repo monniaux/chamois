@@ -1179,10 +1179,8 @@ Qed.
 Definition hmcpy (mc: memcpy_args list_sval) sm: ?? smem :=
  match rewrite_memcpy RRULES mc sm with
   | Some fsv =>
-     print "@";; (* TODO: remove me ! *)
      fsmem_proj fsv
   | None =>
-     print "!";; (* TODO: remove me ! *)
      hSmemcpy sm (mcpy_chk mc) (mcpy_daddr mc) (mcpy_dargs mc) (mcpy_saddr mc) (mcpy_sargs mc) sm (mcpy_info mc)
   end.
 

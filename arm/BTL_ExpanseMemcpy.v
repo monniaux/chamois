@@ -42,6 +42,9 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
 
   Definition comp_fuel (chk: cpychunk) := (Pos.to_nat (cpy_sz chk)).
 
+  (*Definition chk_example := cpy None 80 1 (Some (7%Z, 8%Z)).
+     Compute split_list chk_example (comp_fuel chk_example).*)
+
   Fixpoint split_prologue (l: list positive) :=
     match l with
     | al1 :: l' =>
@@ -72,35 +75,39 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     | _ => (l, nil)
     end.
 
-  Fixpoint split_memcpy_loop (split: list positive) (r1 r2: reg) (iinfo: inst_info) (fi: iblock): iblock :=
+  Definition post_incr_block (r1 r2: reg) (incr: int) (iinfo: inst_info) (ni: iblock): iblock :=
+    Bseq (Bop (Oaddimm_reg incr) (r1 :: nil) r1 iinfo)
+      (Bseq (Bop (Oaddimm_reg incr) (r2 :: nil) r2 iinfo) ni).
+
+  Fixpoint split_memcpy_loop (split: list positive) (pi: bool) (r1 r2: reg) (iinfo: inst_info) (fi: iblock): iblock :=
     match split with
     | al :: nil =>
         let cpib := Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo in
-        Bseq cpib fi
+        if pi
+        then Bseq cpib (post_incr_block r1 r2 (Int.repr (Zpos al)) iinfo fi)
+        else Bseq cpib fi
     | al :: split' =>
         let ib := Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo in
-        let ib' := split_memcpy_loop split' r1 r2 iinfo fi in
-        Bseq ib
-          (Bseq (Bop (Oaddimm_reg (Int.repr (Zpos al))) (r1 :: nil) r1 iinfo)
-            (Bseq (Bop (Oaddimm_reg (Int.repr (Zpos al))) (r2 :: nil) r2 iinfo) ib'))
+        let ib' := split_memcpy_loop split' pi r1 r2 iinfo fi in
+        Bseq ib (post_incr_block r1 r2 (Int.repr (Zpos al)) iinfo ib')
     | nil =>
         Bseq (Bnop (Some iinfo)) fi
     end.
 
   Definition expanse_big_loop (r1 r2 ri: reg) (pc1 pc2: positive)
-                              (pr split: list positive) (splitl: Z) (bal: Z)
+                              (pr split ep: list positive) (splitl: Z) (bal: Z)
                               (iinfo: inst_info) (binfo: block_info) (nib: iblock) :=
     let ibcond := Bcond (Ccompimm Ceq Int.zero) (ri :: nil) (BF (Bgoto pc2) iinfo) (Bnop None) iinfo in
     let ibloop := Bseq ibcond (BF (Bgoto  pc1) iinfo) in
     let ibloop := Bseq (Bop (Oaddimm (Int.repr (-1))) (ri :: nil) ri iinfo) ibloop in
-    let ibloop := Bseq (Bop (Oaddimm_reg (Int.repr bal)) (r2 :: nil) r2 iinfo) ibloop in
-    let ibloop := Bseq (Bop (Oaddimm_reg (Int.repr bal)) (r1 :: nil) r1 iinfo) ibloop in
+    let ibloop := post_incr_block r1 r2 (Int.repr bal) iinfo ibloop in
     let ibcpy := Bmemcpy (atomic (Z.to_pos bal)) (ABA r1 :: ABA r2 :: nil) iinfo in
     let ibloop := Bseq ibcpy ibloop in
     let ib := Bop (Ointconst (Int.repr splitl)) nil ri iinfo in
     let ib := Bseq ib (BF (Bgoto pc1) iinfo) in
-    let ib := split_memcpy_loop pr r1 r2 iinfo ib in
-    (ib, ibloop).
+    let ib := split_memcpy_loop pr true r1 r2 iinfo ib in
+    let nib' := split_memcpy_loop ep false r1 r2 iinfo nib in
+    (ib, ibloop, nib').
 
   Fixpoint split_traversal (ib: iblock) (fin: (positive * (positive -> iblock_info))) (binfo: block_info): K (iblock * (positive * (positive -> iblock_info))) :=
     match ib with
@@ -114,7 +121,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         if Z.leb n (optim_memcpy_expanse_loop ())
         then (* small memecpy *)
           XPBIND (nib', fin') <- split_traversal nib fin binfo;;
-          let ib' := split_memcpy_loop split r1 r2 iinfo nib' in
+          let ib' := split_memcpy_loop split false r1 r2 iinfo nib' in
           ret (Bseq b1 (Bseq b2 ib'), fin')
         else (* big memcpy *)
           XPBIND ri <- fresh_reg;;
@@ -128,8 +135,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
             | Some bal => snd bal
             | None => cpy_al chk
             end in
-          let (ib', ibloop) := expanse_big_loop r1 r2 ri pc1 pc2 pr split'' n bal iinfo binfo nib in
-          let nib'' := split_memcpy_loop ep r1 r2 iinfo nib' in
+          let '(ib', ibloop, nib'') := expanse_big_loop r1 r2 ri pc1 pc2 pr split'' ep n bal iinfo binfo nib in
           let (pc', fi') := fin' in
           ret (Bseq b1 (Bseq b2 ib'), (pc', fun i =>
             if i =? pc + 1 then mk_ibinfo ibloop binfo else
