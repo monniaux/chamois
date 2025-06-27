@@ -328,6 +328,7 @@ let factorize_cfg rtl new_entry dm =
 let btl2rtl (f : BTL.coq_function) =
   let btl = f.fn_code in
   let entry = f.fn_entrypoint in
+  (* debug_flag := true; *)
   let (btl', new_entry), dm = renumber btl entry in
   let rtl = translate_function btl' new_entry in
   let (rtl, new_entry), dm =
@@ -335,7 +336,6 @@ let btl2rtl (f : BTL.coq_function) =
       factorize_cfg rtl new_entry dm
     else
       (rtl, new_entry), dm in
-  (*debug_flag := true;*)
   debug "Entry %d\n" (p2i new_entry);
   debug "BTL Code:\n";
   print_btl_code stderr btl';
