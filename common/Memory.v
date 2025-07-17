@@ -1,11 +1,12 @@
 (* *********************************************************************)
 (*                                                                     *)
-(*              The Compcert verified compiler                         *)
+(*              The Compcert Chamois verified compiler                 *)
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
 (*          Sandrine Blazy, ENSIIE and INRIA Paris-Rocquencourt        *)
 (*          with contributions from Andrew Appel, Rob Dockins,         *)
-(*          and Gordon Stewart (Princeton University)                  *)
+(*          and Gordon Stewart of Princeton University                 *)
+(*          and Sylvain Boulmé of Grenoble INP - Verimag.              *)
 (*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
@@ -72,9 +73,18 @@ refine {|
 abstract (intros; split; [ destruct x; try congruence | intros; subst; auto ]).
 Defined.
 
+Global Instance align_default: @DefaultDiscr Z.
+refine {| 
+   default := 8;
+   is_default := fun v => Zeq_bool v 8
+|}.
+abstract (intros; rewrite Zeq_is_eq_bool; tauto).
+Defined.
+
 Record mem' : Type := mkmem {
   mem_contents: PXMap.t (ZXMap.xmap_default memval_default);  (**r [block -> offset -> memval] *)
   mem_access: PMap.t (Z -> perm_kind -> option permission); (**r [block -> offset -> kind -> option permission] *)
+  mem_align: PXMap.t align_default; (**r [block -> Z] *)
   nextblock: block;
   access_max:
     forall b ofs, perm_order'' (mem_access#b ofs Max) (mem_access#b ofs Cur);
@@ -86,10 +96,12 @@ Record mem' : Type := mkmem {
 
 Definition mem := mem'.
 
+Definition block_align (m:mem) (b: block): Z := (mem_align m)#*b.
+
 Lemma mkmem_ext:
- forall cont1 cont2 acc1 acc2 next1 next2 a1 a2 b1 b2 c1 c2,
-  cont1=cont2 -> acc1=acc2 -> next1=next2 ->
-  mkmem cont1 acc1 next1 a1 b1 c1 = mkmem cont2 acc2 next2 a2 b2 c2.
+ forall cont1 cont2 acc1 acc2 al1 al2 next1 next2 a1 a2 b1 b2 c1 c2,
+  cont1=cont2 -> acc1=acc2 -> al1=al2 -> next1=next2 -> 
+  mkmem cont1 acc1 al1 next1 a1 b1 c1 = mkmem cont2 acc2 al2 next2 a2 b2 c2.
 Proof.
   intros. subst. f_equal; apply proof_irr.
 Qed.
@@ -355,6 +367,7 @@ Qed.
 Program Definition empty: mem :=
   mkmem (PXMap.init (ZXMap.xmap_default memval_default))
         (PMap.init (fun ofs k => None))
+        (PXMap.init align_default)
         1%positive _ _ _.
 Next Obligation.
   rewrite !PMap.gi in *. congruence.
@@ -365,13 +378,16 @@ Qed.
   undefined cells.  Note that allocation never fails: we model an
   infinite memory. *)
 
-Program Definition alloc (m: mem) (lo hi: Z) :=
+Program Definition alloc (m: mem) (lo hi al: Z) :=
   (mkmem (PXMap.set m.(nextblock)
                     (ZXMap.init memval_default)
                    m.(mem_contents))
          (PMap.set m.(nextblock)
                    (fun ofs k => if zle (Z.max min_ofs lo) ofs && zlt ofs (Z.min hi Ptrofs.max_unsigned) then Some Freeable else None)
                    m.(mem_access))
+         (PXMap.set m.(nextblock)
+                    al
+                   m.(mem_align))
          (Pos.succ m.(nextblock))
          _ _ _,
    m.(nextblock)).
@@ -405,6 +421,7 @@ Program Definition unchecked_free (m: mem) (b: block) (lo hi: Z): mem :=
         (PMap.set b
                 (fun ofs k => if zle lo ofs && zlt ofs hi then None else m.(mem_access)#b ofs k)
                 m.(mem_access))
+        m.(mem_align)
         m.(nextblock) _ _ _.
 Next Obligation.
   repeat rewrite PMap.gsspec. destruct (peq b0 b). subst.
@@ -613,6 +630,7 @@ Program Definition store (chunk: memory_chunk) (m: mem) (b: block) (ofs: Z) (v: 
                           (setN (encode_val chunk v) ofs (m.(mem_contents)#*b))
                           m.(mem_contents))
                 m.(mem_access)
+                m.(mem_align)
                 m.(nextblock)
                 _ _ _)
   else
@@ -640,6 +658,7 @@ Program Definition storebytes (m: mem) (b: block) (ofs: Z) (bytes: list memval) 
     Some (mkmem
              (PXMap.set b (setN bytes ofs (m.(mem_contents)#*b)) m.(mem_contents))
              m.(mem_access)
+             m.(mem_align)
              m.(nextblock)
              _ _ _)
   else
@@ -659,6 +678,7 @@ Program Definition drop_perm (m: mem) (b: block) (lo hi: Z) (p: permission): opt
                 (PMap.set b
                         (fun ofs k => if zle lo ofs && zlt ofs hi then Some p else m.(mem_access)#b ofs k)
                         m.(mem_access))
+                m.(mem_align)
                 m.(nextblock) _ _ _)
   else None.
 Next Obligation.
@@ -1071,6 +1091,12 @@ Proof.
   auto.
 Qed.
 
+Lemma store_align: mem_align m2 = mem_align m1.
+Proof.
+  unfold store in STORE. destruct (valid_access_dec m1 chunk b ofs Writable); inv STORE.
+  auto.
+Qed.
+
 Lemma store_mem_contents:
   mem_contents m2 = PXMap.set b (setN (encode_val chunk v) ofs m1.(mem_contents)#*b) m1.(mem_contents).
 Proof.
@@ -1270,17 +1296,12 @@ Remark mem_same_proof_irr :
   forall m1 m2 : mem,
     (mem_contents m1) = (mem_contents m2) ->
     (mem_access m1) = (mem_access m2) ->
+    (mem_align m1) = (mem_align m2) ->
     (nextblock m1) = (nextblock m2) ->
     m1 = m2.
 Proof.
-  destruct m1 as [contents1 access1 nextblock1 access_max1 nextblock_noaccess1].
-  destruct m2 as [contents2 access2 nextblock2 access_max2 nextblock_noaccess2].
-  simpl.
-  intros.
-  subst contents2.
-  subst access2.
-  subst nextblock2.
-  f_equal; apply proof_irr.
+  destruct m1, m2.
+  apply mkmem_ext.
 Qed.
 
 Theorem store_store_other:
@@ -1389,6 +1410,11 @@ Variables addr v: val.
 Variable m2: mem.
 Hypothesis STORE: storev chunk m1 addr v = Some m2.
 
+Lemma storev_align: mem_align m2 = mem_align m1.
+Proof.
+  destruct addr; cbn in *; try congruence.
+  eapply store_align; eauto.
+Qed.
 
 Theorem loadv_storev_same:
   loadv chunk m2 addr = Some (Val.load_result chunk v).
@@ -1679,6 +1705,14 @@ Variable m2: mem.
 Hypothesis STORE: storebytes m1 b ofs bytes = Some m2.
 
 Lemma storebytes_access: mem_access m2 = mem_access m1.
+Proof.
+  unfold storebytes in STORE.
+  destruct (range_perm_dec m1 b ofs (ofs + Z.of_nat (length bytes)) Cur Writable);
+  inv STORE.
+  auto.
+Qed.
+
+Lemma storebytes_align: mem_align m2 = mem_align m1.
 Proof.
   unfold storebytes in STORE.
   destruct (range_perm_dec m1 b ofs (ofs + Z.of_nat (length bytes)) Cur Writable);
@@ -2009,10 +2043,10 @@ Qed.
 Section ALLOC.
 
 Variable m1: mem.
-Variables lo hi: Z.
+Variables lo hi al: Z.
 Variable m2: mem.
 Variable b: block.
-Hypothesis ALLOC: alloc m1 lo hi = (m2, b).
+Hypothesis ALLOC: alloc m1 lo hi al = (m2, b).
 
 Theorem nextblock_alloc:
   nextblock m2 = Pos.succ (nextblock m1).
@@ -2116,6 +2150,27 @@ Proof.
 Qed.
 
 Local Hint Resolve perm_alloc_1 perm_alloc_2 perm_alloc_3 perm_alloc_4: mem.
+
+Lemma alloc_align_spec:
+  forall b', m2.(mem_align)#*b' = if peq b' b then al else m1.(mem_align)#*b'.
+Proof.
+  inv ALLOC. cbn.
+  intros; eapply PXMap.gsspec.
+Qed.
+
+Lemma alloc_align_same:
+  m2.(mem_align)#*b = al.
+Proof.
+  inv ALLOC. cbn.
+  intros; eapply PXMap.gss.
+Qed.
+
+Lemma alloc_align_other:
+  forall b', b' <> b -> m2.(mem_align)#*b' = m1.(mem_align)#*b'.
+Proof.
+  inv ALLOC. cbn.
+  intros; eapply PXMap.gso; auto.
+Qed.
 
 Theorem valid_access_alloc_other:
   forall chunk b' ofs p,
@@ -2253,6 +2308,14 @@ Variable bf: block.
 Variables lo hi: Z.
 Variable m2: mem.
 Hypothesis FREE: free m1 bf lo hi = Some m2.
+
+Lemma free_align:
+  m2.(mem_align) = m1.(mem_align).
+Proof.
+  unfold free in FREE. destruct range_perm_dec.
+  - inv FREE; cbn; auto.
+  - discriminate.
+Qed.
 
 Theorem free_range_perm:
   range_perm m1 bf lo hi Cur Freeable.
@@ -2455,6 +2518,15 @@ Proof.
   destruct (range_perm_dec m b lo hi Cur Freeable). econstructor. eauto. contradiction.
 Defined.
 
+Lemma drop_align:
+  forall m b lo hi p m', drop_perm m b lo hi p = Some m' -> mem_align m' = mem_align m.
+Proof.
+  unfold drop_perm; intros.
+  destruct (range_perm_dec m b lo hi Cur Freeable).
+  - inv H; auto.
+  - discriminate.
+Qed.
+
 Section DROP.
 
 Variable m: mem.
@@ -2593,7 +2665,8 @@ End DROP.
 - each access in [m2] that corresponds to a valid access in [m1]
   is itself valid;
 - the memory value associated in [m1] to an accessible address
-  must inject into [m2]'s memory value at the corersponding address.
+  must inject into [m2]'s memory value at the corresponding address.
+- the injection perserves (base and offset) alignments for nonempty blocks.
 *)
 
 Record mem_inj (f: meminj) (m1 m2: mem) : Prop :=
@@ -2603,11 +2676,16 @@ Record mem_inj (f: meminj) (m1 m2: mem) : Prop :=
       f b1 = Some(b2, delta) ->
       perm m1 b1 ofs k p ->
       perm m2 b2 (ofs + delta) k p;
-    mi_align:
+    mi_align: (* preservation of offset alignments on valid accesses *)
       forall b1 b2 delta chunk ofs p,
       f b1 = Some(b2, delta) ->
       range_perm m1 b1 ofs (ofs + size_chunk chunk) Max p ->
       (align_chunk chunk | delta);
+    mi_base_align: (* preservation of base alignment on nonempty blocks *)
+      forall b1 b2 delta ofs k p,
+      f b1 = Some(b2, delta) ->
+      perm m1 b1 ofs k p -> (* i.e. b1 has been allocated in m1 on a nonnull size (by perm_alloc_inv) *)
+      (m1.(mem_align)#*b1 | delta) /\ (m1.(mem_align)#*b1 | m2.(mem_align)#*b2);
     mi_memval:
       forall b1 ofs b2 delta,
       f b1 = Some(b2, delta) ->
@@ -2755,14 +2833,19 @@ Proof.
   destruct (valid_access_store _ _ _ _ v2 H4) as [n2 STORE].
   exists n2; split. auto.
   constructor.
-(* perm *)
+  + (* perm *)
   intros. eapply perm_store_1; [eexact STORE|].
   eapply mi_perm; eauto.
   eapply perm_store_2; eauto.
-(* align *)
+  + (* align *)
   intros. eapply mi_align with (ofs := ofs0) (p := p); eauto.
   red; intros; eauto with mem.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align; eauto with mem.
+  rewrite (store_align _ _ _ _ _ _ H0).
+  rewrite (store_align _ _ _ _ _ _ STORE).
+  intuition eauto with mem.
+  + (* mem_contents *)
   intros.
   rewrite (store_mem_contents _ _ _ _ _ _ H0).
   rewrite (store_mem_contents _ _ _ _ _ _ STORE).
@@ -2795,12 +2878,16 @@ Lemma store_unmapped_inj:
   mem_inj f n1 m2.
 Proof.
   intros. constructor.
-(* perm *)
+  + (* perm *)
   intros. eapply mi_perm; eauto with mem.
-(* align *)
+  + (* align *)
   intros. eapply mi_align with (ofs := ofs0) (p := p); eauto.
   red; intros; eauto with mem.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align; eauto with mem.
+  rewrite (store_align _ _ _ _ _ _ H0).
+  auto.
+  + (* mem_contents *)
   intros.
   rewrite (store_mem_contents _ _ _ _ _ _ H0).
   rewrite PXMap.gso. eapply mi_memval; eauto with mem.
@@ -2818,11 +2905,15 @@ Lemma store_outside_inj:
   mem_inj f m1 m2'.
 Proof.
   intros. inv H. constructor.
-(* perm *)
+  + (* perm *)
   eauto with mem.
-(* access *)
+  + (* align *)
   intros; eapply mi_align0; eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto with mem.
+  rewrite (store_align _ _ _ _ _ _ H1).
+  intuition eauto with mem.
+  + (* mem_contents *)
   intros.
   rewrite (store_mem_contents _ _ _ _ _ _ H1).
   rewrite PXMap.gsspec. destruct (peq b2 b). subst b2.
@@ -2855,15 +2946,21 @@ Proof.
   destruct (range_perm_storebytes _ _ _ _ H4) as [n2 STORE].
   exists n2; split. eauto.
   constructor.
-(* perm *)
+  + (* perm *)
   intros.
   eapply perm_storebytes_1; [apply STORE |].
   eapply mi_perm0; eauto.
   eapply perm_storebytes_2; eauto.
-(* align *)
+  + (* align *)
   intros. eapply mi_align with (ofs := ofs0) (p := p); eauto.
   red; intros. eapply perm_storebytes_2; eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align; eauto.
+  - eapply perm_storebytes_2; eauto.
+  - rewrite (storebytes_align _ _ _ _ _ H0).
+    rewrite (storebytes_align _ _ _ _ _ STORE).
+    intuition.
+  + (* mem_contents *)
   intros.
   assert (perm m1 b0 ofs0 Cur Readable). eapply perm_storebytes_2; eauto.
   rewrite (storebytes_mem_contents _ _ _ _ _ H0).
@@ -2898,12 +2995,17 @@ Lemma storebytes_unmapped_inj:
 Proof.
   intros. inversion H.
   constructor.
-(* perm *)
+  + (* perm *)
   intros. eapply mi_perm0; eauto. eapply perm_storebytes_2; eauto.
-(* align *)
+  + (* align *)
   intros. eapply mi_align with (ofs := ofs0) (p := p); eauto.
   red; intros. eapply perm_storebytes_2; eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align; eauto.
+  - eapply perm_storebytes_2; eauto.
+  - rewrite (storebytes_align _ _ _ _ _ H0).
+    auto.
+  + (* mem_contents *)
   intros.
   rewrite (storebytes_mem_contents _ _ _ _ _ H0).
   rewrite PXMap.gso. eapply mi_memval0; eauto. eapply perm_storebytes_2; eauto.
@@ -2921,11 +3023,15 @@ Lemma storebytes_outside_inj:
   mem_inj f m1 m2'.
 Proof.
   intros. inversion H. constructor.
-(* perm *)
+  + (* perm *)
   intros. eapply perm_storebytes_1; eauto with mem.
-(* align *)
+  + (* align *)
   eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align; eauto.
+  rewrite (storebytes_align _ _ _ _ _ H1).
+  intuition.
+  + (* mem_contents *)
   intros.
   rewrite (storebytes_mem_contents _ _ _ _ _ H1).
   rewrite PXMap.gsspec. destruct (peq b2 b). subst b2.
@@ -2944,15 +3050,21 @@ Lemma storebytes_empty_inj:
   mem_inj f m1' m2'.
 Proof.
   intros. destruct H. constructor.
-(* perm *)
+  + (* perm *)
   intros.
   eapply perm_storebytes_1; eauto.
   eapply mi_perm0; eauto.
   eapply perm_storebytes_2; eauto.
-(* align *)
+  + (* align *)
   intros. eapply mi_align0 with (ofs := ofs) (p := p); eauto.
   red; intros. eapply perm_storebytes_2; eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto.
+  - eapply perm_storebytes_2; eauto.
+  - rewrite (storebytes_align _ _ _ _ _ H0).
+    rewrite (storebytes_align _ _ _ _ _ H1).
+    intuition.
+  + (* mem_contents *)
   intros.
   assert (perm m1 b0 ofs Cur Readable). eapply perm_storebytes_2; eauto.
   rewrite (storebytes_mem_contents _ _ _ _ _ H0).
@@ -2964,18 +3076,22 @@ Qed.
 (** Preservation of allocations *)
 
 Lemma alloc_right_inj:
-  forall f m1 m2 lo hi b2 m2',
+  forall f m1 m2 lo hi al b2 m2',
   mem_inj f m1 m2 ->
-  alloc m2 lo hi = (m2', b2) ->
+  alloc m2 lo hi al = (m2', b2) ->
   mem_inj f m1 m2'.
 Proof.
   intros. injection H0. intros NEXT MEM.
   inversion H. constructor.
-(* perm *)
+  + (* perm *)
   intros. eapply perm_alloc_1; eauto.
-(* align *)
+  + (* align *)
   eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto.
+  intros (VAL & BASE).
+  rewrite (alloc_align_other _ _ _ _ _ _ H0); eauto with mem.
+  + (* mem_contents *)
   intros.
   assert (perm m2 b0 (ofs + delta) Cur Readable).
     eapply mi_perm0; eauto.
@@ -2985,21 +3101,28 @@ Proof.
 Qed.
 
 Lemma alloc_left_unmapped_inj:
-  forall f m1 m2 lo hi m1' b1,
+  forall f m1 m2 lo hi al m1' b1,
   mem_inj f m1 m2 ->
-  alloc m1 lo hi = (m1', b1) ->
+  alloc m1 lo hi al = (m1', b1) ->
   f b1 = None ->
   mem_inj f m1' m2.
 Proof.
   intros. inversion H. constructor.
-(* perm *)
+  + (* perm *)
   intros. exploit perm_alloc_inv; eauto. intros.
   destruct (eq_block b0 b1). congruence. eauto.
-(* align *)
+  + (* align *)
   intros. eapply mi_align0 with (ofs := ofs) (p := p); eauto.
   red; intros. exploit perm_alloc_inv; eauto.
   destruct (eq_block b0 b1); auto. congruence.
-(* mem_contents *)
+  + (* base_align *)
+  intros.
+  assert (DISCR: b0 <> b1) by congruence.
+  exploit mi_base_align0; eauto.
+  - exploit perm_alloc_4; eauto.
+  - intros (VAL & BASE).
+    rewrite (alloc_align_other _ _ _ _ _ _ H0); eauto.
+  + (* mem_contents *)
   injection H0; intros NEXT MEM. intros.
   rewrite <- MEM; simpl. rewrite NEXT.
   exploit perm_alloc_inv; eauto. intros.
@@ -3011,21 +3134,22 @@ Definition inj_offset_aligned (delta: Z) (size: Z) : Prop :=
   forall chunk, size_chunk chunk <= size -> (align_chunk chunk | delta).
 
 Lemma alloc_left_mapped_inj:
-  forall f m1 m2 lo hi m1' b1 b2 delta,
+  forall f m1 m2 lo hi al m1' b1 b2 delta, 
   mem_inj f m1 m2 ->
-  alloc m1 lo hi = (m1', b1) ->
+  alloc m1 lo hi al = (m1', b1) ->
   valid_block m2 b2 ->
   inj_offset_aligned delta (hi-lo) ->
   (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b2 (ofs + delta) k p) ->
   f b1 = Some(b2, delta) ->
+  forall (AL: lo < hi -> (al | delta) /\ (al | (mem_align m2) #* b2)),
   mem_inj f m1' m2.
 Proof.
   intros. inversion H. constructor.
-(* perm *)
+  + (* perm *)
   intros.
   exploit perm_alloc_full_inv; eauto. intros. destruct (eq_block b0 b1). subst b0.
   rewrite H4 in H5; inv H5. eauto. eauto.
-(* align *)
+  + (* align *)
   intros. destruct (eq_block b0 b1).
   subst b0. assert (delta0 = delta) by congruence. subst delta0.
   assert (lo <= ofs < hi).
@@ -3035,7 +3159,20 @@ Proof.
   apply H2. lia.
   eapply mi_align0 with (ofs := ofs) (p := p); eauto.
   red; intros. eapply perm_alloc_4; eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. destruct (eq_block b0 b1).
+  - subst.
+    clear mi_base_align0.
+    rewrite H5 in H4. inv H4.
+    rewrite !(alloc_align_same _ _ _ _ _ _ H0).
+    eapply AL.
+    exploit perm_alloc_3; eauto.
+    lia.
+  - intros. exploit mi_base_align0; eauto.
+    * exploit perm_alloc_4; eauto.
+    * intros (VAL & BASE).
+      rewrite (alloc_align_other _ _ _ _ _ _ H0); eauto.
+  + (* mem_contents *)
   injection H0; intros NEXT MEM.
   intros. rewrite <- MEM; simpl. rewrite NEXT.
   exploit perm_alloc_inv; eauto. intros.
@@ -3050,12 +3187,16 @@ Lemma free_left_inj:
   mem_inj f m1' m2.
 Proof.
   intros. exploit free_result; eauto. intro FREE. inversion H. constructor.
-(* perm *)
+  + (* perm *)
   intros. eauto with mem.
-(* align *)
+  + (* align *)
   intros. eapply mi_align0 with (ofs := ofs) (p := p); eauto.
   red; intros; eapply perm_free_3; eauto.
-(* mem_contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto with mem.
+  rewrite (free_align _ _ _ _ _ H0).
+  intuition eauto with mem.
+  + (* mem_contents *)
   intros. rewrite FREE; simpl. eauto with mem.
 Qed.
 
@@ -3079,11 +3220,15 @@ Proof.
   assert (~ (lo <= ofs + delta < hi)). red; intros; eapply H1; eauto.
   lia.
   constructor.
-(* perm *)
+  + (* perm *)
   auto.
-(* align *)
+  + (* align *)
   eapply mi_align0; eauto.
-(* mem_contents *)
+  +  (* base_align *)
+  intros. exploit mi_base_align0; eauto with mem.
+  rewrite (free_align _ _ _ _ _ H0).
+  intuition eauto with mem.
+  + (* mem_contents *)
   intros. rewrite FREE; simpl. eauto.
 Qed.
 
@@ -3097,12 +3242,17 @@ Lemma drop_unmapped_inj:
   mem_inj f m1' m2.
 Proof.
   intros. inv H. constructor.
-(* perm *)
+  + (* perm *)
   intros. eapply mi_perm0; eauto. eapply perm_drop_4; eauto.
-(* align *)
+  + (* align *)
   intros. eapply mi_align0 with (ofs := ofs) (p := p0); eauto.
   red; intros; eapply perm_drop_4; eauto.
-(* contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto.
+  - eapply perm_drop_4; eauto.
+  - rewrite (drop_align _ _ _ _ _ _ H0).
+    intuition eauto with mem.
+  + (* contents *)
   intros.
   replace (ZXMap.get ofs m1'.(mem_contents)#*b1) with (ZXMap.get ofs m1.(mem_contents)#*b1).
   apply mi_memval0; auto. eapply perm_drop_4; eauto.
@@ -3127,7 +3277,7 @@ Proof.
   destruct X as [m2' DROP]. exists m2'; split; auto.
   inv H.
   constructor.
-(* perm *)
+  + (* perm *)
   intros.
   assert (perm m2 b3 (ofs + delta0) k p0).
     eapply mi_perm0; eauto. eapply perm_drop_4; eauto.
@@ -3152,10 +3302,16 @@ Proof.
   eapply perm_drop_4; eauto. eapply perm_max. apply perm_implies with p0. eauto.
   eauto with mem.
   intuition auto with zarith.
-(* align *)
+  + (* align *)
   intros. eapply mi_align0 with (ofs := ofs) (p := p0); eauto.
   red; intros; eapply perm_drop_4; eauto.
-(* memval *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto.
+  - eapply perm_drop_4; eauto.
+  - rewrite (drop_align _ _ _ _ _ _ H0).
+    rewrite (drop_align _ _ _ _ _ _ DROP).
+    intuition.
+  + (* contents *)
   intros.
   replace (m1'.(mem_contents)#*b0) with (m1.(mem_contents)#*b0).
   replace (m2'.(mem_contents)#*b3) with (m2.(mem_contents)#*b3).
@@ -3174,15 +3330,19 @@ Lemma drop_outside_inj: forall f m1 m2 b lo hi p m2',
   mem_inj f m1 m2'.
 Proof.
   intros. inv H. constructor.
-  (* perm *)
+  + (* perm *)
   intros. eapply perm_drop_3; eauto.
   destruct (eq_block b2 b); auto. subst b2. right.
   destruct (zlt (ofs + delta) lo); auto.
   destruct (zle hi (ofs + delta)); auto.
   byContradiction. exploit H1; eauto. lia.
-  (* align *)
+  + (* align *)
   eapply mi_align0; eauto.
-  (* contents *)
+  + (* base_align *)
+  intros. exploit mi_base_align0; eauto.
+  rewrite (drop_align _ _ _ _ _ _ H0).
+  intuition.
+  + (* contents *)
   intros.
   replace (m2'.(mem_contents)#*b2) with (m2.(mem_contents)#*b2).
   apply mi_memval0; auto.
@@ -3212,11 +3372,12 @@ Theorem extends_refl:
   forall m, extends m m.
 Proof.
   intros. constructor. auto. constructor.
-  intros. unfold inject_id in H; inv H. replace (ofs + 0) with ofs by lia. auto.
-  intros. unfold inject_id in H; inv H. apply Z.divide_0_r.
-  intros. unfold inject_id in H; inv H. replace (ofs + 0) with ofs by lia.
-  apply memval_lessdef_refl.
-  tauto.
+  - intros. unfold inject_id in H; inv H. replace (ofs + 0) with ofs by lia. auto.
+  - intros. unfold inject_id in H; inv H. apply Z.divide_0_r.
+  - intros. unfold inject_id in H; inv H. intuition eauto with zarith.
+  - intros. unfold inject_id in H; inv H. replace (ofs + 0) with ofs by lia.
+    apply memval_lessdef_refl.
+  - tauto.
 Qed.
 
 Theorem load_extends:
@@ -3344,26 +3505,27 @@ Proof.
   intros. eauto using perm_storebytes_2.
 Qed.
 
-Theorem alloc_extends:
-  forall m1 m2 lo1 hi1 b m1' lo2 hi2,
+Theorem alloc_align_extends:
+  forall m1 m2 lo1 hi1 al1 b m1' lo2 hi2 al2,
   extends m1 m2 ->
-  alloc m1 lo1 hi1 = (m1', b) ->
+  alloc m1 lo1 hi1 al1 = (m1', b) ->
   lo2 <= lo1 -> hi1 <= hi2 ->
+  forall (AL: lo1 < hi1 -> (al1 | al2)),
   exists m2',
-     alloc m2 lo2 hi2 = (m2', b)
+     alloc m2 lo2 hi2 al2 = (m2', b)
   /\ extends m1' m2'.
 Proof.
   intros. inv H.
-  case_eq (alloc m2 lo2 hi2); intros m2' b' ALLOC.
+  case_eq (alloc m2 lo2 hi2 al2); intros m2' b' ALLOC.
   assert (b' = b).
-    rewrite (alloc_result _ _ _ _ _ H0).
-    rewrite (alloc_result _ _ _ _ _ ALLOC).
+    rewrite (alloc_result _ _ _ _ _ _ H0).
+    rewrite (alloc_result _ _ _ _ _ _ ALLOC).
     auto.
   subst b'.
   exists m2'; split; auto.
   constructor.
-  rewrite (nextblock_alloc _ _ _ _ _ H0).
-  rewrite (nextblock_alloc _ _ _ _ _ ALLOC).
+  rewrite (nextblock_alloc _ _ _ _ _ _ H0).
+  rewrite (nextblock_alloc _ _ _ _ _ _ ALLOC).
   congruence.
   { eapply alloc_left_mapped_inj with (m1 := m1) (m2 := m2') (b2 := b) (delta := 0); eauto.
     - eapply alloc_right_inj; eauto.
@@ -3373,9 +3535,10 @@ Proof.
       eapply perm_implies with Freeable; auto with mem.
       eapply perm_alloc_2; eauto.
       lia.
+    - erewrite alloc_align_same. 2: apply ALLOC. auto with zarith.
   }
   { intros. eapply perm_alloc_full_inv in H; eauto.
-    generalize (perm_alloc_full_inv _ _ _ _ _ H0 b0 ofs Max Nonempty); intros PERM.
+    generalize (perm_alloc_full_inv _ _ _ _ _ _ H0 b0 ofs Max Nonempty); intros PERM.
     destruct (eq_block b0 b).
     subst b0.
     assert (EITHER: lo1 <= ofs < hi1 \/ ~(lo1 <= ofs < hi1)) by lia.
@@ -3384,6 +3547,18 @@ Proof.
     right; intuition lia.
     exploit mext_perm_inv0; intuition eauto using perm_alloc_1, perm_alloc_4.
   }
+Qed.
+
+Theorem alloc_extends:
+  forall m1 m2 lo1 hi1 al b m1' lo2 hi2,
+  extends m1 m2 ->
+  alloc m1 lo1 hi1 al = (m1', b) ->
+  lo2 <= lo1 -> hi1 <= hi2 ->
+  exists m2',
+     alloc m2 lo2 hi2 al = (m2', b)
+  /\ extends m1' m2'.
+Proof.
+  intros; eapply alloc_align_extends; eauto with zarith.
 Qed.
 
 Theorem free_left_extends:
@@ -4079,9 +4254,9 @@ Qed.
 (* Preservation of allocations *)
 
 Theorem alloc_right_inject:
-  forall f m1 m2 lo hi b2 m2',
+  forall f m1 m2 lo hi al b2 m2',
   inject f m1 m2 ->
-  alloc m2 lo hi = (m2', b2) ->
+  alloc m2 lo hi al = (m2', b2) ->
   inject f m1 m2'.
 Proof.
   intros. injection H0. intros NEXT MEM.
@@ -4103,9 +4278,9 @@ Proof.
 Qed.
 
 Theorem alloc_left_unmapped_inject:
-  forall f m1 m2 lo hi m1' b1,
+  forall f m1 m2 lo hi al m1' b1,
   inject f m1 m2 ->
-  alloc m1 lo hi = (m1', b1) ->
+  alloc m1 lo hi al = (m1', b1) ->
   exists f',
      inject f' m1' m2
   /\ inject_incr f f'
@@ -4114,16 +4289,17 @@ Theorem alloc_left_unmapped_inject:
 Proof.
   intros. inversion H.
   set (f' := fun b => if eq_block b b1 then None else f b).
-  assert (inject_incr f f').
+  assert (inject_incr f f'). {
     red; unfold f'; intros. destruct (eq_block b b1). subst b.
     assert (f b1 = None). eauto with mem. congruence.
-    auto.
-  assert (mem_inj f' m1 m2).
+    auto. }
+  assert (mem_inj f' m1 m2). {
     inversion mi_inj0; constructor; eauto with mem.
-    unfold f'; intros. destruct (eq_block b0 b1). congruence. eauto.
-    unfold f'; intros. destruct (eq_block b0 b1). congruence. eauto.
-    unfold f'; intros. destruct (eq_block b0 b1). congruence.
-    apply memval_inject_incr with f; auto.
+    + unfold f'; intros. destruct (eq_block b0 b1). congruence. eauto.
+    + unfold f'; intros. destruct (eq_block b0 b1). congruence. eauto.
+    + unfold f'; intros. destruct (eq_block b0 b1). congruence. eauto.
+    + unfold f'; intros. destruct (eq_block b0 b1). congruence.
+    apply memval_inject_incr with f; auto. }
   exists f'; split. constructor.
 (* inj *)
   eapply alloc_left_unmapped_inj; eauto. unfold f'; apply dec_eq_true.
@@ -4156,14 +4332,15 @@ Proof.
 Qed.
 
 Theorem alloc_left_mapped_inject:
-  forall f m1 m2 lo hi m1' b1 b2 delta,
+  forall f m1 m2 lo hi al m1' b1 b2 delta,
   inject f m1 m2 ->
-  alloc m1 lo hi = (m1', b1) ->
+  alloc m1 lo hi al = (m1', b1) ->
   valid_block m2 b2 ->
   0 <= delta <= Ptrofs.max_unsigned ->
   (forall ofs k p, perm m2 b2 ofs k p -> delta = 0 \/ 0 <= ofs < Ptrofs.max_unsigned) ->
   (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b2 (ofs + delta) k p) ->
   inj_offset_aligned delta (hi-lo) ->
+  forall (AL: lo < hi -> (al | delta) /\ (al | block_align m2 b2)),
   (forall b delta' ofs k p,
    f b = Some (b2, delta') ->
    perm m1 b ofs k p ->
@@ -4176,28 +4353,32 @@ Theorem alloc_left_mapped_inject:
 Proof.
   intros. inversion H.
   set (f' := fun b => if eq_block b b1 then Some(b2, delta) else f b).
-  assert (inject_incr f f').
+  assert (inject_incr f f'). {
     red; unfold f'; intros. destruct (eq_block b b1). subst b.
     assert (f b1 = None). eauto with mem. congruence.
-    auto.
-  assert (mem_inj f' m1 m2).
+    auto. }
+  assert (mem_inj f' m1 m2). {
     inversion mi_inj0; constructor; eauto with mem.
-    unfold f'; intros. destruct (eq_block b0 b1).
+    - unfold f'; intros. destruct (eq_block b0 b1).
       inversion H8. subst b0 b3 delta0.
-      elim (fresh_block_alloc _ _ _ _ _ H0). eauto with mem.
+      elim (fresh_block_alloc _ _ _ _ _ _ H0). eauto with mem.
       eauto.
-    unfold f'; intros. destruct (eq_block b0 b1).
+    - unfold f'; intros. destruct (eq_block b0 b1).
       inversion H8. subst b0 b3 delta0.
-      elim (fresh_block_alloc _ _ _ _ _ H0).
+      elim (fresh_block_alloc _ _ _ _ _ _ H0).
       eapply perm_valid_block with (ofs := ofs). apply H9. generalize (size_chunk_pos chunk); lia.
       eauto.
-    unfold f'; intros. destruct (eq_block b0 b1).
+    - unfold f'; intros. destruct (eq_block b0 b1).
       inversion H8. subst b0 b3 delta0.
-      elim (fresh_block_alloc _ _ _ _ _ H0). eauto with mem.
-      apply memval_inject_incr with f; auto.
+      elim (fresh_block_alloc _ _ _ _ _ _ H0); eauto with mem.
+      eauto.
+    - unfold f'; intros. destruct (eq_block b0 b1).
+      inversion H8. subst b0 b3 delta0.
+      elim (fresh_block_alloc _ _ _ _ _ _ H0). eauto with mem.
+      apply memval_inject_incr with f; auto. }
   exists f'. split. constructor.
 (* inj *)
-  eapply alloc_left_mapped_inj; eauto. unfold f'; apply dec_eq_true.
+  eapply alloc_left_mapped_inj; eauto. apply dec_eq_true.
 (* freeblocks *)
   unfold f'; intros. destruct (eq_block b b1). subst b.
   elim H9. eauto with mem.
@@ -4246,31 +4427,34 @@ Proof.
 Qed.
 
 Theorem alloc_parallel_inject:
-  forall f m1 m2 lo1 hi1 m1' b1 lo2 hi2,
+  forall f m1 m2 lo1 hi1 al1 m1' b1 lo2 hi2 al2,
   inject f m1 m2 ->
-  alloc m1 lo1 hi1 = (m1', b1) ->
+  alloc m1 lo1 hi1 al1 = (m1', b1) ->
   lo2 <= lo1 -> hi1 <= hi2 ->
+  forall (AL: lo1 < hi1 -> (al1 | al2)),
   exists f', exists m2', exists b2,
-  alloc m2 lo2 hi2 = (m2', b2)
+  alloc m2 lo2 hi2 al2 = (m2', b2)
   /\ inject f' m1' m2'
   /\ inject_incr f f'
   /\ f' b1 = Some(b2, 0)
   /\ (forall b, b <> b1 -> f' b = f b).
 Proof.
   intros.
-  case_eq (alloc m2 lo2 hi2). intros m2' b2 ALLOC.
+  case_eq (alloc m2 lo2 hi2 al2). intros m2' b2 ALLOC.
   exploit alloc_left_mapped_inject.
-  eapply alloc_right_inject; eauto.
-  eauto.
-  instantiate (1 := b2). eauto with mem.
-  instantiate (1 := 0); generalize (Ptrofs.unsigned_range_2 Ptrofs.zero); lia.
-  eauto.
-  intros; apply perm_implies with Freeable; auto with mem.
-  eapply perm_alloc_2; eauto. lia.
-  red; intros. apply Z.divide_0_r.
-  intros. apply (valid_not_valid_diff m2 b2 b2); eauto with mem.
-  intros [f' [A [B [C D]]]].
-  exists f'; exists m2'; exists b2; auto.
+  - eapply alloc_right_inject; eauto.
+  - eauto.
+  - eauto with mem.
+  - instantiate (1 := 0); generalize (Ptrofs.unsigned_range_2 Ptrofs.zero); lia.
+  - eauto.
+  - intros; apply perm_implies with Freeable; auto with mem.
+    eapply perm_alloc_2; eauto. lia.
+  - red; intros. apply Z.divide_0_r.
+  - intros; unfold block_align. erewrite alloc_align_same. 2: apply ALLOC.
+    auto with zarith.
+  - intros. apply (valid_not_valid_diff m2 b2 b2); eauto with mem.
+  - intros [f' [A [B [C D]]]].
+    exists f'; exists m2'; exists b2; auto.
 Qed.
 
 (** Preservation of [free] operations *)
@@ -4419,12 +4603,12 @@ Lemma mem_inj_compose:
   mem_inj f m1 m2 -> mem_inj f' m2 m3 -> mem_inj (compose_meminj f f') m1 m3.
 Proof.
   intros. unfold compose_meminj. inv H; inv H0; constructor; intros.
-  (* perm *)
+  + (* perm *)
   destruct (f b1) as [[b' delta'] |] eqn:?; try discriminate.
   destruct (f' b') as [[b'' delta''] |] eqn:?; inv H.
   replace (ofs + (delta' + delta'')) with ((ofs + delta') + delta'') by lia.
   eauto.
-  (* align *)
+  + (* align *)
   destruct (f b1) as [[b' delta'] |] eqn:?; try discriminate.
   destruct (f' b') as [[b'' delta''] |] eqn:?; inv H.
   apply Z.divide_add_r.
@@ -4432,7 +4616,18 @@ Proof.
   eapply mi_align1 with (ofs := ofs + delta') (p := p); eauto.
   red; intros. replace ofs0 with ((ofs0 - delta') + delta') by lia.
   eapply mi_perm0; eauto. apply H0. lia.
-  (* memval *)
+  + (* base_align *)
+  destruct (f b1) as [[b' delta'] |] eqn:?; try discriminate.
+  destruct (f' b') as [[b'' delta''] |] eqn:?; inv H.
+  exploit mi_base_align0; eauto.
+  intros (ALa1 & ALa2).
+  exploit mi_base_align1; eauto.
+  intros (ALb1 & ALb2).
+  split.
+  - apply Z.divide_add_r; auto.
+    eapply Z.divide_trans; eauto.
+  - eapply Z.divide_trans; eauto.
+  + (* memval *)
   destruct (f b1) as [[b' delta'] |] eqn:?; try discriminate.
   destruct (f' b') as [[b'' delta''] |] eqn:?; inv H.
   replace (ofs + (delta' + delta'')) with ((ofs + delta') + delta'') by lia.
@@ -4616,32 +4811,37 @@ Theorem empty_inject_neutral:
   forall thr, inject_neutral thr empty.
 Proof.
   intros; red; constructor.
-(* perm *)
+  - (* perm *)
   unfold flat_inj; intros. destruct (plt b1 thr); inv H.
   replace (ofs + 0) with ofs by lia; auto.
-(* align *)
+  - (* align *)
   unfold flat_inj; intros. destruct (plt b1 thr); inv H. apply Z.divide_0_r.
-(* mem_contents *)
+  - (* base_align *)
+  unfold flat_inj; intros. destruct (plt b1 thr); inv H. auto with zarith.
+  - (* mem_contents *)
   intros; simpl. rewrite ! PXMap.gi. rewrite !(ZXMap.gi memval_default).
   constructor.
 Qed.
 
 Theorem alloc_inject_neutral:
-  forall thr m lo hi b m',
-  alloc m lo hi = (m', b) ->
+  forall thr m lo hi al b m',
+  alloc m lo hi al = (m', b) ->
   inject_neutral thr m ->
   Plt (nextblock m) thr ->
   inject_neutral thr m'.
 Proof.
   intros; red.
-  eapply alloc_left_mapped_inj with (m1 := m) (b2 := b) (delta := 0).
-  eapply alloc_right_inj; eauto. eauto. eauto with mem.
-  red. intros. apply Z.divide_0_r.
-  intros.
+  eapply alloc_left_mapped_inj with (al:=al) (m1 := m) (b2 := b) (delta := 0).
+  + eapply alloc_right_inj; eauto.
+  + eauto.
+  + eauto with mem.
+  + red. intros. apply Z.divide_0_r.
+  + intros.
   apply perm_implies with Freeable; auto with mem.
   eapply perm_alloc_2; eauto. lia.
-  unfold flat_inj. apply pred_dec_true.
-  rewrite (alloc_result _ _ _ _ _ H). auto.
+  + unfold flat_inj. apply pred_dec_true.
+  rewrite (alloc_result _ _ _ _ _ _ H). auto.
+  + erewrite alloc_align_same. 2: eauto. eauto with zarith.
 Qed.
 
 Theorem store_inject_neutral:
@@ -4685,6 +4885,10 @@ Record unchanged_on (m_before m_after: mem) : Prop := mk_unchanged_on {
     forall b ofs k p,
     P b ofs -> valid_block m_before b ->
     (perm m_before b ofs k p <-> perm m_after b ofs k p);
+  unchanged_on_align:
+    forall b,
+    valid_block m_before b ->
+    m_after.(mem_align)#*b = m_before.(mem_align)#*b;
   unchanged_on_contents:
     forall b ofs,
     P b ofs -> perm m_before b ofs Cur Readable ->
@@ -4695,7 +4899,7 @@ Record unchanged_on (m_before m_after: mem) : Prop := mk_unchanged_on {
 Lemma unchanged_on_refl:
   forall m, unchanged_on m m.
 Proof.
-  intros; constructor. apply Ple_refl. tauto. tauto.
+  intros; constructor. apply Ple_refl. tauto. tauto. tauto.
 Qed.
 
 Lemma valid_block_unchanged_on:
@@ -4727,6 +4931,9 @@ Proof.
   intros; constructor.
 - apply Ple_trans with (nextblock m2); apply unchanged_on_nextblock; auto.
 - intros. transitivity (perm m2 b ofs k p); apply unchanged_on_perm; auto.
+  eapply valid_block_unchanged_on; eauto.
+- intros. erewrite unchanged_on_align. 2: eauto.
+  apply unchanged_on_align; eauto.
   eapply valid_block_unchanged_on; eauto.
 - intros. transitivity (ZXMap.get ofs (mem_contents m2)#*b); apply unchanged_on_contents; auto.
   eapply perm_unchanged_on; eauto.
@@ -4801,6 +5008,7 @@ Proof.
   intros; constructor; intros.
 - rewrite (nextblock_store _ _ _ _ _ _ H). apply Ple_refl.
 - split; intros; eauto with mem.
+- erewrite store_align; eauto.
 - erewrite store_mem_contents; eauto. rewrite PXMap.gsspec.
   destruct (peq b0 b); auto. subst b0. apply setN_outside.
   rewrite encode_val_length. rewrite <- size_chunk_conv.
@@ -4818,6 +5026,7 @@ Proof.
   intros; constructor; intros.
 - rewrite (nextblock_storebytes _ _ _ _ _ H). apply Ple_refl.
 - split; intros. eapply perm_storebytes_1; eauto. eapply perm_storebytes_2; eauto.
+- erewrite storebytes_align; eauto.
 - erewrite storebytes_mem_contents; eauto. rewrite PXMap.gsspec.
   destruct (peq b0 b); auto. subst b0. apply setN_outside.
   destruct (zlt ofs0 ofs); auto.
@@ -4826,16 +5035,17 @@ Proof.
 Qed.
 
 Lemma alloc_unchanged_on:
-  forall m lo hi m' b,
-  alloc m lo hi = (m', b) ->
+  forall m lo hi al m' b,
+  alloc m lo hi al = (m', b) ->
   unchanged_on m m'.
 Proof.
   intros; constructor; intros.
-- rewrite (nextblock_alloc _ _ _ _ _ H). apply Ple_succ.
+- rewrite (nextblock_alloc _ _ _ _ _ _ H). apply Ple_succ.
 - split; intros.
   eapply perm_alloc_1; eauto.
   eapply perm_alloc_4; eauto.
   eapply valid_not_valid_diff; eauto with mem.
+- erewrite alloc_align_other; eauto with mem.
 - injection H; intros A B. rewrite <- B; simpl.
   rewrite PXMap.gso; auto. rewrite A.  eapply valid_not_valid_diff; eauto with mem.
 Qed.
@@ -4853,6 +5063,7 @@ Proof.
   destruct (eq_block b0 b); auto. destruct (zlt ofs lo); auto. destruct (zle hi ofs); auto.
   subst b0. elim (H0 ofs). lia. auto.
   eapply perm_free_3; eauto.
+- erewrite free_align; eauto.
 - unfold free in H. destruct (range_perm_dec m b lo hi Cur Freeable); inv H.
   simpl. auto.
 Qed.
@@ -4871,6 +5082,7 @@ Proof.
   assert (~ (lo <= ofs < hi)). { red; intros; eelim H0; eauto. }
   right; lia.
   eapply perm_drop_4; eauto.
+- erewrite drop_align; eauto.
 - unfold drop_perm in H.
   destruct (range_perm_dec m b lo hi Cur Freeable); inv H; simpl. auto.
 Qed.
@@ -4886,8 +5098,93 @@ Proof.
   intros. destruct H. constructor; intros.
 - auto.
 - apply unchanged_on_perm0; auto.
+- apply unchanged_on_align0; auto.
 - apply unchanged_on_contents0; auto.
   apply H0; auto. eapply perm_valid_block; eauto.
+Qed.
+
+(** size alignment: default alignment when only the size is known 
+    see examples in [Cminorgen] or [Inlining].
+*)
+Definition size_alignment (sz: Z): Z :=
+  if zle sz 1 then 1
+  else if zle sz 2 then 2
+  else if zle sz 4 then 4 else 8.
+
+Remark size_alignment_pos:
+  forall sz, size_alignment sz > 0.
+Proof.
+  intros; unfold size_alignment.
+  destruct (zle sz 1). lia. destruct (zle sz 2). lia. destruct (zle sz 4); lia.
+Qed.
+
+Lemma size_alignment_sound:
+  forall sz n, (size_alignment sz | n) -> Mem.inj_offset_aligned n sz.
+Proof.
+  intros; red; intros. unfold size_alignment in H.
+  assert (2 <= sz -> (2 | n)). intros.
+    destruct (zle sz 1). extlia.
+    destruct (zle sz 2). auto.
+    destruct (zle sz 4). apply Z.divide_trans with 4; auto. exists 2; auto.
+    apply Z.divide_trans with 8; auto. exists 4; auto.
+  assert (4 <= sz -> (4 | n)). intros.
+    destruct (zle sz 1). extlia.
+    destruct (zle sz 2). extlia.
+    destruct (zle sz 4). auto.
+    apply Z.divide_trans with 8; auto. exists 2; auto.
+  assert (8 <= sz -> (8 | n)). intros.
+    destruct (zle sz 1). extlia.
+    destruct (zle sz 2). extlia.
+    destruct (zle sz 4). extlia.
+    auto.
+  destruct chunk; simpl in *; auto using Z.divide_1_l.
+  apply H2; lia.
+  apply H2; lia.
+Qed.
+
+Lemma size_alignment_monotonic:
+ forall sz1 sz2, sz1 <= sz2 -> (size_alignment sz1 | size_alignment sz2).
+Proof.
+ intros. apply Zmod_divide.
+ - generalize (size_alignment_pos sz1); lia.
+ - unfold size_alignment.
+   repeat (destruct zle; cbn; try lia).
+Qed.
+
+Lemma size_alignment_divides_8:
+ forall sz, (size_alignment sz | 8).
+Proof.
+ intros. apply Zmod_divide.
+ - generalize (size_alignment_pos sz); lia.
+ - unfold size_alignment.
+   repeat (destruct zle; cbn; try lia).
+Qed.
+
+(* If you can free memory, then it must have been Freeable. *)
+Lemma mem_free_perm_4:
+  forall (m1 : mem) (bf : block) (lo hi : Z) (m2 : mem),
+    free m1 bf lo hi = Some m2 ->
+    forall (ofs : Z) (k : perm_kind) (p : permission),
+      lo <= ofs < hi -> perm m1 bf ofs k p.
+Proof.
+  unfold Mem.free.
+  intros.
+  destruct Mem.range_perm_dec. 2: discriminate.
+  unfold Mem.range_perm in *.
+  apply Mem.perm_implies with (p1 := Freeable).
+  2: apply perm_F_any; fail.
+  apply Mem.perm_cur. auto.
+Qed.
+
+
+Remark storev_nextblock:
+  forall chunk tm tm2 ta trs,
+  (Mem.storev chunk tm ta trs) = Some tm2 ->
+  Mem.nextblock tm2 = Mem.nextblock tm.
+Proof.
+  intros. unfold Mem.storev in H.
+  destruct ta; try discriminate.
+  eapply Mem.nextblock_store. eassumption.
 Qed.
 
 End Mem.

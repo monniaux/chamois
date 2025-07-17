@@ -1059,11 +1059,11 @@ Lemma function_prologue_correct:
   (forall r, Val.has_type (ls (R r)) (mreg_type r)) ->
   ls1 = LTL.undef_regs destroyed_at_function_entry (LTL.call_regs ls) ->
   rs1 = undef_regs destroyed_at_function_entry rs ->
-  Mem.alloc m1 0 f.(Linear.fn_stacksize) = (m2, sp) ->
+  Mem.alloc m1 0 f.(Linear.fn_stacksize) 8 = (m2, sp) ->
   Val.has_type parent Tptr -> Val.has_type (PAC.pointer_auth_encode tf.(fn_retaddr_pac) ra parent) Tptr ->
   m1' |= minjection j m1 ** globalenv_inject ge j ** P ->
   exists j', exists rs', exists m2', exists sp', exists m3', exists m4', exists m5',
-     Mem.alloc m1' 0 tf.(fn_stacksize) = (m2', sp')
+     Mem.alloc m1' 0 tf.(fn_stacksize) 8 = (m2', sp')
   /\ store_stack m2' (Vptr sp' Ptrofs.zero) Tptr tf.(fn_link_ofs) parent = Some m3'
   /\ store_stack m3' (Vptr sp' Ptrofs.zero) Tptr tf.(fn_retaddr_ofs) (PAC.pointer_auth_encode tf.(fn_retaddr_pac) ra parent) = Some m4'
   /\ star step tge
@@ -1085,14 +1085,15 @@ Local Opaque b fe.
   (* Allocation step *)
   destruct (Mem.alloc m1' 0 (fe_size fe)) as [m2' sp'] eqn:ALLOC'.
   exploit alloc_parallel_rule_2.
-  eexact SEP. eexact ALLOC. eexact ALLOC'.
-  instantiate (1 := fe_stack_data fe). tauto.
-  reflexivity.
-  instantiate (1 := fe_stack_data fe + bound_stack_data b). rewrite Z.max_comm. reflexivity.
-  generalize (bound_stack_data_pos b) size_no_overflow; lia.
-  tauto.
-  tauto.
-  clear SEP. intros (j' & SEP & INCR & SAME).
+  1: eexact SEP. 2: eexact ALLOC. 2: eexact ALLOC'.
+  - instantiate (1 := fe_stack_data fe). unfold Mem.block_align; erewrite Mem.alloc_align_same. 2: eauto. intuition auto with zarith.
+  - tauto.
+  - reflexivity.
+  - instantiate (1 := fe_stack_data fe + bound_stack_data b). rewrite Z.max_comm. reflexivity.
+  - generalize (bound_stack_data_pos b) size_no_overflow; lia.
+  - tauto.
+  - tauto.
+  - clear SEP. intros (j' & SEP & INCR & SAME).
   (* Remember the freeable permissions using a mconj *)
   assert (SEPCONJ:
     m2' |= mconj (range sp' 0 (fe_stack_data fe) ** range sp' (fe_stack_data fe + bound_stack_data b) (fe_size fe))

@@ -44,6 +44,9 @@ Record magree (m1 m2: mem) (P: locset) : Prop := mk_magree {
   ma_perm_inv:
     forall b ofs k p,
     Mem.perm m2 b ofs k p -> Mem.perm m1 b ofs k p \/ ~Mem.perm m1 b ofs Max Nonempty;
+  ma_perm_align:
+    forall b ofs k p,
+    Mem.perm m1 b ofs k p -> (Mem.block_align m1 b | Mem.block_align m2 b);
   ma_memval:
     forall b ofs,
     Mem.perm m1 b ofs Cur Readable ->
@@ -69,6 +72,8 @@ Proof.
   intros. destruct H. destruct mext_inj. constructor; intros.
 - replace ofs with (ofs + 0) by lia. eapply mi_perm; eauto. auto.
 - eauto.
+- exploit mi_base_align; eauto. unfold inject_id; eauto.
+  intuition auto with zarith.
 - exploit mi_memval; eauto. unfold inject_id; eauto.
   rewrite Z.add_0_r. auto.
 - auto.
@@ -82,6 +87,8 @@ Proof.
   intros. destruct H0. constructor; auto. constructor; unfold inject_id; intros.
 - inv H0. rewrite Z.add_0_r. eauto.
 - inv H0. apply Z.divide_0_r.
+- inv H0.
+  intuition eauto with zarith.
 - inv H0. rewrite Z.add_0_r. eapply ma_memval0; eauto.
 Qed.
 
@@ -163,6 +170,11 @@ Proof.
   eapply Mem.perm_storebytes_2; eauto.
 - exploit ma_perm_inv; eauto using Mem.perm_storebytes_2.
   intuition eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2.
+- unfold Mem.block_align.
+  erewrite Mem.storebytes_align; eauto.
+  erewrite Mem.storebytes_align with (m2 := m2'). 2: eauto.
+  eapply ma_perm_align; eauto.
+  eapply Mem.perm_storebytes_2; eauto.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
   rewrite (Mem.storebytes_mem_contents _ _ _ _ _ ST2).
   rewrite ! PXMap.gsspec. destruct (peq b0 b).
@@ -208,6 +220,10 @@ Proof.
 - eapply ma_perm; eauto. eapply Mem.perm_storebytes_2; eauto.
 - exploit ma_perm_inv; eauto.
   intuition eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2.
+- unfold Mem.block_align.
+  erewrite Mem.storebytes_align; eauto.
+  eapply ma_perm_align; eauto.
+  eapply Mem.perm_storebytes_2; eauto.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
   rewrite PXMap.gsspec. destruct (peq b0 b).
 + subst b0. rewrite Mem.setN_outside. eapply ma_memval; eauto. eapply Mem.perm_storebytes_2; eauto.
@@ -254,6 +270,12 @@ Proof.
   eapply Mem.perm_free_inv in A; eauto. destruct A as [[A B] | A]; auto.
   subst b0; right; eapply Mem.perm_free_2; eauto.
   right; intuition eauto using Mem.perm_free_3.
+- (* base align *)
+  unfold Mem.block_align.
+  erewrite Mem.free_align; eauto.
+  erewrite Mem.free_align with (m2 := m2'). 2: eauto.
+  eapply ma_perm_align; eauto.
+  eapply Mem.perm_free_3; eauto.
 - (* contents *)
   rewrite (Mem.free_result _ _ _ _ _ H0).
   rewrite (Mem.free_result _ _ _ _ _ FREE).
@@ -1139,6 +1161,9 @@ Ltac UseTransfer :=
   eapply external_call_symbols_preserved. apply senv_preserved.
   simpl in B1; inv B1. simpl in B2; inv B2.
   eapply extcall_memcpy_sem_Some; eauto.
+  { eapply memmove_memcpy_args_preserv; eauto.
+    intros; eapply ma_perm_align; eauto.
+  }
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_set_res; auto.
 + (* memcpy eliminated *)

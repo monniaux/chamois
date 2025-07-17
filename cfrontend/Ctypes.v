@@ -16,7 +16,7 @@
 
 (** Type expressions for the Compcert C and Clight languages *)
 
-Require Import Axioms Coqlib Maps Errors.
+Require Import Axioms Coqlib Maps Errors Memdata.
 Require Import AST Linking.
 Require Archi.
 
@@ -1014,6 +1014,49 @@ Proof.
   apply Z.divide_refl.
   destruct (env!i). apply X. apply Z.divide_0_r.
   destruct (env!i). apply X. apply Z.divide_0_r.
+Qed.
+
+(* complements on alignment of global variables *)
+Lemma alignof_alignof_blockcopy_compat:
+  forall env ty, naturally_aligned ty -> (alignof_blockcopy env ty | alignof env ty).
+Proof.
+  intros env ty ACCESS.
+  assert (X: forall co, (Z.min 8 (co_alignof co) | co_alignof co)).
+  {
+    intros.
+    destruct (co_alignof_two_p co) as [n EQ]. rewrite EQ.
+    destruct n. apply Z.divide_refl.
+    destruct n. apply Z.divide_refl.
+    destruct n. apply Z.divide_refl.
+    apply Z.min_case.
+    exists (two_p (Z.of_nat n)).
+    change 8 with (two_p 3).
+    rewrite <- two_p_is_exp by lia.
+    rewrite two_power_nat_two_p. rewrite !Nat2Z.inj_succ. f_equal. lia.
+    apply Z.divide_refl.
+  }
+  revert ACCESS; induction ty; cbn; intuition (auto with zarith);
+  (destruct a; cbn in *; subst; auto with zarith);
+  (destruct (env!i); cbn; auto with zarith).
+Qed.
+
+Lemma sizeof_above_alignof_blockcopy:
+  forall env ty, sizeof env ty <> 0 -> alignof_blockcopy env ty <= sizeof env ty.
+Proof.
+  intros; eapply Z.divide_pos_le.
+  + generalize (sizeof_pos env ty). lia.
+  + apply sizeof_alignof_blockcopy_compat.
+Qed.
+
+Lemma align_blockcopy_chunk:
+ forall env ty, exists chunk,   align_chunk chunk = alignof_blockcopy env ty
+                             /\ size_chunk chunk = align_chunk chunk.
+Proof.
+ intros; destruct (alignof_blockcopy_1248 env ty) as [ -> | [ -> | [ -> | -> ] ] ].
+ - exists Mint8unsigned; cbn; lia.
+ - exists Mint16unsigned; cbn; lia.
+ - exists Mint32; cbn; lia.
+ - exists Mint64; cbn; lia.
 Qed.
 
 (** Type ranks *)

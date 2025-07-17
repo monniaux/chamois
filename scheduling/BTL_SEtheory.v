@@ -115,7 +115,7 @@ with eval_smem ctx (sm: smem): option mem :=
      ASSERT adp_memcpy_dec (cbc ctx) lv minfo IN
      SOME rm <- eval_smem ctx rom IN
      SOME wm <- eval_smem ctx sm IN
-     memcpyv chk lv rm wm
+     memcpyv chk (Mem.block_align (cm1 ctx)) lv rm wm
   end
 with eval_okclauseb ctx (okc : okclause) : bool :=
   match okc with
@@ -552,6 +552,20 @@ Lemma mem_valid_accessv_preserv ctx sm m chk a perm
 Proof.
   unfold mem_valid_accessv; destruct a; try reflexivity.
   eapply mem_valid_access_preserv, EVAL.
+Qed.
+
+Lemma mem_align_preserv ctx sm m
+  (EVAL : eval_smem ctx sm = Some m):
+  Mem.mem_align (cm1 ctx) = Mem.mem_align m.
+Proof.
+  Local Opaque memcpyv.
+  revert m EVAL; induction sm; simpl; try_simplify_someHyps.
+  - repeat autodestruct; intros.
+    erewrite IHsm. 2: reflexivity.
+    erewrite <- Mem.storev_align; eauto.
+  - repeat autodestruct; intros.
+    erewrite IHsm1. 2: reflexivity.
+    erewrite <- memcpyv_align; eauto.
 Qed.
 
 (** Map [reg -> option sval] *)
@@ -1917,6 +1931,7 @@ Proof.
     autodestruct. 2: { autodestruct; intuition congruence. }
     rewrite ESRC, EMEM.
     autodestruct. 2: { intuition congruence. }
+    unfold Mem.block_align; erewrite mem_align_preserv; eauto.
     case adp_memcpy_dec; simpl; intuition congruence.
   }
   do 2 (setoid_rewrite ex_Some_iff in ESV). clear ESRC EDST.
@@ -2562,6 +2577,7 @@ Proof.
     intros; destruct y; auto.
     eapply op_valid_pointer_eq; eauto.
   - rewrite EVAL_MEM; reflexivity.
+  - unfold Mem.block_align; erewrite mem_align_preserv; eauto.
   - autodestruct; intro. apply rew_proj_sumbool_dec.
     apply adp_op_promotable_valid_pointer_eq; eauto.
   - autodestruct; intro; apply rew_proj_sumbool_dec.
@@ -2572,8 +2588,10 @@ Proof.
   - apply rew_proj_sumbool_dec.
     unfold ex_Some; repeat autodestruct; try reflexivity; intros.
     assert (SIMPL: memcpy_run chk [v; v0] (cm1 ctx) <> None <-> memcpy_run chk [v; v0] m <> None). {
-      exploit memcpy_perm_preserv_valid_equiv; eauto.
-      intros; eapply mem_perm_preserv; eauto.
+      exploit memcpy_perm_preserv_valid_equiv.
+      + intros; eapply mem_perm_preserv; eauto.
+      + unfold Mem.block_align; erewrite mem_align_preserv; eauto.
+      + eauto.
     }
     rewrite SIMPL. reflexivity.
 Qed.

@@ -19,7 +19,6 @@ La fusion de plusieurs memcopy de faible alignement en un seul de plus gros alig
 
 Par exemple, on peut donc avoir la situation suivante représentée en 2 dimensions, où l'axe de gauche à droite représente les adresses croissantes et l'axe de haut en bas représente l'ordre d'exécution séquentiel du programme.
 
-```
     memcpy1:
         src1:     ]---[
         dst1:           ]---[
@@ -27,15 +26,12 @@ Par exemple, on peut donc avoir la situation suivante représentée en 2 dimensi
     memcpy2:
         src2: ]----[
         dst2:       ]----[
-```
 
 Ici, la "fusion par ordre croissant d'adresse" (= de gauche à droite) ne serait pas correcte: ça revient à inverser l'ordre des copies qui crée un écrasement d'une partie la fin valeurs des src1 avec le début de celle de src2. Ici, memmove choisirait de faire la copie par ordre décroissant d'adresse de façon à préserver les valeurs de src avant leur copie dans dst.
 
-```
     memmove:
         src: ]-------[
         dst:       ]------[
-```
 
 Remarquons que si `sz=al`, la condition de non-recouvrement du `memcpy` est de toute façon vraie: on parle de `memcpy` atomique. 
 
@@ -72,6 +68,80 @@ Mais le reste de la sémantique est restée inchangée: cet invariant était qua
 **NB 1** pour faciliter le merge de memcpy, on a du se restreindre à `Ptrofs.max_unsigned-1` comme offset maximal au lieu `Ptrofs.max_unsigned`. C'est lié au fait que les loadbytes/storebytes fonctionne en interne sur des offsets non modulo, alors que l'arithmétique de pointeurs fonctionne en arithmétique modulo. Autrement dit `memcpy (sz:=3) (al:=1) dst src; memcpy (sz:=4) (al:=1) 3(dst) 3(src)` pourrait ne pas correspondre à `memcpy (sz:=7) (al:=1) dst src` si les calculs d'offset dans `3(dst)` ou `3(src)` font un wraparound. Si on assure que `2(dst)` et `2(src)` sont plus petits que `Ptrofs.max_unsigned-1`, on n'a pas le problème: si l'un des deux vaut `Ptrofs.max_unsigned-1` alors la séquence des memcpy ci-dessus n'est pas définie.
 
 **NB 2** le compilateur va échouer si on essaye d'allouer un bloc de taille `Ptrofs.max_unsigned`. L'hypothèse ne semble malgré tout pas restrictive: on aura nécessairement plusieurs blocs, donc aucun ne peut prendre toute la mémoire a lui tout seul ?
+
+### Alignement des blocs mémoires
+
+La modélisation de l'alignement des adresses mémoires de CompCert
+ignore l'alignement des blocs mémoires, ce qui revient à supposer
+implicitement que les blocs mémoires sont alignés maximalement
+(i.e. sur un multiple de 8).  C'est vrai pour les blocs alloués
+dynamiquement (par malloc) ou (à bas niveau) dans la pile. Mais ce
+n'est pas nécessairement vrai pour les variables globales.  Cette
+incorrection pose un problème quand on cherche à faire des
+optimisations exploitant l'alignement des variables globales: la vue
+interne au compilateur est fausse.
+
+Par exemple, le programme suivant a un comportement parfaitement défini dans le modèle mémoire formel de CompCert, 
+le bloc mémoire de la variable globale `toto` étant implicitement aligné sur 8:
+
+    char zouzou=42;
+    char toto[8]={1,2,3,4,5,6,7,8};
+    char tata[8];
+
+    int main() {
+        _Static_assert(sizeof(toto) == sizeof(tata), "bad sizes");
+        __builtin_memcpy_aligned(tata, toto, sizeof(toto), 8); 
+        return tata[4];
+    }
+
+Mais, le code généré par CompCert ne respecte pas le modèle mémoire formel: `toto` est aligné sur 1 et pas sur 8. Et donc ce programme provoque un `bus error` sur arm.
+
+Par défaut, dans le code généré, les variables globales sont alignés en fonction du type déclarés en C: "char x[10]" est aligné sur les "char" c'est-à-dire sur des multiples de 1 octet. Le programmeur peut modifier ce fonctionnement par défaut à l'aide de la directive `_Alignas`. Par exemple, pour corriger le programme précédent, on juste changer la déclaration de `toto` et `tata` en:
+
+    char zouzou=42;
+    char _Alignas(8) toto[8]={1,2,3,4,5,6,7,8};
+    char _Alignas(8) tata[8];
+
+Un des problèmes est que cette directive n'est ici interprétée que dans du code de la TCB non prouvé ou dans les types C du frontend, 
+notamment dans [Ctypes.alignof](https://compcert.org/doc/html/compcert.cfrontend.Ctypes.html#alignof). 
+Ainsi, le modèle mémoire "bas-niveau" n'est pas informé de cette directive `_Alignas`.
+
+
+Le code ci-dessous donne un autre exemple de bus error qui n'est pas modélisé dans la sémantique formelle comme un UB.
+
+    char zouzou='a';
+    struct _tata {
+        char foo[8];
+    } tata = {.foo={0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01}};
+    struct _toto {
+        long long bar;
+    } toto = {.bar=0x42};
+
+
+    void foo() {
+        toto = *(struct _toto *)(&tata);
+    }
+
+Corriger complètement le modèle mémoire semble un travail de très grand ampleur. On corrige déjà partiellement le modèle mémoire, afin de corriger au moins le memcpy
+
+- on ajoute une notion d'alignement de bloc dans le modèle mémoire (type Mem.mem): un bloc est aligné selon un paramètre additionnel de Mem.alloc. Et on contraint les injections (et extensions) mémoire à préserver cette notion d'alignement de block, ce qui permet de prouver que l'alignement des blocs est préservé le long de la chaîne de compilation, in particular in Decodeproof, Unusedglobproof, Cminorgenproof, Inliningproof and Tailrecproof.
+ (Updating these 3 last proofs was really non-trivial).
+- dans le modèle formel, on modifie aussi AST.globvar pour attacher une information d'alignment aux variables globales.
+- dans le code non prouvé C2C, on transfère l'info d'alignement - dans PrintAsm, on ajoute une vérif défensive.
+- Ainsi, Mem.alloc has now an explicit alignment extra-argument:
+  * for stackframes from LTL and for malloc, it is 8.
+  * for global variables, it is the `gvar_align` field.
+  * for local variables in the frontend, it is given by `alignof_blockcopy` of their type.
+  * from Cminor to RTL, stackframes are aligned according to their size (`Mem.size_alignment`).
+- dans la spec du memcpy, on ajoute une précondition pour obliger à respecter l'alignement des blocs source et destination.
+- on modifie aussi Csem et Clight pour interdire les affectations de structures qui ne respectent pas l'alignement des blocs (comme dans l'exemple ci-dessus).
+- on ajoute l'hypothèse que les évènements externes préservent l'alignement des blocs mémoires valides (i.e. connus).
+- dans les optims (e.g. Constprop, cf ci-dessous) qui calculent le réalignement des memcpy, on prouve que cette contrainte est respectée
+- au niveau de l'édition de lien, notre sémantique formelle impose aux différentes unités d'avoir les mêmes contraintes d'alignment. On est ainsi cohérent avec la spécification: "The behavior is undefined if different translation units specify different alignments for the same object." 
+- dans le code non prouvé (eg C2C, PrintAsm), les variables globales sont alignées suivant `Ctypes.alignof` - c'est aussi la valeur donnée à leur `gvar_align` du `globdef` (qui sert à l'allocation). Par contre, pour les copies `By_copy` dans `Csem` (ou les memcpy) on considère `Ctypes.alignof_blockcopy`. 
+  C'est correct car, Ctypes.alignof_blockcopy divise l'alignement naturel et que les directives d'alignement ne sont pas censées être inférieure à l'alignement naturel. 
+
+NB: voir la [spécification des directives d'alignement](https://en.cppreference.com/w/c/language/alignas.html).
 
 ### Adaptation des analyses d'alias, conversion des builtin_args en mode d'adressage
 

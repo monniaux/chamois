@@ -304,19 +304,22 @@ Definition do_deref_loc (w: world) (ty: type) (m: mem) (b: block) (ofs: ptrofs) 
     end
   end.
 
-Definition assign_copy_ok (ty: type) (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs) : Prop :=
+Definition assign_copy_ok (ty: type) (align_block: block -> Z) (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs) : Prop :=
   (alignof_blockcopy ge ty | Ptrofs.unsigned ofs') /\ (alignof_blockcopy ge ty | Ptrofs.unsigned ofs) /\
+  (alignof_blockcopy ge ty | align_block b') /\ (alignof_blockcopy ge ty | align_block b) /\
   (b' <> b \/ Ptrofs.unsigned ofs' = Ptrofs.unsigned ofs
            \/ Ptrofs.unsigned ofs' + sizeof ge ty <= Ptrofs.unsigned ofs
            \/ Ptrofs.unsigned ofs + sizeof ge ty <= Ptrofs.unsigned ofs').
 
 Remark check_assign_copy:
-  forall (ty: type) (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs),
-  { assign_copy_ok ty b ofs b' ofs' } + {~ assign_copy_ok ty b ofs b' ofs' }.
+  forall (ty: type) align_block (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs),
+  { assign_copy_ok ty align_block b ofs b' ofs' } + {~ assign_copy_ok ty align_block b ofs b' ofs' }.
 Proof with try (right; intuition lia).
   intros. unfold assign_copy_ok.
   destruct (Zdivide_dec (alignof_blockcopy ge ty) (Ptrofs.unsigned ofs')); auto...
   destruct (Zdivide_dec (alignof_blockcopy ge ty) (Ptrofs.unsigned ofs)); auto...
+  destruct (Zdivide_dec (alignof_blockcopy ge ty) (align_block b')); auto...
+  destruct (Zdivide_dec (alignof_blockcopy ge ty) (align_block b)); auto...
   assert (Y: {b' <> b \/
               Ptrofs.unsigned ofs' = Ptrofs.unsigned ofs \/
               Ptrofs.unsigned ofs' + sizeof ge ty <= Ptrofs.unsigned ofs \/
@@ -345,7 +348,7 @@ Definition do_assign_loc (w: world) (ty: type) (m: mem) (b: block) (ofs: ptrofs)
     | By_copy =>
         match v with
         | Vptr b' ofs' =>
-            if check_assign_copy ty b ofs b' ofs' then
+            if check_assign_copy ty (Mem.block_align m) b ofs b' ofs' then
               do bytes <- Mem.loadbytes m b' (Ptrofs.unsigned ofs') (sizeof ge ty);
               do m' <- Mem.storebytes m b (Ptrofs.unsigned ofs) bytes;
               Some(w, E0, m', v)
@@ -408,7 +411,7 @@ Proof.
 - destruct (access_mode ty) eqn:?; mydestr.
   intros. exploit do_volatile_store_sound; eauto. intros (P & Q & R). subst v'. intuition. eapply assign_loc_volatile; eauto.
   split. eapply assign_loc_value; eauto. constructor.
-  destruct v; mydestr. destruct a as [P [Q R]].
+  destruct v; mydestr. destruct a as (P & Q & A1 & A2 & R).
   split. eapply assign_loc_copy; eauto. constructor.
 - mydestr. InvBooleans.
   destruct ty; mydestr. destruct v; mydestr. destruct v; mydestr. InvBooleans. subst s i.
@@ -423,8 +426,8 @@ Proof.
   unfold do_assign_loc; intros. inv H.
 - inv H0. rewrite H1; rewrite H2; rewrite H3; auto.
 - rewrite H1; rewrite H2. apply do_volatile_store_complete; auto.
-- rewrite H1. destruct (check_assign_copy ty b ofs b' ofs').
-  inv H0. rewrite H5; rewrite H6; auto.
+- rewrite H1. destruct (check_assign_copy ty (Mem.block_align m) b ofs b' ofs').
+  inv H0. rewrite H7; rewrite H8; auto.
   elim n. red; tauto.
 - inv H0. inv H1. 
   unfold proj_sumbool; rewrite ! zle_true, ! zlt_true by lia. cbn.
@@ -496,7 +499,7 @@ Definition do_ef_malloc
   match vargs with
   | v :: nil =>
       do sz <- do_alloc_size v;
-      let (m', b) := Mem.alloc m (- size_chunk Mptr) (Ptrofs.unsigned sz) in
+      let (m', b) := Mem.alloc m (- size_chunk Mptr) (Ptrofs.unsigned sz) 8 in
       do m'' <- Mem.store Mptr m' b (- size_chunk Mptr) v;
       Some(w, E0, Vptr b Ptrofs.zero, m'')
   | _ => None
@@ -1957,7 +1960,7 @@ Fixpoint do_alloc_variables (e: env) (m: mem) (l: list (ident * type)) {struct l
   match l with
   | nil => (e,m)
   | (id, ty) :: l' =>
-      let (m1,b1) := Mem.alloc m 0 (sizeof ge ty) in
+      let (m1,b1) := Mem.alloc m 0 (sizeof ge ty) (alignof_blockcopy ge ty) in
       do_alloc_variables (PTree.set id (b1, ty) e) m1 l'
 end.
 

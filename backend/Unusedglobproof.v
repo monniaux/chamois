@@ -1097,7 +1097,7 @@ Proof.
   econstructor; eauto.
 
 - (* internal function *)
-  exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl. apply Z.le_refl.
+  exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl. apply Z.le_refl. reflexivity.
   intros (j' & tm' & tstk & C & D & E & F & G).
   assert (STK: stk = Mem.nextblock m) by (eapply Mem.alloc_result; eauto).
   assert (TSTK: tstk = Mem.nextblock tm) by (eapply Mem.alloc_result; eauto).
@@ -1232,6 +1232,12 @@ Proof.
   apply P2. lia.
 - exploit init_meminj_invert; eauto. intros (A & id & B & C).
   subst delta. apply Z.divide_0_r.
+- exploit init_meminj_invert_strong; eauto. intros (A & id & gd & B & C & D & E & F).
+  exploit (Genv.init_mem_aligned p); eauto.
+  exploit (Genv.init_mem_aligned tp); eauto.
+  unfold Mem.block_align.
+  intros -> ->. subst.
+  intuition auto with zarith.
 - exploit init_meminj_invert_strong; eauto. intros (A & id & gd & B & C & D & E & F).
   exploit (Genv.init_mem_characterization_gen p); eauto.
   exploit (Genv.init_mem_characterization_gen tp); eauto.
@@ -1385,6 +1391,8 @@ Local Transparent Linker_def Linker_fundef Linker_varinit Linker_vardef Linker_u
     destruct (zeq sz (init_data_list_size il)); inv H0; auto.
     destruct (zeq sz (init_data_list_size il)); inv H0; auto. }
   apply eqb_prop in RO. apply eqb_prop in VO.
+  destruct Zeq_bool eqn: EQB; try discriminate.
+  exploit Zeq_bool_eq; eauto. intros <-.
   intro EQ; inv EQ. destruct EITHER; subst init; auto.
 Qed.
 

@@ -614,8 +614,8 @@ End NOSTACK.
 Ltac splitall := repeat (match goal with |- _ /\ _ => split end).
 
 Theorem allocate_stack:
-  forall {F V : Type} (ge : Genv.t F V) m sz m' sp bc rm am,
-  Mem.alloc m 0 sz = (m', sp) ->
+  forall {F V : Type} (ge : Genv.t F V) m sz al m' sp bc rm am,
+  Mem.alloc m 0 sz al = (m', sp) ->
   genv_match bc ge ->
   romatch bc m rm ->
   mmatch bc m am ->

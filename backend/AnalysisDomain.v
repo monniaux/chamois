@@ -137,7 +137,7 @@ Module Type AADomain (IR : IRspec).
   Axiom function_init: forall pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
     (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
-    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)),
+    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) (Mem.size_alignment (IR.fn_stacksize f)) = (m', sp)),
     exists aa gh',
       entry_state f = Astate aa /\
       asmatch pi ge gh' sp (RTL.init_regs args (IR.fn_params f)) m' aa /\

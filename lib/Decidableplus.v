@@ -25,6 +25,14 @@ Require Import Coqlib.
 
 Ltac decide_goal := eapply Decidable_sound; reflexivity.
 
+Lemma decide_impl {P: Prop} {dP: Decidable P}: 
+  decide P = true -> forall Q (dQ: Decidable Q), (P -> Q) -> decide Q = decide P.
+Proof.
+  unfold decide; intros H Q dQ H0; rewrite H; eapply Decidable_complete.
+  apply H0.
+  eapply Decidable_sound; auto.
+Qed.
+
 (** Deciding logical connectives *)
 
 Global Program Instance Decidable_not (P: Prop) (dP: Decidable P) : Decidable (~ P) := {
