@@ -37,8 +37,12 @@ Qed.
 
 Lemma al_of_aptr_bounded : forall a, (al_of_aptr a <= 3)%nat.
 Proof.
+  Local Opaque Nat.min.
   destruct a; cbn; try lia.
-  all: apply Z_power2_min_min.
+  all: try apply Z_power2_min_min.
+  eapply Nat.le_trans.
+  apply Z_power2_min_min.
+  apply Nat.le_min_l.
 Qed.
 
 Lemma al_of_aval_bounded: forall a, (al_of_aval a <= 3)%nat.
@@ -801,3 +805,4 @@ Proof.
 Qed.
 
 End PRESERVATION.
+

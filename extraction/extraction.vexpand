@@ -257,6 +257,11 @@ Extract Inlined Constant HashedSet.PSet_internals.pset_eq => "(==)" (* "HashedSe
 Extract Constant Values.canary32_val => "fun () -> failwith ""canary32_val""".
 Extract Constant Values.canary64_val => "fun () -> failwith ""canary64_val""".
 
+Extract Constant Constprop.global_alignof =>
+          "fun id -> match C2C.atom_alignof id with
+                     | None -> O
+                     | Some al -> Camlcoq.pow2_to_nat al O".
+
 (* Processor-specific extraction directives *)
 
 Load extractionMachdep.
