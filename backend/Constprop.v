@@ -164,9 +164,23 @@ Definition transf_builtin
   end.
 *)
 
+(*
+max alignment = 8 = 2^3
+
+IMPORTANT POINT:
+For global variables, we take their alignment as printed by the target printer (and if we do not know it, we cap to 1).
+This is necessary for correctness even though this is not reflected in the semantics.
+The semantics considers alignment only on offsets within a block, but the true alignment is on the offset plus the base address. The base address of a global variable may not be a multiple of 4, if it is just after a short variable.
+
+This problem does not occur with stack frame or malloc blocks since they are always aligned.
+*)
+
+Axiom global_alignof : qualident -> nat.
+
 Definition al_of_aptr (ap : aptr) :=
   match ap with
-  | Gl _ ofs | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs) (* max alignment = 8 = 2^3 *)
+  | Gl id ofs => Z_power2_min (Nat.min 3 (global_alignof id)) (Ptrofs.unsigned ofs) 
+  | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs)
   | _ => 0%nat
   end.
 
