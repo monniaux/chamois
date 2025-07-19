@@ -305,6 +305,104 @@ Proof.
   eapply eval_singleoflongu; eauto.
 Qed.
 
+Theorem eval_compf_const:
+  forall le c m a1 v1 f
+  (EXPR : eval_expr tge sp e m le a1 v1),
+  exists v, 
+     eval_expr tge sp e m le (compf_const c a1 f) v
+  /\ Val.lessdef (Val.cmpf c (Val.floatofsingle v1) (Vfloat f)) v.
+Proof.
+  intros.
+  destruct c; simpl.
+  - destruct double_representable_as_single_dec.
+    + exploit eval_compfs; cycle 2.
+      { intros (v & EVAL & LESSDEF).
+        exists v.
+        split. exact EVAL.
+        unfold Val.cmpf.
+        rewrite Vcmp_single_float_exact by assumption.
+        exact LESSDEF.
+      }
+      assumption.
+      repeat econstructor.
+    + eexists. split.
+      { repeat econstructor. }
+      simpl. unfold Val.cmpf.
+      destruct Val.cmpf_bool eqn:CMPF.
+      * apply Veq_single_float_not_exact in CMPF. 2: assumption.
+        subst. constructor.
+      * constructor.
+  - destruct double_representable_as_single_dec.
+    + exploit eval_compfs; cycle 2.
+      { intros (v & EVAL & LESSDEF).
+        exists v. split. exact EVAL. unfold Val.cmpf.
+        rewrite Vcmp_single_float_exact by assumption.
+        exact LESSDEF.
+      }
+      assumption.
+      repeat econstructor.
+    + eexists. split.
+      { repeat econstructor. }
+      simpl. unfold Val.cmpf.
+      destruct Val.cmpf_bool eqn:CMPF.
+      * apply Vne_single_float_not_exact in CMPF. 2: assumption.
+        subst. constructor.
+      * constructor.
+  - exploit eval_compfs; cycle 2.
+    { intros (v & EVAL & LESSDEF).
+      exists v. split. exact EVAL. unfold Val.cmpf.
+      rewrite Vlt_single_float.
+      exact LESSDEF.
+    }
+    assumption.
+    repeat econstructor.
+  - exploit eval_compfs; cycle 2.
+    { intros (v & EVAL & LESSDEF).
+      exists v. split. exact EVAL. unfold Val.cmpf.
+      rewrite Vle_single_float.
+      exact LESSDEF.
+    }
+    assumption.
+    repeat econstructor.
+  - exploit eval_compfs; cycle 2.
+    { intros (v & EVAL & LESSDEF).
+      exists v. split. exact EVAL. unfold Val.cmpf.
+      rewrite Vgt_single_float.
+      exact LESSDEF.
+    }
+    assumption.
+    repeat econstructor.
+  - exploit eval_compfs; cycle 2.
+    { intros (v & EVAL & LESSDEF).
+      exists v. split. exact EVAL. unfold Val.cmpf.
+      rewrite Vge_single_float.
+      exact LESSDEF.
+    }
+    assumption.
+    repeat econstructor.
+Qed.
+
+Theorem eval_compf1:
+  forall c, binary_constructor_sound tprog sp e m (compf1 c) (Val.cmpf c).
+Proof.
+  unfold binary_constructor_sound, compf1. intros.
+  destruct compf1_match.
+  - destruct (Compopts.optim_float_compare tt).
+    2: { TrivialExists. }
+    inv H0. inv H4. inv H6. inv H. inv H3. inv H6. inv H5.
+    apply eval_compf_const; assumption.
+  - destruct (Compopts.optim_float_compare tt).
+    2: { TrivialExists. }
+    inv H0. inv H4. inv H7. inv H. inv H4. inv H7. inv H6.
+    exploit eval_compf_const; try eassumption.
+    intros (v & EVAL & LESSDEF).
+    exists v. split. exact EVAL.
+    unfold Val.cmpf in *.
+    rewrite Val.swap_cmpf_bool in LESSDEF.
+    exact LESSDEF.
+  - TrivialExists.
+Qed.
+
 Lemma eval_sel_binop:
   forall le op a1 a2 v1 v2 v,
   eval_expr tge sp e m le a1 v1 ->
@@ -352,7 +450,7 @@ Proof.
   - eapply eval_shrlu; eauto.
   - apply eval_comp; auto.
   - apply eval_compu; auto.
-  - apply eval_compf; auto.
+  - apply eval_compf1; auto.
   - apply eval_compfs; auto.
   - exists v; split; auto. eapply eval_cmpl; eauto.
   - exists v; split; auto. eapply eval_cmplu; eauto.
@@ -474,7 +572,17 @@ Proof.
 + (* BI_isfinitef *)
   inv ARGS; try discriminate.
   inv H0; try discriminate.
-  inv SEL. inv SEM.
+  inv SEM.
+  destruct (if Compopts.optim_fast_isxx tt then fast_isfinitef a1 else None) eqn:FAST; inv SEL.
+  { destruct (Compopts.optim_fast_isxx tt). 2: discriminate.
+    exploit SelectOpproof.eval_fast_isfinitef; eauto.
+    intros (v' & EVAL & LESSDEF).
+    exists v'. split. exact EVAL.
+    destruct v1; trivial.
+    simpl in LESSDEF.
+    destruct (Binary.is_finite _ _ f); 
+    exact LESSDEF.
+  }
   exploit eval_absfs. eexact H.
   intros (v2 & (E2 & L2)).
   exploit eval_compfs. eexact E2.
@@ -485,10 +593,21 @@ Proof.
   destruct v1; auto.
   inv L2. simpl in L3.
   destruct f; simpl; auto.
+  
 + (* BI_isfinite *)
   inv ARGS; try discriminate.
   inv H0; try discriminate.
-  inv SEL. inv SEM.
+  inv SEM.
+  destruct (if Compopts.optim_fast_isxx tt then fast_isfinite a1 else None) eqn:FAST; inv SEL.
+  { destruct (Compopts.optim_fast_isxx tt). 2: discriminate.
+    exploit SelectOpproof.eval_fast_isfinite; eauto.
+    intros (v' & EVAL & LESSDEF).
+    exists v'. split. exact EVAL.
+    destruct v1; trivial.
+    simpl in LESSDEF.
+    destruct (Binary.is_finite _ _ f); 
+    exact LESSDEF.
+  }
   exploit eval_absf. eexact H.
   intros (v2 & (E2 & L2)).
   exploit eval_compf. eexact E2.

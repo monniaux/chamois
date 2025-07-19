@@ -287,6 +287,7 @@ Inductive instruction : Type :=
   | Ploadsymbol_lbl: ireg -> label -> qualident -> ptrofs -> instruction (**r load symbol address from label *)
   | Pbits_of_single : ireg -> freg -> instruction
   | Psingle_of_bits : freg -> ireg -> instruction
+  | Phibits_of_float: ireg -> freg -> instruction
   | Pgetcanary (rd: ireg)
   | Pstack_chk_fail.
 
@@ -825,7 +826,9 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
       Next (nextinstr (rs#r1 <- (Val.bits_of_single rs#r2))) m
   | Psingle_of_bits r1 r2 =>
       Next (nextinstr (rs#r1 <- (Val.single_of_bits rs#r2))) m
-                 
+  | Phibits_of_float r1 r2 =>
+      Next (nextinstr (rs#r1 <- (Val.hiword (Val.bits_of_float rs#r2)))) m
+    
   (* Pseudo-instructions *)
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz in

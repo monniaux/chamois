@@ -133,10 +133,20 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Osel c => nv :: nv :: needs_of_condition c
   | Obits_of_single => op1 (default nv)
   | Osingle_of_bits => op1 (default nv)
+  | Ohibits_of_float => op1 (default nv)
   | Osbfx _ _ | Oubfx _ _ => op1 (default nv)
   | Obfc lsb sz => op1 (clearf lsb sz nv)
   | Obfi lsb sz => (insf1 lsb sz nv)::(insf2 lsb sz nv)::nil
   | Ogetcanary => nil
+  | OEaddimm _ => nil
+  | OEsubimm _ => nil
+  | OErsbimm _ => nil
+  | OEandimm _ => nil
+  | OEbicimm _ => nil
+  | OEorrimm _ => nil
+  | OEeorimm _ => nil
+  | OEmovimm _ => nil
+  | OEmvnimm _ => nil
   end.
 
 Definition clearf_redundant lsb sz (x: nval) :=
@@ -328,6 +338,3 @@ Proof.
 Qed.
 
 End SOUNDNESS.
-
-
-

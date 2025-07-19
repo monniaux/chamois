@@ -93,6 +93,9 @@ Parameter optim_madd: unit -> bool.
 (** FIXME TEMPORARY Flag -faddx. Fuse (default false) *)
 Parameter optim_addx: unit -> bool.
 
+(* try to generate fast isfinite() etc. *)
+Parameter optim_fast_isxx: unit -> bool.
+
 (* leaf function optimization *)
 Parameter optim_leaf: unit -> bool.
 
@@ -131,6 +134,9 @@ Parameter secu_cms : unit -> bool.
 
 (** fshort-branches *)
 Parameter short_branches : unit -> bool.
+
+(** ffloat-compare *)
+Parameter optim_float_compare : unit -> bool.
 
 (* flct *)
 Parameter optim_lct : unit -> bool.

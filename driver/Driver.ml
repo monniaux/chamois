@@ -608,11 +608,13 @@ let cmdline_actions =
   @ f_opt "xsaddr" option_fxsaddr
   @ f_str "div-i32" option_div_i32 "inline-fp"
   @ f_str "div-i64" option_div_i64 "inline-fp"
+  @ f_opt "fast-isxx" option_fast_isxx
   @ f_opt "addx" option_faddx
   @ f_opt "madd" option_fmadd
   @ f_opt "nontrap-loads" option_fnontrap_loads
   @ f_opt "coalesce-mem" option_fcoalesce_mem
   @ f_opt "short-branches" option_short_branches
+  @ f_opt "float-compare" option_float_compare
   @ f_opt "expanse-rtlcond" option_fexpanse_rtlcond
   @ f_opt "expanse-others" option_fexpanse_others
   @ f_opt "all-loads-nontrap" option_all_loads_nontrap

@@ -37,8 +37,12 @@ Qed.
 
 Lemma al_of_aptr_bounded : forall a, (al_of_aptr a <= 3)%nat.
 Proof.
+  Local Opaque Nat.min.
   destruct a; cbn; try lia.
-  all: apply Z_power2_min_min.
+  all: try apply Z_power2_min_min.
+  eapply Nat.le_trans.
+  apply Z_power2_min_min.
+  apply Nat.le_min_l.
 Qed.
 
 Lemma al_of_aval_bounded: forall a, (al_of_aval a <= 3)%nat.
@@ -48,7 +52,7 @@ Proof.
 Qed.
 
 Definition match_prog (prog tprog: program) :=
-  match_program (fun cu f tf => tf = transf_fundef (romem_for cu) f) eq prog tprog.
+  match_program (fun cu f tf => tf = transf_fundef (vc_for cu) f) eq prog tprog.
 
 Lemma transf_program_match:
   forall prog, match_prog prog (transf_program prog).
@@ -80,7 +84,7 @@ Proof (Genv.senv_match TRANSL).
 Lemma functions_translated:
   forall (v: val) (f: fundef),
   Genv.find_funct ge v = Some f ->
-  exists cunit, Genv.find_funct tge v = Some (transf_fundef (romem_for cunit) f) /\ linkorder cunit prog.
+  exists cunit, Genv.find_funct tge v = Some (transf_fundef (vc_for cunit) f) /\ linkorder cunit prog.
 Proof.
   intros. exploit (Genv.find_funct_match TRANSL); eauto.
   intros (cu & tf & A & B & C). subst tf. exists cu; auto.
@@ -89,15 +93,15 @@ Qed.
 Lemma function_ptr_translated:
   forall (b: block) (f: fundef),
   Genv.find_funct_ptr ge b = Some f ->
-  exists cunit, Genv.find_funct_ptr tge b = Some (transf_fundef (romem_for cunit) f) /\ linkorder cunit prog.
+  exists cunit, Genv.find_funct_ptr tge b = Some (transf_fundef (vc_for cunit) f) /\ linkorder cunit prog.
 Proof.
   intros. exploit (Genv.find_funct_ptr_match TRANSL); eauto.
   intros (cu & tf & A & B & C). subst tf. exists cu; auto.
 Qed.
 
 Lemma sig_function_translated:
-  forall rm f,
-  funsig (transf_fundef rm f) = funsig f.
+  forall vc f,
+  funsig (transf_fundef vc f) = funsig f.
 Proof.
   intros. destruct f; reflexivity.
 Qed.
@@ -120,7 +124,7 @@ Lemma transf_ros_correct:
   find_function ge ros rs = Some f ->
   regs_lessdef rs rs' ->
   exists cunit,
-     find_function tge (transf_ros ae ros) rs' = Some (transf_fundef (romem_for cunit) f)
+     find_function tge (transf_ros ae ros) rs' = Some (transf_fundef (vc_for cunit) f)
   /\ linkorder cunit prog.
 Proof.
   intros until rs'; intros GE EM FF RLD. destruct ros; simpl in *.
@@ -128,7 +132,7 @@ Proof.
   generalize (EM r); fold (areg ae r); intro VM. generalize (RLD r); intro LD.
   assert (DEFAULT:
     exists cunit,
-       find_function tge (inl _ r) rs' = Some (transf_fundef (romem_for cunit) f)
+       find_function tge (inl _ r) rs' = Some (transf_fundef (vc_for cunit) f)
     /\ linkorder cunit prog).
   {
     simpl. inv LD. apply functions_translated; auto. rewrite <- H0 in FF; discriminate.
@@ -320,7 +324,7 @@ Inductive match_stackframes: stackframe -> stackframe -> Prop :=
       regs_lessdef rs rs' ->
     match_stackframes
         (Stackframe res f sp pc rs)
-        (Stackframe res (transf_function (romem_for cu) f) sp pc rs').
+        (Stackframe res (transf_function (vc_for cu) f) sp pc rs').
 
 Inductive match_states: nat -> state -> state -> Prop :=
   | match_states_intro:
@@ -331,7 +335,7 @@ Inductive match_states: nat -> state -> state -> Prop :=
            (REGS: regs_lessdef rs rs')
            (MEM: Mem.extends m m'),
       match_states n (State s f sp pc rs m)
-                    (State s' (transf_function (romem_for cu) f) sp pc' rs' m')
+                    (State s' (transf_function (vc_for cu) f) sp pc' rs' m')
   | match_states_call:
       forall s f args m s' args' m' cu
            (LINK: linkorder cu prog)
@@ -339,7 +343,7 @@ Inductive match_states: nat -> state -> state -> Prop :=
            (ARGS: Val.lessdef_list args args')
            (MEM: Mem.extends m m'),
       match_states O (Callstate s f args m)
-                     (Callstate s' (transf_fundef (romem_for cu) f) args' m')
+                     (Callstate s' (transf_fundef (vc_for cu) f) args' m')
   | match_states_return:
       forall s v m s' v' m'
            (STACKS: list_forall2 match_stackframes s s')
@@ -356,7 +360,7 @@ Lemma match_states_succ:
   regs_lessdef rs rs' ->
   Mem.extends m m' ->
   match_states O (State s f sp pc rs m)
-                 (State s' (transf_function (romem_for cu) f) sp pc rs' m').
+                 (State s' (transf_function (vc_for cu) f) sp pc rs' m').
 Proof.
   intros. apply match_states_intro; auto. constructor.
 Qed.
@@ -367,9 +371,9 @@ Proof.
 Qed.
 
 Lemma transf_instr_at:
-  forall rm f pc i,
+  forall vc f pc i,
   f.(fn_code)!pc = Some i ->
-  (transf_function rm f).(fn_code)!pc = Some(transf_instr f (analyze vrelax rm f) rm pc i).
+  (transf_function vc f).(fn_code)!pc = Some(transf_instr f (analyze vrelax vc f) vc pc i).
 Proof.
   intros. simpl. rewrite print_if_debug_id. rewrite PTree.gmap. rewrite H. auto.
 Qed.
@@ -377,8 +381,8 @@ Qed.
 Ltac TransfInstr :=
   match goal with
   | H1: (PTree.get ?pc (fn_code ?f) = Some ?instr),
-    H2: (analyze ?vrelax ?rm ?f)#?pc = VA.State ?ae ?am |- _ =>
-      generalize (transf_instr_at rm _ _ _ H1); unfold transf_instr; rewrite H2
+    H2: (analyze ?vrelax ?vc ?f)#?pc = VA.State ?ae ?am |- _ =>
+      generalize (transf_instr_at vc _ _ _ H1); unfold transf_instr; rewrite H2
   end.
 
 (** The proof of simulation proceeds by case analysis on the transition
@@ -391,7 +395,8 @@ Lemma transf_step_correct:
   (exists n2, exists s2', step tge s1' t s2' /\ match_states n2 s2 s2')
   \/ (exists n2, n2 < n1 /\ t = E0 /\ match_states n2 s2 s1')%nat.
 Proof.
-  induction 1; intros; inv MS; try InvSoundState; try (inv PC; try congruence).
+  intros s1 t s2 STEP; generalize STEP.
+  induction 1; intros; inv MS; try InvSoundState; try (inv PC); try congruence.
 
 - (* Inop, preserved *)
   rename pc'0 into pc. TransfInstr; intros.
@@ -444,7 +449,7 @@ Proof.
   inv H0.
   + set (aa := eval_static_addressing addr (aregs ae args)).
     assert (VM1: vmatch bc a aa) by (eapply eval_static_addressing_sound; eauto with va).
-    set (av := loadv chunk (romem_for cu) am aa).
+    set (av := loadv chunk (vc_for cu) am aa).
     assert (VM2: vmatch bc v av) by (eapply loadv_sound; eauto).
     destruct trap.
     {
@@ -568,7 +573,7 @@ Proof.
   rename pc'0 into pc. TransfInstr; intros.
 Opaque builtin_strength_reduction.
   set (dfl := Ibuiltin ef (builtin_strength_reduction ae ef args) res pc') in *.
-  set (rm := romem_for cu) in *.
+  set (rm := vc_for cu) in *.
   assert (DFL: (fn_code (transf_function rm f))!pc = Some dfl ->
           exists (n2 : nat) (s2' : state),
             step tge
@@ -675,7 +680,7 @@ Opaque builtin_strength_reduction.
   generalize (cond_strength_reduction_correct bc ae rs m EM cond args (aregs ae args) (eq_refl _)).
   destruct (cond_strength_reduction cond args (aregs ae args)) as [cond' args'].
   intros EV1 TCODE.
-  left; exists O; exists (State s' (transf_function (romem_for cu) f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'); split.
+  left; exists O; exists (State s' (transf_function (vc_for cu) f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'); split.
   destruct (resolve_branch ac) eqn: RB.
   assert (b0 = b) by (eapply resolve_branch_sound; eauto). subst b0.
   destruct b; eapply exec_Inop; eauto.
@@ -690,8 +695,8 @@ Opaque builtin_strength_reduction.
 
 - (* Ijumptable *)
   rename pc'0 into pc.
-  assert (A: (fn_code (transf_function (romem_for cu) f))!pc = Some(Ijumptable arg tbl)
-             \/ (fn_code (transf_function (romem_for cu) f))!pc = Some(Inop pc')).
+  assert (A: (fn_code (transf_function (vc_for cu) f))!pc = Some(Ijumptable arg tbl)
+             \/ (fn_code (transf_function (vc_for cu) f))!pc = Some(Inop pc')).
   { TransfInstr.
     destruct (areg ae arg) eqn:A; auto.
     generalize (EM arg). fold (areg ae arg); rewrite A.
@@ -699,7 +704,7 @@ Opaque builtin_strength_reduction.
     rewrite H1. auto. }
   assert (rs'#arg = Vint n).
   { generalize (REGS arg). rewrite H0. intros LD; inv LD; auto. }
-  left; exists O; exists (State s' (transf_function (romem_for cu) f) (Vptr sp0 Ptrofs.zero) pc' rs' m'); split.
+  left; exists O; exists (State s' (transf_function (vc_for cu) f) (Vptr sp0 Ptrofs.zero) pc' rs' m'); split.
   destruct A. eapply exec_Ijumptable; eauto. eapply exec_Inop; eauto.
   eapply match_states_succ; eauto.
 
@@ -739,6 +744,15 @@ Opaque builtin_strength_reduction.
   eapply external_call_symbols_preserved; eauto. apply senv_preserved.
   constructor; auto.
 
+- (* known runtime function *)
+  inv STEP. hnf in H5. rewrite LOOKUP in H5. inv H5.
+  eapply builtin_function_sem_lessdef in H0; eauto.
+  destruct H0 as (vres' & SEM' & LESSDEF).
+  left; eexists. eexists; split.
+  + eapply exec_function_external with (t:=E0); eauto.
+    hnf. rewrite LOOKUP. econstructor; eauto.
+  + econstructor; eauto.
+
 - (* return *)
   inv H4. inv H1.
   left; exists O; econstructor; split.
@@ -752,7 +766,7 @@ Lemma transf_initial_states:
 Proof.
   intros. inversion H.
   exploit function_ptr_translated; eauto. intros (cu & FIND & LINK).
-  exists O; exists (Callstate nil (transf_fundef (romem_for cu) f) nil m0); split.
+  exists O; exists (Callstate nil (transf_fundef (vc_for cu) f) nil m0); split.
   econstructor; eauto.
   apply (Genv.init_mem_match TRANSL); auto.
   replace (prog_main tprog) with (prog_main prog).
@@ -791,3 +805,4 @@ Proof.
 Qed.
 
 End PRESERVATION.
+

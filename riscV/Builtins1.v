@@ -72,3 +72,9 @@ Next Obligation.
   destruct v1; simpl; try destruct (negb _) eqn:F; simpl; trivial.
   all: inv H; simpl; destruct ty; try rewrite F; simpl; trivial.
 Qed.
+
+Definition eq_platform_builtin: forall (x y: platform_builtin), {x=y} + {x<>y}.
+Proof.
+  generalize typ_eq.
+  decide equality.
+Defined.

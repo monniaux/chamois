@@ -161,6 +161,8 @@ Extract Constant Compopts.optim_xsaddr =>
   "fun _ -> !Clflags.option_fxsaddr".
 Extract Constant Compopts.optim_addx =>
   "fun _ -> !Clflags.option_faddx".
+Extract Constant Compopts.optim_fast_isxx =>
+  "fun _ -> !Clflags.option_fast_isxx".
 Extract Constant Compopts.optim_madd =>
   "fun _ -> !Clflags.option_fmadd".
 Extract Constant Compopts.optim_leaf =>
@@ -185,6 +187,8 @@ Extract Constant Compopts.secu_cms =>
   "fun _ -> Clflags.get_secu_cms()".
 Extract Constant Compopts.short_branches =>
   "fun _ -> !Clflags.option_short_branches".
+Extract Constant Compopts.optim_float_compare =>
+  "fun _ -> !Clflags.option_float_compare".
 Extract Constant Compopts.optim_lct =>
   "fun _ -> !Clflags.option_flct".
 Extract Constant Compopts.optim_store_motion =>
@@ -272,6 +276,11 @@ Extract Inlined Constant HashedSet.PSet_internals.pset_eq => "(==)" (* "HashedSe
 
 Extract Constant Values.canary32_val => "fun () -> failwith ""canary32_val""".
 Extract Constant Values.canary64_val => "fun () -> failwith ""canary64_val""".
+
+Extract Constant Constprop.global_alignof =>
+          "fun id -> match C2C.atom_alignof id with
+                     | None -> O
+                     | Some al -> Camlcoq.pow2_to_nat al O".
 
 (* Processor-specific extraction directives *)
 

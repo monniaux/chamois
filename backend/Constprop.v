@@ -164,9 +164,23 @@ Definition transf_builtin
   end.
 *)
 
+(*
+max alignment = 8 = 2^3
+
+IMPORTANT POINT:
+For global variables, we take their alignment as printed by the target printer (and if we do not know it, we cap to 1).
+This is necessary for correctness even though this is not reflected in the semantics.
+The semantics considers alignment only on offsets within a block, but the true alignment is on the offset plus the base address. The base address of a global variable may not be a multiple of 4, if it is just after a short variable.
+
+This problem does not occur with stack frame or malloc blocks since they are always aligned.
+*)
+
+Axiom global_alignof : qualident -> nat.
+
 Definition al_of_aptr (ap : aptr) :=
   match ap with
-  | Gl _ ofs | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs) (* max alignment = 8 = 2^3 *)
+  | Gl id ofs => Z_power2_min (Nat.min 3 (global_alignof id)) (Ptrofs.unsigned ofs) 
+  | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs)
   | _ => 0%nat
   end.
 
@@ -294,19 +308,18 @@ Definition print_if_debug {A: Type} (printer: A -> unit) (v: A) (flag: bool) : A
 
 Parameter print_va_fn : function -> PMap.t VA.t -> unit.
 
-Definition transf_function (rm: romem) (f: function) : function :=
-  let an := print_if_debug (print_va_fn f) (ValueAnalysis.analyze vrelax rm f) (Compopts.print_constprop_va tt) in
+Definition transf_function (vc:va_ctx) (f: function) : function :=
+  let an := print_if_debug (print_va_fn f) (ValueAnalysis.analyze vrelax vc f) (Compopts.print_constprop_va tt) in
   mkfunction
     f.(fn_sig)
     f.(fn_params)
     f.(fn_stacksize)
-    (PTree.map (transf_instr f an rm) f.(fn_code))
+    (PTree.map (transf_instr f an vc) f.(fn_code))
     f.(fn_entrypoint)
     f.(fn_attr).
 
-Definition transf_fundef (rm: romem) (fd: fundef) : fundef :=
-  AST.transf_fundef (transf_function rm) fd.
+Definition transf_fundef (vc:va_ctx) (fd: fundef) : fundef :=
+  AST.transf_fundef (transf_function vc) fd.
 
 Definition transf_program (p: program) : program :=
-  let rm := romem_for p in
-  transform_program (transf_fundef rm) p.
+  transform_program (transf_fundef (vc_for p)) p.

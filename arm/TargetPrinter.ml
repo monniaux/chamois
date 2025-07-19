@@ -514,6 +514,8 @@ struct
        fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single r2
     | Psingle_of_bits(r1, r2) ->
        fprintf oc "	vmov	%a, %a\n" freg_single r1 ireg r2
+    | Phibits_of_float(r1, r2) ->
+       fprintf oc "	vmov	%a, %a[1]\n" ireg r1 freg r2
     (* Pseudo-instructions *)
     | Pallocframe(sz, ofs) ->
       assert false
