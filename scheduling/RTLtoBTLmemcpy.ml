@@ -59,63 +59,60 @@ let predicted_successor = function
       match p with Some true -> Some n1 | Some false -> Some n2 | None -> None)
   | Ijumptable _ | Itailcall _ | Ireturn _ -> None
 
-let translate_function code entry join_points mk_basicblocks
-    split_critical_edges =
-  let clen = List.length (PTree.elements code) in
-  let reached = Bitv.create clen false
-  and btl_code = ref PTree.empty
-  and dm = ref PTree.empty in
-  let rec build_btl_tree e =
-    if Bitv.get reached (p2id e) then ()
-    else (
-      Bitv.set reached (p2id e) true;
+let translate_function rtl entry join_points =
+  let clen = List.length (PTree.elements rtl) in
+  let reached = Bitv.create clen false in
+  (* builds btl map & dup map *)
+  let rec build_btl_tree btl pc =
+    if Bitv.get reached (p2id pc) then btl
+    else begin
+      Bitv.set reached (p2id pc) true;
       let next_nodes = ref [] in
-      let rec build_btl_block n =
-        let end_block inst iinfo succs =
-          next_nodes := succs @ !next_nodes;
-          translate_inst btl_code iinfo inst true split_critical_edges
-            join_points
-        in
-        let inst = get_some @@ PTree.get n code in
-        let psucc = predicted_successor inst in
-        let iinfo = mk_iinfo_shadow (p2i n) None in
-        let succ = no_join_point_successor join_points psucc in
-        match succ with
-        | Some s -> (
-            match inst with
-            | Icond (cond, lr, ifso, ifnot, info) ->
-                if mk_basicblocks
-                then end_block inst iinfo [ ifso; ifnot ]
-                else (
-                  (* Some BTL superblocks passes expect all predicted
-                     branches (-fpredict) to be oriented in the same direction;
-                     such that the predicted branch is the else branch (fallthrough).
-                     The below assertion ensures this constraint. *)
-                  assert (s = ifnot);
-                  next_nodes :=
-                    !next_nodes @ non_predicted_successors inst psucc;
-                  Bseq
-                    ( translate_inst btl_code iinfo inst false
-                        split_critical_edges join_points,
-                      build_btl_block s ))
-            | _ ->
-                Bseq
-                  ( translate_inst btl_code iinfo inst false
-                      split_critical_edges join_points,
-                    build_btl_block s ))
-        | None -> end_block inst iinfo (successors_instr inst)
-      in
-      let ib = build_btl_block e and rempty = Regset.empty in
-      let ibf = mk_binfo (p2i e) rempty rempty [] [] |> mk_ibinfo ib in
-      btl_code := PTree.set e ibf !btl_code;
-      dm := PTree.set e e !dm;
-      List.iter build_btl_tree !next_nodes)
-  in
-  build_btl_tree entry;
-  let new_entry =
-    make_synth_node btl_code split_critical_edges join_points entry
-  in
-  (!btl_code, new_entry, !dm)
+      let rec build_btl_block btl pci =
+        let inst = get_some @@ PTree.get pci rtl in
+        let iinfo = BTL.make_def_inst_info @@ mk_iinfo_shadow (p2i pci) None in
+        let next_inst ib1 s =
+          let (ib2, btl') = build_btl_block btl s in
+          (Bseq (ib1, ib2), btl') in
+        let end_block ib inst =
+          next_nodes := successors_instr inst @ !next_nodes;
+          (ib, btl) in
+        (* translating instruction here *)
+        match inst with
+        | Inop s | Iassert (_, _, s) ->
+            next_inst (Bnop (Some iinfo)) s
+        | Iop (op, lr, rd, s) ->
+            next_inst (Bop (op, lr, rd, iinfo)) s
+        | Iload (trap, chk, addr, lr, rd, s) ->
+            next_inst (Bload (trap, chk, addr, lr, rd, iinfo)) s
+        | Istore (chk, addr, lr, src, s) ->
+            next_inst (Bstore (chk, addr, lr, src, iinfo)) s
+        | Icall (sign, fn, lr, rd, s) ->
+            end_block (BF (Bcall (sign, fn, lr, rd, s), iinfo)) inst
+        | Itailcall (sign, fn, lr) ->
+            end_block (BF (Btailcall (sign, fn, lr), iinfo)) inst
+        (* place memcpy inst. in a separate node *)
+        | Ibuiltin (EF_memcpy Some chk, lr, rd, s) ->
+            next_nodes := successors_instr inst @ !next_nodes;
+            let nib = Bseq (Bmemcpy (chk, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo),
+                            BF (Bgoto s, def_iinfo ()))in
+            let nibf = mk_binfo (p2i pci) Regset.empty Regset.empty [] [] |> mk_ibinfo nib in
+            (BF (Bgoto pci, def_iinfo ()), PTree.set pci nibf btl)
+        | Ibuiltin (ef, lr, rd, s) ->
+            end_block (BF (Bbuiltin (ef, lr, rd, s), iinfo)) inst
+        | Icond (cond, lr, ifso, ifnot, info) ->
+            end_block (Bseq (Bcond (cond, lr, BF (Bgoto ifso, def_iinfo ()), Bnop None, iinfo),
+                             BF (Bgoto ifnot, def_iinfo ()))) inst
+        | Ijumptable (arg, tbl) ->
+            end_block (BF (Bjumptable (arg, tbl), iinfo)) inst
+        | Ireturn oreg ->
+            end_block (BF (Breturn oreg, iinfo)) inst in
+      let ib, btl' = build_btl_block btl pc in
+      let ibf = mk_binfo (p2i pc) Regset.empty Regset.empty [] [] |> mk_ibinfo ib in
+      let btl' = PTree.set pc ibf btl' in
+      List.fold_left build_btl_tree btl' !next_nodes end in
+  let btl' = build_btl_tree PTree.empty entry in
+  (btl', List.fold_left (fun dm (pc, _) -> PTree.set pc pc dm) PTree.empty (PTree.elements btl'))
 
 (** Main translation function, that can either build basic-blocks or
  superblocks, and that can optionnaly insert synthetic nodes *)
@@ -124,18 +121,16 @@ let rtl2btl (f : RTL.coq_function) =
   let join_points = get_join_points rtl entry_rtl
   and typing = get_ok "RTLtoBTLaux.rtl2btl" (RTLtyping.type_function f) in
   find_last_node (PTree.elements rtl);
-  let btl_trans, entry_trans, dm_trans =
-    translate_function rtl entry_rtl join_points true false
+  let btl_trans, dm_trans = translate_function rtl entry_rtl join_points
   in
   let (btl_ren, entry_ren), dm_ren =
-    BTL_Renumber.renumber btl_trans entry_trans
+    BTL_Renumber.renumber btl_trans entry_rtl
   in
   (*debug_flag := true;*)
-  debug "Entry trans %d\n" (p2i entry_trans);
   debug "Entry ren %d\n" (p2i entry_ren);
   debug "RTL Code: ";
   print_code rtl;
-  debug "BTL Code:\n";
+  debug "\nBTL Code:\n";
   print_btl_code stderr btl_ren;
   debug "Dupmap trans:\n";
   print_ptree print_pint dm_trans;

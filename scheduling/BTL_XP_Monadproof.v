@@ -261,7 +261,6 @@ Qed.
 
 (** Proof that trivial expansion satisfies the basic simu property below ! *)
 Lemma identity_basic_simu: forall ib rs0 rs0' m0 rs1 m1 fin
-  (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
   (ID_XP: entry (cxp ct 1) = entry ib) (* trivial expansion *)
   (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
   (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
@@ -292,7 +291,6 @@ Module Type BTL_BasicSimu_Expansion.
 Include BTL_Expansion.
 
 Parameter basic_simu: forall junk (ct: basic_simu_ctx) ib rs0 rs0' m0 rs1 m1 fin
-  (PC: (fn_code (sf ct)) ! (cpc ct) = Some ib)
   (XPrun: expanse (cpc ct) ib (xps (cn ct) (cr ct)) = OK (cxp ct, xps (cn' ct) junk))
   (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ib) rs0 m0 = Some (out rs1 m1 (Some fin)))
   (AGREE : agree [fn_brs (sf ct)] rs0 rs0')

@@ -80,7 +80,7 @@ let predicted_successor = function
 
 let non_predicted_successors i = function
   | None -> successors_instr i
-  | Some ps -> List.filter (fun s -> s != ps) (successors_instr i)
+  | Some ps -> List.filter ((<>) ps) (successors_instr i)
 
 let change_successor old_s new_s = function
   | Inop _ -> Inop new_s
