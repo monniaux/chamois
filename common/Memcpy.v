@@ -1414,3 +1414,23 @@ Proof.
   rewrite BAL. repeat (autodestruct; try lia).
   intros _ ? _ P; inv P. cbn; auto.
 Qed.
+
+Lemma select_split_sz chk bal bdst odst bsrc osrc
+  (OK: memcpy_args_ok chk bdst odst bsrc osrc)
+  (BAL: cpy_bal chk = Some (0, bal) \/
+        (cpy_bal chk = None /\ cpy_al chk = bal)):
+  Zpos (fst (select_split chk)) = bal.
+Proof.
+  destruct BAL as [ ? | [ ? ? ]]; subst.
+  - eapply select_split_bal_sz; eauto.
+  - exploit select_split_nobal_sz; eauto.
+Qed.
+
+Lemma select_split_al chk chk2 sz
+  (SELECT: select_split chk = (sz, Some chk2)):
+  cpy_al chk = cpy_al chk2.
+Proof.
+  revert SELECT. unfold select_split, split.
+  repeat autodestruct; intros;
+  inv SELECT; auto.
+Qed.

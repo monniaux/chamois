@@ -183,16 +183,30 @@ Inductive xp_istep: iblock -> regset -> mem -> regset -> mem -> final -> Prop :=
  .
 (* NOTE: currently, this def does not support BTL annotations - this could be easily generalized! *)
 
+(** intermediary lemma for the next one, due to induction *)
+Lemma xp_branch_fresh' p ib0 rs0 m0 rs1 m1 fin
+  (STEP: xp_istep ib0 rs0 m0 rs1 m1 fin):
+  forall rs2 m2 fin',
+  (fin = Bgoto (p + (cn ct) - 1) ->
+   p + (cn ct) <= cn' ct ->
+   xp_istep (entry (cxp ct (Pos.succ p))) rs1 m1 rs2 m2 fin' ->
+   xp_istep ib0 rs0 m0 rs2 m2 fin').
+Proof.
+  induction STEP; intros; subst.
+  - eapply xp_branch; eauto.
+    right. split; try lia.
+    do 2 f_equal. lia.
+  - eapply xp_branch; eauto.
+Qed.
+
 (** a more convenient lemma for branching to the [p]-th fresh node *)
 Lemma xp_branch_fresh (p:positive) ib0 rs0 m0 rs1 m1 rs2 m2 fin
    (BND: p + (cn ct) <= cn' ct)
-   (STEP1: iblock_istep_run (cge ct) (csp ct) ib0 rs0 m0 = Some (out rs1 m1 (Some (Bgoto (p + (cn ct) - 1)))))
+   (STEP1: xp_istep ib0 rs0 m0 rs1 m1 (Bgoto (p + (cn ct) - 1)))
    (STEP2: xp_istep (entry (cxp ct (Pos.succ p))) rs1 m1 rs2 m2 fin)
    : xp_istep ib0 rs0 m0 rs2 m2 fin.
 Proof.
-  eapply xp_branch; eauto.
-  right; split; try lia.
-  do 2 f_equal. lia.
+  eapply xp_branch_fresh'; eauto.
 Qed.
 
 (** only useful for expansions that reroll the source loop body (they rebranch at [cpc ct] at some point) *)
