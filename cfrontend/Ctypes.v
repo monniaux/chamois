@@ -942,9 +942,9 @@ Fixpoint alignof_blockcopy (env: composite_env) (t: type) : Z :=
   | Tint I16 _ _ => 2
   | Tint I32 _ _ => 4
   | Tint IBool _ _ => 1
-  | Tlong _ _ => 8
+  | Tlong _ _ => Archi.align_int64
   | Tfloat F32 _ => 4
-  | Tfloat F64 _ => 8
+  | Tfloat F64 _ => Archi.align_float64
   | Tpointer _ _ => if Archi.ptr64 then 8 else 4
   | Tarray t' _ _ => alignof_blockcopy env t'
   | Tfunction _ _ _ => 1
@@ -1004,16 +1004,8 @@ Proof.
     rewrite two_power_nat_two_p. rewrite !Nat2Z.inj_succ. f_equal. lia.
     apply Z.divide_refl.
   }
-  induction ty; simpl.
-  apply Z.divide_refl.
-  apply Z.divide_refl.
-  apply Z.divide_refl.
-  apply Z.divide_refl.
-  apply Z.divide_refl.
-  apply Z.divide_mul_l. auto.
-  apply Z.divide_refl.
-  destruct (env!i). apply X. apply Z.divide_0_r.
-  destruct (env!i). apply X. apply Z.divide_0_r.
+  induction ty; cbn; try (destruct (env!i)); try (destruct f); auto with zarith;
+  try (unfold Archi.align_float64, Archi.align_int64; apply Zmod_divide; cbn; auto with zarith).
 Qed.
 
 (* complements on alignment of global variables *)
