@@ -960,7 +960,39 @@ Proof.
   inv EVAL1. inv EVAL2.
   destruct (ident_eq i i0); congruence.
 Qed.
-  
+
+Theorem eval_select1:
+  forall le ty cond al vl a1 v1 a2 v2 a,
+  select1 ty cond al a1 a2 = Some a ->
+  eval_exprlist ge sp e m le al vl ->
+  eval_expr ge sp e m le a1 v1 ->
+  eval_expr ge sp e m le a2 v2 ->
+  exists v,
+     eval_expr ge sp e m le a v
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
+Proof.
+  unfold select1; intros.
+  destruct ty; cbn in H; try discriminate.
+  - inv H; TrivialExists.
+  - destruct Archi.ptr64; inv H. TrivialExists.
+    { repeat (econstructor || eassumption). }
+    cbn. f_equal. destruct eval_condition as [[ | ] | ]; cbn.
+    3: reflexivity.
+    + destruct v1; cbn; try reflexivity;
+      f_equal; apply Float.of_to_bits.
+    + destruct v2; cbn; try reflexivity;
+      f_equal; apply Float.of_to_bits.
+  - destruct Archi.ptr64; inv H. TrivialExists.
+  - inv H. TrivialExists.
+    { repeat (econstructor || eassumption). }
+    cbn. f_equal. destruct eval_condition as [[ | ] | ]; cbn.
+    3: reflexivity.
+    + destruct v1; cbn; try reflexivity;
+      f_equal; apply Float32.of_to_bits.
+    + destruct v2; cbn; try reflexivity;
+      f_equal; apply Float32.of_to_bits.
+Qed.
+
 Theorem eval_select:
   forall le ty cond al vl a1 v1 a2 v2 a,
   select ty cond al a1 a2 = Some a ->
@@ -972,10 +1004,13 @@ Theorem eval_select:
   /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select; intros.
-  destruct (select_supported ty); try discriminate.
   destruct (select_swap cond); inv H.
-- TrivialExists. simpl. rewrite eval_negate_condition. destruct (eval_condition cond vl m) as [[]|]; simpl; auto.
-- TrivialExists.
+  - exploit eval_select1; try eassumption. auto.
+    intros (v & EVAL & LESSDEF).
+    rewrite eval_negate_condition in LESSDEF.
+    exists v. split. assumption.
+    destruct eval_condition as [[] | ]; cbn in *; assumption.
+  - exploit eval_select1; try eassumption. auto.
 Qed.
 
 Theorem eval_addressing:

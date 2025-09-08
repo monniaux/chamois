@@ -423,9 +423,9 @@ Definition floatofsingle (e: expr) := Eop Ofloatofsingle (e ::: Enil).
 
 Definition select_supported (ty: typ) : bool :=
   match ty with
-  | Tint => true
-  | Tlong => Archi.ptr64
-  | _ => false (* DM TODO *)
+  | Tint | Tsingle => true
+  | Tlong | Tfloat => Archi.ptr64
+  | _ => false
   end.
 
 Definition same_expr_pure (e1 e2: expr) :=
@@ -480,13 +480,27 @@ Definition select_swap (cond: condition) : bool :=
   | _ => false
   end.
 
+Definition select1 (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
+  if select_supported ty
+  then
+    Some (match ty with
+    | Tsingle =>
+      Eop Osingle_of_bits
+        (Eop (Osel cond Tint)
+	   ((Eop Obits_of_single (e1 ::: Enil)) :::
+            (Eop Obits_of_single (e2 ::: Enil)) ::: args) ::: Enil)
+    | Tfloat =>
+      Eop Ofloat_of_bits
+        (Eop (Osel cond Tlong)
+	   ((Eop Obits_of_float (e1 ::: Enil)) :::
+            (Eop Obits_of_float (e2 ::: Enil)) ::: args) ::: Enil)
+    | _ =>  Eop (Osel cond ty) (e1 ::: e2 ::: args) end)
+  else None.
+  
 Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
-  if select_supported ty then
-    if select_swap cond
-    then Some (Eop (Osel (negate_condition cond) ty) (e2 ::: e1 ::: args))
-    else Some (Eop (Osel cond ty) (e1 ::: e2 ::: args))
-  else
-    None.
+  if select_swap cond
+  then select1 ty (negate_condition cond) args e2 e1
+  else select1 ty cond args e1 e2.
  
 (** ** Recognition of addressing modes for load and store operations *)
 
