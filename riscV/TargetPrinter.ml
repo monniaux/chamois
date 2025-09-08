@@ -137,7 +137,7 @@ module Target : TARGET =
 
 (* Offset part of a load or store *)
 
-    let latest_auipc : (ident * Integers.Ptrofs.int) option ref = ref None
+    let latest_auipc : (qualident * Integers.Ptrofs.int) option ref = ref None
 
     let offset oc = function
     | Ofsimm n ->

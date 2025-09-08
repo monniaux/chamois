@@ -17,7 +17,7 @@
 
 From Coq Require Import String.
 Require Import Coqlib Decidableplus Maps.
-Require Import AST Integers Op.
+Require Import AST Integers Op Globalenvs Values.
 
 (** ** Machine registers *)
 

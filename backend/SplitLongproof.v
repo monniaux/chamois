@@ -1120,13 +1120,13 @@ Proof.
   intros args EV. set (le' := app (rev (v1 :: v2 :: vl)) le) in *.
   inv EV. inv H7. rename a0 into b1. rename a3 into b2. rename al1 into bl.
   exploit eval_select.
-    apply select_int_supported.
+    try apply select_int_supported.
     eexact H9.
     eapply eval_Eop with (op := Ohighlong) (al := b1 ::: Enil); eauto using eval_exprlist. simpl; eauto.
     eapply eval_Eop with (op := Ohighlong) (al := b2 ::: Enil); eauto using eval_exprlist. simpl; eauto.
   intros (vhi & EHI & LHI).
   exploit eval_select.
-    apply select_int_supported.
+    try apply select_int_supported.
     eexact H9.
     eapply eval_Eop with (op := Olowlong) (al := b1 ::: Enil); eauto using eval_exprlist. simpl; eauto.
     eapply eval_Eop with (op := Olowlong) (al := b2 ::: Enil); eauto using eval_exprlist. simpl; eauto.

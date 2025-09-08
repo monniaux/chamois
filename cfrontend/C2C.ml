@@ -54,7 +54,10 @@ let atom_is_static a =
   with Not_found ->
     false
 
-(* Is it possible for symbol [a] to be defined in a DLL? *)
+(* Is it possible for symbol [a] to be defined in a DLL?
+   Yes, unless [a] is defined in the current compilation unit, or is static.
+   (This criterion is appropriate for macOS and for Cygwin; for ELF,
+    see [atom_needs_GOT_access] below.)  *)
 let atom_is_external a =
   match Hashtbl.find decl_atom a with
   | { a_defined = true } -> false
@@ -72,6 +75,18 @@ let atom_is_thread_local a =
   with Not_found ->
     false
   
+(* In ELF PIC code, the rules are different: all non-static symbols
+   must be accessed through the GOT, even if they are defined in the
+   current compilation unit.  (This is to allow symbol interposition by
+   the dynamic loader.)  *)
+let atom_needs_GOT_access a =
+  !Clflags.option_fpic &&
+  begin match Hashtbl.find decl_atom a with
+  | { a_storage = C.Storage_static } -> false
+  | _ -> true
+  | exception Not_found -> true
+  end
+
 let atom_alignof a =
   try
     (Hashtbl.find decl_atom a).a_alignment

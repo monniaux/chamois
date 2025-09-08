@@ -12,7 +12,7 @@
 
 From Coq Require Import String.
 Require Import Coqlib Decidableplus Maps.
-Require Import AST Op.
+Require Import AST Op Globalenvs Values.
 
 (** ** Machine registers *)
 
