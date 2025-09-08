@@ -16,8 +16,8 @@
 
 From Coq Require Import Recdef Zwf.
 Require Import Zbits Coqlib Errors AST Integers Floats Op.
-Require Import Locations Mach Asm.
-Require SelectOp.
+Require Import Locations Compopts.
+Require Import Mach Asm Asmblock Asmblockgen Machblockgen PostpassScheduling.
 
 Local Open Scope error_monad_scope.
 
