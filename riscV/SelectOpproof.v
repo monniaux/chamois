@@ -962,15 +962,14 @@ Proof.
 Qed.
   
 Theorem eval_select:
-  forall le ty cond al vl a1 v1 a2 v2 a b,
+  forall le ty cond al vl a1 v1 a2 v2 a,
   select ty cond al a1 a2 = Some a ->
   eval_exprlist ge sp e m le al vl ->
   eval_expr ge sp e m le a1 v1 ->
   eval_expr ge sp e m le a2 v2 ->
-  eval_condition cond vl m = Some b ->
-  exists v, 
+  exists v,
      eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select; intros.
   pose proof (same_expr_pure_correct le a1 a2 v1 v2) as PURE.
@@ -979,7 +978,9 @@ Proof.
     inv H.
     exists v1. split. assumption.
     unfold Val.select.
-    destruct b; apply Val.lessdef_normalize.
+    destruct eval_condition.
+    { rewrite if_same. apply Val.lessdef_normalize. }
+    constructor.
   }
   clear PURE.
   destruct Archi.ptr64 eqn:PTR64.
@@ -989,7 +990,7 @@ Proof.
     inv H. TrivialExists.
     + cbn. repeat econstructor; eassumption.
     + cbn. f_equal.
-      rewrite H3. destruct b.
+      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
       * rewrite ExtValues.select01_long_true. apply normalize_low_long; assumption.
       * rewrite ExtValues.select01_long_false. apply normalize_low_long; assumption.
         
@@ -997,7 +998,7 @@ Proof.
     inv H. TrivialExists.
     + cbn. repeat econstructor; eassumption.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      rewrite H3. destruct b.
+      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
       * rewrite ExtValues.select01_long_true.
         apply Val.float_bits_normalize.
       * rewrite ExtValues.select01_long_false.
@@ -1007,7 +1008,7 @@ Proof.
     inv H. TrivialExists.
     + cbn. repeat econstructor; eassumption.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      rewrite H3. destruct b.
+      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
       * rewrite ExtValues.select01_long_true. reflexivity.
       * rewrite ExtValues.select01_long_false. reflexivity.
 
@@ -1015,7 +1016,7 @@ Proof.
     inv H. TrivialExists.
     + cbn. repeat econstructor; eassumption.
     + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      rewrite H3. destruct b.
+      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
       * rewrite ExtValues.select01_long_true.
         rewrite normalize_low_long by assumption.
         apply Val.single_bits_normalize.
