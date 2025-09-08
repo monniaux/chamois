@@ -192,7 +192,7 @@ Inductive operation : Type :=
   | Osingleoflongu           (**r [rd = float32_of_unsigned_int(r1)] *)
 (*c Boolean tests: *)
   | Ocmp (cond: condition)   (**r [rd = 1] if condition holds, [rd = 0] otherwise. *)
-  (* Expansed conditions *)
+  (* Expanded conditions *)
   | OEseqw (optR: option oreg)                  (**r [rd <- rs1 == rs2] signed *)
   | OEsnew (optR: option oreg)                  (**r [rd <- rs1 != rs2] signed *)
   | OEsequw (optR: option oreg)                 (**r [rd <- rs1 == rs2] unsigned *)
@@ -231,8 +231,9 @@ Inductive operation : Type :=
   | Obits_of_float
   | Osingle_of_bits
   | Ofloat_of_bits
-  | Oselectl
-  | Ogetcanary.
+  | Ogetcanary
+  | Osel (cond: condition) (ty: typ).
+                             (**r [rd = r1] if condition holds, [rd = r2] otherwise. *)
 
 (** Addressing modes.  [r1], [r2], etc, are the arguments to the
   addressing. *)
@@ -511,8 +512,8 @@ Definition eval_operation
   | OEfeqs, v1::v2::nil => Some (Val.cmpfs Ceq v1 v2)
   | OEflts, v1::v2::nil => Some (Val.cmpfs Clt v1 v2)
   | OEfles, v1::v2::nil => Some (Val.cmpfs Cle v1 v2)
-  | Oselectl, vb::vt::vf::nil => Some (Val.normalize (ExtValues.select01_long vb vt vf) Tlong)
-  | Ogetcanary, nil => Some (canary_val tt)                                      
+  | Ogetcanary, nil => Some (canary_val tt)                                     
+  | Osel c ty, v1::v2::vl => Some (Val.normalize (Val.select (eval_condition c vl m) v1 v2) ty)
   | _, _ => None
   end.
 
@@ -740,8 +741,8 @@ Definition type_of_operation (op: operation) : list typ * typ :=
   | Obits_of_float => (Tfloat :: nil, Tlong)
   | Osingle_of_bits => (Tint :: nil, Tsingle)
   | Ofloat_of_bits => (Tlong :: nil, Tfloat)
-  | Oselectl => (Tint :: Tlong :: Tlong :: nil, Tlong)
   | Ogetcanary => (nil, canary_type)
+  | Osel c ty => (ty :: ty :: type_of_condition c, ty)
   end.
 
 Definition type_of_addressing (addr: addressing) : list typ :=
@@ -1147,14 +1148,10 @@ Proof with (try exact I; try reflexivity; auto using Val.Vptr_has_type).
   (* single, float of bits *)
   - destruct v0; cbn; trivial.
   - destruct v0; cbn; trivial.
-  (* selectl *)
-  - destruct v0; cbn; trivial.
-    destruct Int.eq; cbn.
-    apply Val.normalize_type.
-    destruct Int.eq; cbn; trivial.
-    apply Val.normalize_type.
   (* getcanary *)
   - apply canary_has_type.
+    (* Osel *)
+  - apply Val.normalize_type.
 Qed.
 
 (* This should not be simplified to "false" because it breaks proofs elsewhere. *)
@@ -1199,9 +1196,6 @@ Proof.
               | H:list_forall2 _ (_::_) _ |- _ => inv H
               | H: Some _ = Some _ |- _ => inv H
               end); auto.
-  (* - (* select *) *)
-  (*   unfold Val.select. destruct eval_condition as [[]|]; auto. *)
-  (*   constructor. *)
 Qed.
 
 End SOUNDNESS.
@@ -1440,6 +1434,7 @@ Definition op_depends_on_memory (op: operation) : bool :=
   | OEsneul _ => Archi.ptr64
   | OEsltul _ => Archi.ptr64
   | OEsltiul _ => Archi.ptr64
+  | Osel cmp ty => cond_depends_on_memory cmp
   | _ => false
   end.
 
@@ -1462,12 +1457,14 @@ Lemma op_depends_on_memory_correct:
 Proof.
   intros until m2. destruct op; simpl; try congruence.
   intro DEPEND.
-  f_equal. f_equal. apply cond_depends_on_memory_correct; trivial.
+  { f_equal. f_equal. apply cond_depends_on_memory_correct; trivial. }
   all: intros; repeat (destruct args; auto);
        unfold Val.cmpu, Val.cmpu_bool, Val.cmplu, Val.cmplu_bool;
        try destruct optR as [[]|]; simpl;
        destruct v; try destruct v0; simpl; auto;
-       try apply negb_false_iff in H; try rewrite H; auto.
+    try apply negb_false_iff in H; try rewrite H; auto.
+  
+  all: f_equal; f_equal; f_equal; apply cond_depends_on_memory_correct; assumption.
 Qed.
 
 Lemma cond_valid_pointer_eq:
@@ -1488,7 +1485,10 @@ Lemma op_valid_pointer_eq:
   eval_operation ge sp op args m1 = eval_operation ge sp op args m2.
 Proof.
   intros until m2. destruct op; simpl; try congruence.
-  intro MEM; erewrite cond_valid_pointer_eq; eauto.
+  { intro MEM; erewrite cond_valid_pointer_eq; eauto. }
+  9: { intro MEM.
+       repeat (destruct args; simpl; try reflexivity).
+       all: erewrite cond_valid_pointer_eq; eauto. }
   all: intros MEM; repeat (destruct args; simpl; try congruence);
        try destruct optR as [[]|]; simpl; try destruct v, v0; try rewrite !MEM; auto;
        unfold Val.cmpu, Val.cmplu;
@@ -2047,13 +2047,13 @@ Proof.
   (* single, double of bits *)
   - inv H4; simpl; auto.
   - inv H4; simpl; auto.
-  (* selectl *)
-  - inv H4; trivial. cbn.
-    destruct (Int.eq i Int.one).
-    + auto using Val.normalize_inject.
-    + destruct (Int.eq i Int.zero); cbn; auto using Val.normalize_inject.
   (* getcanary *)
   - apply canary_inject.    
+  (* sel *)
+  - apply Val.normalize_inject.
+    apply Val.select_inject; auto.
+    destruct (eval_condition cond vl1 m1) eqn:?; auto.
+    exploit eval_condition_inj; eauto.
 Qed.
 
 Lemma eval_addressing_inj:

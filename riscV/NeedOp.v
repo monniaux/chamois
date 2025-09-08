@@ -128,8 +128,8 @@ Definition needs_of_operation (op: operation) (nv: nval): list nval :=
   | Obits_of_float => op1 (default nv)
   | Osingle_of_bits => op1 (default nv)
   | Ofloat_of_bits => op1 (default nv)
-  | Oselectl => All :: nv :: nv :: nil
   | Ogetcanary => nil
+  | Osel c ty => nv :: nv :: needs_of_condition c
   end.
 
 Definition operation_is_redundant (op: operation) (nv: nval): bool :=
@@ -228,16 +228,11 @@ Proof.
   rewrite (Val.or_commut (Vint n) v2);
   apply orimm_sound; auto.
 - apply xor_sound; auto with na.
-- (* selectl *)
-  unfold ExtValues.select01_long.
-  destruct v0; auto with na.
-  assert (Val.lessdef (Vint i) v4) as LESSDEF by auto with na.
-  inv LESSDEF.
-  destruct (Int.eq i Int.one).
-  { apply normalize_sound; auto. }
-  destruct (Int.eq i Int.zero).
-  { apply normalize_sound; auto. }
-  cbn. auto with na.
+- destruct (eval_condition cond args m) as [b|] eqn:EC.
+  erewrite needs_of_condition_sound by eauto.
+  apply normalize_sound.
+  apply select_sound; auto.
+  simpl; auto with na.
 Qed.
 
 Lemma operation_is_redundant_sound:

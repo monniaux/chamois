@@ -990,15 +990,15 @@ Definition transl_op
   | Ofloat_of_bits, a1 :: nil =>
       do rd <- freg_of res; do rs <- ireg_of a1;
       OK (Pfmvdx rd rs :: k)
-  | Oselectl, b::t::f::nil =>
-      do rd <- ireg_of res;
-      do rb <- ireg_of b;
-      do rt <- ireg_of t;
-      do rf <- ireg_of f;
-      OK (Pselectl rd rb rt rf :: k)
   | Ogetcanary, nil =>
       do rd <- ireg_of res;
       OK (Pgetcanary rd :: k)
+  | Osel cmp ty, a1 :: a2 :: args =>
+      do rd <- ireg_of res; do rs1 <- ireg_of a1; do rs2 <- ireg_of a2;
+      if ireg_eq rs1 rs2 then
+        OK (Pmv rd rs1 :: k)
+      else
+        transl_cond_op cmp X31 args (Pcsel rd X31 rs1 rs2 :: k)
   | _, _ =>
       Error(msg "Asmgen.transl_op")
   end.

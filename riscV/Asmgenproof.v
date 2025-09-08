@@ -321,6 +321,7 @@ Opaque Int.eq.
 - destruct optR as [[]|]; simpl in *; TailNoLabel.
 - destruct optR as [[]|]; simpl in *; TailNoLabel.
 - destruct optR as [[]|]; simpl in *; TailNoLabel.
+- eapply tail_nolabel_trans; eauto using transl_cond_op_label; TailNoLabel.
 Qed.
 
 Remark indexed_memory_access_label:

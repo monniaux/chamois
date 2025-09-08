@@ -972,57 +972,10 @@ Theorem eval_select:
   /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select; intros.
-  pose proof (same_expr_pure_correct le a1 a2 v1 v2) as PURE.
-  destruct (same_expr_pure a1 a2).
-  { rewrite <- PURE by auto.
-    inv H.
-    exists v1. split. assumption.
-    unfold Val.select.
-    destruct eval_condition.
-    { rewrite if_same. apply Val.lessdef_normalize. }
-    constructor.
-  }
-  clear PURE.
-  destruct Archi.ptr64 eqn:PTR64.
-  2: discriminate.
-  destruct ty; cbn in *; try discriminate.
-  - (* Tint *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal.
-      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
-      * rewrite ExtValues.select01_long_true. apply normalize_low_long; assumption.
-      * rewrite ExtValues.select01_long_false. apply normalize_low_long; assumption.
-        
-  - (* Tfloat *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
-      * rewrite ExtValues.select01_long_true.
-        apply Val.float_bits_normalize.
-      * rewrite ExtValues.select01_long_false.
-        apply Val.float_bits_normalize.
-
-  - (* Tlong *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
-      * rewrite ExtValues.select01_long_true. reflexivity.
-      * rewrite ExtValues.select01_long_false. reflexivity.
-
-  - (* Tsingle *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      destruct eval_condition as [b |]. 2: reflexivity. destruct b.
-      * rewrite ExtValues.select01_long_true.
-        rewrite normalize_low_long by assumption.
-        apply Val.single_bits_normalize.
-      * rewrite ExtValues.select01_long_false.
-        rewrite normalize_low_long by assumption.
-        apply Val.single_bits_normalize.
+  destruct (select_supported ty); try discriminate.
+  destruct (select_swap cond); inv H.
+- TrivialExists. simpl. rewrite eval_negate_condition. destruct (eval_condition cond vl m) as [[]|]; simpl; auto.
+- TrivialExists.
 Qed.
 
 Theorem eval_addressing:

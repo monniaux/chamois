@@ -126,10 +126,6 @@ Definition eval_static_operation (op: operation) (vl: list ival): ival :=
   | Oshrxlimm n, v1 :: nil       => Itop
 
   (* We do not handle expansed conditions *)
-
-  | Oselectl, vb::vt::vf::nil => Itop
-
-  | Ogetcanary, nil => Itop
                          
   | _, _ => Itop (* TO BE CHECKED *)
   end.
@@ -197,7 +193,7 @@ Ltac InvHyps :=
      H2: list_forall2 _ ?vl _ |- _ ] => inv H2; InvHyps
   | _ => idtac
   end.
-
+  
 Theorem eval_static_operation_sound:
   forall op vargs m vres aargs,
   eval_operation ge (Vptr sp Ptrofs.zero) op vargs m = Some vres ->
