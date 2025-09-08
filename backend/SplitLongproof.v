@@ -1105,7 +1105,7 @@ Theorem eval_select_long:
   eval_expr ge sp e m le a2 v2 ->
   exists v,
      eval_expr ge sp e m le (select_long cond al a1 a2) v
-  /\ Val.lessdef (Val.select (eval_condition cond vl m) v1 v2 Tlong) v.
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) Tlong) v.
 Proof.
   unfold select_long; intros. destruct (select_supported Tlong) eqn:SUP.
 - eapply eval_select; eauto.
@@ -1116,7 +1116,7 @@ Proof.
       Val.lessdef (Val.normalize v Tlong) (Val.longofwords vhi vlo)).
   { intros. unfold Val.normalize. rewrite NOT64. destruct v; auto.
     simpl in *. inv H2; inv H3. simpl. rewrite Int64.ofwords_recompose. auto. }
-  eapply eval_bind_exprs_gen with (P := Val.lessdef (Val.select (eval_condition cond vl m) v1 v2 Tlong)); eauto using eval_exprlist.
+  eapply eval_bind_exprs_gen with (P := Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) Tlong)); eauto using eval_exprlist.
   intros args EV. set (le' := app (rev (v1 :: v2 :: vl)) le) in *.
   inv EV. inv H7. rename a0 into b1. rename a3 into b2. rename al1 into bl.
   exploit eval_select.
