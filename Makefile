@@ -408,7 +408,7 @@ driver/Compiler.v: driver/Compiler.vexpand tools/compiler_expand
 	tools/compiler_expand driver/Compiler.vexpand $@
 
 compcert.ini: Makefile.config
-	(echo "stdlib_path=$(LIBDIR)"; \
+	(echo "stdlib_path=$(RELLIBDIR)"; \
          echo "prepro=$(CPREPRO)"; \
          echo "linker=$(CLINKER)"; \
          echo "asm=$(CASM)"; \
