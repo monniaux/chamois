@@ -1009,13 +1009,13 @@ Qed.
 (** Selection *)
 
 Theorem eval_select:
-  forall le ty cond al vl a1 v1 a2 v2 a,
-  select ty cond al a1 a2 = Some a ->
+  forall le ty cond al vl a1 v1 a2 v2,
+  select_supported ty = true ->
   eval_exprlist ge sp e m le al vl ->
   eval_expr ge sp e m le a1 v1 ->
   eval_expr ge sp e m le a2 v2 ->
   exists v,
-     eval_expr ge sp e m le a v
+     eval_expr ge sp e m le (select ty cond al a1 a2) v
   /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select; intros. inv H.

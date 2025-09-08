@@ -483,7 +483,7 @@ Definition select_swap (cond: condition) : bool :=
 Definition select1 (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
   if select_supported ty
   then
-    Some (match ty with
+    match ty with
     | Tsingle =>
       Eop Osingle_of_bits
         (Eop (Osel cond Tint)
@@ -494,8 +494,9 @@ Definition select1 (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
         (Eop (Osel cond Tlong)
 	   ((Eop Obits_of_float (e1 ::: Enil)) :::
             (Eop Obits_of_float (e2 ::: Enil)) ::: args) ::: Enil)
-    | _ =>  Eop (Osel cond ty) (e1 ::: e2 ::: args) end)
-  else None.
+    | _ =>  Eop (Osel cond ty) (e1 ::: e2 ::: args)
+    end	
+  else Eop (Osel cond ty) (e1 ::: e2 ::: args).
   
 Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
   if select_swap cond

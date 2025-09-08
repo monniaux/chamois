@@ -962,19 +962,19 @@ Proof.
 Qed.
 
 Theorem eval_select1:
-  forall le ty cond al vl a1 v1 a2 v2 a,
-  select1 ty cond al a1 a2 = Some a ->
+  forall le ty cond al vl a1 v1 a2 v2,
+  select_supported ty = true ->
   eval_exprlist ge sp e m le al vl ->
   eval_expr ge sp e m le a1 v1 ->
   eval_expr ge sp e m le a2 v2 ->
   exists v,
-     eval_expr ge sp e m le a v
+     eval_expr ge sp e m le (select1 ty cond al a1 a2) v
   /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select1; intros.
-  destruct ty; cbn in H; try discriminate.
-  - inv H; TrivialExists.
-  - destruct Archi.ptr64; inv H. TrivialExists.
+  destruct ty; cbn in *; try discriminate.
+  - TrivialExists.
+  - destruct Archi.ptr64; try discriminate. TrivialExists.
     { repeat (econstructor || eassumption). }
     cbn. f_equal. destruct eval_condition as [[ | ] | ]; cbn.
     3: reflexivity.
@@ -982,7 +982,7 @@ Proof.
       f_equal; apply Float.of_to_bits.
     + destruct v2; cbn; try reflexivity;
       f_equal; apply Float.of_to_bits.
-  - destruct Archi.ptr64; inv H. TrivialExists.
+  - destruct Archi.ptr64; try discriminate. TrivialExists.
   - inv H. TrivialExists.
     { repeat (econstructor || eassumption). }
     cbn. f_equal. destruct eval_condition as [[ | ] | ]; cbn.
@@ -994,23 +994,23 @@ Proof.
 Qed.
 
 Theorem eval_select:
-  forall le ty cond al vl a1 v1 a2 v2 a,
-  select ty cond al a1 a2 = Some a ->
+  forall le ty cond al vl a1 v1 a2 v2,
+  select_supported ty = true ->
   eval_exprlist ge sp e m le al vl ->
   eval_expr ge sp e m le a1 v1 ->
   eval_expr ge sp e m le a2 v2 ->
   exists v,
-     eval_expr ge sp e m le a v
+     eval_expr ge sp e m le (select ty cond al a1 a2) v
   /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select; intros.
   destruct (select_swap cond); inv H.
-  - exploit eval_select1; try eassumption. auto.
-    intros (v & EVAL & LESSDEF).
+  - destruct (eval_select1 _ _ (negate_condition cond) _ _ _ _ _ _ H4 H0 H2 H1) as (v & EVAL & LESSDEF).
     rewrite eval_negate_condition in LESSDEF.
     exists v. split. assumption.
     destruct eval_condition as [[] | ]; cbn in *; assumption.
-  - exploit eval_select1; try eassumption. auto.
+  - destruct (eval_select1 _ _ cond _ _ _ _ _ _ H4 H0 H1 H2) as (v & EVAL & LESSDEF).
+    exists v. split; assumption.
 Qed.
 
 Theorem eval_addressing:
