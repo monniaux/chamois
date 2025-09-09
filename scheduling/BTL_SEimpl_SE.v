@@ -359,7 +359,6 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
 Definition hrexec m ib hrinit :=
   hrexec_rec m ib hrinit (fun _ => RET error_rstate).
 
-
 Lemma hrexec_rec_okpreserv m ctx hrsf rfv ib
   (ROK: ris_ok ctx hrsf):
   forall k

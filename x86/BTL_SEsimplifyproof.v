@@ -13,6 +13,7 @@
 Require Import Op.
 Require Import BTL_SEtheory BTL_SEsimuref BTL_SEsimplify.
 
+Import Notations.
 Import SvalNotations.
 
 (* Main proof of simplification *)
@@ -41,3 +42,23 @@ Proof.
   discriminate 1.
 Qed.
 Global Opaque rewrite_cbranches.
+
+Local Open Scope impure_scope.
+
+Lemma branch_pruning_no_true ctx cond lsv
+  (ALIVE: alive (eval_list_sval ctx lsv)):
+  WHEN branch_pruning cond lsv ~> ob THEN
+  ob <> Some true.
+Proof.
+  wlp_simplify; try discriminate.
+Qed.
+
+Lemma branch_pruning_some_false ctx cond lsv
+  (ALIVE: alive (eval_list_sval ctx lsv)):
+  WHEN branch_pruning cond lsv ~> ob THEN
+  ob = Some false ->
+  eval_scondition ctx cond lsv = Some false.
+Proof.
+  wlp_simplify; try discriminate.
+Qed.
+Global Opaque branch_pruning.
