@@ -126,6 +126,7 @@ COQDEP="$(COQBIN)coqdep" $(COQINCLUDES)
 COQDOC="$(COQBIN)coqdoc"
 COQEXEC="$(COQBIN)coqtop" $(COQINCLUDES) $(COQEXTRACTOPTS) -batch -load-vernac-source
 COQCHK="$(COQBIN)coqchk" $(COQINCLUDES)
+COQ2HTML=coq2html
 MENHIR=menhir
 CP=cp
 
@@ -348,7 +349,7 @@ documentation: $(FILES)
 	rm -f doc/html/ocaml/*
 	./ccomp -help-chamois-html > doc/html/index-chamois-opts.html
 	ocamldoc -html $(OCAML_FILES_DOC) -d doc/html/ocaml -I extraction $(DIRS_INCLUDES) -hide-warnings
-	coq2html -d doc/html/ -base compcert -short-names \
+	$(COQ2HTML) -d doc/html/ -base compcert -short-names \
 	  $(patsubst %, %/*.glob, $(DIRS)) \
           $(filter-out cparser/Parser.v, $^)
 
