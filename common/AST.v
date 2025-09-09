@@ -17,10 +17,9 @@
 (** This file defines a number of data types and operations used in
   the abstract syntax trees of many of the intermediate languages. *)
 
-Require Import FSets.
-Require Import String.
-Require Import Coq.Logic.Eqdep_dec.
-Require Import Coqlib Ordered Maps Errors Integers Floats BinPos.
+From Coq Require Import FSets.
+From Coq Require Import String.
+Require Import Coqlib Ordered Maps Errors Integers Floats.
 Require Import OptionMonad.
 Require Archi.
 

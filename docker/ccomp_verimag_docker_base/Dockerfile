@@ -1,4 +1,4 @@
-ARG COQVER="8.14-ocaml-4.14-flambda"
+ARG COQVER="8.15.2-ocaml-4.14.2-flambda"
 
 FROM coqorg/coq:${COQVER}
 

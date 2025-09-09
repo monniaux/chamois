@@ -17,13 +17,15 @@
 
 (** This module defines the type of values that is used in the dynamic
   semantics of all our intermediate languages. *)
-
+(*
 Require Import Coqlib.
 Require Import AST.
 Require Import Integers.
 Require Import Floats.
 From Flocq Require Import Binary.
 Require Import Lia FunInd.
+*)
+Require Import Coqlib AST Integers Floats.
 
 Definition block : Set := positive.
 Definition eq_block := peq.

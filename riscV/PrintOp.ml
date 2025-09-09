@@ -248,8 +248,11 @@ let print_operation reg pp = function
   | Obits_of_float, [r1] -> fprintf pp "bits_of_float(%a)" reg r1
   | Osingle_of_bits, [r1] -> fprintf pp "single_of_bits(%a)" reg r1
   | Ofloat_of_bits, [r1] -> fprintf pp "float_of_bits(%a)" reg r1
-  | Oselectl, [rb;rt;rf] -> fprintf pp "selectl(b:%a, t:%a, f:%a)" reg rb reg rt reg rf
   | Ogetcanary, [] -> fprintf pp "getcanary"
+  | Osel (c, ty), r1::r2::args ->
+      fprintf pp "%a ?%s %a : %a"
+         (print_condition reg) (c, args)
+         (PrintAST.name_of_type ty) reg r1 reg r2
   | _ -> fprintf pp "<bad operator>"
 
 let print_addressing reg pp = function
