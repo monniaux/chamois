@@ -1138,6 +1138,7 @@ Proof.
 Opaque Int.eq.
   intros until c; intros TR EV.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
+(* <<<<<<< HEAD *)
   (* move *)
   { destruct (preg_of res) eqn:RES, (preg_of m0) eqn: REG; inv TR; TranslOpSimpl. }
   (* intconst *)
@@ -1164,7 +1165,7 @@ Opaque Int.eq.
       apply exec_straight_one. simpl; eauto. auto.
       repeat split; intros; Simpl. }
   (* addrsymbol *)
-  { destruct (Archi.pic_code tt && negb (Ptrofs.eq ofs Ptrofs.zero)).
+  { destruct (SelectOp.symbol_is_relocatable id && negb (Ptrofs.eq ofs Ptrofs.zero)).
     + set (rs1 := nextinstr (rs#x <- (Genv.symbol_address ge id Ptrofs.zero))).
       exploit (addptrofs_correct x x ofs k rs1 m); eauto with asmgen. 
       intros (rs2 & A & B & C).
