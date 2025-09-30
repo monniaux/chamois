@@ -1115,19 +1115,31 @@ Proof.
   apply memcpy_args_ok_set_bal; auto.
 Qed.
 
+
+
 (* We believe that when [update_bal] is called by [Constprop], then [set_bal] computes the best possible information.
 
 Thus, we use systematically [set_bal]. Other choices are possible (see comment below).
 
 *)
-Definition update_bal := set_bal.
+
+Axiom update_al_warning: Z -> Z -> bool.
+Extract Constant update_al_warning => "RTLcommonaux.memcpy_update_al_warning".
+
+Definition update_bal chk bmal odst osrc :=
+  let opt := set_bal chk bmal odst osrc in
+  if zle (cpy_al chk) (cpy_al opt)
+  then opt
+  else if update_al_warning (cpy_al chk) (cpy_al opt) then opt else chk.
 
 Lemma memcpy_update_bal chk bmal bdst odst bsrc osrc m m':
   memcpy_run chk [Vptr bdst odst; Vptr bsrc osrc] m = Some m' ->
   (bmal | bmal_of (Mem.block_align m) bdst bsrc) ->
   memcpy_run (update_bal chk bmal (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc)) [Vptr bdst odst; Vptr bsrc osrc] m = Some m'.
 Proof.
-  intros; apply memcpy_set_bal; auto.
+  intros; unfold update_bal; destruct zle.
+  - intros; apply memcpy_set_bal; auto.
+  - intros; autodestruct. intros; apply memcpy_set_bal; auto.
 Qed.
 
 (* Other version, that does not update when there is already [Some bal]. FIXME: not up-to-date with bmal arg!
