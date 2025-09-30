@@ -1214,7 +1214,7 @@ Definition select_split chk: positive * option cpychunk :=
       let new_obal :=
         if zle (2*bal) sz
         then obal (* loop case *)
-        else Some (0, two_power_nat (al_Z mlal (sz - bal))) (* last case *)
+        else Some (0, two_power_nat (bpos_log2 mlal (Z.to_pos (sz - bal)))) (* last case *)
       in  split chk bal new_obal
     else (** [bal] alignment not yet reached *)
       let nal := two_power_nat (al_Z mlal ofs) in
@@ -1360,32 +1360,32 @@ Proof.
     assert (DIV0: (cpy_al chk | Z.pos p0)). {
       rewrite <- EQ; auto with zarith.
     }
-    set (bal0:=two_power_nat (al_Z mlal (Z.pos p0))).
+    set (bal0:=two_power_nat (bpos_log2 mlal p0)).
     assert (DIV1: (bal0 | Zpos p)). {
        destruct (is_align_two_power_nat (Z.pos p)) 
          as (bal & _ & EQbal); eauto.
        unfold bal0; rewrite EQbal, two_power_nat_div_le.
-       etransitivity. 
-       + apply Z.divide_pos_le. 2: apply al_Z_div.
-         auto with zarith.
-       + lia.
+       etransitivity.
+       + apply bpos_log2_le.
+       + lia. 
     }
     repeat (split; auto with zarith).
     + intros; destruct NOOV; lia || auto.
     + destruct (cpy_mode chk) as [ [ | ] | ]; cbn in *; lia.
     + apply two_power_nat_is_align.
-      apply al_Z_bnd.
+      apply bpos_log2_bnd.
     + destruct (is_align_two_power_nat (cpy_al chk)) 
        as (al0 & LEAL0 & EQal0); eauto.
+      assert (X: two_power_nat al0 <= bal0). 2: lia.
+      eapply two_power_nat_monotonic.
+      etransitivity.
+      2: eapply al_pos_bpos_log2.
       specialize (al_Z_two_power_nat mlal al0).
       rewrite Nat.min_r; auto.
       intros X; eapply al_Z_div_mono in DIV0.
-      rewrite EQal0, X in DIV0.
-      eapply two_power_nat_monotonic in DIV0.
-      lia.
+      rewrite EQal0, X in DIV0; auto.
     + replace (0 + bal0) with bal0 by lia.
-      apply Z.divide_pos_le; auto with zarith.
-      apply al_Z_div.
+      apply bpos_log2_le.
     + assert (bal0 | osrc); auto with zarith.
       eapply Z.divide_trans; eauto.
     + assert (bal0 | odst); auto with zarith.
