@@ -1788,8 +1788,7 @@ Proof.
   exploit transl_addressing_correct. eexact B. eexact H0. intros (ad & rs' & P & Q & R).
   assert (X: Mem.storev chunk' m (Vptr b i) rs#(preg_of src) = Some m').
   { rewrite <- H1. unfold chunk'. destruct chunk; auto; simpl; symmetry.
-    apply Mem.store_signed_unsigned_8.
-    apply Mem.store_signed_unsigned_16. }
+    (* all: apply Mem.store_signed_unsigned_8 || apply Mem.store_signed_unsigned_16. *) }
   assert (Y: exec_store_rs_a lk chunk' ad rs'#(preg_of src) rs' m =
              Next rs' m').
   { unfold exec_store_rs_a. rewrite Q, R, X by auto with asmgen. auto. }

@@ -1034,18 +1034,20 @@ Proof.
      apply set_res_unknown_holds.
      exploit EQbc; auto; intros; subst.
      eapply kill_loads_after_vstore_holds; eauto.
-   + (* EF_memcpy *) inv BA; auto. inv H0; auto. inv H2; auto.
-     simpl in EC. inv EC.
+   + (* EF_memcpy *)
+     destruct chunk; auto.
+     inv BA; auto. inv H0; auto. inv H2; auto. 
+     simpl in EC. inv EC; try congruence. inv H3.
      exists valu.
      apply set_res_unknown_holds.
+     unfold VA.t in *; rewrite APPROX.
      assert (pmatch bc bsrc osrc (xaaddr_arg rm (VA.State ae am) a0))
      by (eapply xaaddr_arg_sound_1; eauto).
      assert (pmatch bc bdst odst (xaaddr_arg rm (VA.State ae am) a1))
      by (eapply xaaddr_arg_sound_1; eauto).
      exploit EQbc; auto; intros; subst.
-     rewrite <- APPROX in *.
      eapply add_memcpy_holds; eauto.
-     ++ eapply kill_loads_after_storebytes_holds; eauto.
+     ++ eapply kill_loads_after_storebytes_holds; eauto with zarith.
         eapply Mem.loadbytes_length; eauto.
      ++ simpl. apply Ple_refl.
 Qed.
@@ -1731,8 +1733,8 @@ Proof.
   left; econstructor; split.
   eapply exec_Iop; eauto. simpl; eauto.
   econstructor; eauto.
-  eapply analysis_correct_1; eauto. simpl; auto.
-  * unfold transfer; rewrite H, LK.
+  * eapply analysis_correct_1; eauto. simpl; auto.
+    unfold transfer; rewrite H, LK.
     eapply add_builtin_holds; eauto.
     rewrite EQbc; try eassumption.
     simpl. rewrite LK; auto.

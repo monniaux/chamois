@@ -639,9 +639,10 @@ let expand_instruction instr =
 	      expand_builtin_vstore chunk args
 	   | EF_annot_val (kind,txt,targ) ->
 	      expand_annot_val kind txt targ args res
-	   | EF_memcpy(sz, al) ->
-	      expand_builtin_memcpy (Int32.to_int (camlint_of_coqint sz))
-		(Int32.to_int (camlint_of_coqint al)) args
+           | EF_memcpy(ochk) ->
+              assert (ocpy_mode ochk = None); (* overlapping memcpy unsupported ! *)
+              expand_builtin_memcpy (Int32.to_int (camlint_of_coqint (ocpy_sz ochk)))
+		(Int32.to_int (camlint_of_coqint (ocpy_al ochk))) args
 	   | EF_annot _ | EF_debug _ | EF_inline_asm _ | EF_profiling _ ->
               emit instr
 	   | _ ->

@@ -134,7 +134,7 @@ Global Opaque cbranch_expanse.
 Definition hrexec_store m chk addr args src iinfo hrs: ?? ristate :=
   DO hargs <~ @hrs_lr_get HCF hrs args;;
   DO hsrc  <~ @hrs_sreg_get HCF hrs src;;
-  @hrs_set_store HCF HC RRULES m (ris_smem hrs) chk addr hargs hsrc (BTL.store_info_of_iinfo iinfo) hrs.
+  @hrs_set_store HCF HC RRULES m chk addr hargs hsrc (BTL.store_info_of_iinfo iinfo) hrs.
 
 Lemma hrexec_store_spec ctx sis m chunk addr args src iinfo hrs
   (RR: ris_refines_ok ctx hrs sis):
@@ -162,6 +162,49 @@ Proof.
   apply hrs_set_store_rel.
 Qed.
 Global Opaque hrexec_store.
+
+(** ** Copy of memory *)
+
+Definition hrexec_memcpy m chk (args: list (abarg reg)) (iinfo:inst_info) hrs: ?? ristate :=
+   match args with
+   | dst::src::nil =>
+      DO dst <~ @hrs_abarg HCF hrs dst;;
+      DO src <~ @hrs_abarg HCF hrs src;;
+      @hrs_set_memcpy HCF HC RRULES m chk (fst dst) (snd dst) (fst src) (snd src) iinfo hrs
+   | _ => FAILWITH "hrexec_memcpy args"
+   end.
+
+Lemma hrexec_memcpy_spec ctx sis m chk args iinfo hrs
+  (RR: ris_refines_ok ctx hrs sis):
+  WHEN hrexec_memcpy m chk args iinfo hrs ~> hrs' THEN
+  exists sis',
+    sexec_memcpy chk args iinfo sis = Some sis' /\
+    ris_refines m ctx hrs' sis'.
+Proof.
+  unfold hrexec_memcpy, sexec_memcpy. 
+  do 2 (autodestruct; [ wlp_simplify | idtac ]).
+  intros; autodestruct; [ idtac | wlp_simplify].
+  intros; wlp_seq.
+  intros dst DST src SRC hrs' MEMCPY.
+  eapply hrs_abarg_spec  in DST as (dargs & -> & EQD & LIVED); eauto.
+  eapply hrs_abarg_spec  in SRC as (sargs & -> & EQS & LIVES); eauto.
+  eexists; split. reflexivity.
+  eapply hrs_set_memcpy_spec in MEMCPY; eauto using ris_refines_ok_rmem.
+  refine (ris_refines_morph _ MEMCPY).
+  apply set_smem_morph. reflexivity.
+  simpl. rewrite EQD, EQS; apply MEM_EQ in RR as ->; reflexivity.
+Qed.
+
+Lemma hrexec_memcpy_rel m chk args iinfo hrs:
+  WHEN hrexec_memcpy m chk args iinfo hrs ~> rst THEN
+  ris_rel m hrs rst.
+Proof.
+  unfold hrexec_memcpy. do 2 (autodestruct; [ wlp_simplify | idtac ]).
+  intros; autodestruct; [ idtac | wlp_simplify].
+  intros; wlp_seq; intros.
+  apply hrs_set_memcpy_rel.
+Qed.
+Global Opaque hrexec_memcpy.
 
 (** ** Evaluation of builtins *)
 
@@ -321,6 +364,9 @@ Fixpoint hrexec_rec (m : se_mode) ib hrs (k: ristate -> ?? rstate): ?? rstate :=
   | Bstore chunk addr args src iinfo =>
       DO next <~ hrexec_store m chunk addr args src iinfo hrs;;
       k next
+  | Bmemcpy chk args iinfo =>
+      DO next <~ hrexec_memcpy m chk args iinfo hrs;;
+      k next
  (* composed instructions *)
   | Bseq ib1 ib2 =>
       hrexec_rec m ib1 hrs (fun hrs2 => hrexec_rec m ib2 hrs2 k)
@@ -363,6 +409,8 @@ Proof.
     exploit @hrs_rsv_set_rel; eauto using RRL_OK.
   - (* Bstore *)
     exploit hrexec_store_rel; eauto using RRL_OK.
+  - (* Bmemcpy *)
+    exploit hrexec_memcpy_rel; eauto using RRL_OK.
   - (* Bcond *)
     apply hrs_add_okset_rel in Hexta1, Hexta3.
     destruct eval_scondition as [[|]|] in ROUT;
@@ -380,7 +428,7 @@ Lemma hrexec_rec_spec m ctx ib hrs sis:
     ris_ok ctx hrs)
   (STRICT_S: forall sis sisf sfv,
     get_soutcome ctx (k sis) = sout sisf sfv ->
-    sis_rel sis sisf)
+    sis_okpreserv sis sisf)
   (CONT: forall hrs sis,
     ris_refines m ctx hrs sis ->
     WHEN rk hrs ~> rst THEN
@@ -447,6 +495,10 @@ Proof.
     intros next STORE rst K.
     eapply hrexec_store_spec in STORE as (sis1 & -> & RR1); eauto.
     eapply CONT; eauto.
+  - (* Bmemcpy *)
+    intros next MEMCPY rst K.
+    eapply hrexec_memcpy_spec in MEMCPY as (sis1 & -> & RR1); eauto.
+    eapply CONT; eauto.
   - (* Bseq *)
     eapply IHib1; eauto.
     + intros. apply hrexec_rec_okpreserv; auto.
@@ -482,7 +534,7 @@ Proof.
         | apply ris_error_not_ok in ROK as [ ] ];
         destruct get_routcome eqn:GET in ROK;
         eapply hrexec_rec_okpreserv in RECb; eauto. }
-      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
+      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_okpreserv.
         all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
     clear RR1 RR2; intro RR2.
     eapply cbranch_expanse_spec in BRANCH; eauto.
@@ -506,10 +558,10 @@ Proof.
   - injection 1 as ?; subst.
     apply ris_error_not_ok in H as [ ].
   - injection H as ?; subst.
-    apply error_sis_rel.
+    apply error_sis_okpreserv.
   - apply (ris_refines_step_rst H).
     + intro OK. apply ris_error_not_ok in OK as [ ].
-    + apply error_sis_rel.
+    + apply error_sis_okpreserv.
     + intro RR1. apply rout_refines_error. apply RR1.
 Qed.
 Global Opaque hrexec.

@@ -194,7 +194,7 @@ Qed.
 
 Program Definition contains_locations (j: meminj) (sp: block) (pos bound: Z) (sl: slot) (ls: locset) : massert := {|
   m_pred := fun m =>
-    (8 | pos) /\ 0 <= pos /\ pos + 4 * bound <= Ptrofs.modulus /\
+    (8 | pos) /\ 0 <= pos /\ pos + 4 * bound <= Ptrofs.max_unsigned /\
     Mem.range_perm m sp pos (pos + 4 * bound) Cur Freeable /\
     forall ofs ty, 0 <= ofs -> ofs + typesize ty <= bound -> (typealign ty | ofs) ->
     exists v, Mem.load (chunk_of_type ty) m sp (pos + 4 * ofs) = Some v
@@ -241,7 +241,7 @@ Proof.
   intros. destruct H as (D & E & F & G & H).
   exploit H; eauto. intros (v & U & V). exists v; split; auto.
   unfold load_stack; simpl. rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr; auto.
-  unfold Ptrofs.max_unsigned. generalize (typesize_pos ty). lia.
+  generalize (typesize_pos ty). lia.
 Qed.
 
 Lemma set_location:
@@ -260,7 +260,7 @@ Proof.
   { red; intros; eauto with mem. }
   exists m'; split.
 - unfold store_stack; simpl. rewrite Ptrofs.add_zero_l, Ptrofs.unsigned_repr; eauto.
-  unfold Ptrofs.max_unsigned. generalize (typesize_pos ty). lia.
+  generalize (typesize_pos ty). lia.
 - simpl. intuition auto.
 + unfold Locmap.set.
   destruct (Loc.eq (S sl ofs ty) (S sl ofs0 ty0)); [|destruct (Loc.diff_dec (S sl ofs ty) (S sl ofs0 ty0))].
@@ -1059,11 +1059,11 @@ Lemma function_prologue_correct:
   (forall r, Val.has_type (ls (R r)) (mreg_type r)) ->
   ls1 = LTL.undef_regs destroyed_at_function_entry (LTL.call_regs ls) ->
   rs1 = undef_regs destroyed_at_function_entry rs ->
-  Mem.alloc m1 0 f.(Linear.fn_stacksize) = (m2, sp) ->
+  Mem.alloc m1 0 f.(Linear.fn_stacksize) 8 = (m2, sp) ->
   Val.has_type parent Tptr -> Val.has_type (PAC.pointer_auth_encode tf.(fn_retaddr_pac) ra parent) Tptr ->
   m1' |= minjection j m1 ** globalenv_inject ge j ** P ->
   exists j', exists rs', exists m2', exists sp', exists m3', exists m4', exists m5',
-     Mem.alloc m1' 0 tf.(fn_stacksize) = (m2', sp')
+     Mem.alloc m1' 0 tf.(fn_stacksize) 8 = (m2', sp')
   /\ store_stack m2' (Vptr sp' Ptrofs.zero) Tptr tf.(fn_link_ofs) parent = Some m3'
   /\ store_stack m3' (Vptr sp' Ptrofs.zero) Tptr tf.(fn_retaddr_ofs) (PAC.pointer_auth_encode tf.(fn_retaddr_pac) ra parent) = Some m4'
   /\ star step tge
@@ -1085,14 +1085,15 @@ Local Opaque b fe.
   (* Allocation step *)
   destruct (Mem.alloc m1' 0 (fe_size fe)) as [m2' sp'] eqn:ALLOC'.
   exploit alloc_parallel_rule_2.
-  eexact SEP. eexact ALLOC. eexact ALLOC'.
-  instantiate (1 := fe_stack_data fe). tauto.
-  reflexivity.
-  instantiate (1 := fe_stack_data fe + bound_stack_data b). rewrite Z.max_comm. reflexivity.
-  generalize (bound_stack_data_pos b) size_no_overflow; lia.
-  tauto.
-  tauto.
-  clear SEP. intros (j' & SEP & INCR & SAME).
+  1: eexact SEP. 2: eexact ALLOC. 2: eexact ALLOC'.
+  - instantiate (1 := fe_stack_data fe). unfold Mem.block_align; erewrite Mem.alloc_align_same. 2: eauto. intuition auto with zarith.
+  - tauto.
+  - reflexivity.
+  - instantiate (1 := fe_stack_data fe + bound_stack_data b). rewrite Z.max_comm. reflexivity.
+  - generalize (bound_stack_data_pos b) size_no_overflow; lia.
+  - tauto.
+  - tauto.
+  - clear SEP. intros (j' & SEP & INCR & SAME).
   (* Remember the freeable permissions using a mconj *)
   assert (SEPCONJ:
     m2' |= mconj (range sp' 0 (fe_stack_data fe) ** range sp' (fe_stack_data fe + bound_stack_data b) (fe_size fe))
@@ -1341,9 +1342,6 @@ Lemma simplify_store_correct: forall chunk m a v m',
 Proof.
   intros. destruct a; simpl in *; try discriminate. rewrite <- H. symmetry.
   destruct chunk; simpl; auto.
-- apply Mem.store_bool_unsigned_8.
-- apply Mem.store_signed_unsigned_8.
-- apply Mem.store_signed_unsigned_16.
 Qed.
 
 Lemma simplify_load_destroyed: forall chunk addr,

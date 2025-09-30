@@ -16,7 +16,7 @@ From Coq Require Import FunInd Classical String.
 Require Import Axioms Coqlib Decidableplus.
 Require Import Errors Maps Integers Floats.
 Require Import AST Values Memory Events Globalenvs Builtins Determinism.
-Require Import Ctypes Cop Csyntax Csem.
+Require Import Ctypes Cop Csyntax Csem OptionMonad.
 Require Cstrategy.
 
 Local Open Scope string_scope.
@@ -303,19 +303,22 @@ Definition do_deref_loc (w: world) (ty: type) (m: mem) (b: block) (ofs: ptrofs) 
     end
   end.
 
-Definition assign_copy_ok (ty: type) (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs) : Prop :=
+Definition assign_copy_ok (ty: type) (align_block: block -> Z) (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs) : Prop :=
   (alignof_blockcopy ge ty | Ptrofs.unsigned ofs') /\ (alignof_blockcopy ge ty | Ptrofs.unsigned ofs) /\
+  (alignof_blockcopy ge ty | align_block b') /\ (alignof_blockcopy ge ty | align_block b) /\
   (b' <> b \/ Ptrofs.unsigned ofs' = Ptrofs.unsigned ofs
            \/ Ptrofs.unsigned ofs' + sizeof ge ty <= Ptrofs.unsigned ofs
            \/ Ptrofs.unsigned ofs + sizeof ge ty <= Ptrofs.unsigned ofs').
 
 Remark check_assign_copy:
-  forall (ty: type) (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs),
-  { assign_copy_ok ty b ofs b' ofs' } + {~ assign_copy_ok ty b ofs b' ofs' }.
+  forall (ty: type) align_block (b: block) (ofs: ptrofs) (b': block) (ofs': ptrofs),
+  { assign_copy_ok ty align_block b ofs b' ofs' } + {~ assign_copy_ok ty align_block b ofs b' ofs' }.
 Proof with try (right; intuition lia).
   intros. unfold assign_copy_ok.
   destruct (Zdivide_dec (alignof_blockcopy ge ty) (Ptrofs.unsigned ofs')); auto...
   destruct (Zdivide_dec (alignof_blockcopy ge ty) (Ptrofs.unsigned ofs)); auto...
+  destruct (Zdivide_dec (alignof_blockcopy ge ty) (align_block b')); auto...
+  destruct (Zdivide_dec (alignof_blockcopy ge ty) (align_block b)); auto...
   assert (Y: {b' <> b \/
               Ptrofs.unsigned ofs' = Ptrofs.unsigned ofs \/
               Ptrofs.unsigned ofs' + sizeof ge ty <= Ptrofs.unsigned ofs \/
@@ -344,7 +347,7 @@ Definition do_assign_loc (w: world) (ty: type) (m: mem) (b: block) (ofs: ptrofs)
     | By_copy =>
         match v with
         | Vptr b' ofs' =>
-            if check_assign_copy ty b ofs b' ofs' then
+            if check_assign_copy ty (Mem.block_align m) b ofs b' ofs' then
               do bytes <- Mem.loadbytes m b' (Ptrofs.unsigned ofs') (sizeof ge ty);
               do m' <- Mem.storebytes m b (Ptrofs.unsigned ofs) bytes;
               Some(w, E0, m', v)
@@ -407,7 +410,7 @@ Proof.
 - destruct (access_mode ty) eqn:?; mydestr.
   intros. exploit do_volatile_store_sound; eauto. intros (P & Q & R). subst v'. intuition. eapply assign_loc_volatile; eauto.
   split. eapply assign_loc_value; eauto. constructor.
-  destruct v; mydestr. destruct a as [P [Q R]].
+  destruct v; mydestr. destruct a as (P & Q & A1 & A2 & R).
   split. eapply assign_loc_copy; eauto. constructor.
 - mydestr. InvBooleans.
   destruct ty; mydestr. destruct v; mydestr. destruct v; mydestr. InvBooleans. subst s i.
@@ -422,8 +425,8 @@ Proof.
   unfold do_assign_loc; intros. inv H.
 - inv H0. rewrite H1; rewrite H2; rewrite H3; auto.
 - rewrite H1; rewrite H2. apply do_volatile_store_complete; auto.
-- rewrite H1. destruct (check_assign_copy ty b ofs b' ofs').
-  inv H0. rewrite H5; rewrite H6; auto.
+- rewrite H1. destruct (check_assign_copy ty (Mem.block_align m) b ofs b' ofs').
+  inv H0. rewrite H7; rewrite H8; auto.
   elim n. red; tauto.
 - inv H0. inv H1. 
   unfold proj_sumbool; rewrite ! zle_true, ! zlt_true by lia. cbn.
@@ -495,7 +498,7 @@ Definition do_ef_malloc
   match vargs with
   | v :: nil =>
       do sz <- do_alloc_size v;
-      let (m', b) := Mem.alloc m (- size_chunk Mptr) (Ptrofs.unsigned sz) in
+      let (m', b) := Mem.alloc m (- size_chunk Mptr) (Ptrofs.unsigned sz) 8 in
       do m'' <- Mem.store Mptr m' b (- size_chunk Mptr) v;
       Some(w, E0, Vptr b Ptrofs.zero, m'')
   | _ => None
@@ -520,24 +523,17 @@ Definition do_ef_free
   | _ => None
   end.
 
-Definition memcpy_args_ok
-  (sz al: Z) (bdst: block) (odst: Z) (bsrc: block) (osrc: Z) : Prop :=
-      (al = 1 \/ al = 2 \/ al = 4 \/ al = 8)
-   /\ sz >= 0 /\ (al | sz)
-   /\ (sz > 0 -> (al | osrc))
-   /\ (sz > 0 -> (al | odst))
-   /\ (bsrc <> bdst \/ osrc = odst \/ osrc + sz <= odst \/ odst + sz <= osrc).
-
-Definition do_ef_memcpy (sz al: Z)
+Definition do_ef_memcpy ochk
        (w: world) (vargs: list val) (m: mem) : option (world * trace * val * mem) :=
-  match vargs with
-  | Vptr bdst odst :: Vptr bsrc osrc :: nil =>
-      if decide (memcpy_args_ok sz al bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc)) then
-        do bytes <- Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz;
-        do m' <- Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes;
-        Some(w, E0, Vundef, m')
-      else None
-  | _ => None
+  match ochk with
+  | Some chk => 
+    do m' <- memcpy_run chk vargs m;
+    Some(w, E0, Vundef, m')
+  | None => 
+    match vargs with
+    | Vptr bdst odst :: Vptr bsrc osrc :: nil => Some(w, E0, Vundef, m)
+    | _ => None
+    end
   end.
 
 Definition do_ef_annot (text: string) (targs: list typ)
@@ -579,7 +575,7 @@ Definition do_external (ef: external_function):
   | EF_vstore chunk => do_ef_volatile_store chunk
   | EF_malloc => do_ef_malloc
   | EF_free => do_ef_free
-  | EF_memcpy sz al => do_ef_memcpy sz al
+  | EF_memcpy ochk => do_ef_memcpy ochk
   | EF_annot kind text targs => do_ef_annot text targs
   | EF_annot_val kind text targ => do_ef_annot_val text targ
   | EF_inline_asm text sg clob => do_inline_assembly text sg ge
@@ -636,10 +632,12 @@ Proof with try congruence.
   split. apply SIZE in Heqo0. econstructor; eauto. congruence.
   constructor.
 - (* EF_memcpy *)
-  unfold do_ef_memcpy. destruct vargs... destruct v... destruct vargs...
-  destruct v... destruct vargs... mydestr. 
-  apply Decidable_sound in Heqb1. red in Heqb1.
-  split. econstructor; eauto; tauto. constructor.
+  destruct chunk as [chk|]; simpl.
+  + destruct (memcpy_run chk vargs m) eqn: X; try congruence.
+    intros H; inv H. feapply memcpy_run_sound.
+    split; eauto. econstructor; eauto.
+  + intros H; inv H. simplify_option.
+    split; econstructor; eauto.
 - (* EF_annot *)
   unfold do_ef_annot. mydestr.
   split. constructor. apply list_eventval_of_val_sound; auto.
@@ -695,9 +693,11 @@ Proof.
 + inv H0. rewrite H1. erewrite SIZE by eauto. rewrite H2. auto.
 + inv H0. unfold Vnullptr; destruct Archi.ptr64; auto.
 - (* EF_memcpy *)
-  inv H; unfold do_ef_memcpy.
-  inv H0. rewrite Decidable_complete. rewrite H7; rewrite H8; auto.
-  red. tauto.
+  feapply extcall_memcpy_sem_trace_vres; subst.
+  inv H0.
+  destruct chunk as [chk|]; simpl.
+  * erewrite memcpy_run_Some_complete; eauto.
+  * feapply extcall_memcpy_sem_vargs; subst. erewrite (@extcall_memcpy_sem_0 m'); eauto.
 - (* EF_annot *)
   inv H; unfold do_ef_annot. inv H0. inv H6. inv H4.
   rewrite (list_eventval_of_val_complete _ _ _ H1). auto.
@@ -1906,7 +1906,7 @@ Proof.
   assert (exists C', In (C', Stuckred) (step_expr k a m)).
     destruct (classic (exists C', In (C', Stuckred) (step_expr k a m))); auto.
     elim H0. apply not_stuckred_imm_safe. apply not_ex_all_not. auto.
-  destruct H1 as [C' IN].
+  destruct H1 as [C' IN0].
   specialize (step_expr_context _ _ _ H a m). unfold reducts_incl.
   intro.
   exists (fun x => (C (C' x))). apply H1; auto.
@@ -1959,7 +1959,7 @@ Fixpoint do_alloc_variables (e: env) (m: mem) (l: list (ident * type)) {struct l
   match l with
   | nil => (e,m)
   | (id, ty) :: l' =>
-      let (m1,b1) := Mem.alloc m 0 (sizeof ge ty) in
+      let (m1,b1) := Mem.alloc m 0 (sizeof ge ty) (alignof_blockcopy ge ty) in
       do_alloc_variables (PTree.set id (b1, ty) e) m1 l'
 end.
 
@@ -2275,7 +2275,7 @@ Proof with (unfold ret; eauto with coqlib).
   apply extensionality; auto.
 (* stuck *)
   exploit not_imm_safe_stuck_red. eauto. red; intros; elim H1. eapply imm_safe_t_imm_safe. eauto.
-  instantiate (1 := w). intros [C' IN].
+  instantiate (1 := w). intros [C' IN0].
   simpl do_step. rewrite NOTVAL.
   exists "step_stuck".
   change (TR "step_stuck" E0 Stuckstate) with (expr_final_state f k e (C', Stuckred)).

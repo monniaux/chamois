@@ -541,7 +541,7 @@ Inductive step: state -> trace -> state -> Prop :=
 
   | step_internal_function: forall f vargs k m m' sp e,
       Val.has_argtype_list vargs f.(fn_sig).(sig_args) ->
-      Mem.alloc m 0 f.(fn_stackspace) = (m', sp) ->
+      Mem.alloc m 0 f.(fn_stackspace) (Mem.size_alignment f.(fn_stackspace)) = (m', sp) ->
       set_locals f.(fn_vars) (set_params vargs f.(fn_params)) = e ->
       step (Callstate (Internal f) vargs k m)
         E0 (State f f.(fn_body) k (Vptr sp Ptrofs.zero) e m')
@@ -729,7 +729,7 @@ Inductive eval_funcall:
   | eval_funcall_internal:
       forall m f vargs m1 sp e t e2 m2 out vres m3,
       list_forall2 Val.has_argtype vargs f.(fn_sig).(sig_args) ->
-      Mem.alloc m 0 f.(fn_stackspace) = (m1, sp) ->
+      Mem.alloc m 0 f.(fn_stackspace) (Mem.size_alignment f.(fn_stackspace)) = (m1, sp) ->
       set_locals f.(fn_vars) (set_params vargs f.(fn_params)) = e ->
       exec_stmt f (Vptr sp Ptrofs.zero) e m1 f.(fn_body) t e2 m2 out ->
       outcome_result_value out vres ->
@@ -855,7 +855,7 @@ CoInductive evalinf_funcall:
   | evalinf_funcall_internal:
       forall m f vargs m1 sp e t,
       list_forall2 Val.has_argtype vargs f.(fn_sig).(sig_args) ->
-      Mem.alloc m 0 f.(fn_stackspace) = (m1, sp) ->
+      Mem.alloc m 0 f.(fn_stackspace) (Mem.size_alignment f.(fn_stackspace)) = (m1, sp) ->
       set_locals f.(fn_vars) (set_params vargs f.(fn_params)) = e ->
       execinf_stmt f (Vptr sp Ptrofs.zero) e m1 f.(fn_body) t ->
       evalinf_funcall m (Internal f) vargs t

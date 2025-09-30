@@ -264,7 +264,8 @@ Definition eval_unop := Cminor.eval_unop.
 Definition eval_binop := Cminor.eval_binop.
 
 (** Allocation of local variables at function entry.  Each variable is
-  bound to the reference to a fresh block of the appropriate size. *)
+  bound to the reference to a fresh block of the appropriate size and for a given chunk.
+ *)
 
 Inductive alloc_variables: env -> mem ->
                            list (ident * Z) ->
@@ -273,8 +274,10 @@ Inductive alloc_variables: env -> mem ->
       forall e m,
       alloc_variables e m nil e m
   | alloc_variables_cons:
-      forall e m id sz vars m1 b1 m2 e2,
-      Mem.alloc m 0 sz = (m1, b1) ->
+      forall e m id sz vars m1 b1 m2 e2 chunk,
+      let al := align_chunk chunk in
+      Mem.alloc m 0 sz al = (m1, b1) ->
+      (sz <> 0 -> size_chunk chunk <= sz) ->
       alloc_variables (PTree.set id (b1, sz) e) m1 vars e2 m2 ->
       alloc_variables e m ((id, sz) :: vars) e2 m2.
 

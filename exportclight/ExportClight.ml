@@ -271,8 +271,9 @@ let external_function p = function
       fprintf p "(EF_vstore %s)" (name_of_chunk chunk)
   | EF_malloc -> fprintf p "EF_malloc"
   | EF_free -> fprintf p "EF_free"
-  | EF_memcpy(sz, al) ->
-      fprintf p "(EF_memcpy %ld %ld)" (Z.to_int32 sz) (Z.to_int32 al)
+  | EF_memcpy(ochk) ->
+      assert (ocpy_mode ochk = None); (* overlapping memcpy unsupported ! *)
+      fprintf p "(EF_memcpy (AST.ocpy %ld %ld))" (Z.to_int32 (ocpy_sz ochk)) (Z.to_int32 (ocpy_al ochk))
   | EF_annot(kind, text, targs) ->
       fprintf p "(EF_annot %a %a %a)"
                 positive kind coqstring text (print_list asttype) targs

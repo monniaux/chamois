@@ -2500,7 +2500,7 @@ Proof.
 (* internal function *)
 - monadInv FUN. simpl in *.
   destruct (transf_function_inv _ _ EQ).
-  exploit Mem.alloc_extends; eauto. apply Z.le_refl. rewrite H9; apply Z.le_refl.
+  exploit Mem.alloc_align_extends; eauto. apply Z.le_refl. rewrite H9; apply Z.le_refl. intros; eapply Mem.size_alignment_divides_8.
   intros [m'' [U V]].
   assert (WTRS: wt_regset env (init_regs args (fn_params f))).
   { apply wt_init_regs. inv H1. rewrite wt_params. rewrite H10. auto. }

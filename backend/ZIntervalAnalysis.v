@@ -137,6 +137,10 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
                             (src : reg) (ae : astate): VA.t :=
     Some ae.
 
+  Definition transfer_memcpy (_ : prog_info) (_:cpychunk) (args : list (builtin_arg reg))
+                            (ae : astate): VA.t :=
+    Some ae.
+
   Definition filter_condition (cond: condition) (regs: list reg) (ae : aenv) : aenv :=
     ae_set_multiple regs (filter_static_condition cond (aregs ae regs)) ae.
 
@@ -198,7 +202,7 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
         Some (set_builtin_res res Itop ae)
     | EF_vstore chunk, addr :: v :: nil =>
         Some (set_builtin_res res Itop ae)
-    | EF_memcpy sz al, dst :: src :: nil =>
+    | EF_memcpy _, dst :: src :: nil =>
         Some (set_builtin_res res Itop ae)
     | (EF_annot _ _ _ | EF_debug _ _ _), _ =>
         Some (set_builtin_res res Itop ae)
@@ -302,7 +306,7 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
   Lemma function_init pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
     (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
-    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)):
+    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) (Mem.size_alignment (IR.fn_stacksize f)) = (m', sp)):
     exists aa gh',
       entry_state f = Astate aa /\
       asmatch pi ge gh' sp (RTL.init_regs args (IR.fn_params f)) m' aa /\
@@ -434,6 +438,18 @@ Module ZIntervalAADomain(IR : IRspec) <: AADomain IR.
     (STORE : Mem.storev chunk m a rs # src = Some m'):
     exists s1,
       transfer_store pi chunk addr args src s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
+  Proof.
+    eexists; repeat split. assumption.
+  Qed.
+
+  Lemma transfer_memcpy_correct chk args m' vargs
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
+    (MEMCPY : memcpy_run chk vargs m = Some m'):
+    exists s1,
+      transfer_memcpy pi chk args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\
       succ_state pi ge sp gh m gh m'.
   Proof.

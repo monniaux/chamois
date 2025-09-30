@@ -584,8 +584,9 @@ let expand_instruction instr =
         expand_builtin_vstore chunk args
 (*     | EF_annot_val (kind,txt,targ) ->
         expand_annot_val kind txt targ args res *)
-     | EF_memcpy(sz, al) ->
-        expand_builtin_memcpy sz al args
+     | EF_memcpy(ochk) ->
+        assert (ocpy_mode ochk = None); (* overlapping memcpy unsupported ! *)
+        expand_builtin_memcpy (ocpy_sz ochk) (Z.to_int (ocpy_al ochk)) args
  (*  | EF_annot _ | EF_debug _ | EF_inline_asm _ ->
         emit instr
     *)

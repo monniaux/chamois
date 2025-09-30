@@ -36,6 +36,7 @@ Require Import Events.
 Require Import ExtValues.
 Require Import Errors.
 Require Import Unityping.
+
 Open Scope error_monad_scope.
 
 Set Implicit Arguments.
@@ -1537,8 +1538,91 @@ Definition builtin_arg_ok
   match ba with
   | (BA _ | BA_splitlong (BA _) (BA _)) => true
   | _ => builtin_arg_ok_1 ba c
-  end.  
+  end.
 
 Definition getcanary : option operation := Some Ogetcanary.
 Definition clearcanary :=Ointconst Int.zero.
 Definition canary_cmp := Ccompu Ceq.
+
+(** * Links between addressing and builtin_arg *)
+Require Import OptionMonad.
+
+(** Addressing [builtin_arg reg]: a subset of builtin_arg corresponding to an addressing mode 
+
+Currently: we only focus on addressing mode used for memcpy.
+
+*)
+
+Inductive abarg {A:Type} : Type :=
+  | ABA (r: A)
+  | ABA_indexed (r: A) (n: int)
+  | ABA_addrstack (ofs: ptrofs)
+(*  | ABA_indexed2 (r1 r2: A)  USEFUL ? *)
+(*| Aindexed2shift (s: shift), r1 :: r2 TODO ? *)
+  .
+Arguments abarg: clear implicits.
+
+Definition from_abarg {A} (aba: abarg A) : builtin_arg A :=
+  match aba with
+  | ABA r => BA r
+  | ABA_indexed r n => BA_addptr (BA r) (BA_int n)
+(*  | ABA_indexed2 r1 r2 => BA_addptr (BA r1) (BA r2) *)
+  | ABA_addrstack ofs => BA_addrstack ofs
+  end
+  .
+
+Coercion from_abarg: abarg >-> builtin_arg.
+
+Definition to_abarg {A} (ba: builtin_arg A): option (abarg A) :=
+  match ba with
+  | BA r => Some (ABA r)
+  | BA_addptr (BA r) (BA_int n) => Some (ABA_indexed r n)
+(*  | BA_addptr (BA r1) (BA r2) => Some (ABA_indexed2 r1 r2) *)
+  | BA_addrstack ofs => Some (ABA_addrstack ofs)
+  | _ => None
+  end.
+
+Lemma from_abarg_injection {A} (aba: abarg A): to_abarg (from_abarg aba) = Some aba.
+Proof.
+  induction aba; simplify_option.
+Qed.
+
+Import ListNotations.
+Open Scope list_scope.
+Open Scope option_monad_scope.
+
+Definition addr_of_abarg {A} (aba: abarg A) : addressing * list A :=
+  match aba with
+  | ABA r => (Aindexed Int.zero, [r])
+  | ABA_indexed r n => (Aindexed n, [r])
+(*  | ABA_indexed2 r1 r2 => (Aindexed2, [r1; r2]) *)
+  | ABA_addrstack ofs => (Ainstack ofs, [])
+  end
+  .
+
+Local Opaque Val.addnull.
+
+Lemma addr_of_abarg_correct {A} (aba: abarg A) {F V: Type} (genv: Genv.t F V) (sem: A -> val) sp m l addr:
+  addr_of_abarg aba = (addr, l) ->
+  eval_addressing genv sp addr (List.map sem l) = SOME v <- evalopt_builtin_arg genv sem sp m (from_abarg aba) IN Some (Val.addnull v).
+Proof.
+  destruct aba; injection 1 as <- <-; cbn; simplify_option;
+  rewrite ?Val.addnull_add, ?Val.addnull_offset_ptr; auto.
+Qed.
+
+Definition addr_to_abarg {A:Type} (xaddr: addressing * list A) : option (abarg A) :=
+  match fst xaddr, snd xaddr with
+  | Aindexed n, [r] => Some (ABA_indexed r n)
+  | Ainstack ofs, nil => Some (ABA_addrstack ofs)
+(*  | Aindexed2, [r1; r2] => Some (ABA_indexed2 r1 r2) *)
+  (*| Aindexed2shift s, r1 :: r2 :: nil => Some (Val.add v1 (eval_shift s v2))  TODO ? *)
+  | _, _ => None
+  end.
+
+Lemma addr_to_abarg_correct {A} (aba: abarg A) {F V: Type} (genv: Genv.t F V) (sem: A -> val) sp m addr l:
+  addr_to_abarg (addr, l) = Some aba ->
+  eval_addressing genv sp addr (List.map sem l) = SOME v <- evalopt_builtin_arg genv sem sp m (from_abarg aba) IN Some (Val.addnull v).
+Proof.
+  destruct addr; cbn; simplify_option;
+  rewrite ?Val.addnull_add, ?Val.addnull_offset_ptr; auto.
+Qed.

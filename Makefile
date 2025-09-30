@@ -154,7 +154,7 @@ VLIB=Axioms.v Coqlib.v Intv.v Maps.v Heaps.v Lattice.v Ordered.v \
   Iteration.v Zbits.v Integers.v Archi.v IEEE754_extra.v Floats.v \
   Parmov.v UnionFind.v Wfsimpl.v \
   Postorder.v FSetAVLplus.v IntvSets.v Decidableplus.v BoolEqual.v \
-  OptionMonad.v \
+  OptionMonad.v BPSet.v\
   ImpConfig.v  ImpExtern.v  ImpIO.v     ImpMonads.v \
   ImpCore.v    ImpHCons.v   ImpLoops.v  ImpPrelude.v
 
@@ -163,7 +163,7 @@ VLIB=Axioms.v Coqlib.v Intv.v Maps.v Heaps.v Lattice.v Ordered.v \
 COMMON=Errors.v AST.v Linking.v \
   Events.v Globalenvs.v Memdata.v Memtype.v Memory.v \
   Values.v Smallstep.v Behaviors.v Switch.v Determinism.v Unityping.v \
-  Separation.v Builtins0.v Builtins1.v Builtins.v
+  Separation.v Builtins0.v Builtins1.v Builtins.v Memcpy.v
 
 # Back-end modules (in backend/, $(ARCH)/)
 
@@ -210,7 +210,6 @@ BACKEND=\
   Mach.v \
   Bounds.v Stacklayout.v Stacking.v Stackingproof.v \
   Asm.v Asmgen.v Asmgenproof.v Asmaux.v \
-  BTL_SEsimplify.v BTL_SEsimplifyproof.v \
   MultiFixpoint.v \
   IPass.v \
   $(BACKENDLIB)
@@ -218,10 +217,11 @@ BACKEND=\
 BTL= \
   BTL.v BTLmatchRTL.v BTLtoRTL.v BTLtoRTLproof.v RTLtoBTL.v RTLtoBTLproof.v \
   BTLpasses.v BTL_BlockSimulation.v BTL_BlockSimulationproof.v\
-	BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v \
-	BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
-	BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
-	BTL_ResetAnnots.v BTL_SEsimplifyMem.v
+  BTL_Invariants.v BTL_SEtheory.v BTL_SEsimuref.v \
+  BTL_SEimpl_prelude.v BTL_SEimpl_SI.v BTL_SEimpl_SE.v BTL_SEimpl_check.v \
+  BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
+  BTL_ResetAnnots.v BTL_SEsimplifyMem.v BTL_XP_Monad.v BTL_XP_Monadproof.v \
+  BTL_SEsimplify.v BTL_SEsimplifyproof.v
 
 # C front-end modules (in cfrontend/)
 
@@ -497,7 +497,7 @@ clean:
 	rm -f driver/Version.ml driver/Compiler.v
 	rm -f compcert.ini compcert.config
 	rm -f extraction/STAMP extraction/*.ml extraction/*.mli .depend.extr extraction/extraction.v
-	rm -f tools/ndfun tools/modorder tools/compiler_expand tools/*.cm? tools/*.o
+	rm -f tools/ndfun tools/modorder tools/compiler_expand tools/*.cm? tools/*.o tools/gappa
 	rm -f $(GENERATED) .depend
 	rm -f .lia.cache
 	$(MAKE) -f Makefile.extr clean

@@ -159,7 +159,7 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
-  | EF_memcpy sz al => R2 :: R3 :: R12 :: F7 :: nil
+  | EF_memcpy _ => R2 :: R3 :: R12 :: F7 :: nil
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
   | EF_profiling _ _ => R2 :: R3 :: R12 :: nil
   | _ => nil
@@ -213,7 +213,7 @@ Definition builtin_constraints (ef: external_function) :
   match ef with
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addressing :: OK_addressing :: nil
+  | EF_memcpy _ => OK_addressing :: OK_addressing :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

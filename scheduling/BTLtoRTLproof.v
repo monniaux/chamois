@@ -256,6 +256,15 @@ Proof.
     apply plus_one. eapply exec_Istore; eauto.
     all: erewrite <- eval_addressing_preserved; eauto;
          intros; rewrite symbols_preserved; trivial.
+  - (* exec_memcpy *)
+    inv MIB. exists pc'; split; auto; constructor.
+    apply plus_one. 
+    replace rs with (Registers.regmap_setres BR_none Vundef rs) by reflexivity.
+    eapply exec_Ibuiltin; eauto.
+    + eapply eval_builtin_args_preserved.
+      { intros; apply symbols_preserved. }
+      erewrite <- evalopt_builtin_args_spec; eauto.
+    + cbn. eapply memcpy_run_sound; eauto.
   - (* exec_seq_stop *)
     inv MIB; eauto.
   - (* exec_seq_continue *)

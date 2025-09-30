@@ -726,6 +726,8 @@ Proof.
   exists v; auto.
 Qed.
 
+Local Transparent Archi.ptr64.
+
 Lemma addr_strength_reduction_correct:
   forall addr args vl res,
   vl = map (fun r => AE.get r ae) args ->
@@ -737,12 +739,12 @@ Proof.
   destruct (addr_strength_reduction_match addr args vl); cbn;
   intros VL EA; InvApproxRegs; SimplVM; try (inv EA).
 - destruct (orb _ _).
-+ exists (Val.offset_ptr e#r1 n); auto.
-+ cbn. rewrite Genv.shift_symbol_address. econstructor; split; eauto. 
-  inv H0; cbn; auto.
+  + eexists; split; simpl; eauto.
+  + cbn. econstructor; split; eauto. inv H0; cbn; auto.
+    rewrite H2, <- Genv.shift_symbol_address_64, Ptrofs.of_int64_to_int64; auto.
 - rewrite Ptrofs.add_zero_l. econstructor; split; eauto.
-  change (Vptr sp (Ptrofs.add n1 n)) with (Val.offset_ptr (Vptr sp n1) n). 
   inv H0; cbn; auto.
+  rewrite H2; cbn. rewrite Ptrofs.of_int64_to_int64; auto.
 - exists res; auto.
 Qed.
 

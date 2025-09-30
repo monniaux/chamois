@@ -4,6 +4,8 @@
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
 (*                                                                     *)
+(*     +  Boulmé & Monniaux, VERIMAG, for memcpy realignments          *)
+(*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
 (*  under the terms of the INRIA Non-Commercial License Agreement.     *)
@@ -15,7 +17,7 @@
   and the corresponding code rewriting. *)
 
 Require Import Coqlib Maps Integers Floats Lattice Kildall.
-Require Import AST Linking Builtins.
+Require Import AST Memcpy Linking Builtins.
 Require Compopts Machregs.
 Require Import Op Registers RTL.
 Require Import Liveness ValueDomain ValueAOp ValueAnalysis.
@@ -164,30 +166,31 @@ Definition transf_builtin
   end.
 *)
 
-(*
-max alignment = 8 = 2^3
-
-IMPORTANT POINT:
-For global variables, we take their alignment as printed by the target printer (and if we do not know it, we cap to 1).
-This is necessary for correctness even though this is not reflected in the semantics.
-The semantics considers alignment only on offsets within a block, but the true alignment is on the offset plus the base address. The base address of a global variable may not be a multiple of 4, if it is just after a short variable.
-
-This problem does not occur with stack frame or malloc blocks since they are always aligned.
-*)
-
-Axiom global_alignof : qualident -> nat.
-
-Definition al_of_aptr (ap : aptr) :=
+Definition ofs_of_aptr (ap : aptr): option Z :=
   match ap with
-  | Gl id ofs => Z_power2_min (Nat.min 3 (global_alignof id)) (Ptrofs.unsigned ofs) 
-  | Stk ofs => Z_power2_min 3 (Ptrofs.unsigned ofs)
-  | _ => 0%nat
+  | Gl _ ofs | Stk ofs => Some (Ptrofs.unsigned ofs)
+  | _ => None
   end.
 
-Definition al_of_aval (av : aval) :=
+Definition ofs_of_aval (av : aval) :=
   match av with
-  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => al_of_aptr ap
-  | _ => 0%nat
+  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap => ofs_of_aptr ap
+  | _ => None
+  end.
+
+Definition block_align_of_aptr stk_al (global_alignof: qualident -> Z) (ap: aptr): Z :=
+  match ap with
+  | Gl id _ | Glo id => global_alignof id
+  | Stk _ => stk_al
+  | _ => 1 (* safe by default and useless in principle *)
+  end.
+
+
+Definition block_align_of_aval stk_al (global_alignof: qualident -> Z) (av: aval): Z :=
+  match av with
+  | Uns ap _ | Sgn ap _ | Num ap | Ptr ap | Ifptr ap =>
+    block_align_of_aptr stk_al global_alignof ap
+  | _ => 1 (* safe by default and useless in principle *)
   end.
 
 (*
@@ -202,7 +205,7 @@ Definition builtin_arg_get arg ae :=
   end.
  *)
 
-Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
+Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem) glob_al
                         (pc: node) (instr: instruction) :=
   match an!!pc with
   | VA.Bot =>
@@ -244,24 +247,36 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
       | Ibuiltin ef args res s =>
           let red_args := builtin_strength_reduction ae ef args in
           let dfl := Ibuiltin ef red_args res s in
-          match ef, res with
-          | EF_memcpy sz al, _ =>
+          match ef with
+          | EF_memcpy None => 
+             match res with
+             | BR_none => Inop s (** elimination of 0 memcpy *)
+             | _ => dfl
+             end
+          | EF_memcpy (Some chk) =>
+              let sz := Zpos (cpy_sz chk) in
+              let al := cpy_al chk in
               if Compopts.optim_reduce_memcpy tt
               then
                 match args with
                 | dst :: src :: nil =>
                     let adst := abuiltin_arg ae am rm dst in
                     let asrc := abuiltin_arg ae am rm src in
-                    let al' := Z_power2_min (Nat.min (al_of_aval adst)
-                                                     (al_of_aval asrc))
-                                            sz in
-                    Ibuiltin (EF_memcpy sz (Z.max al (two_power_nat al'))) red_args res s
+                    match ofs_of_aval adst, ofs_of_aval asrc with
+                    | Some odst, Some osrc =>
+                       let stk_al := Memory.Mem.size_alignment (fn_stacksize f) in
+                       let glob_al := Z.gcd
+                          (block_align_of_aval stk_al glob_al adst)
+                          (block_align_of_aval stk_al glob_al asrc) in
+                       Ibuiltin (EF_memcpy (Some (update_bal chk glob_al odst osrc))) red_args res s
+                    | _, _ => dfl
+                    end
                 | _ => dfl
                 end
               else dfl
-          | EF_builtin name sg, BR rd =>
-              match lookup_builtin_function name sg with
-              | Some bf => 
+          | EF_builtin name sg =>
+              match res, lookup_builtin_function name sg with
+              | BR rd, Some bf => 
                   match eval_static_builtin_function ae am rm bf args with
                   | Some a =>
                       match const_for_result a with
@@ -270,9 +285,9 @@ Definition transf_instr (f: function) (an: PMap.t VA.t) (rm: romem)
                       end
                  | None => dfl
                  end
-             | None => dfl
+             | _, _ => dfl
              end
-          | _, _ => dfl
+          | _ => dfl
           end
       | Icond cond args s1 s2 i =>
           let aargs := aregs ae args in
@@ -308,17 +323,28 @@ Definition print_if_debug {A: Type} (printer: A -> unit) (v: A) (flag: bool) : A
 
 Parameter print_va_fn : function -> PMap.t VA.t -> unit.
 
-Definition transf_function (vc:va_ctx) (f: function) : function :=
+Definition cp_ctx: Type := (va_ctx * (qualident -> Z))%type.
+
+Definition varmap_align {F V} (dm: globmap (globdef F V)) id: Z :=
+ match QITree.get id dm with
+ | Some (Gvar v) => v.(gvar_align)
+ | _ => 1 (* default value *)
+ end.
+
+Definition ctx_for (p: program): cp_ctx := (vc_for p, varmap_align (prog_defmap p)). (* FIXME: two computations of prog_defmap here ! *)
+
+Definition transf_function (ctx:cp_ctx) (f: function) : function :=
+  let vc := fst ctx in
   let an := print_if_debug (print_va_fn f) (ValueAnalysis.analyze vrelax vc f) (Compopts.print_constprop_va tt) in
   mkfunction
     f.(fn_sig)
     f.(fn_params)
     f.(fn_stacksize)
-    (PTree.map (transf_instr f an vc) f.(fn_code))
+    (PTree.map (transf_instr f an vc (snd ctx)) f.(fn_code))
     f.(fn_entrypoint).
 
-Definition transf_fundef (vc:va_ctx) (fd: fundef) : fundef :=
-  AST.transf_fundef (transf_function vc) fd.
+Definition transf_fundef ctx (fd: fundef) : fundef :=
+  AST.transf_fundef (transf_function ctx) fd.
 
 Definition transf_program (p: program) : program :=
-  transform_program (transf_fundef (vc_for p)) p.
+  transform_program (transf_fundef (ctx_for p)) p. 

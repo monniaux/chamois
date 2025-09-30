@@ -244,11 +244,6 @@ Extract Inlined Constant HashedSet.PSet_internals.pset_eq => "(==)" (* "HashedSe
 Extract Constant Values.canary32_val => "fun () -> failwith ""canary32_val""".
 Extract Constant Values.canary64_val => "fun () -> failwith ""canary64_val""".
 
-Extract Constant Constprop.global_alignof =>
-          "fun id -> match C2C.atom_alignof id with
-                     | None -> O
-                     | Some al -> Camlcoq.pow2_to_nat al O".
-
 (* Processor-specific extraction directives *)
 
 Load extractionMachdep.
@@ -265,6 +260,7 @@ Cd "extraction".
 
 Separate Extraction 
    Z.ldiff Z.lnot Nat.leb
+   AST.ocpy_sz AST.ocpy_al AST.ocpy_mode
    CSE3analysis.eq_cond_depends_on_mem CSE3analysis.apply_instr'
    Compiler.transf_c_program Compiler.transf_cminor_program
    Cexec.do_initial_state Cexec.do_step Cexec.at_final_state
@@ -293,7 +289,8 @@ Separate Extraction
    Compopts.optim_postpass
    Archi.has_notrap_loads
    BTL_Invariants.input
-   BTL.make_def_inst_info BTL.copy_inst_info BTL.store_info_of_iinfo BTL_Invariants.list_sval
+   BTL.make_def_inst_info BTL.copy_inst_info BTL.store_info_of_iinfo Op.to_abarg
+   BTL_Invariants.list_sval
    BTL_ValueAnalysis.analyze
    BTL_ZIntervalAnalysis.analyze
    ZIntervalDomain.AE.elements

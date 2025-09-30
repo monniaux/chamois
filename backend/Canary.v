@@ -22,7 +22,8 @@ Definition canary_needed (f : function) : bool :=
   match getcanary with
   | Some _ =>
       zle 0 f.(fn_stacksize) &&
-      zle (canary_offset f) Ptrofs.max_unsigned &&  
+        zle (canary_size + (canary_offset f))
+            Ptrofs.max_unsigned &&
       Compopts.stack_protector tt &&
       (Compopts.stack_protector_all tt ||
          zlt 0 f.(fn_stacksize))

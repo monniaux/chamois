@@ -37,7 +37,8 @@ let transfer btl need_dce pc after =
           iinfo.iinfo_shadow.visited <- true;
           after)
     | Bstore (_, _, args, src, _) -> reg_list_live args (Regset.add src after)
-    | Bseq (Bcond (_, args, ib1, Bnop None, _), ib2) ->
+    | Bmemcpy (_, args, _) -> reg_list_live (AST.params_of_builtin_args (List.map Op.from_abarg args)) after
+    | Bcond (_, args, ib1, ib2, _) ->
         reg_list_live args
           (Regset.union (transfer_iblock ib1 after) (transfer_iblock ib2 after))
     | Bseq (ib1, ib2) -> transfer_iblock ib2 after |> transfer_iblock ib1
@@ -51,11 +52,7 @@ let transfer btl need_dce pc after =
           (reg_list_dead (AST.params_of_builtin_res res) after)
     | BF (Bjumptable (arg, _), _) -> Regset.add arg after
     | BF (Breturn optarg, _) -> reg_option_live optarg Regset.empty
-    | _ ->
-        failwith
-          "BTL_Liveness.analyze_liveness.transfer: unsupported BTL format"
-  in
-  transfer_iblock ibf.entry after
+  in transfer_iblock ibf.entry after
 
 module RegsetLat = LFSet (Regset)
 module DS = Backward_Dataflow_Solver (RegsetLat) (NodeSetBackward)

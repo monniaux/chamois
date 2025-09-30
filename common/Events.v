@@ -16,10 +16,13 @@
 
 (** Observable events, execution traces, and semantics of external calls. *)
 
-From Coq Require Import String.
+From Coq Require Import String Lia.
 Require Import Coqlib.
 Require Intv.
 Require Import AST Integers Floats Values Memory Globalenvs Builtins.
+Require Import Decidableplus.
+Require Import OptionMonad.
+Require Export Memcpy.
 Local Open Scope asttyp_scope.
 
 (** Backwards compatibility for Hint Rewrite locality attributes. *)
@@ -701,7 +704,15 @@ Record extcall_properties (sem: extcall_sem) (sg: signature) : Prop :=
   ec_determ:
     forall ge vargs m t1 vres1 m1 t2 vres2 m2,
     sem ge vargs m t1 vres1 m1 -> sem ge vargs m t2 vres2 m2 ->
-    match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2)
+    match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2);
+
+(** External calls must preserve block alignment on valid blocks *)
+  ec_block_align:
+    forall ge vargs m t vres m' b,
+    sem ge vargs m t vres m' ->
+    Mem.valid_block m b ->
+    Mem.block_align m' b = Mem.block_align m b;
+
 }.
 
 (** ** Semantics of volatile loads *)
@@ -813,6 +824,8 @@ Proof.
   assert (v = v0) by (eapply eventval_match_determ_1; eauto). subst v0.
   auto.
   split. constructor. intuition congruence.
+(* block align *)
+- inv H. inv H0. inv H1; auto.
 Qed.
 
 (** ** Semantics of volatile stores *)
@@ -970,6 +983,9 @@ Proof.
   assert (ev = ev0) by (eapply eventval_match_determ_2; eauto). subst ev0.
   split. constructor. auto.
   split. constructor. intuition congruence.
+(* block align *)
+- inv H; inv H0. inv H1; auto.
+  unfold Mem.block_align; erewrite Mem.store_align; eauto.
 Qed.
 
 (** ** Semantics of dynamic memory allocation (malloc) *)
@@ -977,7 +993,7 @@ Qed.
 Inductive extcall_malloc_sem (ge: Senv.t):
               list val -> mem -> trace -> val -> mem -> Prop :=
   | extcall_malloc_sem_intro: forall sz m m' b m'',
-      Mem.alloc m (- size_chunk Mptr) (Ptrofs.unsigned sz) = (m', b) ->
+      Mem.alloc m (- size_chunk Mptr) (Ptrofs.unsigned sz) 8 = (m', b) ->
       Mem.store Mptr m' b (- size_chunk Mptr) (Vptrofs sz) = Some m'' ->
       extcall_malloc_sem ge (Vptrofs sz :: nil) m E0 (Vptr b Ptrofs.zero) m''.
 
@@ -987,7 +1003,7 @@ Lemma extcall_malloc_ok:
 Proof.
   assert (UNCHANGED:
     forall (P: block -> Z -> Prop) m lo hi v m' b m'',
-    Mem.alloc m lo hi = (m', b) ->
+    Mem.alloc m lo hi 8 = (m', b) ->
     Mem.store Mptr m' b lo v = Some m'' ->
     Mem.unchanged_on P m m'').
   {
@@ -1028,7 +1044,7 @@ Proof.
   assert (SZ: v' = Vptrofs sz).
   { unfold Vptrofs in *. destruct Archi.ptr64; inv H6; auto. }
   subst v'.
-  exploit Mem.alloc_parallel_inject; eauto. apply Z.le_refl. apply Z.le_refl.
+  exploit Mem.alloc_parallel_inject; eauto. apply Z.le_refl. apply Z.le_refl. reflexivity.
   intros [f' [m3' [b' [ALLOC [A [B [C D]]]]]]].
   exploit Mem.store_mapped_inject. eexact A. eauto. eauto.
   instantiate (1 := Vptrofs sz). unfold Vptrofs; destruct Archi.ptr64; constructor.
@@ -1055,6 +1071,10 @@ Proof.
   }
   subst.
   split. constructor. intuition congruence.
+- (* block align *)
+  inv H. unfold Mem.block_align. erewrite Mem.store_align. 2: eauto.
+  erewrite Mem.alloc_align_other; eauto.
+  intro X; subst. eapply Mem.fresh_block_alloc; eauto.
 Qed.
 
 (** ** Semantics of dynamic memory deallocation (free) *)
@@ -1158,125 +1178,220 @@ Proof.
   subst sz0.
   split. constructor. intuition congruence.
 + split. constructor. intuition auto.
+- (* block align *)
+  unfold Mem.block_align. inv H; auto.
+  erewrite Mem.free_align; eauto.
 Qed.
 
 (** ** Semantics of [memcpy] operations. *)
 
-Inductive extcall_memcpy_sem (sz al: Z) (ge: Senv.t):
+Inductive extcall_memcpy_sem (ochk: option cpychunk) (ge: Senv.t):
                         list val -> mem -> trace -> val -> mem -> Prop :=
-  | extcall_memcpy_sem_intro: forall bdst odst bsrc osrc m bytes m',
-      al = 1 \/ al = 2 \/ al = 4 \/ al = 8 -> sz >= 0 -> (al | sz) ->
-      (sz > 0 -> (al | Ptrofs.unsigned osrc)) ->
-      (sz > 0 -> (al | Ptrofs.unsigned odst)) ->
-      bsrc <> bdst \/ Ptrofs.unsigned osrc = Ptrofs.unsigned odst
-                   \/ Ptrofs.unsigned osrc + sz <= Ptrofs.unsigned odst
-                   \/ Ptrofs.unsigned odst + sz <= Ptrofs.unsigned osrc ->
-      Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz = Some bytes ->
+  | extcall_memcpy_sem_None: forall bdst odst bsrc osrc m, 
+     ochk = None -> extcall_memcpy_sem ochk ge (Vptr bdst odst :: Vptr bsrc osrc :: nil) m E0 Vundef m
+  | extcall_memcpy_sem_Some: forall chk bdst odst bsrc osrc m bytes m',
+      ochk = Some chk ->
+      memcpy_args_ok chk (bmal_of (Mem.block_align m) bdst bsrc) bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) ->
+      Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) (Zpos (cpy_sz chk)) = Some bytes ->
       Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes = Some m' ->
-      extcall_memcpy_sem sz al ge (Vptr bdst odst :: Vptr bsrc osrc :: nil) m E0 Vundef m'.
+      extcall_memcpy_sem ochk ge (Vptr bdst odst :: Vptr bsrc osrc :: nil) m E0 Vundef m'
+      .
+
+Local Opaque Decidable_witness.
+
+Lemma memcpy_run_sound chk args m m':
+  memcpy_run chk args m = Some m' -> forall ge, extcall_memcpy_sem (Some chk) ge args m E0 Vundef m'.
+Proof.
+  unfold memcpy_run, memcpy, memmove. repeat autodestruct; cbn in *.
+  set (P:=memcpy_args_ok _ _ _ _ _ _).
+  destruct (decide P) eqn: DEC; [ exploit (Decidable_sound P); eauto | try_simplify_someHyps ].
+  unfold P; clear DEC P.
+  intros OK. intros; subst.
+  econstructor; eauto.
+Qed.
+
+Lemma extcall_memcpy_sem_0 m' ge vargs m t v:
+  extcall_memcpy_sem None ge vargs m t v m' -> m' = m.
+Proof.
+  destruct 1; congruence || auto.
+Qed.
+
+Lemma memcpy_run_Some_complete m' chk ge vargs m t v:
+  extcall_memcpy_sem (Some chk) ge vargs m t v m' ->
+  memcpy_run chk vargs m = Some m'.
+Proof.
+  intros [|]; try_simplify_someHyps.
+  intros; rewrite memcpy_Some_equiv.
+  unfold memmove.
+  try_simplify_someHyps.
+Qed.
+
+Lemma extcall_memcpy_sem_trace_vres t v chk ge vargs m m':
+  extcall_memcpy_sem chk ge vargs m t v m' -> t = E0 /\ v = Vundef.
+Proof.
+  destruct 1; split; auto.
+Qed.
+
+Lemma extcall_memcpy_sem_vargs vargs chk ge t v m m':
+  extcall_memcpy_sem chk ge vargs m t v m' -> exists bdst odst bsrc osrc, vargs = (Vptr bdst odst :: Vptr bsrc osrc :: nil).
+Proof.
+  destruct 1; eauto.
+Qed.
 
 Lemma extcall_memcpy_ok:
-  forall sz al,
-  extcall_properties (extcall_memcpy_sem sz al)
+  forall ochk,
+  extcall_properties (extcall_memcpy_sem ochk)
                      [Xptr; Xptr ---> Xvoid].
 Proof.
   intros. constructor.
 - (* return type *)
-  intros. inv H. exact I.
+  destruct 1; exact I.
 - (* change of globalenv *)
-  intros. inv H0. econstructor; eauto.
+  destruct 2; econstructor; eauto.
 - (* valid blocks *)
-  intros. inv H. eauto with mem.
+  destruct 1; eauto with mem.
 - (* perms *)
-  intros. inv H. eapply Mem.perm_storebytes_2; eauto.
+  destruct 1; eauto with mem.
 - (* readonly *)
-  intros. inv H. eapply unchanged_on_readonly; eauto. 
+  destruct 1; eauto with mem.
+  eapply unchanged_on_readonly; eauto.
   eapply Mem.storebytes_unchanged_on; eauto.
-  intros; red; intros. elim H11.
+  intros i ? [ ].
   apply Mem.perm_cur_max. eapply Mem.storebytes_range_perm; eauto.
 - (* extensions *)
-  intros. inv H.
-  inv H1. inv H13. inv H14. inv H10. inv H11.
+  destruct 1. { (* None case *) 
+    intros EXT LESS. inv LESS. inv H2. inv H4. inv H1. inv H3.
+    do 2 eexists. do 3 (econstructor; eauto with mem). }
+  intros EXT LESS. inv LESS. inv H5. inv H7. inv H4. inv H6.
   exploit Mem.loadbytes_length; eauto. intros LEN.
   exploit Mem.loadbytes_extends; eauto. intros [bytes2 [A B]].
   exploit Mem.storebytes_within_extends; eauto. intros [m2' [C D]].
-  exists Vundef; exists m2'.
-  split. econstructor; eauto.
-  split. constructor.
-  split. auto.
-  eapply Mem.storebytes_unchanged_on; eauto. unfold loc_out_of_bounds; intros.
-  assert (Mem.perm m1 bdst i Max Nonempty).
-  apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
-  eapply Mem.storebytes_range_perm; eauto.
-  erewrite list_forall2_length; eauto.
-  tauto.
+  exists Vundef, m2'.
+  split.
+  + econstructor; eauto.
+    eapply memmove_memcpy_args_preserv; eauto.
+    intros. exploit Mem.mi_base_align; eauto.
+    eapply Mem.mext_inj; eauto.
+    * unfold inject_id; eauto.
+    * unfold Mem.block_align; intros (_ & ?); auto.
+  + split. constructor.
+    split. auto.
+    eapply Mem.storebytes_unchanged_on; eauto. unfold loc_out_of_bounds; intros.
+    intros [ ].
+    apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
+    eapply Mem.storebytes_range_perm; eauto.
+    erewrite list_forall2_length; eauto.
 - (* injections *)
-  intros. inv H0. inv H2. inv H14. inv H15. inv H11. inv H12.
-  destruct (zeq sz 0).
-+ (* special case sz = 0 *)
-  assert (bytes = nil).
-  { exploit (Mem.loadbytes_empty m1 bsrc (Ptrofs.unsigned osrc) sz). lia. congruence. }
-  subst.
-  destruct (Mem.range_perm_storebytes m1' b0 (Ptrofs.unsigned (Ptrofs.add odst (Ptrofs.repr delta0))) nil)
-  as [m2' SB].
-  simpl. red; intros; extlia.
-  exists f, Vundef, m2'.
-  split. econstructor; eauto.
-  intros; extlia.
-  intros; extlia.
-  right; lia.
-  apply Mem.loadbytes_empty. lia.
-  split. auto.
-  split. eapply Mem.storebytes_empty_inject; eauto.
-  split. eapply Mem.storebytes_unchanged_on; eauto. unfold loc_unmapped; intros.
-  congruence.
-  split. eapply Mem.storebytes_unchanged_on; eauto.
-  simpl; intros; extlia.
-  split. apply inject_incr_refl.
-  red; intros; congruence.
-+ (* general case sz > 0 *)
-  exploit Mem.loadbytes_length; eauto. intros LEN.
-  assert (RPSRC: Mem.range_perm m1 bsrc (Ptrofs.unsigned osrc) (Ptrofs.unsigned osrc + sz) Cur Nonempty).
+  destruct 2. { (* None case *)
+    intros EXT LESS. inv LESS. inv H3. inv H5. inv H3. inv H6.
+    intros; subst.
+    exists f, Vundef, m1'.
+    split. econstructor; eauto.
+    split. auto.
+    split. auto.
+    split. eapply Mem.unchanged_on_refl.
+    split. eapply Mem.unchanged_on_refl.
+    split. apply inject_incr_refl.
+    red; intros; congruence.
+  }
+  (* general case  *)
+  intros EXT LESS. inv LESS. inv H6. inv H8. inv H6. inv H9.
+  exploit Mem.loadbytes_length; eauto. set (sz:=Z.pos (cpy_sz chk)). intros LEN.
+  assert (RPSRC: Mem.range_perm m bsrc (Ptrofs.unsigned osrc) (Ptrofs.unsigned osrc + sz) Cur Nonempty).
     eapply Mem.range_perm_implies. eapply Mem.loadbytes_range_perm; eauto. auto with mem.
-  assert (RPDST: Mem.range_perm m1 bdst (Ptrofs.unsigned odst) (Ptrofs.unsigned odst + sz) Cur Nonempty).
+  assert (RPDST: Mem.range_perm m bdst (Ptrofs.unsigned odst) (Ptrofs.unsigned odst + sz) Cur Nonempty).
     replace sz with (Z.of_nat (length bytes)).
     eapply Mem.range_perm_implies. eapply Mem.storebytes_range_perm; eauto. auto with mem.
     rewrite LEN. apply Z2Nat.id. lia.
-  assert (PSRC: Mem.perm m1 bsrc (Ptrofs.unsigned osrc) Cur Nonempty).
-    apply RPSRC. lia.
-  assert (PDST: Mem.perm m1 bdst (Ptrofs.unsigned odst) Cur Nonempty).
-    apply RPDST. lia.
+  assert (PSRC: Mem.perm m bsrc (Ptrofs.unsigned osrc) Cur Nonempty). {
+    apply RPSRC. lia. }
+  assert (PDST: Mem.perm m bdst (Ptrofs.unsigned odst) Cur Nonempty). {
+    apply RPDST. lia. }
+  assert (BMALS: (bmal_of (Mem.block_align m) bdst bsrc | bmal_of (Mem.block_align m1') b2 b0)). {
+    unfold bmal_of, Mem.block_align.
+    apply Z.gcd_greatest; etransitivity.
+    - eapply Z.gcd_divide_l.
+    - exploit Mem.mi_base_align. 3: eapply PDST.
+      eapply Mem.mi_inj; eauto.
+      all: intuition eauto.
+    - eapply Z.gcd_divide_r.
+    - exploit Mem.mi_base_align. 3: eapply PSRC.
+      eapply Mem.mi_inj; eauto.
+      all: intuition eauto.
+  }
   exploit Mem.address_inject.  eauto. eexact PSRC. eauto. intros EQ1.
   exploit Mem.address_inject.  eauto. eexact PDST. eauto. intros EQ2.
   exploit Mem.loadbytes_inject; eauto. intros [bytes2 [A B]].
   exploit Mem.storebytes_mapped_inject; eauto. intros [m2' [C D]].
   exists f; exists Vundef; exists m2'.
-  split. econstructor; try rewrite EQ1; try rewrite EQ2; eauto.
-  intros; eapply Mem.aligned_area_inject with (m := m1); eauto.
-  intros; eapply Mem.aligned_area_inject with (m := m1); eauto.
-  eapply Mem.disjoint_or_equal_inject with (m := m1); eauto.
-  apply Mem.range_perm_max with Cur; auto.
-  apply Mem.range_perm_max with Cur; auto. lia.
+  split. { (* OK args *)
+    econstructor; try rewrite EQ1; try rewrite EQ2; eauto.
+    destruct H1 as (? & ? & BMAL & ? & ? & NOOV & MOV & BOK).
+    assert (sz > 0) by lia.
+    do 6 try (split; auto).
+    { etransitivity. eapply BMAL. eauto. }
+    { eapply Mem.aligned_area_inject with (m := m); eauto. }
+    { eapply Mem.aligned_area_inject with (m := m); eauto. }
+    { unfold noover in *; intros; eapply Mem.disjoint_or_equal_inject with (m := m); eauto with mem. }
+    split. { destruct (cpy_mode chk) as [ b | ]; cbn in *; auto.
+             destruct MOV; split; try congruence.
+             destruct b; eapply Mem.over_lt_inject with (m := m); eauto with mem.
+           }
+    { revert BOK. destruct (cpy_bal chk) as [(ofs & bal)|]; cbn; auto.
+      intros (ALIGN & ? & ? & ? & ? & BMAL0).
+      unfold best_align.
+      replace (Ptrofs.unsigned osrc + delta0 + ofs) with (Ptrofs.unsigned osrc + ofs + delta0) by lia.
+      replace (Ptrofs.unsigned odst + delta + ofs) with (Ptrofs.unsigned odst + ofs + delta) by lia.
+      specialize (Z.divide_refl bal). intros REFL.
+      assert (POS: bal > 0). { revert ALIGN; unfold is_align; lia. }
+      repeat (split; auto).
+      + eapply Mem.aligned_area_inject with (m := m) (sz:=bal); eauto.
+        intros ofs' X. eapply RPSRC; eauto. lia.
+      + eapply Mem.aligned_area_inject with (m := m) (sz:=bal); eauto.
+        intros ofs' X. eapply RPDST; eauto. lia.
+      + etransitivity. eapply BMAL0.
+        eauto.
+    }
+  }
   split. constructor.
   split. auto.
-  split. eapply Mem.storebytes_unchanged_on; eauto. unfold loc_unmapped; intros.
-  congruence.
-  split. eapply Mem.storebytes_unchanged_on; eauto. unfold loc_out_of_reach; intros. red; intros.
-  eelim H2; eauto.
-  apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
-  eapply Mem.storebytes_range_perm; eauto.
-  erewrite list_forall2_length; eauto.
-  lia.
+  split. {
+    eapply Mem.storebytes_unchanged_on; eauto. unfold loc_unmapped; intros.
+    congruence.
+  }
+  split. {
+    eapply Mem.storebytes_unchanged_on; eauto. 
+    unfold loc_out_of_reach; intros.
+    red; intros X. eelim X; eauto.
+    apply Mem.perm_cur_max. apply Mem.perm_implies with Writable; auto with mem.
+    eapply Mem.storebytes_range_perm; eauto.
+    erewrite list_forall2_length; eauto.
+    lia.
+  }
   split. apply inject_incr_refl.
   red; intros; congruence.
 - (* trace length *)
-  intros; inv H. simpl; lia.
+  destruct 1; simpl; lia.
 - (* receptive *)
   intros.
   assert (t1 = t2). inv H; inv H0; auto. subst t2.
   exists vres1; exists m1; auto.
 - (* determ *)
-  intros; inv H; inv H0. split. constructor. intros; split; congruence.
+  intros. 
+  feapply (@extcall_memcpy_sem_trace_vres t1 vres1); subst.
+  feapply (@extcall_memcpy_sem_trace_vres t2 vres2); subst.
+  repeat (split; auto). constructor.
+  destruct ochk as [chk|]. 2: {
+    feapply (@extcall_memcpy_sem_0 m1).
+    feapply (@extcall_memcpy_sem_0 m2).
+    congruence.
+  }
+  feapply (@memcpy_run_Some_complete m1).
+  feapply (@memcpy_run_Some_complete m2).
+  congruence.
+- (* block align *)
+  intros. inv H; auto.
+  unfold Mem.block_align; erewrite Mem.storebytes_align; eauto.
 Qed.
 
 (** ** Semantics of annotations. *)
@@ -1324,6 +1439,8 @@ Proof.
 - inv H; inv H0.
   assert (args = args0). eapply eventval_list_match_determ_2; eauto. subst args0.
   split. constructor. auto.
+- (* block align *)
+  inv H; auto.
 Qed.
 
 Inductive extcall_annot_val_sem (text: string) (targ: typ) (ge: Senv.t):
@@ -1369,6 +1486,8 @@ Proof.
 - inv H; inv H0.
   assert (arg = arg0). eapply eventval_match_determ_2; eauto. subst arg0.
   split. constructor. auto.
+- (* block align *)
+  inv H; auto.
 Qed.
 
 Inductive extcall_debug_sem (ge: Senv.t):
@@ -1413,6 +1532,8 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. auto.
+- (* block align *)
+  inv H; auto.
 Qed.
 
 Lemma extcall_profiling_ok:
@@ -1447,6 +1568,8 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. auto.
+- (* block align *)
+  inv H; auto.
 Qed.
 
 (** ** Semantics of known built-in functions. *)
@@ -1511,7 +1634,9 @@ Proof.
 - inv H; inv H0. exists vres1, m1; constructor; auto. 
 (* determ *)
 - inv H; inv H0.
-  split. constructor. intuition congruence. 
+  split. constructor. intuition congruence.
+- (* block align *)
+  inv H; auto.
 Qed.
 
 (** ** Semantics of external functions. *)
@@ -1573,7 +1698,7 @@ Definition external_call (ef: external_function): extcall_sem :=
   | EF_vstore chunk      => volatile_store_sem chunk
   | EF_malloc            => extcall_malloc_sem
   | EF_free              => extcall_free_sem
-  | EF_memcpy sz al      => extcall_memcpy_sem sz al
+  | EF_memcpy chk      => extcall_memcpy_sem chk
   | EF_annot kind txt targs   => extcall_annot_sem txt targs
   | EF_annot_val kind txt targ => extcall_annot_val_sem txt targ
   | EF_inline_asm txt sg clb => inline_assembly_sem txt sg
@@ -1611,6 +1736,7 @@ Definition external_call_mem_inject_gen ef := ec_mem_inject (external_call_spec 
 Definition external_call_trace_length ef := ec_trace_length (external_call_spec ef).
 Definition external_call_receptive ef := ec_receptive (external_call_spec ef).
 Definition external_call_determ ef := ec_determ (external_call_spec ef).
+Definition external_block_align ef := ec_block_align (external_call_spec ef).
 
 (** Corollary of [external_call_well_typed_gen]. *)
 
@@ -1731,18 +1857,71 @@ Inductive eval_builtin_arg: builtin_arg A -> val -> Prop :=
 Definition eval_builtin_args (al: list (builtin_arg A)) (vl: list val) : Prop :=
   list_forall2 eval_builtin_arg al vl.
 
+Local Open Scope option_monad_scope.
+
+Fixpoint evalopt_builtin_arg (arg: builtin_arg A): option val :=
+  match arg with
+  | BA x => Some (e x)
+  | BA_int n => Some (Vint n)
+  | BA_long n => Some (Vlong n)
+  | BA_float n => Some (Vfloat n)
+  | BA_single n => Some (Vsingle n)
+  | BA_loadstack chunk ofs => Mem.loadv chunk m (Val.offset_ptr sp ofs)
+  | BA_addrstack ofs => Some (Val.offset_ptr sp ofs)
+  | BA_loadglobal chunk id ofs => Mem.loadv chunk m (Senv.symbol_address ge id ofs)
+  | BA_addrglobal id ofs => Some (Senv.symbol_address ge id ofs)
+  | BA_splitlong hi lo =>
+      SOME vhi <- evalopt_builtin_arg hi IN
+      SOME vlo <- evalopt_builtin_arg lo IN
+      Some (Val.longofwords vhi vlo)
+  | BA_addptr a1 a2 =>
+      SOME v1 <- evalopt_builtin_arg a1 IN
+      SOME v2 <- evalopt_builtin_arg a2 IN
+      Some (Val.addptr v1 v2)
+  end.
+
+Lemma evalopt_builtin_arg_spec a v:
+  evalopt_builtin_arg a = Some v <-> eval_builtin_arg a v.
+Proof.
+  split.
+  - intros H. assert (X: Some v = evalopt_builtin_arg a) by auto.
+    clear H; revert v X.
+    induction a; cbn; repeat autodestruct; simplify_option; try (econstructor; eauto; fail).
+  - induction 1; simplify_option.
+Qed.
+
+Fixpoint evalopt_builtin_args (args: list (builtin_arg A)): option (list val) :=
+  match args with
+  | nil => Some nil
+  | a::la =>
+    SOME v <- evalopt_builtin_arg a IN
+    SOME lv <- evalopt_builtin_args la IN
+    Some (v::lv)
+    end.
+
+Lemma evalopt_builtin_args_spec la lv:
+  evalopt_builtin_args la = Some lv <-> eval_builtin_args la lv.
+Proof.
+  unfold eval_builtin_args; split.
+  - intros H. assert (X: Some lv = evalopt_builtin_args la) by auto.
+    clear H; revert lv X.
+    induction la; cbn; repeat autodestruct; simplify_option; try (econstructor; eauto).
+    apply evalopt_builtin_arg_spec; auto.
+  - induction 1; try_simplify_someHyps.
+    intros; rewrite <- evalopt_builtin_arg_spec in *.
+    try_simplify_someHyps.
+Qed.
+
 Lemma eval_builtin_arg_determ:
   forall a v, eval_builtin_arg a v -> forall v', eval_builtin_arg a v' -> v' = v.
 Proof.
-  induction 1; intros v' EV; inv EV; try congruence.
-  f_equal; eauto.
-  apply IHeval_builtin_arg1 in H3. apply IHeval_builtin_arg2 in H5. subst; auto. 
+  intros; rewrite <- ! evalopt_builtin_arg_spec in *. try_simplify_someHyps.
 Qed.
 
 Lemma eval_builtin_args_determ:
   forall al vl, eval_builtin_args al vl -> forall vl', eval_builtin_args al vl' -> vl' = vl.
 Proof.
-  induction 1; intros v' EV; inv EV; f_equal; eauto using eval_builtin_arg_determ.
+  intros; rewrite <- ! evalopt_builtin_args_spec in *. try_simplify_someHyps.
 Qed.
 
 End EVAL_BUILTIN_ARG.
@@ -1793,18 +1972,31 @@ Variable m: mem.
 Hypothesis symbols_preserved:
   forall id, Genv.find_symbol ge2 id = Genv.find_symbol ge1 id.
 
-Lemma eval_builtin_arg_preserved:
-  forall a v, eval_builtin_arg ge1 e sp m a v -> eval_builtin_arg ge2 e sp m a v.
+Lemma evalopt_builtin_arg_preserved:
+  forall a, evalopt_builtin_arg ge1 e sp m a = evalopt_builtin_arg ge2 e sp m a.
 Proof.
   assert (EQ: forall id ofs, Senv.symbol_address ge2 id ofs = Senv.symbol_address ge1 id ofs).
   { unfold Senv.symbol_address; simpl; intros. rewrite symbols_preserved; auto. }
-  induction 1; eauto with barg. rewrite <- EQ in H; eauto with barg. rewrite <- EQ; eauto with barg.
+  induction a; cbn; try congruence; simplify_option.
+Qed.
+
+Lemma eval_builtin_arg_preserved:
+  forall a v, eval_builtin_arg ge1 e sp m a v -> eval_builtin_arg ge2 e sp m a v.
+Proof.
+  intros a v; rewrite <- ! evalopt_builtin_arg_spec, evalopt_builtin_arg_preserved.
+  auto.
 Qed.
 
 Lemma eval_builtin_args_preserved:
   forall al vl, eval_builtin_args ge1 e sp m al vl -> eval_builtin_args ge2 e sp m al vl.
 Proof.
   induction 1; constructor; auto; eapply eval_builtin_arg_preserved; eauto.
+Qed.
+
+Lemma evalopt_builtin_args_preserved:
+  forall al, evalopt_builtin_args ge1 e sp m al = evalopt_builtin_args ge2 e sp m al.
+Proof.
+  induction al; cbn; auto. rewrite evalopt_builtin_arg_preserved; simplify_option.
 Qed.
 
 End EVAL_BUILTIN_ARG_PRESERVED.

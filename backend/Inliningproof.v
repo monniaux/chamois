@@ -58,7 +58,7 @@ Lemma sig_function_translated:
   forall cu f f', transf_fundef (funenv_program cu) f = OK f' -> funsig f' = funsig f.
 Proof.
   intros. destruct f; Errors.monadInv H.
-  exploit transf_function_spec; eauto. intros SP; inv SP. auto.
+  exploit transf_function_spec; eauto. intros (SP & _); inv SP. auto.
   auto.
 Qed.
 
@@ -285,9 +285,9 @@ Proof.
 Qed.
 
 Lemma range_private_alloc_left:
-  forall F m m' sp' base hi sz m1 sp F1,
+  forall F m m' sp' base hi sz m1 sp F1 al,
   range_private F m m' sp' base hi ->
-  Mem.alloc m 0 sz = (m1, sp) ->
+  Mem.alloc m 0 sz al = (m1, sp) ->
   F1 sp = Some(sp', base) ->
   (forall b, b <> sp -> F1 b = F b) ->
   range_private F1 m1 m' sp' (base + Z.max sz 0) hi.
@@ -502,6 +502,7 @@ with match_stacks_inside (F: meminj) (m m': mem):
         list stackframe -> list stackframe -> function -> context -> block -> regset -> Prop :=
   | match_stacks_inside_base: forall stk stk' f' ctx sp' rs'
         (MS: match_stacks F m m' stk stk' sp')
+        (SALIGN: Mem.block_align m' sp' = Mem.size_alignment f'.(fn_stacksize))
         (RET: ctx.(retinfo) = None)
         (DSTK: ctx.(dstk) = 0),
       match_stacks_inside F m m' stk stk' f' ctx sp' rs'
@@ -534,6 +535,13 @@ with match_stacks_inside_globalenvs:
   match_stacks_inside F m m' stk stk' f ctx sp rs' -> exists b, match_globalenvs F b.
 Proof.
   induction 1; eauto.
+  induction 1; eauto.
+Qed.
+
+Lemma match_stacks_inside_salign:
+  forall stk stk' f ctx sp rs',
+  match_stacks_inside F m m' stk stk' f ctx sp rs' -> Mem.block_align m' sp = Mem.size_alignment f.(fn_stacksize).
+Proof.
   induction 1; eauto.
 Qed.
 
@@ -578,7 +586,8 @@ Lemma match_stacks_invariant:
          (PERM2: forall b ofs, Plt b bound ->
                Mem.perm m' b ofs Cur Freeable -> Mem.perm m1' b ofs Cur Freeable)
          (PERM3: forall b ofs k p, Plt b bound ->
-               Mem.perm m1' b ofs k p -> Mem.perm m' b ofs k p),
+               Mem.perm m1' b ofs k p -> Mem.perm m' b ofs k p)
+         (ALIGN: forall sp, Plt sp bound -> Mem.block_align m1' sp = Mem.block_align m' sp),
   match_stacks F1 m1 m1' stk stk' bound
 
 with match_stacks_inside_invariant:
@@ -594,7 +603,8 @@ with match_stacks_inside_invariant:
          (PERM2: forall b ofs, Ple b sp' ->
                Mem.perm m' b ofs Cur Freeable -> Mem.perm m1' b ofs Cur Freeable)
          (PERM3: forall b ofs k p, Ple b sp' ->
-               Mem.perm m1' b ofs k p -> Mem.perm m' b ofs k p),
+               Mem.perm m1' b ofs k p -> Mem.perm m' b ofs k p)
+         (ALIGN: forall sp, Ple sp sp' -> Mem.block_align m1' sp = Mem.block_align m' sp),
   match_stacks_inside F1 m1 m1' stk stk' f' ctx sp' rs2.
 
 Proof.
@@ -611,6 +621,7 @@ Proof.
   intros; eapply PERM1; eauto; extlia.
   intros; eapply PERM2; eauto; extlia.
   intros; eapply PERM3; eauto; extlia.
+  { intros; apply ALIGN. unfold Plt, Ple in *; lia. }
   eapply agree_regs_incr; eauto.
   eapply range_private_invariant; eauto.
   (* untailcall *)
@@ -620,8 +631,9 @@ Proof.
   intros; eapply PERM1; eauto; extlia.
   intros; eapply PERM2; eauto; extlia.
   intros; eapply PERM3; eauto; extlia.
+  { intros; apply ALIGN. unfold Plt, Ple in *; lia. }
   eapply range_private_invariant; eauto.
-
+  
   induction 1; intros.
   (* base *)
   eapply match_stacks_inside_base; eauto.
@@ -630,6 +642,8 @@ Proof.
   intros; eapply PERM1; eauto; extlia.
   intros; eapply PERM2; eauto; extlia.
   intros; eapply PERM3; eauto; extlia.
+  { intros; apply ALIGN. unfold Plt, Ple in *; lia. }
+  { intros; rewrite ALIGN; auto. reflexivity. }
   (* inlined *)
   apply match_stacks_inside_inlined with (fenv := fenv) (ctx' := ctx'); auto.
   apply IHmatch_stacks_inside; auto.
@@ -691,15 +705,16 @@ Lemma match_stacks_inside_store:
 Proof.
   intros.
   eapply match_stacks_inside_invariant; eauto with mem.
+  intros; unfold Mem.block_align. erewrite Mem.store_align; eauto.
 Qed.
 
 (** Preservation by an allocation *)
 
 Lemma match_stacks_inside_alloc_left:
-  forall F m m' stk stk' f' ctx sp' rs',
+  forall F m m' stk stk' f' ctx sp' rs' al,
   match_stacks_inside F m m' stk stk' f' ctx sp' rs' ->
   forall sz m1 b F1 delta,
-  Mem.alloc m 0 sz = (m1, b) ->
+  Mem.alloc m 0 sz al = (m1, b) ->
   inject_incr F F1 ->
   F1 b = Some(sp', delta) ->
   (forall b1, b1 <> b -> F1 b1 = F b1) ->
@@ -746,30 +761,7 @@ Proof.
   intros. eapply match_stacks_invariant; eauto.
   intros. eapply Mem.perm_free_1; eauto with ordered_type.
   intros. eapply Mem.perm_free_3; eauto.
-Qed.
-
-Lemma min_alignment_sound:
-  forall sz n, (min_alignment sz | n) -> Mem.inj_offset_aligned n sz.
-Proof.
-  intros; red; intros. unfold min_alignment in H.
-  assert (2 <= sz -> (2 | n)). intros.
-    destruct (zle sz 1). extlia.
-    destruct (zle sz 2). auto.
-    destruct (zle sz 4). apply Z.divide_trans with 4; auto. exists 2; auto.
-    apply Z.divide_trans with 8; auto. exists 4; auto.
-  assert (4 <= sz -> (4 | n)). intros.
-    destruct (zle sz 1). extlia.
-    destruct (zle sz 2). extlia.
-    destruct (zle sz 4). auto.
-    apply Z.divide_trans with 8; auto. exists 2; auto.
-  assert (8 <= sz -> (8 | n)). intros.
-    destruct (zle sz 1). extlia.
-    destruct (zle sz 2). extlia.
-    destruct (zle sz 4). extlia.
-    auto.
-  destruct chunk; simpl in *; auto using Z.divide_1_l.
-  apply H2; lia.
-  apply H2; lia.
+  unfold Mem.block_align. erewrite Mem.free_align; eauto.
 Qed.
 
 (** Preservation by external calls *)
@@ -814,6 +806,7 @@ Proof.
   induction 1; intros.
   eapply match_stacks_inside_base; eauto.
     eapply match_stacks_extcall; eauto. extlia.
+    { unfold Mem.block_align in *; erewrite Mem.unchanged_on_align; eauto. }
   eapply match_stacks_inside_inlined; eauto.
     eapply agree_regs_incr; eauto.
     eapply range_private_extcall; eauto.
@@ -843,9 +836,9 @@ Proof.
   intros. inv H.
   (* base *)
   eapply match_stacks_inside_base; eauto. congruence.
-  rewrite H1. rewrite DSTK. apply align_unchanged. apply min_alignment_pos. apply Z.divide_0_r.
+  rewrite H1. rewrite DSTK. apply align_unchanged. apply Mem.size_alignment_pos. apply Z.divide_0_r.
   (* inlined *)
-  assert (dstk ctx <= dstk ctx'). rewrite H1. apply align_le. apply min_alignment_pos.
+  assert (dstk ctx <= dstk ctx'). rewrite H1. apply align_le. apply Mem.size_alignment_pos.
   eapply match_stacks_inside_inlined; eauto.
   red; intros. destruct (zlt ofs (dstk ctx)). apply PAD; lia. apply H3. inv H4. extlia.
   congruence.
@@ -1084,6 +1077,7 @@ Proof.
     intros. eapply Mem.perm_free_3; eauto.
     intros. eapply Mem.perm_free_1; eauto with ordered_type.
     intros. eapply Mem.perm_free_3; eauto.
+    { unfold Mem.block_align. erewrite Mem.free_align; eauto. }
   erewrite Mem.nextblock_free; eauto. red in VB; extlia.
   eapply agree_val_regs; eauto.
   eapply Mem.free_right_inject; eauto. eapply Mem.free_left_inject; eauto.
@@ -1112,7 +1106,7 @@ Proof.
   apply agree_val_regs_gen; auto.
   eapply Mem.free_left_inject; eauto.
   red; intros; apply PRIV'.
-    assert (dstk ctx <= dstk ctx'). red in H14; rewrite H14. apply align_le. apply min_alignment_pos.
+    assert (dstk ctx <= dstk ctx'). red in H14; rewrite H14. apply align_le. apply Mem.size_alignment_pos.
     lia.
 
 - (* builtin *)
@@ -1176,6 +1170,7 @@ Proof.
     intros. eapply Mem.perm_free_3; eauto.
     intros. eapply Mem.perm_free_1; eauto with ordered_type.
     intros. eapply Mem.perm_free_3; eauto.
+    { unfold Mem.block_align; erewrite Mem.free_align; eauto. }
   erewrite Mem.nextblock_free; eauto. red in VB; extlia.
   destruct or; simpl. apply agree_val_reg; auto. auto.
   eapply Mem.free_right_inject; eauto. eapply Mem.free_left_inject; eauto.
@@ -1203,14 +1198,17 @@ Proof.
   econstructor; eauto.
 
 - (* internal function, not inlined *)
-  assert (A: exists f', tr_function cunit f f' /\ fd' = Internal f').
-  { Errors.monadInv FD. exists x. split; auto. eapply transf_function_spec; eauto. }
-  destruct A as [f' [TR1 EQ]].
+  assert (A: exists f', tr_function cunit f f' /\ fd' = Internal f' /\ fn_stacksize f <= fn_stacksize f').
+  { Errors.monadInv FD. exists x. exploit transf_function_spec; eauto. intuition auto. }
+  destruct A as (f' & TR1 & EQ & STK_SIZES).
   assert (TR: tr_function prog f f').
   { eapply tr_function_linkorder; eauto. }
   inversion TR; subst.
   exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl.
-    instantiate (1 := fn_stacksize f'). inv H2. extlia.
+    instantiate (1 := fn_stacksize f'). inv H2. extlia.  {
+      intros; eapply Mem.size_alignment_monotonic.
+      eapply STK_SIZES.
+    }
   intros [F' [m1' [sp' [A [B [C [D E]]]]]]].
   left; econstructor; split.
   eapply plus_one. eapply exec_function_internal; eauto.
@@ -1229,11 +1227,13 @@ Proof.
     intros. eapply Mem.perm_alloc_1; eauto.
     intros. exploit Mem.perm_alloc_inv. eexact A. eauto.
     rewrite dec_eq_false; auto with ordered_type.
+    { intros; unfold Mem.block_align; erewrite Mem.alloc_align_other; eauto. unfold Plt in *; lia. }
+    unfold Mem.block_align; erewrite Mem.alloc_align_same; eauto.
   auto. auto. auto. eauto. auto.
   rewrite H6. apply agree_regs_init_regs. eauto. auto. inv H2; auto. congruence. auto.
   eapply Mem.valid_new_block; eauto.
   red; intros. split.
-  eapply Mem.perm_alloc_2; eauto. inv H2; extlia.
+  eapply Mem.perm_alloc_2; eauto. inv H2. unfold min_ofs, Ptrofs.max_unsigned in *. extlia.
   intros; red; intros. exploit Mem.perm_alloc_inv. eexact H0. eauto.
   destruct (eq_block b stk); intros.
   subst. rewrite D in H10; inv H10. inv H2; extlia.
@@ -1244,26 +1244,27 @@ Proof.
 - (* internal function, inlined *)
   inversion FB; subst.
   exploit Mem.alloc_left_mapped_inject.
-    eauto.
-    eauto.
-    (* sp' is valid *)
-    instantiate (1 := sp'). auto.
-    (* offset is representable *)
+    1-3: eauto.
+    + (* offset is representable *)
     instantiate (1 := dstk ctx). generalize (Z.le_max_r (fn_stacksize f) 0). lia.
-    (* size of target block is representable *)
+    + (* size of target block is representable *)
     intros. right. exploit SSZ2; eauto with mem. inv FB; lia.
-    (* we have full permissions on sp' at and above dstk ctx *)
+    + (* we have full permissions on sp' at and above dstk ctx *)
     intros. apply Mem.perm_cur. apply Mem.perm_implies with Freeable; auto with mem.
     eapply range_private_perms; eauto. extlia.
-    (* offset is aligned *)
+    + (* offset is aligned *)
     replace (fn_stacksize f - 0) with (fn_stacksize f) by lia.
-    inv FB. apply min_alignment_sound; auto.
-    (* nobody maps to (sp, dstk ctx...) *)
+    inv FB. apply Mem.size_alignment_sound; auto.
+    + (* base alignment *)
+      split; auto.
+      erewrite match_stacks_inside_salign; eauto.
+      eapply Mem.size_alignment_monotonic. lia.
+    + (* nobody maps to (sp, dstk ctx...) *)
     intros. exploit (PRIV (ofs + delta')); eauto. extlia.
     intros [A B]. eelim B; eauto.
     replace (ofs + delta' - delta') with ofs by lia.
     apply Mem.perm_max with k. apply Mem.perm_implies with p; auto with mem.
-  intros [F' [A [B [C D]]]].
+  + intros [F' [A [B [C D]]]].
   exploit tr_moves_init_regs; eauto. intros [rs'' [P [Q R]]].
   left; econstructor; split.
   eapply plus_left. eapply exec_Inop; eauto. eexact P. traceEq.
@@ -1271,7 +1272,7 @@ Proof.
   eapply match_stacks_inside_alloc_left; eauto.
   eapply match_stacks_inside_invariant; eauto.
   lia.
-  eauto. auto.
+  eauto. auto. auto.
   apply agree_regs_incr with F; auto.
   auto. auto. auto.
   rewrite H3. eapply range_private_alloc_left; eauto.
@@ -1310,7 +1311,7 @@ Proof.
   eapply plus_one. eapply exec_return.
   eapply match_regular_states.
   eapply match_stacks_inside_set_reg; eauto.
-  eauto. auto.
+  eauto. auto. auto.
   apply agree_set_reg; auto.
   auto. auto. auto.
   red; intros. destruct (zlt ofs (dstk ctx)). apply PAD; lia. apply PRIV; lia.
@@ -1325,11 +1326,13 @@ Proof.
 + (* with a result *)
   left; econstructor; split.
   eapply plus_one. eapply exec_Iop; eauto. simpl. reflexivity.
-  econstructor; eauto. apply match_stacks_inside_set_reg; auto. apply agree_set_reg; auto.
+  econstructor; eauto. apply match_stacks_inside_set_reg; auto.
+  apply agree_set_reg; auto.
 + (* without a result *)
   left; econstructor; split.
   eapply plus_one. eapply exec_Inop; eauto.
-  econstructor; eauto. subst vres. apply agree_set_reg_undef'; auto.
+  econstructor; eauto.
+  subst vres; eapply agree_set_reg_undef'; auto.
 Qed.
 
 Lemma transf_initial_states:
