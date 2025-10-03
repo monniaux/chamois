@@ -26,6 +26,7 @@ From Flocq Require Import Binary.
 Require Import Lia FunInd.
 *)
 Require Import Coqlib AST Integers Floats.
+From Coq Require Import FunInd.
 
 Definition block : Set := positive.
 Definition eq_block := peq.
