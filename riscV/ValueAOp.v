@@ -252,8 +252,8 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | Obits_of_float, v1::nil => bits_of_float v1
   | Osingle_of_bits, v1::nil => single_of_bits v1
   | Ofloat_of_bits, v1::nil => float_of_bits v1
-  | Oselectl, vb::vt::vf::nil => select01_long vb vt vf
   | Ogetcanary, nil => canary_aval
+  | Osel c ty, v1::v2::vl => add_undef (select (eval_static_condition c vl) v1 v2)
   | _, _ => Vbot
   end.
 
@@ -497,6 +497,8 @@ Proof.
   1,3,4: apply eval_cmpl_sound; auto.
   2: { unfold Val.cmpl; apply of_optbool_maketotal_sound; eauto with va. }
   2: { unfold Val.cmplu; apply of_optbool_maketotal_sound; eauto with va. }
+  7: { apply add_undef_normalize.
+       apply select_sound; eauto using eval_static_condition_sound. }
   all: unfold Val.cmpf; apply of_optbool_sound; eauto with va.
 Qed.
 

@@ -106,6 +106,7 @@ module type SYSTEM =
       val comment: string
       val raw_symbol: out_channel -> string -> unit
       val symbol: out_channel -> qualident -> unit
+      val symbol_function: out_channel -> qualident -> unit
       val symbol_paren: out_channel -> qualident -> unit
       val label: out_channel -> int -> unit
       val name_of_section: section_name -> string
@@ -137,6 +138,10 @@ module ELF_System : SYSTEM =
       then fprintf oc "(%s)" s
       else fprintf oc "%s" s
 
+    let symbol_function oc symb =
+      symbol_paren oc symb;
+      if SelectOp.symbol_is_relocatable symb then fprintf oc "@PLT"
+
     let label = elf_label
 
     let name_of_section = function
@@ -157,7 +162,7 @@ module ELF_System : SYSTEM =
           elf_mergeable_string_section sz ".section	.rodata"
       | Section_literal sz ->
           elf_mergeable_literal_section sz ".section	.rodata"
-      | Section_jumptable -> ".text"
+      | Section_jumptable -> ".section	.rodata"
       | Section_user(s, wr, ex) ->
           sprintf ".section	\"%s\",\"a%s%s\",@progbits"
             s (if wr then "w" else "") (if ex then "x" else "")
@@ -262,6 +267,9 @@ module MacOS_System : SYSTEM =
     let symbol_paren = symbol
         (* the leading '_' protects the leading '$' *)
 
+    let symbol_function = symbol
+        (* no need for @PLT even in PIC mode *)
+
     let label oc lbl =
       fprintf oc "L%d" lbl
 
@@ -335,6 +343,8 @@ module Cygwin_System : SYSTEM =
       if String.length s > 0 && s.[0] = '$'
       then fprintf oc "(%a)" raw_symbol s
       else raw_symbol oc s
+
+    let symbol_function = symbol_paren
 
     let label oc lbl =
        fprintf oc "L%d" lbl
@@ -809,7 +819,7 @@ module Target(System: SYSTEM):TARGET =
       | Pjmp_l(l) ->
           fprintf oc "	jmp	%a\n" label (transl_label l)
       | Pjmp_s(f, sg) ->
-          fprintf oc "	jmp	%a\n" symbol_paren f
+          fprintf oc "	jmp	%a\n" symbol_function f
       | Pjmp_r(r, sg) ->
           fprintf oc "	jmp	*%a\n" ireg r
       | Pjcc(c, l) ->
@@ -835,7 +845,7 @@ module Target(System: SYSTEM):TARGET =
             fprintf oc "	%sjmp	*%a(, %a, 4)\n" (notrack()) label l ireg r
           end
       | Pcall_s(f, sg) ->
-          fprintf oc "	call	%a\n" symbol_paren f;
+          fprintf oc "	call	%a\n" symbol_function f;
           if (not Archi.ptr64) && sg.sig_cc.cc_structret then
             fprintf oc "	pushl	%%eax\n"
       | Pcall_r(r, sg) ->

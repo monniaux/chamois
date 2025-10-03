@@ -421,12 +421,20 @@ Definition floatofsingle (e: expr) := Eop Ofloatofsingle (e ::: Enil).
 
 (** ** Selection *)
 
+Definition select_supported (ty: typ) : bool :=
+  match ty with
+  | Tint | Tsingle => true
+  | Tlong | Tfloat => Archi.ptr64
+  | _ => false
+  end.
+
 Definition same_expr_pure (e1 e2: expr) :=
   match e1, e2 with
   | Evar v1, Evar v2 => if ident_eq v1 v2 then true else false
   | _, _ => false
   end.
 
+(* DM to be removed
 Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr)
   : option expr :=
   if same_expr_pure e1 e2
@@ -453,14 +461,62 @@ Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr)
 	 ::: Enil)) ::: Enil)) ::: Enil))
       | _ => None
       end
-      else None.
+      else None. *)
+
+(* "<=" and ">=" integer comparisons involve an extra xor-immediate instruction.
+   To avoid this instruction, we turn these comparisons into their negations
+    ">" and "<", and swap the two arguments of the selection operator. *)
+
+Definition select_swap (cond: condition) : bool :=
+  match cond with
+  | Ccomp (Cge | Cle) => true
+  | Ccompu (Cge | Cle) => true
+  | Ccompimm (Cge | Cle) _ => true
+  | Ccompuimm (Cge | Cle) _ => true
+  | Ccompl (Cge | Cle) => true
+  | Ccomplu (Cge | Cle) => true
+  | Ccomplimm (Cge | Cle) _ => true
+  | Ccompluimm (Cge | Cle) _ => true
+  | _ => false
+  end.
+
+Definition select1 (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
+  if select_supported ty
+  then
+    match ty with
+    | Tsingle =>
+      Eop Osingle_of_bits
+        (Eop (Osel cond Tint)
+	   ((Eop Obits_of_single (e1 ::: Enil)) :::
+            (Eop Obits_of_single (e2 ::: Enil)) ::: args) ::: Enil)
+    | Tfloat =>
+      Eop Ofloat_of_bits
+        (Eop (Osel cond Tlong)
+	   ((Eop Obits_of_float (e1 ::: Enil)) :::
+            (Eop Obits_of_float (e2 ::: Enil)) ::: args) ::: Enil)
+    | _ =>  Eop (Osel cond ty) (e1 ::: e2 ::: args)
+    end	
+  else Eop (Osel cond ty) (e1 ::: e2 ::: args).
+  
+Definition select (ty: typ) (cond: condition) (args: exprlist) (e1 e2: expr) :=
+  if select_swap cond
+  then select1 ty (negate_condition cond) args e2 e1
+  else select1 ty cond args e1 e2.
  
 (** ** Recognition of addressing modes for load and store operations *)
+
+(** Some symbols are relocatable (e.g. global symbols in PIC mode)
+    and cannot be used with [Aglobal] addressing mode. *)
+
+Parameter symbol_is_relocatable: qualident -> bool.
 
 Nondetfunction addressing (chunk: memory_chunk) (e: expr) :=
   match e with
   | Eop (Oaddrstack n) Enil => (Ainstack n, Enil)
-  | Eop (Oaddrsymbol id ofs) Enil => if Archi.pic_code tt then (Aindexed Ptrofs.zero, e:::Enil) else (Aglobal id ofs, Enil)
+  | Eop (Oaddrsymbol id ofs) Enil =>
+      if symbol_is_relocatable id
+      then (Aindexed Ptrofs.zero, e:::Enil)
+      else (Aglobal id ofs, Enil)
   | Eop (Oaddimm n) (e1:::Enil) => (Aindexed (Ptrofs.of_int n), e1:::Enil)
   | Eop (Oaddlimm n) (e1:::Enil) => (Aindexed (Ptrofs.of_int64 n), e1:::Enil)
   | _ => (Aindexed Ptrofs.zero, e:::Enil)

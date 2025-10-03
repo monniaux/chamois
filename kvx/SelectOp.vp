@@ -110,7 +110,13 @@ Nondetfunction cond_to_condition0 (cond : condition) (args : exprlist) :=
            
   | _, _ => Cond0_none
   end.
-  
+
+Definition select_supported (ty: typ) :=
+  match ty with
+  | Tint | Tlong | Tfloat | Tsingle => true
+  | _ => false
+  end.
+
 (** Ternary operator *)
 Nondetfunction select0 (ty : typ) (cond0 : condition0) (e1 e2 e3: expr) :=
   match ty, cond0, e1, e2, e3 with
@@ -131,14 +137,14 @@ Definition same_expr_pure (e1 e2: expr) :=
   | _, _ => false
   end.
 
-Definition select (ty : typ) (cond : condition) (args : exprlist) (e1 e2: expr)  : option expr :=
-  Some (if same_expr_pure e1 e2 then e1 else
+Definition select (ty : typ) (cond : condition) (args : exprlist) (e1 e2: expr)  : expr :=
+  if same_expr_pure e1 e2 then e1 else
   match cond_to_condition0 cond args with
   | Cond0_none => select0 ty (Ccomp0 Cne) e1 e2 (Eop (Ocmp cond) args)
   | Cond0_some cond0 ec => select0 ty cond0 e1 e2 ec
   | Cond0_true => e1
   | Cond0_false => e2
-  end).
+  end.
 
 				      
 (** ** Constants **)

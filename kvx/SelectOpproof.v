@@ -1683,34 +1683,32 @@ Proof.
 Qed.
 
 Theorem eval_select: 
-  forall le ty cond al vl a1 v1 a2 v2 a b,
-  select ty cond al a1 a2 = Some a ->
+  forall le ty cond al vl a1 v1 a2 v2,
   eval_exprlist ge sp e m le al vl ->
   eval_expr ge sp e m le a1 v1 ->
   eval_expr ge sp e m le a2 v2 ->
-  eval_condition cond vl m = Some b ->
   exists v, 
-     eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
+     eval_expr ge sp e m le (select ty cond al a1 a2) v
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select.
-  intros until b.
-  intro Hop; injection Hop; clear Hop; intro; subst a.
-  intros HeL He1 He2 HeC.
+  intros until v2.
+  intros HeL He1 He2.
   destruct same_expr_pure eqn:SAME.
   {
     destruct (eval_same_expr a1 a2 le v1 v2 SAME He1 He2) as [EQ1 EQ2].
     subst a2. subst v2.
     exists v1; split; trivial.
     cbn.
-    rewrite if_same.
-    apply Val.lessdef_normalize.
+    destruct eval_condition.
+    - unfold Val.select. rewrite if_same.
+      apply Val.lessdef_normalize.
+    - cbn. constructor.
   }
   unfold cond_to_condition0.
   destruct (cond_to_condition0_match cond al).
   {
-    InvEval.
-    rewrite <- HeC. 
+    InvEval. 
     destruct (Int.eq_dec x Int.zero).
     { subst x.
       simpl.
@@ -1724,7 +1722,6 @@ Proof.
   }
   {
     InvEval.
-    rewrite <- HeC. 
     destruct (Int.eq_dec x Int.zero).
     { subst x.
       simpl.
@@ -1733,31 +1730,31 @@ Proof.
       destruct c.
       all: try (eapply eval_select0; eassumption).
       all: cbn.
-      all: cbn in HeC.
       {
-      destruct (Val.cmpu_bool (Mem.valid_pointer m) Clt v0 (Vint Int.zero)) eqn:CMP; try discriminate.
-      inv HeC.
-      rewrite (cmpu_bool_Clt (Mem.valid_pointer m) v0 b CMP).
+      destruct (Val.cmpu_bool (Mem.valid_pointer m) Clt v0 (Vint Int.zero)) eqn:CMP.
+      {rewrite (cmpu_bool_Clt (Mem.valid_pointer m) v0 b CMP).
       cbn.
       exists v2.
-      split; auto using Val.lessdef_normalize.
+      split. assumption. apply Val.lessdef_normalize.
+      }
+      simpl. eexists. split. eassumption. constructor.
       }
       {
-      destruct (Val.cmpu_bool (Mem.valid_pointer m) Cge v0 (Vint Int.zero)) eqn:CMP; try discriminate.
-      inv HeC.
-      rewrite (cmpu_bool_Cge (Mem.valid_pointer m) v0 b CMP).
-      cbn.
-      exists v1.
-      split; auto using Val.lessdef_normalize.
+      destruct (Val.cmpu_bool (Mem.valid_pointer m) Cge v0 (Vint Int.zero)) eqn:CMP.
+      { rewrite (cmpu_bool_Cge (Mem.valid_pointer m) v0 b CMP).
+        cbn.
+        exists v1.
+        split; auto using Val.lessdef_normalize.
       }
-     }
+      eexists. split. eassumption. constructor.
+      }
+    }
     simpl.
-    erewrite <- (bool_cond0_ne (Val.cmpu_bool (Mem.valid_pointer m) c v0 (Vint x))).
+      erewrite <- (bool_cond0_ne (Val.cmpu_bool (Mem.valid_pointer m) c v0 (Vint x))).
     eapply eval_select0; repeat (try econstructor; try eassumption).
   }
   {
     InvEval.
-    rewrite <- HeC. 
     destruct (Int64.eq_dec x Int64.zero).
     { subst x.
       simpl.
@@ -1771,7 +1768,6 @@ Proof.
   }
   {
     InvEval.
-    rewrite <- HeC. 
     destruct (Int64.eq_dec x Int64.zero).
     { subst x.
       simpl.
@@ -1780,33 +1776,31 @@ Proof.
       destruct c.
       all: try (eapply eval_select0; eassumption).
       all: cbn.
-      all: cbn in HeC.
       {
-      destruct (Val.cmplu_bool (Mem.valid_pointer m) Clt v0 (Vlong Int64.zero)) eqn:CMP; try discriminate.
-      inv HeC.
-      rewrite (cmplu_bool_Clt (Mem.valid_pointer m) v0 b CMP).
-      cbn.
-      exists v2.
-      split; auto using Val.lessdef_normalize.
+      destruct (Val.cmplu_bool (Mem.valid_pointer m) Clt v0 (Vlong Int64.zero)) eqn:CMP.
+      { rewrite (cmplu_bool_Clt (Mem.valid_pointer m) v0 b CMP).
+        cbn.
+        exists v2.
+        split; auto using Val.lessdef_normalize.
+      }
+      eexists. split. eassumption. constructor.
       }
       {
-      destruct (Val.cmplu_bool (Mem.valid_pointer m) Cge v0 (Vlong Int64.zero)) eqn:CMP; try discriminate.
-      inv HeC.
-      rewrite (cmplu_bool_Cge (Mem.valid_pointer m) v0 b CMP).
-      cbn.
-      exists v1.
-      split; auto using Val.lessdef_normalize.
+      destruct (Val.cmplu_bool (Mem.valid_pointer m) Cge v0 (Vlong Int64.zero)) eqn:CMP.
+      { rewrite (cmplu_bool_Cge (Mem.valid_pointer m) v0 b CMP).
+        cbn.
+        exists v1.
+        split; auto using Val.lessdef_normalize.
+      }
+      eexists. split. eassumption. constructor.
       }
     }
     simpl.
     erewrite <- (bool_cond0_ne (Val.cmplu_bool (Mem.valid_pointer m) c v0 (Vlong x))).
     eapply eval_select0; repeat (try econstructor; try eassumption).
   }
-  erewrite <- (bool_cond0_ne (Some b)).
+  erewrite <- (bool_cond0_ne (eval_condition cond vl m)). 
   eapply eval_select0; repeat (try econstructor; try eassumption).
-  rewrite <- HeC.
-  simpl.
-  reflexivity.
 Qed.
 
 (* floating-point division *)

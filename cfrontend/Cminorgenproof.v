@@ -12,9 +12,9 @@
 
 (** Correctness proof for Cminor generation. *)
 
-Require Import Coq.Program.Equality FSets Permutation Memdata.
-Require Import FSets FSetAVL Orders Mergesort.
-Require Import Coqlib Maps Ordered Errors Integers Floats.
+From Coq Require Import Program.Equality Permutation Mergesort.
+From Coq Require Import Orders FSets FSetAVL.
+Require Import Coqlib Maps Ordered Errors Integers Floats Memdata.
 Require Intv.
 Require Import AST Linking.
 Require Import Values Memory Events Globalenvs Smallstep.

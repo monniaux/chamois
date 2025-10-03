@@ -806,11 +806,12 @@ Proof.
   intros until res. unfold addr_strength_reduction.
   destruct (addr_strength_reduction_match addr args vl); simpl;
   intros VL EA; InvApproxRegs; SimplVM; try (inv EA).
-- destruct (Archi.pic_code tt).
-  + eexists; split; simpl; eauto.
-  +  cbn. econstructor; split; eauto. unfold Val.addptr, Val.of_ptrofs; destruct Archi.ptr64 eqn:X; inv H0; cbn; auto.
-    * rewrite H2, <- Genv.shift_symbol_address_64, Ptrofs.of_int64_to_int64; auto.
-    * rewrite H2, <- Genv.shift_symbol_address_32, Ptrofs.of_int_to_int; auto.
+- destruct (SelectOp.symbol_is_relocatable symb).
++ exists (Val.addptr e#r1 (Val.of_ptrofs n)); split; eauto.
++ simpl. econstructor; split; eauto.
+  unfold Val.addptr, Val.of_ptrofs; destruct Archi.ptr64 eqn:X; inv H0; cbn; auto.
+  * rewrite H2, <- Genv.shift_symbol_address_64, Ptrofs.of_int64_to_int64; auto.
+  * rewrite H2, <- Genv.shift_symbol_address_32, Ptrofs.of_int_to_int; auto.
 - rewrite Ptrofs.add_zero_l. econstructor; split; eauto.
   inv H0; simpl; auto.
   * rewrite H2, Val.addptr_ptrofs; auto.

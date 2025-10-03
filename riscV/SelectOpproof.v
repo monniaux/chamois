@@ -960,68 +960,57 @@ Proof.
   inv EVAL1. inv EVAL2.
   destruct (ident_eq i i0); congruence.
 Qed.
-  
-Theorem eval_select:
-  forall le ty cond al vl a1 v1 a2 v2 a b,
-  select ty cond al a1 a2 = Some a ->
+
+Theorem eval_select1:
+  forall le ty cond al vl a1 v1 a2 v2,
+  select_supported ty = true ->
   eval_exprlist ge sp e m le al vl ->
   eval_expr ge sp e m le a1 v1 ->
   eval_expr ge sp e m le a2 v2 ->
-  eval_condition cond vl m = Some b ->
-  exists v, 
-     eval_expr ge sp e m le a v
-  /\ Val.lessdef (Val.normalize (Val.select (Some b) v1 v2) ty) v.
+  exists v,
+     eval_expr ge sp e m le (select1 ty cond al a1 a2) v
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
+Proof.
+  unfold select1; intros.
+  destruct ty; cbn in *; try discriminate.
+  - TrivialExists.
+  - destruct Archi.ptr64; try discriminate. TrivialExists.
+    { repeat (econstructor || eassumption). }
+    cbn. f_equal. destruct eval_condition as [[ | ] | ]; cbn.
+    3: reflexivity.
+    + destruct v1; cbn; try reflexivity;
+      f_equal; apply Float.of_to_bits.
+    + destruct v2; cbn; try reflexivity;
+      f_equal; apply Float.of_to_bits.
+  - destruct Archi.ptr64; try discriminate. TrivialExists.
+  - inv H. TrivialExists.
+    { repeat (econstructor || eassumption). }
+    cbn. f_equal. destruct eval_condition as [[ | ] | ]; cbn.
+    3: reflexivity.
+    + destruct v1; cbn; try reflexivity;
+      f_equal; apply Float32.of_to_bits.
+    + destruct v2; cbn; try reflexivity;
+      f_equal; apply Float32.of_to_bits.
+Qed.
+
+Theorem eval_select:
+  forall le ty cond al vl a1 v1 a2 v2,
+  select_supported ty = true ->
+  eval_exprlist ge sp e m le al vl ->
+  eval_expr ge sp e m le a1 v1 ->
+  eval_expr ge sp e m le a2 v2 ->
+  exists v,
+     eval_expr ge sp e m le (select ty cond al a1 a2) v
+  /\ Val.lessdef (Val.normalize (Val.select (eval_condition cond vl m) v1 v2) ty) v.
 Proof.
   unfold select; intros.
-  pose proof (same_expr_pure_correct le a1 a2 v1 v2) as PURE.
-  destruct (same_expr_pure a1 a2).
-  { rewrite <- PURE by auto.
-    inv H.
-    exists v1. split. assumption.
-    unfold Val.select.
-    destruct b; apply Val.lessdef_normalize.
-  }
-  clear PURE.
-  destruct Archi.ptr64 eqn:PTR64.
-  2: discriminate.
-  destruct ty; cbn in *; try discriminate.
-  - (* Tint *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal.
-      rewrite H3. destruct b.
-      * rewrite ExtValues.select01_long_true. apply normalize_low_long; assumption.
-      * rewrite ExtValues.select01_long_false. apply normalize_low_long; assumption.
-        
-  - (* Tfloat *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      rewrite H3. destruct b.
-      * rewrite ExtValues.select01_long_true.
-        apply Val.float_bits_normalize.
-      * rewrite ExtValues.select01_long_false.
-        apply Val.float_bits_normalize.
-
-  - (* Tlong *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      rewrite H3. destruct b.
-      * rewrite ExtValues.select01_long_true. reflexivity.
-      * rewrite ExtValues.select01_long_false. reflexivity.
-
-  - (* Tsingle *)
-    inv H. TrivialExists.
-    + cbn. repeat econstructor; eassumption.
-    + cbn. f_equal. rewrite ExtValues.normalize_select01.
-      rewrite H3. destruct b.
-      * rewrite ExtValues.select01_long_true.
-        rewrite normalize_low_long by assumption.
-        apply Val.single_bits_normalize.
-      * rewrite ExtValues.select01_long_false.
-        rewrite normalize_low_long by assumption.
-        apply Val.single_bits_normalize.
+  destruct (select_swap cond); inv H.
+  - destruct (eval_select1 _ _ (negate_condition cond) _ _ _ _ _ _ H4 H0 H2 H1) as (v & EVAL & LESSDEF).
+    rewrite eval_negate_condition in LESSDEF.
+    exists v. split. assumption.
+    destruct eval_condition as [[] | ]; cbn in *; assumption.
+  - destruct (eval_select1 _ _ cond _ _ _ _ _ _ H4 H0 H1 H2) as (v & EVAL & LESSDEF).
+    exists v. split; assumption.
 Qed.
 
 Theorem eval_addressing:
@@ -1036,7 +1025,7 @@ Theorem eval_addressing:
 Proof.
   intros until v. unfold addressing; case (addressing_match a); intros; InvEval.
   - exists (@nil val);  split. eauto with evalexpr. simpl. auto.
-  - destruct (Archi.pic_code tt).
+  - destruct (symbol_is_relocatable id).
   + exists (Vptr b ofs0 :: nil); split.
     constructor. EvalOp. simpl. congruence. constructor. simpl.
     rewrite Val.addptr_ptrofs, Ptrofs.add_zero. congruence.

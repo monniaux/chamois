@@ -16,11 +16,15 @@ type register_info = {
   rg_class : int;
 };;
 
-(** Returns a hashtable with bindings of shape [(r,info], where [r] is a
+(** `reference_counting bseq olast out_regs typing`
+    Returns a hashtable with bindings of shape [(r,info], where [r] is a
     pseudo-register (Registers.reg) and [info] are information about the pseudo-register ;
     and an array containing the list of regs referenced by each
     instruction, with a [mentions_element] to know whether it's as [Arg],
-    [Dest] or [Live] *)
+    [Dest] or [ExtArg]. The first N entries of the returned array are the mention information
+    of `bseq` while the N+1 is the mention information for `olast`. The ExtArg information
+    of `olast` mentions is computed with the `out_regs` set i.e. the live variables of
+    the next block pointed by `olast`. *)
 val reference_counting : (BTL.iblock * Registers.Regset.t) array -> BTL.iblock option -> Registers.Regset.t -> 
                          RTLtyping.regenv ->
                          ((Registers.reg, register_info) Hashtbl.t * (Registers.reg * mentions_element) list array);;

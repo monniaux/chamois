@@ -37,7 +37,7 @@ module FU74 = struct
     | Oaddl | Oaddlimm _ | Onegl | Osubl
     | Oandl | Oandlimm _ | Oorl | Oorlimm _ | Oxorl | Oxorlimm _ | Oshll
     | Oshllimm _ | Oshrl | Oshrlimm _ | Oshrlu | Oshrluimm _ | Oshrxlimm _
-    | Oselectl | Obits_of_single | Obits_of_float | OEseqw _ | OEsnew _
+    | Osel (_, _) | Obits_of_single | Obits_of_float | OEseqw _ | OEsnew _
     | OEsequw _ | OEsneuw _ | OEsltw _ | OEsltuw _ | OEsltiw _ | OEsltiuw _
     | OEaddiw (_, _)
     | OEandiw _ | OEoriw _ | OExoriw _ | OEluiw _ | OEseql _ | OEsnel _
@@ -87,7 +87,7 @@ module FU74 = struct
     | Oaddl | Oaddlimm _ | Onegl | Osubl
     | Oandl | Oandlimm _ | Oorl | Oorlimm _ | Oxorl | Oxorlimm _ | Oshll
     | Oshllimm _ | Oshrl | Oshrlimm _ | Oshrlu | Oshrluimm _ | Oshrxlimm _
-    | Oselectl | Obits_of_single | Obits_of_float | OEseqw _ | OEsnew _
+    | Osel(_, _) | Obits_of_single | Obits_of_float | OEseqw _ | OEsnew _
     | OEsequw _ | OEsneuw _ | OEsltw _ | OEsltuw _ | OEsltiw _ | OEsltiuw _
     | OEaddiw (_, _)
     | OEandiw _ | OEoriw _ | OExoriw _ | OEluiw _ | OEseql _ | OEsnel _

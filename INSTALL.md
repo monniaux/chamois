@@ -6,7 +6,7 @@
 
 Replace with the package manager for your distribution
 ```
-sudo <pkg-manager> install -y mercurial darcs ocaml bubblewrap opam
+sudo <pkg-manager> install -y opam
 ```
 
 ## OpenBSD or other BSD systems
@@ -42,7 +42,7 @@ opam install coq menhir
 Note: it may happen that a newer version of Coq is not supported yet.
 You may downgrade to solve the problem:
 ```
-opam pin add coq 8.16.1 # example of Coq version
+opam pin add coq 9.0.0 # example of Coq version
 ```
 
 ### For Kalray KVX only

@@ -17,8 +17,8 @@
 
 (** Architecture-dependent parameters for ARM *)
 
+From Coq Require Import ZArith List Extraction.
 From Flocq Require Import Binary Bits.
-Require Import Maps ZArith List.
 
 Definition ptr64 := false.
 Definition canary64 := false.
@@ -39,6 +39,7 @@ Qed.
 Definition expanse_memcpy := true.
 (* TODO: remove fpu memcpy? they can't use post-increment *)
 Parameter expanse_memcpy_fpu: bool.
+
 Extract Constant expanse_memcpy_fpu => "false".
 
 Definition default_nan_64 := (false, iter_nat 51 _ xO xH).
