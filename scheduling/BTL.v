@@ -765,7 +765,7 @@ Inductive step: state -> trace -> state -> Prop :=
       :step (State stack f sp pc rs m bc) t s
   | exec_function_internal stack f args m bc m' bc' stk
       (ARGS: Val.has_argtype_list args f.(fn_sig).(sig_args))
-      (ALLOC: Mem.alloc m 0 f.(fn_stacksize) = (m', stk))
+      (ALLOC: Mem.alloc m 0 f.(fn_stacksize) (Mem.size_alignment (fn_stacksize f)) = (m', stk))
       :step (Callstate stack (Internal f) args m bc)
          E0 (State stack
                   f

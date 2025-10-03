@@ -4,6 +4,8 @@
 (*                                                                     *)
 (*          Xavier Leroy, INRIA Paris-Rocquencourt                     *)
 (*                                                                     *)
+(*     +  Boulmé & Monniaux, VERIMAG, for memcpy realignments          *)
+(*                                                                     *)
 (*  Copyright Institut National de Recherche en Informatique et en     *)
 (*  Automatique.  All rights reserved.  This file is distributed       *)
 (*  under the terms of the INRIA Non-Commercial License Agreement.     *)
@@ -37,8 +39,26 @@ Proof.
   intros. inv MATCH; inv GET; eapply ofs_of_aptr_sound; eauto.
 Qed.
 
+Lemma block_align_of_aptr_sound: forall m stack_al glob_al bc b ofs ap
+    (MATCH: pmatch bc b ofs ap)
+    (GLOB_AL: forall id, bc b = BCglob id -> (glob_al id | Mem.block_align m b))
+    (STCK_AL: bc b = BCstack -> (stack_al | Mem.block_align m b)),
+    (block_align_of_aptr stack_al glob_al ap | Mem.block_align m b). 
+Proof.
+  intros. inv MATCH; cbn; auto with zarith.
+Qed.
+
+Lemma block_align_of_aval_sound: forall m stack_al glob_al bc b ofs av
+    (MATCH: vmatch bc (Vptr b ofs) av)
+    (GLOB_AL: forall id, bc b = BCglob id -> (glob_al id | Mem.block_align m b))
+    (STCK_AL: bc b = BCstack -> (stack_al | Mem.block_align m b)),
+    (block_align_of_aval stack_al glob_al av | Mem.block_align m b).
+Proof.
+  intros. inv MATCH; cbn; auto with zarith; eapply block_align_of_aptr_sound; eauto.
+Qed.
+
 Definition match_prog (prog tprog: program) :=
-  match_program (fun cu f tf => tf = transf_fundef (vc_for cu) f) eq prog tprog.
+  match_program (fun cu f tf => tf = transf_fundef (ctx_for cu) f) eq prog tprog.
 
 Lemma transf_program_match:
   forall prog, match_prog prog (transf_program prog).
@@ -70,7 +90,7 @@ Proof (Genv.senv_match TRANSL).
 Lemma functions_translated:
   forall (v: val) (f: fundef),
   Genv.find_funct ge v = Some f ->
-  exists cunit, Genv.find_funct tge v = Some (transf_fundef (vc_for cunit) f) /\ linkorder cunit prog.
+  exists cunit, Genv.find_funct tge v = Some (transf_fundef (ctx_for cunit) f) /\ linkorder cunit prog.
 Proof.
   intros. exploit (Genv.find_funct_match TRANSL); eauto.
   intros (cu & tf & A & B & C). subst tf. exists cu; auto.
@@ -79,7 +99,7 @@ Qed.
 Lemma function_ptr_translated:
   forall (b: block) (f: fundef),
   Genv.find_funct_ptr ge b = Some f ->
-  exists cunit, Genv.find_funct_ptr tge b = Some (transf_fundef (vc_for cunit) f) /\ linkorder cunit prog.
+  exists cunit, Genv.find_funct_ptr tge b = Some (transf_fundef (ctx_for cunit) f) /\ linkorder cunit prog.
 Proof.
   intros. exploit (Genv.find_funct_ptr_match TRANSL); eauto.
   intros (cu & tf & A & B & C). subst tf. exists cu; auto.
@@ -110,7 +130,7 @@ Lemma transf_ros_correct:
   find_function ge ros rs = Some f ->
   regs_lessdef rs rs' ->
   exists cunit,
-     find_function tge (transf_ros ae ros) rs' = Some (transf_fundef (vc_for cunit) f)
+     find_function tge (transf_ros ae ros) rs' = Some (transf_fundef (ctx_for cunit) f)
   /\ linkorder cunit prog.
 Proof.
   intros until rs'; intros GE EM FF RLD. destruct ros; simpl in *.
@@ -118,7 +138,7 @@ Proof.
   generalize (EM r); fold (areg ae r); intro VM. generalize (RLD r); intro LD.
   assert (DEFAULT:
     exists cunit,
-       find_function tge (inl _ r) rs' = Some (transf_fundef (vc_for cunit) f)
+       find_function tge (inl _ r) rs' = Some (transf_fundef (ctx_for cunit) f)
     /\ linkorder cunit prog).
   {
     simpl. inv LD. apply functions_translated; auto. rewrite <- H0 in FF; discriminate.
@@ -277,6 +297,137 @@ Proof.
   inv H1; constructor.
 Qed.
 
+Let glob_align := varmap_align (prog_defmap prog).
+
+Lemma varmap_align_link cu id:
+  linkorder cu prog -> (varmap_align (prog_defmap cu) id | glob_align id).
+Proof.
+  unfold glob_align, varmap_align.
+  intros LINK.
+  autodestruct.
+  + intros PMAP. 
+    eapply prog_defmap_linkorder in PMAP; eauto.
+    destruct PMAP as (gd2 & -> & LINK2).
+    inv LINK2; auto with zarith.
+    inv H; auto with zarith.
+  + auto with zarith.
+Qed.
+
+(* invariant how the stack pointers are aligned in allocated stackframes 
+   and that global variables are aligned as expected.
+*)
+Inductive inv_align (m: mem): (option function) -> block -> (list stackframe) -> Prop :=
+| inv_al_nil of sp
+  (SPALIGN: forall f, of = Some f -> Mem.block_align m sp = Mem.size_alignment (fn_stacksize f))
+  (GALIGN: forall b id, Genv.find_symbol ge id = Some b -> (glob_align id | Mem.block_align m b))
+  (GBOUND: forall b id, Genv.find_symbol ge id = Some b -> Plt b sp)
+  : inv_align m of sp nil
+| inv_al_cons of up res f sp pc rs tail
+  (SPALIGN: forall f, of = Some f -> Mem.block_align m up = Mem.size_alignment (fn_stacksize f))
+  (UBOUND : Plt sp up)
+  (IALIGN : inv_align m (Some f) sp tail):
+  inv_align m of up ((Stackframe res f (Vptr sp Ptrofs.zero) pc rs) :: tail).
+
+Lemma inv_align_sp m f sp s: 
+  inv_align m (Some f) sp s ->
+  Mem.block_align m sp = Mem.size_alignment (fn_stacksize f).
+Proof.
+  intros H; inv H; eauto.
+Qed.
+
+Lemma inv_align_sp_bc (bc: block_classification) b m f sp s: 
+  inv_align m (Some f) sp s ->
+  bc sp = BCstack ->
+  bc b = BCstack ->
+  (Mem.size_alignment (fn_stacksize f) | Mem.block_align m b).
+Proof.
+  intros; erewrite inv_align_sp; eauto with zarith.
+  erewrite (bc_stack bc b sp); eauto.
+Qed.
+
+Lemma inv_align_glob m of sp s: 
+  inv_align m of sp s ->
+  forall b id, Genv.find_symbol ge id = Some b -> (glob_align id | Mem.block_align m b).
+Proof.
+  induction 1; cbn; auto.
+Qed.
+
+Lemma inv_align_glob_bc (bc: block_classification) b m f sp s id cu: 
+  linkorder cu prog ->
+  inv_align m (Some f) sp s ->
+  bc b = BCglob id ->
+  genv_match bc ge ->
+  (varmap_align (prog_defmap cu) id | Mem.block_align m b).
+Proof.
+  intros LINK IALIGN BC (GE & _).
+  etransitivity. eapply varmap_align_link; eauto.
+  eapply inv_align_glob; eauto.
+  rewrite GE; auto.
+Qed.
+
+Lemma inv_align_advance m of sp1 s: 
+  inv_align m of sp1 s ->
+  forall sp2 (PLE: Ple sp1 sp2), inv_align m None sp2 s.
+Proof.
+  induction 1; intros.
+  + constructor; auto.
+    * congruence.
+    * intros; exploit GBOUND; eauto. extlia.
+  + constructor; eauto.
+    * congruence.
+    * extlia.
+Qed.
+
+Lemma inv_align_setm m of sp s: forall
+   (IALIGN: inv_align m of sp s)
+   m'
+   (UNCHANGED: forall b, Ple b sp -> Mem.block_align m' b = Mem.block_align m b),
+   (inv_align m' of sp s).
+Proof.
+  induction 1.
+  + constructor; auto.
+    * intros; rewrite UNCHANGED; auto; extlia.
+    * intros; rewrite UNCHANGED; auto.
+      exploit GBOUND; eauto. extlia.
+  + intros; constructor; auto.
+    * intros; rewrite UNCHANGED; auto; extlia.
+    * eapply IHIALIGN. intros; apply UNCHANGED. extlia.
+Qed.
+
+Lemma inv_align_None_setm m of up s: forall
+   (IALIGN: inv_align m of up s)
+   m'
+   (UNCHANGED: forall b, Plt b up -> Mem.block_align m' b = Mem.block_align m b),
+   (inv_align m' None up s).
+Proof.
+  intros; inv IALIGN.
+  + constructor; auto. congruence.
+    intros; rewrite UNCHANGED; eauto.
+  + constructor; auto. congruence.
+    eapply inv_align_setm; eauto.
+    intros; eapply UNCHANGED. extlia.
+Qed.
+
+Lemma inv_align_alloc m m' f sp s
+  (ALLOC: Mem.alloc m 0 (fn_stacksize f) (Mem.size_alignment (fn_stacksize f)) = (m', sp))
+  (IALIGN : inv_align m None sp s):
+  inv_align m' (Some f) sp s.
+Proof.
+  assert (BASE: forall f0 : function,
+    Some f = Some f0 ->
+    Mem.block_align m' sp = Mem.size_alignment (fn_stacksize f0)). {
+    unfold Mem.block_align. erewrite Mem.alloc_align_same; eauto. congruence.
+  }
+  inv IALIGN.
+  + constructor; auto.
+    intros; unfold Mem.block_align. erewrite Mem.alloc_align_other; eauto.
+    exploit GBOUND; eauto. extlia.
+  + constructor; auto.
+    eapply inv_align_setm; eauto.
+    unfold Mem.block_align; intros; erewrite Mem.alloc_align_other; eauto.
+    extlia.
+Qed.
+
 (** The proof of semantic preservation is a simulation argument
   based on "option" diagrams of the following form:
 <<
@@ -310,29 +461,34 @@ Inductive match_stackframes: stackframe -> stackframe -> Prop :=
       regs_lessdef rs rs' ->
     match_stackframes
         (Stackframe res f sp pc rs)
-        (Stackframe res (transf_function (vc_for cu) f) sp pc rs').
+        (Stackframe res (transf_function (ctx_for cu) f) sp pc rs').
 
 Inductive match_states: nat -> state -> state -> Prop :=
   | match_states_intro:
       forall s sp pc rs m f s' pc' rs' m' cu n
            (LINK: linkorder cu prog)
            (STACKS: list_forall2 match_stackframes s s')
+           (IALIGN: inv_align m (Some f) sp s)
+           (UBOUND: Plt sp (Mem.nextblock m))
            (PC: match_pc f rs m n pc pc')
            (REGS: regs_lessdef rs rs')
            (MEM: Mem.extends m m'),
-      match_states n (State s f sp pc rs m)
-                    (State s' (transf_function (vc_for cu) f) sp pc' rs' m')
+      match_states n (State s f (Vptr sp Ptrofs.zero) pc rs m)
+                     (State s' (transf_function (ctx_for cu) f) (Vptr sp Ptrofs.zero) pc' rs' m')
   | match_states_call:
       forall s f args m s' args' m' cu
            (LINK: linkorder cu prog)
            (STACKS: list_forall2 match_stackframes s s')
+           (IALIGN: inv_align m None (Mem.nextblock m) s)
            (ARGS: Val.lessdef_list args args')
            (MEM: Mem.extends m m'),
       match_states O (Callstate s f args m)
-                     (Callstate s' (transf_fundef (vc_for cu) f) args' m')
+                     (Callstate s' (transf_fundef (ctx_for cu) f) args' m')
   | match_states_return:
-      forall s v m s' v' m'
+      forall of sp s v m s' v' m'
            (STACKS: list_forall2 match_stackframes s s')
+           (IALIGN: inv_align m of sp s)
+           (UBOUND: Ple sp (Mem.nextblock m))
            (RES: Val.lessdef v v')
            (MEM: Mem.extends m m'),
       list_forall2 match_stackframes s s' ->
@@ -343,10 +499,12 @@ Lemma match_states_succ:
   forall s f sp pc rs m s' rs' m' cu,
   linkorder cu prog ->
   list_forall2 match_stackframes s s' ->
+  inv_align m (Some f) sp s ->
+  Plt sp (Mem.nextblock m) ->
   regs_lessdef rs rs' ->
   Mem.extends m m' ->
-  match_states O (State s f sp pc rs m)
-                 (State s' (transf_function (vc_for cu) f) sp pc rs' m').
+  match_states O (State s f (Vptr sp Ptrofs.zero) pc rs m)
+                 (State s' (transf_function (ctx_for cu) f) (Vptr sp Ptrofs.zero) pc rs' m').
 Proof.
   intros. apply match_states_intro; auto. constructor.
 Qed.
@@ -357,9 +515,9 @@ Proof.
 Qed.
 
 Lemma transf_instr_at:
-  forall vc f pc i,
+  forall cu f pc i,
   f.(fn_code)!pc = Some i ->
-  (transf_function vc f).(fn_code)!pc = Some(transf_instr f (analyze vrelax vc f) vc pc i).
+  (transf_function (ctx_for cu) f).(fn_code)!pc = Some(transf_instr f (analyze vrelax (vc_for cu) f) (vc_for cu) (varmap_align (prog_defmap cu)) pc i).
 Proof.
   intros. simpl. rewrite print_if_debug_id. rewrite PTree.gmap. rewrite H. auto.
 Qed.
@@ -367,13 +525,13 @@ Qed.
 Ltac TransfInstr :=
   match goal with
   | H1: (PTree.get ?pc (fn_code ?f) = Some ?instr),
-    H2: (analyze ?vrelax ?vc ?f)#?pc = VA.State ?ae ?am |- _ =>
-      generalize (transf_instr_at vc _ _ _ H1); unfold transf_instr; rewrite H2
+    H2: (analyze ?vrelax (vc_for ?cu) ?f)#?pc = VA.State ?ae ?am |- _ =>
+      generalize (transf_instr_at cu _ _ _ H1); unfold transf_instr; rewrite H2
   end.
 
 (** The proof of simulation proceeds by case analysis on the transition
   taken in the source code. *)
-              
+
 Lemma transf_step_correct:
   forall s1 t s2,
   step ge s1 t s2 ->
@@ -535,6 +693,9 @@ Proof.
   left; econstructor; econstructor; split.
   eapply exec_Istore; eauto.
   eapply match_states_succ; eauto.
+  + eapply inv_align_setm; eauto.
+    unfold Mem.block_align; intros; erewrite Mem.storev_align; eauto.
+  + erewrite Mem.storev_nextblock; eauto.
 
 - (* Icall *)
   rename pc'0 into pc.
@@ -544,7 +705,9 @@ Proof.
   eapply exec_Icall; eauto. apply sig_function_translated; auto.
   constructor; auto. constructor; auto.
   econstructor; eauto.
-  apply regs_lessdef_regs; auto.
+  + econstructor; eauto.
+    intros; congruence.
+  + apply regs_lessdef_regs; auto.
 
 - (* Itailcall *)
   exploit Mem.free_parallel_extends; eauto. intros [m2' [A B]].
@@ -553,17 +716,22 @@ Proof.
   left; econstructor; econstructor; split.
   eapply exec_Itailcall; eauto. apply sig_function_translated; auto.
   constructor; auto.
-  apply regs_lessdef_regs; auto.
+  + erewrite Mem.nextblock_free; eauto.
+    eapply inv_align_advance.
+    { eapply inv_align_setm; eauto.
+         unfold Mem.block_align; intros; erewrite Mem.free_align; eauto. }
+    extlia.
+  + apply regs_lessdef_regs; auto.
 
 - (* Ibuiltin *)
   rename pc'0 into pc. TransfInstr; intros.
 Opaque builtin_strength_reduction.
   set (dfl := Ibuiltin ef (builtin_strength_reduction ae ef args) res pc') in *.
-  set (rm := vc_for cu) in *.
-  assert (DFL: (fn_code (transf_function rm f))!pc = Some dfl ->
+  set (ctx := ctx_for cu) in *.
+  assert (DFL: (fn_code (transf_function ctx f))!pc = Some dfl ->
           exists (n2 : nat) (s2' : state),
             step tge
-             (State s' (transf_function rm f) (Vptr sp0 Ptrofs.zero) pc rs' m'0) t s2' /\
+             (State s' (transf_function ctx f) (Vptr sp0 Ptrofs.zero) pc rs' m'0) t s2' /\
             match_states n2
              (State s f (Vptr sp0 Ptrofs.zero) pc' (regmap_setres res vres rs) m') s2').
   {
@@ -578,12 +746,17 @@ Opaque builtin_strength_reduction.
     eapply eval_builtin_args_preserved. eexact symbols_preserved. eauto.
     eapply external_call_symbols_preserved; eauto. apply senv_preserved.
     eapply match_states_succ; eauto.
-    apply set_res_lessdef; auto.
+    + eapply inv_align_setm; eauto.
+      intros; eapply external_block_align; eauto.
+      unfold Mem.valid_block; extlia.
+    + pose proof (external_call_nextblock _ _ _ _ _ _ _ H1).
+      extlia.
+    + apply set_res_lessdef; auto.
   }
   destruct ef; auto.
   + destruct res; auto.
     destruct (lookup_builtin_function name sg) as [bf|] eqn:LK; auto.
-    destruct (eval_static_builtin_function ae am rm bf args) as [a|] eqn:ES; auto.
+    destruct eval_static_builtin_function as [a|] eqn:ES; auto.
     destruct (const_for_result a) as [cop|] eqn:CR; auto.
     clear DFL. simpl in H1; red in H1; rewrite LK in H1; inv H1.
     exploit const_for_result_correct; eauto. 
@@ -609,7 +782,8 @@ Opaque builtin_strength_reduction.
     destruct (ofs_of_aval (abuiltin_arg _ _ _ dst)) as [odst|] eqn: ODST. 2: auto; fail.
     destruct (ofs_of_aval (abuiltin_arg _ _ _ src)) as [osrc|] eqn: OSRC. 2: auto; fail.
     rename H0 into EVAL.
-    assert (external_call (EF_memcpy (Some (update_bal chk odst osrc))) ge vargs m t vres m') as EXTCALL.
+    destruct (Some (update_bal chk _ odst osrc)) as [mchk|] eqn: MCHK; try discriminate.
+    assert (external_call (EF_memcpy (Some mchk)) ge vargs m t vres m') as EXTCALL.
     {
       inv EVAL. inv H6. inv H8.
       exploit extcall_memcpy_sem_trace_vres; eauto.
@@ -623,7 +797,19 @@ Opaque builtin_strength_reduction.
       eapply ofs_of_aval_sound in OSRC. 2: {
         eapply abuiltin_arg_sound; eauto; fail.
       }
-      subst; eapply memcpy_run_sound, memcpy_update_bal; auto; fail.
+      inv MCHK.
+      subst; eapply memcpy_run_sound, memcpy_update_bal; auto.
+      eapply Z.gcd_greatest.
+      * etransitivity. eapply Z.gcd_divide_l.
+        eapply block_align_of_aval_sound.
+        + eapply abuiltin_arg_sound; eauto.
+        + intros; eapply inv_align_glob_bc; eauto.
+        + intros; eapply inv_align_sp_bc; eauto.
+      * etransitivity. eapply Z.gcd_divide_r.
+        eapply block_align_of_aval_sound.
+        + eapply abuiltin_arg_sound; eauto.
+        + intros; eapply inv_align_glob_bc; eauto.
+        + intros; eapply inv_align_sp_bc; eauto.
     }
     destruct (builtin_strength_reduction_correct _ _ _ _ _ _ _ _ _ _ _ EM EVAL EXTCALL) as (red_vargs & red_EVAL & red_EXTCALL).
     destruct (eval_builtin_args_lessdef _ REGS MEM red_EVAL) as (vargs' & EVAL' & LESSDEF').
@@ -637,7 +823,12 @@ Opaque builtin_strength_reduction.
         exact senv_preserved. eassumption. }
     }
     apply match_states_succ; eauto.
-    apply set_res_lessdef; auto.
+    ++ eapply inv_align_setm; eauto.
+       intros; eapply external_block_align; eauto.
+       unfold Mem.valid_block; extlia.
+    ++ pose proof (external_call_nextblock _ _ _ _ _ _ _ H1).
+       extlia.
+    ++ apply set_res_lessdef; auto.
 - (* Icond, preserved *)
   rename pc'0 into pc. TransfInstr.
   set (ac := eval_static_condition cond (aregs ae args)).
@@ -647,7 +838,7 @@ Opaque builtin_strength_reduction.
   generalize (cond_strength_reduction_correct bc ae rs m EM cond args (aregs ae args) (eq_refl _)).
   destruct (cond_strength_reduction cond args (aregs ae args)) as [cond' args'].
   intros EV1 TCODE.
-  left; exists O; exists (State s' (transf_function (vc_for cu) f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'); split.
+  left; exists O; exists (State s' (transf_function (ctx_for cu) f) (Vptr sp0 Ptrofs.zero) (if b then ifso else ifnot) rs' m'); split.
   destruct (resolve_branch ac) eqn: RB.
   assert (b0 = b) by (eapply resolve_branch_sound; eauto). subst b0.
   destruct b; eapply exec_Inop; eauto.
@@ -662,8 +853,8 @@ Opaque builtin_strength_reduction.
 
 - (* Ijumptable *)
   rename pc'0 into pc.
-  assert (A: (fn_code (transf_function (vc_for cu) f))!pc = Some(Ijumptable arg tbl)
-             \/ (fn_code (transf_function (vc_for cu) f))!pc = Some(Inop pc')).
+  assert (A: (fn_code (transf_function (ctx_for cu) f))!pc = Some(Ijumptable arg tbl)
+             \/ (fn_code (transf_function (ctx_for cu) f))!pc = Some(Inop pc')).
   { TransfInstr.
     destruct (areg ae arg) eqn:A; auto.
     generalize (EM arg). fold (areg ae arg); rewrite A.
@@ -671,7 +862,7 @@ Opaque builtin_strength_reduction.
     rewrite H1. auto. }
   assert (rs'#arg = Vint n).
   { generalize (REGS arg). rewrite H0. intros LD; inv LD; auto. }
-  left; exists O; exists (State s' (transf_function (vc_for cu) f) (Vptr sp0 Ptrofs.zero) pc' rs' m'); split.
+  left; exists O; exists (State s' (transf_function (ctx_for cu) f) (Vptr sp0 Ptrofs.zero) pc' rs' m'); split.
   destruct A. eapply exec_Ijumptable; eauto. eapply exec_Inop; eauto.
   eapply match_states_succ; eauto.
 
@@ -679,8 +870,12 @@ Opaque builtin_strength_reduction.
   exploit Mem.free_parallel_extends; eauto. intros [m2' [A B]].
   left; exists O; exists (Returnstate s' (regmap_optget or Vundef rs') m2'); split.
   eapply exec_Ireturn; eauto. TransfInstr; auto.
-  constructor; auto.
-  destruct or; simpl; auto.
+  econstructor; eauto.
+  + eapply inv_align_setm; eauto.
+    intros; unfold Mem.block_align; erewrite Mem.free_align; eauto.
+  + erewrite Mem.nextblock_free; eauto.
+    extlia.
+  + destruct or; simpl; auto.
 
 - (* Iassert, to Inop *)
   rename pc'0 into pc. TransfInstr; intros.
@@ -700,8 +895,13 @@ Opaque builtin_strength_reduction.
   left; exists O; econstructor; split.
   eapply exec_function_internal; simpl; eauto using Val.has_argtype_list_lessdef.
   simpl. econstructor; eauto.
-  constructor.
-  apply init_regs_lessdef; auto.
+  + eapply inv_align_alloc; eauto.
+    erewrite <- Mem.alloc_result in IALIGN; eauto.
+  + erewrite Mem.nextblock_alloc; eauto.
+    erewrite <- Mem.alloc_result; eauto.
+    extlia.
+  + constructor.
+  + apply init_regs_lessdef; auto.
 
 - (* external function *)
   exploit external_call_mem_extends; eauto.
@@ -709,7 +909,10 @@ Opaque builtin_strength_reduction.
   simpl. left; econstructor; econstructor; split.
   eapply exec_function_external; eauto.
   eapply external_call_symbols_preserved; eauto. apply senv_preserved.
-  constructor; auto.
+  econstructor; eauto.
+  + eapply inv_align_None_setm; eauto.
+    intros; eapply external_block_align; eauto.
+  + eapply external_call_nextblock; eauto.
 
 - (* known runtime function *)
   inv STEP. hnf in H5. rewrite LOOKUP in H5. inv H5.
@@ -718,13 +921,17 @@ Opaque builtin_strength_reduction.
   left; eexists. eexists; split.
   + eapply exec_function_external with (t:=E0); eauto.
     hnf. rewrite LOOKUP. econstructor; eauto.
-  + econstructor; eauto.
+  + econstructor; eauto. extlia.
 
 - (* return *)
   inv H4. inv H1.
   left; exists O; econstructor; split.
   eapply exec_return; eauto.
-  econstructor; eauto. constructor. apply set_reg_lessdef; auto.
+  inv IALIGN.
+  constructor; eauto.
+  + extlia.
+  + constructor.
+  + apply set_reg_lessdef; auto.
 Qed.
 
 Lemma transf_initial_states:
@@ -733,14 +940,27 @@ Lemma transf_initial_states:
 Proof.
   intros. inversion H.
   exploit function_ptr_translated; eauto. intros (cu & FIND & LINK).
-  exists O; exists (Callstate nil (transf_fundef (vc_for cu) f) nil m0); split.
+  exists O; exists (Callstate nil (transf_fundef (ctx_for cu) f) nil m0); split.
   econstructor; eauto.
   apply (Genv.init_mem_match TRANSL); auto.
   replace (prog_main tprog) with (prog_main prog).
   rewrite symbols_preserved. eauto.
   symmetry; eapply match_program_main; eauto.
   rewrite <- H3. apply sig_function_translated.
-  constructor. auto. constructor. constructor. apply Mem.extends_refl.
+  constructor; auto.
+  + constructor.
+  + constructor.
+    * congruence.
+    * unfold glob_align, varmap_align.
+      intros b0 id. autodestruct.
+      - rewrite Genv.find_def_symbol.
+        unfold ge; intros (b1 & -> & DEF).
+        intros; exploit Genv.init_mem_aligned; eauto.
+        intros ALIGN; simplify_option; auto with zarith.
+        rewrite ALIGN; auto with zarith.
+      - intros; auto with zarith.
+    * intros; exploit Genv.find_symbol_not_fresh; eauto.
+  + apply Mem.extends_refl.
 Qed.
 
 Lemma transf_final_states:

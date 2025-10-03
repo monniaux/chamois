@@ -12,7 +12,7 @@
 
 (** Correctness proof for Cminor generation. *)
 
-Require Import Coq.Program.Equality FSets Permutation.
+Require Import Coq.Program.Equality FSets Permutation Memdata.
 Require Import FSets FSetAVL Orders Mergesort.
 Require Import Coqlib Maps Ordered Errors Integers Floats.
 Require Intv.
@@ -293,9 +293,9 @@ Qed.
 (** [match_env] and allocations *)
 
 Lemma match_env_alloc:
-  forall f1 id cenv e sp lo m1 sz m2 b ofs f2,
+  forall f1 id cenv e sp lo m1 sz al m2 b ofs f2,
   match_env f1 (PTree.remove id cenv) e sp lo (Mem.nextblock m1) ->
-  Mem.alloc m1 0 sz = (m2, b) ->
+  Mem.alloc m1 0 sz al = (m2, b) ->
   cenv!id = Some ofs ->
   inject_incr f1 f2 ->
   f2 b = Some(sp, ofs) ->
@@ -671,7 +671,7 @@ Qed.
 Lemma match_callstack_alloc_right:
   forall f m tm cs tf tm' sp le te cenv,
   match_callstack f m tm cs (Mem.nextblock m) (Mem.nextblock tm) ->
-  Mem.alloc tm 0 tf.(fn_stackspace) = (tm', sp) ->
+  Mem.alloc tm 0 tf.(fn_stackspace) (Mem.size_alignment tf.(fn_stackspace)) = (tm', sp) ->
   Mem.inject f m tm ->
   match_temps f le te ->
   (forall id, cenv!id = None) ->
@@ -701,11 +701,11 @@ Proof.
 Qed.
 
 Lemma match_callstack_alloc_left:
-  forall f1 m1 tm id cenv tf e le te sp lo cs sz m2 b f2 ofs,
+  forall f1 m1 tm id cenv tf e le te sp lo cs sz al m2 b f2 ofs,
   match_callstack f1 m1 tm
     (Frame (PTree.remove id cenv) tf e le te sp lo (Mem.nextblock m1) :: cs)
     (Mem.nextblock m1) (Mem.nextblock tm) ->
-  Mem.alloc m1 0 sz = (m2, b) ->
+  Mem.alloc m1 0 sz al = (m2, b) ->
   cenv!id = Some ofs ->
   inject_incr f1 f2 ->
   f2 b = Some(sp, ofs) ->
@@ -795,6 +795,7 @@ Definition cenv_mem_separated (cenv: compilenv) (vars: list (ident * Z)) (f: mem
 Lemma match_callstack_alloc_variables_rec:
   forall tm sp tf cenv le te lo cs,
   Mem.valid_block tm sp ->
+  Mem.block_align tm sp = Mem.size_alignment tf.(fn_stackspace) ->
   fn_stackspace tf <= Ptrofs.max_unsigned ->
   (forall ofs k p, Mem.perm tm sp ofs k p -> 0 <= ofs < fn_stackspace tf) ->
   (forall ofs k p, 0 <= ofs < fn_stackspace tf -> Mem.perm tm sp ofs k p) ->
@@ -816,45 +817,49 @@ Lemma match_callstack_alloc_variables_rec:
       (Mem.nextblock m2) (Mem.nextblock tm)
   /\ Mem.inject f2 m2 tm.
 Proof.
-  intros until cs; intros VALID REPRES STKSIZE STKPERMS.
-  induction 1; intros f1 NOREPET COMPAT SEP1 SEP2 UNBOUND MCS MINJ.
-  (* base case *)
+  intros until cs; intros VALID ALIGN REPRES STKSIZE STKPERMS.
+  induction 1; simpl; intros f1 NOREPET COMPAT SEP1 SEP2 UNBOUND MCS MINJ.
+  + (* base case *)
   simpl in MCS. exists f1; auto.
-  (* inductive case *)
+  + (* inductive case *)
   simpl in NOREPET. inv NOREPET.
 (* exploit Mem.alloc_result; eauto. intros RES.
   exploit Mem.nextblock_alloc; eauto. intros NB.*)
   exploit (COMPAT id sz). auto with coqlib. intros [ofs [CENV [ALIGNED [LOB HIB]]]].
   exploit Mem.alloc_left_mapped_inject.
-    eexact MINJ.
-    eexact H.
-    eexact VALID.
-    instantiate (1 := ofs). zify. lia.
-    intros. exploit STKSIZE; eauto. lia.
-    intros. apply STKPERMS. zify. lia.
-    replace (sz - 0) with sz by lia. auto.
-    intros. eapply SEP2. eauto with coqlib. eexact CENV. eauto. eauto. lia.
-  intros [f2 [A [B [C D]]]].
+    - eexact MINJ.
+    - eexact H.
+    - eexact VALID.
+    - instantiate (1 := ofs). zify. lia.
+    - intros. exploit STKSIZE; eauto. lia.
+    - intros. apply STKPERMS. zify. lia.
+    - replace (sz - 0) with sz by lia. auto.
+    - split.
+      * destruct (zeq sz 0); eauto with zarith.
+      * rewrite ALIGN.
+        apply (Mem.size_alignment_sound sz). 2: lia.
+        eapply Mem.size_alignment_monotonic. lia.
+    - intros. eapply SEP2. eauto with coqlib. eexact CENV. eauto. eauto. lia.
+    - intros [f2 [A [B [C D]]]].
   exploit (IHalloc_variables f2); eauto.
     red; intros. eapply COMPAT. auto with coqlib.
     red; intros. eapply SEP1; eauto with coqlib.
     red; intros. exploit Mem.perm_alloc_inv; eauto. destruct (eq_block b b1); intros P.
-    subst b. rewrite C in H5; inv H5.
+    subst b. rewrite C in H6; inv H6.
     exploit SEP1. eapply in_eq. eapply in_cons; eauto. eauto. eauto.
-    red; intros; subst id0. elim H3. change id with (fst (id, sz0)). apply in_map; auto.
+    red; intros; subst id0. apply H4. change id with (fst (id, sz0)). apply in_map; auto.
     lia.
     eapply SEP2. apply in_cons; eauto. eauto.
-    rewrite D in H5; eauto. eauto. auto.
+    rewrite D in H6; eauto. eauto. auto.
     intros. rewrite PTree.gso. eapply UNBOUND; eauto with coqlib.
-    red; intros; subst id0. elim H3. change id with (fst (id, sz0)). apply in_map; auto.
+    red; intros; subst id0. apply H4. change id with (fst (id, sz0)). apply in_map; auto.
     eapply match_callstack_alloc_left; eauto.
     rewrite cenv_remove_gso; auto.
-    apply UNBOUND with sz; auto with coqlib.
 Qed.
 
 Lemma match_callstack_alloc_variables:
   forall tm1 sp tm2 m1 vars e m2 cenv f1 cs fn le te,
-  Mem.alloc tm1 0 (fn_stackspace fn) = (tm2, sp) ->
+  Mem.alloc tm1 0 (fn_stackspace fn) (Mem.size_alignment fn.(fn_stackspace)) = (tm2, sp) ->
   fn_stackspace fn <= Ptrofs.max_unsigned ->
   alloc_variables empty_env m1 vars e m2 ->
   list_norepet (map fst vars) ->
@@ -872,6 +877,7 @@ Proof.
   intros.
   eapply match_callstack_alloc_variables_rec; eauto.
   - eapply Mem.valid_new_block; eauto.
+  - unfold Mem.block_align; erewrite Mem.alloc_align_same; eauto.
   - intros. eapply Mem.perm_alloc_3; eauto.
   - intros. apply Mem.perm_implies with Freeable; auto with mem. eapply Mem.perm_alloc_2; eauto.
     unfold min_ofs, Ptrofs.max_unsigned in *; lia.
@@ -887,21 +893,12 @@ Qed.
 
 (** Properties of the compilation environment produced by [build_compilenv] *)
 
-Remark block_alignment_pos:
-  forall sz, block_alignment sz > 0.
-Proof.
-  unfold block_alignment; intros.
-  destruct (zlt sz 2). lia.
-  destruct (zlt sz 4). lia.
-  destruct (zlt sz 8); lia.
-Qed.
-
 Remark assign_variable_incr:
   forall id sz cenv stksz cenv' stksz',
   assign_variable (cenv, stksz) (id, sz) = (cenv', stksz') -> stksz <= stksz'.
 Proof.
   simpl; intros. inv H.
-  generalize (align_le stksz (block_alignment sz) (block_alignment_pos sz)).
+  generalize (align_le stksz (Mem.size_alignment sz) (Mem.size_alignment_pos sz)).
   assert (0 <= Z.max 0 sz). apply Zmax_bound_l. lia.
   lia.
 Qed.
@@ -921,35 +918,21 @@ Qed.
 
 Remark inj_offset_aligned_block:
   forall stacksize sz,
-  Mem.inj_offset_aligned (align stacksize (block_alignment sz)) sz.
+  Mem.inj_offset_aligned (align stacksize (Mem.size_alignment sz)) sz.
 Proof.
-  intros; red; intros.
-  apply Z.divide_trans with (block_alignment sz).
-  unfold align_chunk.  unfold block_alignment.
-  generalize Z.divide_1_l; intro.
-  generalize Z.divide_refl; intro.
-  assert (2 | 4). exists 2; auto.
-  assert (2 | 8). exists 4; auto.
-  assert (4 | 8). exists 2; auto.
-  destruct (zlt sz 2).
-  destruct chunk; simpl in *; auto; extlia.
-  destruct (zlt sz 4).
-  destruct chunk; simpl in *; auto; extlia.
-  destruct (zlt sz 8).
-  destruct chunk; simpl in *; auto; extlia.
-  destruct chunk; simpl; auto.
-  apply align_divides. apply block_alignment_pos.
+  intros; apply Mem.size_alignment_sound.
+  apply align_divides. apply Mem.size_alignment_pos.
 Qed.
 
 Remark inj_offset_aligned_block':
   forall stacksize sz,
-  Mem.inj_offset_aligned (align stacksize (block_alignment sz)) (Z.max 0 sz).
+  Mem.inj_offset_aligned (align stacksize (Mem.size_alignment sz)) (Z.max 0 sz).
 Proof.
   intros.
-  replace (block_alignment sz) with (block_alignment (Z.max 0 sz)).
+  replace (Mem.size_alignment sz) with (Mem.size_alignment (Z.max 0 sz)).
   apply inj_offset_aligned_block.
   rewrite Zmax_spec. destruct (zlt sz 0); auto.
-  transitivity 1. reflexivity. unfold block_alignment. rewrite zlt_true. auto. lia.
+  cbn. unfold Mem.size_alignment. rewrite zle_true. auto. lia.
 Qed.
 
 Lemma assign_variable_sound:
@@ -964,7 +947,7 @@ Lemma assign_variable_sound:
 Proof.
   unfold assign_variable; intros until vars; intros ASV NOREPET POS COMPAT SEP.
   inv ASV.
-  assert (LE: sz1 <= align sz1 (block_alignment sz)). apply align_le. apply block_alignment_pos.
+  assert (LE: sz1 <= align sz1 (Mem.size_alignment sz)). apply align_le. apply Mem.size_alignment_pos.
   assert (EITHER: forall id' sz',
              In (id', sz') (vars ++ (id, sz) :: nil) ->
              In (id', sz') vars /\ id' <> id \/ (id', sz') = (id, sz)).
@@ -978,7 +961,7 @@ Proof.
   exists ofs.
   split. rewrite PTree.gso; auto.
   split. auto. split. auto. zify; lia.
-  inv P. exists (align sz1 (block_alignment sz)).
+  inv P. exists (align sz1 (Mem.size_alignment sz)).
   split. apply PTree.gss.
   split. apply inj_offset_aligned_block.
   split. lia.
@@ -1233,7 +1216,7 @@ Theorem match_callstack_function_entry:
   alloc_variables Csharpminor.empty_env m (Csharpminor.fn_vars fn) e m' ->
   bind_parameters (Csharpminor.fn_params fn) args (create_undef_temps fn.(fn_temps)) = Some le ->
   Val.inject_list f args targs ->
-  Mem.alloc tm 0 tf.(fn_stackspace) = (tm', sp) ->
+  Mem.alloc tm 0 tf.(fn_stackspace) (Mem.size_alignment tf.(fn_stackspace)) = (tm', sp) ->
   match_callstack f m tm cs (Mem.nextblock m) (Mem.nextblock tm) ->
   Mem.inject f m tm ->
   let te := set_locals (Csharpminor.fn_temps fn) (set_params targs (Csharpminor.fn_params fn)) in
@@ -2180,7 +2163,7 @@ Opaque PTree.set.
                         (Csharpminor.fn_temps f)
                         sz
                         x0) in *.
-  caseEq (Mem.alloc tm 0 (fn_stackspace tf)). intros tm' sp ALLOC'.
+  caseEq (Mem.alloc tm 0 (fn_stackspace tf) (Mem.size_alignment tf.(fn_stackspace))). intros tm' sp ALLOC'.
   exploit match_callstack_function_entry; eauto. simpl; eauto. simpl; auto.
   intros [f2 [MCS2 MINJ2]].
   left; econstructor; split.

@@ -501,11 +501,11 @@ Definition control_eval (o: control_op) (l: list value) :=
 Definition eval_allocf (o: allocf_op) (l: list value) :=
   match o, l with
   | OAllocf_Mem sz linkofs, [Val spv; Memstate m] =>
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       call_ll_storev Mint32 m1 (Val.offset_ptr sp linkofs) spv
   | OAllocf_SP sz linkofs, [Val spv; Memstate m] =>
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       SOME ms <- call_ll_storev Mint32 m1 (Val.offset_ptr sp linkofs) spv IN
       Some (Val sp)

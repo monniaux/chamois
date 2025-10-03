@@ -11,24 +11,6 @@ Require Import AST Linking Values Memory Globalenvs Events Smallstep.
 Require Import Op Registers RTL.
 Require Import Tailrec.
 
-(* If you can free memory, then it must have been Freeable.
-Maybe this lemma should be moved to Memory.v *)
-Lemma mem_free_perm_4:
-  forall (m1 : mem) (bf : block) (lo hi : Z) (m2 : mem),
-    Mem.free m1 bf lo hi = Some m2 ->
-    forall (ofs : Z) (k : perm_kind) (p : permission),
-      lo <= ofs < hi -> Mem.perm m1 bf ofs k p.
-Proof.
-  Local Transparent Mem.free.
-  unfold Mem.free.
-  intros.
-  destruct Mem.range_perm_dec. 2: discriminate.
-  unfold Mem.range_perm in *.
-  apply Mem.perm_implies with (p1 := Freeable).
-  2: apply perm_F_any; fail.
-  apply Mem.perm_cur. auto.
-Qed.
-
 (* These two lemmas are not actually needed *)
 Lemma successors_inside_sound :
   forall f 
@@ -633,7 +615,7 @@ Proof.
   }
   pose proof (fold_tail_rec (fn_entrypoint f) (Pos.succ (max_reg_function f)) (fn_params f) id sig args pc LENGTHS (PTree.elements (fn_code f)) NOREPET (Pos.succ (max_pc_function f)) BELOW (fn_code f) AT).
   destruct fold_left.
-  inv TRANSF. cbn. assumption.                    
+  inv TRANSF. cbn. assumption.
 Qed.
 
 (* Tail recursion is correctly detected, and correctly replaced by an unconditional branch to a correctly constructed back jump sequence *)
@@ -1235,7 +1217,7 @@ Definition weakly_allocated_block m b lo hi :=
 
 (* "weakly allocated" is preserved by various operations *)
 Lemma alloc_new_weakly_allocated_block:
-  forall m lo hi m' b (ALLOC : Mem.alloc m lo hi = (m', b)),
+  forall m lo hi al m' b (ALLOC : Mem.alloc m lo hi al = (m', b)),
     weakly_allocated_block m' b lo hi.
 Proof.
   unfold weakly_allocated_block. intros.
@@ -1243,9 +1225,9 @@ Proof.
 Qed.
 
 Lemma alloc_keep_weakly_allocated_block:
-  forall m b lo hi m' lo' hi' b'
+  forall m b lo hi m' lo' hi' al' b'
     (VALID: Plt b (Mem.nextblock m))
-    (ALLOC : Mem.alloc m lo' hi' = (m', b'))
+    (ALLOC : Mem.alloc m lo' hi' al' = (m', b'))
     (WEAKLY_ALLOCATED: weakly_allocated_block m b lo hi),
     weakly_allocated_block m' b lo hi.
 Proof.
@@ -1253,7 +1235,7 @@ Proof.
   intros.
   eapply WEAKLY_ALLOCATED.
   eapply Mem.perm_alloc_4; eauto.
-  rewrite (Mem.alloc_result _ _ _ _ _ ALLOC).
+  rewrite (Mem.alloc_result _ _ _ _ _ _ ALLOC).
   unfold Plt in *. lia.
 Qed.
 
@@ -1301,22 +1283,75 @@ Proof.
 Qed.
 
 (* Another stack invariant : all blocks in the stack are older than the bound (which will be the block of the current stack frame), and a caller's stack frame block is older than the callee's, and so transitively. *)
-Inductive ubound_stack : block -> (list stackframe) -> Prop :=
-| ubound_stack_nil: forall ub, ubound_stack ub nil
-| ubound_stack_cons : forall ub return_reg f sp pc rs tail
-  (UBOUND_H : Plt sp ub) (UBOUND_T : ubound_stack sp tail),
-  ubound_stack ub  
-    ((Stackframe return_reg f (block2sp sp) pc rs) :: tail).
+Inductive ubound_stack (m: mem): (option function) -> block -> (list stackframe) -> Prop :=
+| ubound_stack_nil of ub (UALIGN: forall f, of = Some f -> Mem.block_align m ub = Mem.size_alignment (fn_stacksize f)): ubound_stack m of ub nil
+| ubound_stack_cons of ub return_reg f sp pc rs tail
+  (UALIGN: forall f, of = Some f -> Mem.block_align m ub = Mem.size_alignment (fn_stacksize f))
+  (UBOUND_H : Plt sp ub)
+  (UBOUND_T : ubound_stack m (Some f) sp tail):
+  ubound_stack m of ub ((Stackframe return_reg f (block2sp sp) pc rs) :: tail).
 
-(* This is maintained if we increase the bound *)
-Lemma ubound_stack_advance: forall b1 b2 (LE: Ple b1 b2) s
-  (UBOUND : ubound_stack b1 s), (ubound_stack b2 s).
+
+(* This is maintained if we increase the bound and omit the of context *)
+Lemma ubound_stack_advance s: forall m of ub1 ub2 (LE: Ple ub1 ub2)
+  (UBOUND : ubound_stack m of ub1 s), (ubound_stack m None ub2 s).
 Proof.
-  induction s; intros. { constructor. }
-  inv UBOUND. constructor.
-  { unfold Ple, Plt in *. lia. }
+  induction s; intros. { constructor. congruence. }
+  inv UBOUND. constructor. congruence.
+  extlia.
   assumption.
 Qed.
+
+Lemma ubound_stack_setm m of ub s: forall
+   (UBOUND: ubound_stack m of ub s)
+   m'
+   (UNCHANGED: forall b, Ple b ub -> Mem.block_align m' b = Mem.block_align m b),
+   (ubound_stack m' of ub s).
+Proof.
+  induction 1.
+  + constructor. intros; rewrite UNCHANGED; auto; extlia.
+  + constructor; auto.
+    - intros; rewrite UNCHANGED; auto; extlia.
+    - eapply IHUBOUND. intros; apply UNCHANGED. extlia.
+Qed.
+
+Lemma ubound_stack_None_setm m of ub s: forall
+   (UBOUND: ubound_stack m of ub s)
+   m'
+   (UNCHANGED: forall b, Plt b ub -> Mem.block_align m' b = Mem.block_align m b),
+   (ubound_stack m' None ub s).
+Proof.
+  intros; inv UBOUND.
+  + constructor. congruence.
+  + constructor; auto. congruence.
+    eapply ubound_stack_setm; eauto.
+    intros; eapply UNCHANGED. extlia.
+Qed.
+
+Lemma ubound_stack_alloc m m' f sp s
+  (ALLOC: Mem.alloc m 0 (fn_stacksize f) (Mem.size_alignment (fn_stacksize f)) = (m', sp))
+  (UBOUND_STACK : ubound_stack m None sp s):
+  ubound_stack m' (Some f) sp s.
+Proof.
+  assert (BASE: forall f0 : function,
+    Some f = Some f0 ->
+    Mem.block_align m' sp = Mem.size_alignment (fn_stacksize f0)). {
+    unfold Mem.block_align. erewrite Mem.alloc_align_same; eauto. congruence.
+  }
+  inv UBOUND_STACK.
+  + constructor; auto.
+  + constructor; auto.
+    eapply ubound_stack_setm; eauto.
+    unfold Mem.block_align; intros; erewrite Mem.alloc_align_other; eauto.
+    extlia.
+Qed.
+
+Lemma ubound_stack_align m f sp s: 
+  ubound_stack m (Some f) sp s ->
+  Mem.block_align m sp = Mem.size_alignment (fn_stacksize f).
+Proof.
+  intros H; inv H; eauto.
+Qed. 
 
 (* The stack frame must be "weakly allocated" and this is preserved by various operations *)
 Inductive weakly_allocated_stackframe : mem -> stackframe -> Prop :=
@@ -1350,40 +1385,36 @@ Proof.
 Qed.
 
 Lemma alloc_keep_weakly_allocated_stack:
-  forall s m m' lo' hi' b'
-    (UBOUND: ubound_stack (Mem.nextblock m) s)     
-    (ALLOC : Mem.alloc m lo' hi' = (m', b'))
+  forall s of ub m m' lo' hi' b' al'
+    (UBOUND: ubound_stack m of ub s)
+    (UB: Ple ub (Mem.nextblock m))
+    (ALLOC : Mem.alloc m lo' hi' al' = (m', b'))
     (WEAKLY_ALLOCATED: weakly_allocated_stack m s),
     weakly_allocated_stack m' s.
 Proof.
   induction s; intros; inv WEAKLY_ALLOCATED; inv UBOUND; constructor.
   - inv H1. constructor.
     eapply alloc_keep_weakly_allocated_block; eauto.
-  - eapply IHs.
-    + eapply ubound_stack_advance with (b2:=Mem.nextblock m).
-      2: eassumption.
-      unfold Plt, Ple in *. lia.
-    + eassumption.
-    + eassumption.
+    extlia.
+  - eapply IHs; eauto. extlia.
 Qed.
 
 (* The bound block (typically the current stackframe) cannot be found on the call stack *)
 Definition not_in_stack b' :=
   Forall
     (fun sf => match sf with
-               | (Stackframe _ _ (Vptr sp _) _ _) => sp <> b'
+               | (Stackframe _ _ (Vptr sp _) _ _) => (sp < b')%positive
                | _ => True
                end).
 
-Lemma ubound_not_in_stack: forall bound s
-      (UBOUND: ubound_stack bound s), not_in_stack bound s.
+Lemma ubound_not_in_stack: forall s m of bound
+      (UBOUND: ubound_stack m of bound s), not_in_stack bound s.
 Proof.
-  induction s; intros; inv UBOUND; constructor.
-  { unfold block2sp, Plt in *. lia. }
-  apply IHs.
-  apply ubound_stack_advance with (b1:=sp).
-  { unfold Plt, Ple in *. lia. }
-  assumption.
+  induction s; intros; inv UBOUND; constructor; auto.
+  eapply Forall_impl.
+  2: eapply IHs; eauto.
+  destruct a; cbn; auto.
+  destruct sp0; auto. extlia.
 Qed.
 
 (* "Weak allocation" of stacks is preserved by various operations *)
@@ -1396,23 +1427,26 @@ Lemma free_weakly_allocated_stack:
 Proof.
   induction s; intros; inv WEAKLY_ALLOCATED; inv NOT_IN; constructor.
   - inv H1. constructor.
-    eapply free_weakly_allocated_block; eauto.
+    eapply free_weakly_allocated_block; eauto. cbn in *; extlia.
   - eapply IHs; eauto.
 Qed.
 
 Lemma external_call_weakly_allocated_stack:
-  forall m1 s (WEAKLY_ALLOCATED: weakly_allocated_stack m1 s)
+  forall m1 s of ub (WEAKLY_ALLOCATED: weakly_allocated_stack m1 s)
          ef ge vargs m2 t vres
          (EXTCALL: external_call ef ge vargs m1 t vres m2)
-         (VALID: ubound_stack (Mem.nextblock m1) s),
+         (VALID: ubound_stack m1 of ub s)
+         (UBOUND_SP : Ple ub (Mem.nextblock m1)),
     (weakly_allocated_stack m2 s).
 Proof.
   induction s; intros; inv VALID; inv WEAKLY_ALLOCATED; constructor.
   - inv H1. constructor.
-    eapply external_call_weakly_allocated_block; eassumption.
+    eapply external_call_weakly_allocated_block; eauto.
+    unfold Mem.valid_block; extlia.
   - eapply IHs. exact H2. eassumption.
-    eapply ubound_stack_advance. 2: eassumption.
-    unfold Ple, Plt in *. lia.
+    eapply ubound_stack_advance. 2: eauto.
+    2: eauto.
+    extlia.
 Qed.
 
 (* The match states predicate.
@@ -1427,7 +1461,7 @@ Inductive match_states :
         (LINK: linkorder cu prog)
         (WEAKLY_ALLOCATED_FRAME: weakly_allocated_block m sp 0 (fn_stacksize f))
         (UBOUND_SP: Plt sp (Mem.nextblock m))
-        (UBOUND_STACK: ubound_stack sp s)
+        (UBOUND_STACK: ubound_stack m (Some f) sp s)
         (WEAKLY_ALLOCATED_STACK: weakly_allocated_stack m s)
         (BOUND_SP: Ple bound sp)
         (NEXT_M: Ple bound (Mem.nextblock m))
@@ -1443,7 +1477,7 @@ Inductive match_states :
   | match_states_call:
     forall cu bound IF id s ts f tf args targs m tm
         (LINK: linkorder cu prog)
-        (UBOUND_STACK: ubound_stack (Mem.nextblock m) s)
+        (UBOUND_STACK: ubound_stack m None (Mem.nextblock m) s)
         (WEAKLY_ALLOCATED_STACK: weakly_allocated_stack m s)
         (NEXT_M: Ple bound (Mem.nextblock m))
         (NEXT_TM: Ple bound (Mem.nextblock tm))
@@ -1455,8 +1489,9 @@ Inductive match_states :
         match_states (Callstate s f args m)
                      (Callstate ts tf targs tm)
   | match_states_return:
-    forall bound IF s ts res tres m tm
-        (UBOUND_STACK: ubound_stack (Mem.nextblock m) s)
+    forall bound IF of sp s ts res tres m tm
+        (UBOUND_SP: Ple sp (Mem.nextblock m))
+        (UBOUND_STACK: ubound_stack m of sp s)
         (WEAKLY_ALLOCATED_STACK: weakly_allocated_stack m s)
         (NEXT_M: Ple bound (Mem.nextblock m))
         (NEXT_TM: Ple bound (Mem.nextblock tm))
@@ -1471,7 +1506,7 @@ Inductive match_states :
         (LINK: linkorder cu prog)
         (WEAKLY_ALLOCATED_FRAME: weakly_allocated_block m sp 0 (fn_stacksize f))
         (UBOUND_SP: Plt sp (Mem.nextblock m))
-        (UBOUND_STACK: ubound_stack sp s)
+        (UBOUND_STACK: ubound_stack m (Some f) sp s)
         (WEAKLY_ALLOCATED_STACK: weakly_allocated_stack m s)
         (BOUND_SP: Ple bound sp)
         (NEXT_M: Ple bound (Mem.nextblock m))
@@ -1521,7 +1556,7 @@ Proof.
   apply match_states_call with (cu := cu') (bound:= Mem.nextblock m0)
                                (IF:=Mem.flat_inj (Mem.nextblock m0)) (id:=id').
   - eapply linkorder_trans; eassumption.
-  - constructor.
+  - constructor. congruence.
   - constructor.
   - unfold Ple. lia.
   - unfold Ple. lia.
@@ -1549,7 +1584,7 @@ Proof.
   intros. inv FINAL. inv MATCH. inv MATCH_STACKS.
   inv MATCH_RES. constructor.
 Qed.
-                                                  
+
 Definition measure (S: RTL.state) : nat :=
   match S with
   | State _ _ _ _ _ _ => 1%nat
@@ -1804,8 +1839,8 @@ Transparent Mem.alloc.
 Local Notation "a #* b" := (PXMap.get b a) (at level 1).
 
 Lemma malloc_undef:
-  forall m lo hi malloc next_block ofs
-      (ALLOC : Mem.alloc m lo hi = (malloc, next_block)),
+  forall m lo hi al malloc next_block ofs
+      (ALLOC : Mem.alloc m lo hi al = (malloc, next_block)),
     (ZXMap.get ofs (Mem.mem_contents malloc) #* next_block) = Undef.
 Proof.
   unfold Mem.alloc. intros. inv ALLOC. cbn.
@@ -1814,8 +1849,8 @@ Proof.
 Qed.
 
 Lemma mem_alloc_contents_before:
-  forall m lo hi malloc next_block b
-         (ALLOC : Mem.alloc m lo hi = (malloc, next_block))
+  forall m lo hi al malloc next_block b
+         (ALLOC : Mem.alloc m lo hi al = (malloc, next_block))
          (NEQ : b <> next_block),
     (Mem.mem_contents malloc) #* b =
       (Mem.mem_contents m) #* b.
@@ -1847,9 +1882,9 @@ Lemma free_alloc_mem_inj:
   (BAD: IF b' = None)
   (BOUNDS': forall ofs k p, (lo <=ofs <hi -> Mem.perm m b ofs k p))
   (MEM_INJ : Mem.mem_inj IF m tm)
-  (BLK_INJ: match_sp IF b tb)       
+  (BLK_INJ: match_sp IF b tb)
   (FREE : Mem.free m b lo hi = Some mfree)
-  (ALLOC : Mem.alloc mfree lo hi = (malloc, b')),
+  (ALLOC : Mem.alloc mfree lo hi (Mem.block_align m b) = (malloc, b')),
   Mem.mem_inj (meminj_subst IF b b') malloc tm.
 Proof.
   intros. unfold meminj_subst. destruct MEM_INJ. constructor; intros.
@@ -1873,11 +1908,17 @@ Proof.
       eapply Mem.perm_alloc_4. exact ALLOC.
       apply H0. all: auto.
   - destruct (peq b1 b').
-    + subst b1. rewrite (malloc_undef _ _ _ _ _ _ ALLOC).
+    + subst. erewrite Mem.alloc_align_same; eauto.
+      eapply mi_base_align; eauto with mem.
+    + erewrite Mem.alloc_align_other; eauto.
+      erewrite Mem.free_align; eauto.
+      eapply mi_base_align; eauto with mem.
+  - destruct (peq b1 b').
+    + subst b1. erewrite malloc_undef. 2: eapply ALLOC.
       constructor. (* undef in new block *)
-    + rewrite (mem_alloc_contents_before _ _ _ _ _ _ ALLOC) by lia.
-      rewrite (mem_free_contents_before _ _ _ _ _ _ FREE).
-      pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ H0 n) as PERM_FREE.
+    + erewrite mem_alloc_contents_before; eauto.
+      erewrite mem_free_contents_before. 2: eapply FREE.
+      pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ H0 n) as PERM_FREE.
       pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ PERM_FREE) as PERM.
       pose proof ( mi_memval _ _ _ _ H PERM) as INJECT.
       destruct (ZXMap.get ofs (Mem.mem_contents m) #* b1).
@@ -1886,6 +1927,8 @@ Proof.
       econstructor; cycle 1. reflexivity.
       destruct (peq b0 b'). 2: assumption.
       subst b0. congruence.
+Unshelve.
+  all: eauto.
 Qed.
 
 Lemma free_alloc_no_overlap:
@@ -1895,17 +1938,17 @@ Lemma free_alloc_no_overlap:
   (BOUNDS': forall ofs k p, (lo <=ofs <hi -> Mem.perm m b ofs k p))
   (MEM_INJ : Mem.meminj_no_overlap IF m)
   (FREE : Mem.free m b lo hi = Some mfree)
-  (ALLOC : Mem.alloc mfree lo hi = (malloc, b')),
+  (ALLOC : Mem.alloc mfree lo hi (Mem.block_align m b) = (malloc, b')),
   Mem.meminj_no_overlap (meminj_subst IF b b') malloc.
 Proof.
   unfold Mem.meminj_no_overlap, meminj_subst. intros.
   destruct (peq b1 b') as [EQ1 | NEQ1].
   - subst b1.
-    pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ H2) as RANGE1.
+    pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ H2) as RANGE1.
     pose proof (BOUNDS' _ Max Nonempty RANGE1) as PERM1.
     destruct (peq b2 b') as [EQ2 | NEQ2].
     + subst b2. contradiction.
-    + pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ H3 NEQ2) as PERM_FREE2.
+    + pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ H3 NEQ2) as PERM_FREE2.
       pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ PERM_FREE2) as PERM2.
       destruct (peq b b2).
       * subst b2.
@@ -1913,11 +1956,11 @@ Proof.
         pose proof (BOUNDS _ _ _ PERM2) as RANGE2.
         exact (Mem.perm_free_2 _ _ _ _ _ FREE _ _ _ RANGE2 PERM_FREE2).
       * apply MEM_INJ with (b1:=b) (b2:=b2); trivial.
-  - pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ H2 NEQ1) as PERM_FREE1.
+  - pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ H2 NEQ1) as PERM_FREE1.
     pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ PERM_FREE1) as PERM1.
     destruct (peq b2 b') as [EQ2 | NEQ2].
     + subst b2. clear H.
-      pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ H3) as RANGE2.
+      pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ H3) as RANGE2.
       destruct (peq b b1).
       * subst b1.
         pose proof (BOUNDS _ _ _ PERM1) as RANGE1.
@@ -1926,25 +1969,25 @@ Proof.
       * apply MEM_INJ with (b1:=b1) (b2:=b); trivial.
         congruence.
         apply BOUNDS'. assumption.
-    + pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ H3 NEQ2) as PERM_FREE2.
+    + pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ H3 NEQ2) as PERM_FREE2.
       pose proof (Mem.perm_free_3 _ _ _ _ _ FREE _ _ _ _ PERM_FREE2) as PERM2.
       apply MEM_INJ with (b1:=b1) (b2:=b2); trivial.
 Qed.
-      
+
 Lemma free_alloc_inject:
   forall IF m tm b tb b' lo hi mfree malloc
   (BOUNDS: forall ofs k p, (Mem.perm m b ofs k p -> lo <=ofs <hi))
   (BOUNDS': forall ofs k p, (lo <=ofs <hi -> Mem.perm m b ofs k p))
   (MEM_INJ : Mem.inject IF m tm)
-  (BLK_INJ: match_sp IF b tb)       
+  (BLK_INJ: match_sp IF b tb)
   (FREE : Mem.free m b lo hi = Some mfree)
-  (ALLOC : Mem.alloc mfree lo hi = (malloc, b')),
+  (ALLOC : Mem.alloc mfree lo hi (Mem.block_align m b) = (malloc, b')),
     Mem.inject (meminj_subst IF b b') malloc tm.
 Proof.
   intros.
   pose proof (Mem.nextblock_free _ _ _ _ _ FREE) as BLK_FREE.
-  pose proof (Mem.nextblock_alloc _ _ _ _ _ ALLOC) as BLK_ALLOC1.
-  pose proof (Mem.alloc_result _ _ _ _ _ ALLOC) as BLK_ALLOC2.
+  pose proof (Mem.nextblock_alloc _ _ _ _ _ _ ALLOC) as BLK_ALLOC1.
+  pose proof (Mem.alloc_result _ _ _ _ _ _ ALLOC) as BLK_ALLOC2.
   subst b'.
   intros. destruct MEM_INJ. constructor.
   - eapply free_alloc_mem_inj; try eassumption.
@@ -1967,7 +2010,7 @@ Proof.
       apply (mi_representable _ _ _ ofs H).
       destruct H0 as [PERM' | PERM'].
       * left.
-        pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM') as RANGE.
+        pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM') as RANGE.
         pose proof (Mem.free_range_perm _ _ _ _ _ FREE) as RANGE_PERM.
         pose proof (RANGE_PERM _ RANGE) as PERM.
         apply Mem.perm_implies with (p1 := Freeable).
@@ -1975,7 +2018,7 @@ Proof.
         apply Mem.perm_cur.
         exact PERM.
       * right.
-        pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM') as RANGE.
+        pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM') as RANGE.
         pose proof (Mem.free_range_perm _ _ _ _ _ FREE) as RANGE_PERM.
         pose proof (RANGE_PERM _ RANGE) as PERM.
         apply Mem.perm_implies with (p1 := Freeable).
@@ -1985,9 +2028,9 @@ Proof.
     + eapply mi_representable. exact H.
       destruct H0.
       * left. apply (Mem.perm_free_3 _ _ _ _ _ FREE).
-        apply (Mem.perm_alloc_4 _ _ _ _ _ ALLOC); assumption.
+        apply (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC); assumption.
       * right. apply (Mem.perm_free_3 _ _ _ _ _ FREE).
-        apply (Mem.perm_alloc_4 _ _ _ _ _ ALLOC); assumption.
+        apply (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC); assumption.
   - unfold meminj_subst. intros.
     destruct (peq b1 (Mem.nextblock mfree)).
     + assert ((Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned) \/ ~(Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned)) as CASES by lia.
@@ -1995,7 +2038,7 @@ Proof.
       * left. apply Mem.perm_implies with (p1 := Freeable).
         2: apply perm_F_any.
         subst b1.
-        apply (Mem.perm_alloc_2 _ _ _ _ _ ALLOC).
+        apply (Mem.perm_alloc_2 _ _ _ _ _ _ ALLOC).
         assumption.
       * right. intro Z. apply OUT_OF_RANGE. subst b1.
         exploit Mem.perm_alloc_full_inv; eauto.
@@ -2004,7 +2047,7 @@ Proof.
       * destruct (peq b1 b).
         -- subst b1. right.
            intro ALLOC_PERM.
-           pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ ALLOC_PERM n) as ALLOC_FREE.
+           pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ ALLOC_PERM n) as ALLOC_FREE.
            pose proof (BOUNDS ofs _ _ PERM) as RANGE.
            exact (Mem.perm_free_2 _ _ _ _ _ FREE _ _ _ RANGE ALLOC_FREE).
         -- left.
@@ -2013,7 +2056,7 @@ Proof.
            { left. assumption. } assumption.
       * right. intro PERM. apply NPERM.
         apply (Mem.perm_free_3 _ _ _ _ _ FREE).
-        apply (Mem.perm_alloc_4 _ _ _ _ _ ALLOC). 2: assumption.
+        apply (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC). 2: assumption.
         assumption.
 Qed.
 
@@ -2071,17 +2114,6 @@ Proof.
       destruct (SEPARATED _ _ _ IFb H0) as [INVALID INVALID'].
       unfold Mem.valid_block, Plt, Ple in *.
       lia.
-Qed.
-
-
-Remark storev_nextblock:
-  forall chunk tm tm2 ta trs,
-  (Mem.storev chunk tm ta trs) = Some tm2 ->
-  Mem.nextblock tm2 = Mem.nextblock tm.
-Proof.
-  intros. unfold Mem.storev in H.
-  destruct ta; try discriminate.
-  eapply Mem.nextblock_store. eassumption.
 Qed.
 
 Remark good_meminj_alloc:
@@ -2324,12 +2356,14 @@ Proof.
       *  exact STORE.
     + apply match_states_intro with (cu:=cu) (bound:=bound) (IF:=IF) (id:=id); trivial.
       * eapply storev_weakly_allocated_block; eassumption.
-      * pose proof (storev_nextblock _ _ _ _ _ H2).
+      * pose proof (Mem.storev_nextblock _ _ _ _ _ H2).
         unfold Plt in *. lia.
-      * eapply storev_weakly_allocated_stack; eassumption.
-      * pose proof (storev_nextblock _ _ _ _ _ H2).
+      * eapply ubound_stack_setm; eauto.
+        unfold Mem.block_align; intros; erewrite Mem.storev_align; eauto.
+      * eapply storev_weakly_allocated_stack; eauto. 
+      * pose proof (Mem.storev_nextblock _ _ _ _ _ H2).
         unfold Ple in *. lia.
-      * pose proof (storev_nextblock _ _ _ _ _ STORE).
+      * pose proof (Mem.storev_nextblock _ _ _ _ _ STORE).
         unfold Ple in *. lia.
   (* Icall *)
   - destruct ros as [reg | symbol].
@@ -2352,6 +2386,7 @@ Proof.
       * eapply match_states_call with (cu:=cu') (bound:=bound) (IF:=IF) (id:=id'); trivial.
         -- eapply linkorder_trans; eassumption.
         -- constructor; trivial.
+           congruence.
         -- constructor. 2: assumption. constructor. assumption.
         -- constructor. 2: assumption.
            apply match_stackframes_intro with (id:=id) (cu:=cu); trivial.
@@ -2377,7 +2412,7 @@ Proof.
       * destruct MATCH' as (cu' & id' & LINK' & TRANS').
         apply match_states_call with (cu:=cu') (id:=id') (bound:=bound) (IF:=IF); trivial.
         -- eapply linkorder_trans; eassumption.
-        -- constructor; trivial.
+        -- constructor; trivial. congruence.
         -- constructor. 2: assumption. constructor. assumption.
         -- constructor. 2: assumption.
            apply match_stackframes_intro with (id:=id) (cu:=cu); trivial.
@@ -2409,10 +2444,12 @@ Proof.
       * apply match_states_call with (cu:=cu') (bound:=bound) (IF:=IF) (id:=id'); trivial.
         -- eapply linkorder_trans; eassumption.
         -- rewrite (Mem.nextblock_free _ _ _ _ _ H3).
-           eapply ubound_stack_advance. 2: eassumption.
-           unfold Ple, Plt in *. lia.
+           eapply ubound_stack_advance.
+           2: { eapply ubound_stack_setm; eauto.
+                unfold Mem.block_align; intros; erewrite Mem.free_align; eauto. }
+           extlia.
         -- eapply free_weakly_allocated_stack.
-           ++ apply ubound_not_in_stack. eassumption.
+           ++ eapply ubound_not_in_stack. eassumption.
            ++ eassumption.
            ++ eassumption.
         -- pose proof (Mem.nextblock_free _ _ _ _ _ H3).
@@ -2422,7 +2459,7 @@ Proof.
         -- eapply match_regs_args. eassumption.
            intros. eapply max_reg_function_use. eassumption. right.
            eassumption.
-        
+
     + destruct ((QualIdent.eq id symbol) &&
                   (Nat.eq_dec (List.length args) (List.length (fn_params f)))) eqn:ACTIVATE.
       * (* That's where we jump to the head *)
@@ -2490,11 +2527,13 @@ Proof.
         -- destruct MATCH' as (cu' & id' & LINK' & TRANS').
            apply match_states_call with (cu:=cu') (bound:=bound) (IF:=IF) (id:=id'); trivial.
            ++ eapply linkorder_trans; eassumption.
-           ++ eapply ubound_stack_advance. 2: eassumption.
+           ++ eapply ubound_stack_advance. 
+              2: { eapply ubound_stack_setm; eauto.
+                   unfold Mem.block_align; intros; erewrite Mem.free_align; eauto. }
               pose proof (Mem.nextblock_free _ _ _ _ _ H3).
               unfold Ple, Plt in *. lia.
            ++ eapply free_weakly_allocated_stack.
-              ** apply ubound_not_in_stack. eassumption.
+              ** eapply ubound_not_in_stack. eassumption.
               ** eassumption.
               ** eassumption.
            ++ pose proof (Mem.nextblock_free _ _ _ _ _ H3).
@@ -2533,9 +2572,12 @@ Proof.
       * eapply external_call_weakly_allocated_block; eassumption.
       * pose proof (external_call_nextblock _ _ _ _ _ _ _ H2).
         unfold Plt, Ple in *. lia.
+      * eapply ubound_stack_setm; eauto.
+        intros; eapply Mem.unchanged_on_align. 
+        eapply UNCHANGED1.
+        unfold Mem.valid_block. extlia.
       * eapply external_call_weakly_allocated_stack; try eassumption.
-        eapply ubound_stack_advance. 2: eassumption.
-        unfold Plt, Ple in *. lia.
+        extlia.
       * pose proof (external_call_nextblock _ _ _ _ _ _ _ H2).
         unfold Plt, Ple in *. lia.
       * pose proof (external_call_nextblock _ _ _ _ _ _ _ CALL').
@@ -2596,12 +2638,13 @@ Proof.
       }
       erewrite stacksize_function_translated with (id := id) (f := f) by eassumption.
       exact FREE.
-    + apply match_states_return with (bound:=bound) (IF:=IF); auto.
-      * eapply ubound_stack_advance. 2: eassumption.
-        rewrite (Mem.nextblock_free _ _ _ _ _ H1).
+    + eapply match_states_return with (bound:=bound) (IF:=IF); auto.
+      2: { eapply ubound_stack_setm; eauto.
+           intros; unfold Mem.block_align; erewrite Mem.free_align; eauto. }
+      * rewrite (Mem.nextblock_free _ _ _ _ _ H1).
         unfold Ple, Plt in *. lia.
       * eapply free_weakly_allocated_stack.
-        -- apply ubound_not_in_stack. eassumption.
+        -- eapply ubound_not_in_stack. eassumption.
         -- eassumption.
         -- eassumption.
       * pose proof (Mem.nextblock_free _ _ _ _ _ H1).
@@ -2627,7 +2670,8 @@ Proof.
     rename x into tf.
     assert (0 <= 0) as LE0 by lia.
     assert (fn_stacksize f <= fn_stacksize f) as HI by lia.
-    destruct (Mem.alloc_parallel_inject IF m tm _ _ _ _ 0 (fn_stacksize f) MATCH_MEM H1 LE0 HI) as (IF' & m2' & stk' & ALLOC' & MATCH_MEM' & INJECT_INCR & STK' & BLOCKS).
+    exploit (Mem.alloc_parallel_inject IF m tm); eauto. reflexivity.
+    intros (IF' & m2' & stk' & ALLOC' & MATCH_MEM' & INJECT_INCR & STK' & BLOCKS).
     left. eexists. split.
     + apply plus_one.
       apply exec_function_internal.
@@ -2639,21 +2683,21 @@ Proof.
       erewrite params_function_translated with (f' := tf) (id := id) (f := f) by eassumption.
       apply match_states_intro with (cu:=cu) (bound:=bound) (IF:=IF') (id:=id); trivial.
       * eapply alloc_new_weakly_allocated_block. exact H1.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
-        pose proof (Mem.nextblock_alloc _ _ _ _ _ H1).
+      * pose proof (Mem.alloc_result _ _ _ _ _ _ H1) as NSTK.
+        pose proof (Mem.nextblock_alloc _ _ _ _ _ _ H1).
         unfold Ple, Plt in *. lia.
-      * eapply ubound_stack_advance. 2: eassumption.
-        pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
-        unfold Ple, Plt in *. lia.
-      * eapply alloc_keep_weakly_allocated_stack; eassumption.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
+      * pose proof (Mem.alloc_result _ _ _ _ _ _ H1) as NSTK. subst stk.
+        eapply ubound_stack_alloc; eauto.
+      * eapply alloc_keep_weakly_allocated_stack; eauto.
+        reflexivity.
+      * pose proof (Mem.alloc_result _ _ _ _ _ _ H1) as NSTK.
         unfold Ple in *. lia.
-      * pose proof (Mem.nextblock_alloc _ _ _ _ _ H1).
+      * pose proof (Mem.nextblock_alloc _ _ _ _ _ _ H1).
         unfold Ple in *. lia.
-      * pose proof (Mem.nextblock_alloc _ _ _ _ _ ALLOC').
+      * pose proof (Mem.nextblock_alloc _ _ _ _ _ _ ALLOC').
         unfold Ple in *. lia.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H1) as NSTK.
-        pose proof (Mem.alloc_result _ _ _ _ _ ALLOC') as NSTK'.
+      * pose proof (Mem.alloc_result _ _ _ _ _ _ H1) as NSTK.
+        pose proof (Mem.alloc_result _ _ _ _ _ _ ALLOC') as NSTK'.
         apply (good_meminj_alloc bound m tm stk stk' IF IF'); auto.
       * apply match_stacks_incr with (IF:=IF); trivial.
       * apply match_regs_params.
@@ -2703,33 +2747,37 @@ Proof.
         apply mi_freeblocks.
         intro BAD_VALID.
         pose proof (Mem.valid_block_free_1 _ _ _ _ _ FREE _ BAD_VALID) as MEUH.
-        pose proof (Mem.fresh_block_alloc _ _ _ _ _ H1).
+        pose proof (Mem.fresh_block_alloc _ _ _ _ _ _ H1).
         contradiction.
       }
       apply match_states_intro with (cu:=cu) (bound:=bound) (id:=id) (IF:=meminj_subst IF sp stk).
       * assumption.
       * eapply alloc_new_weakly_allocated_block; eassumption.
-      * rewrite (Mem.alloc_result _ _ _ _ _ H1).
-        rewrite (Mem.nextblock_alloc _ _ _ _ _ H1).
+      * rewrite (Mem.alloc_result _ _ _ _ _ _ H1).
+        rewrite (Mem.nextblock_alloc _ _ _ _ _ _ H1).
         unfold Plt. lia.
-      * eapply ubound_stack_advance. 2: eassumption.
-        rewrite (Mem.alloc_result _ _ _ _ _ H1).
-        rewrite (Mem.nextblock_free _ _ _ _ _ FREE).
-        unfold Plt, Ple in *. lia.
-      * eapply alloc_keep_weakly_allocated_stack. 2: eassumption.
-        -- eapply ubound_stack_advance. 2: eassumption.
+      * generalize (Mem.alloc_result _ _ _ _ _ _ H1). intros; subst stk.
+        eapply ubound_stack_alloc; eauto.
+        eapply ubound_stack_setm. 
+        -- eapply ubound_stack_advance; eauto.
            rewrite (Mem.nextblock_free _ _ _ _ _ FREE).
            unfold Plt, Ple in *. lia.
+        -- intros; unfold Mem.block_align; erewrite Mem.free_align; eauto.
+      * eapply alloc_keep_weakly_allocated_stack. 3: eassumption.
+        -- eapply ubound_stack_setm; eauto.
+           intros; unfold Mem.block_align; erewrite Mem.free_align; eauto.
+        -- rewrite (Mem.nextblock_free _ _ _ _ _ FREE).
+           extlia.
         -- eapply free_weakly_allocated_stack. 2,3: eassumption.
-           apply ubound_not_in_stack; eassumption.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H1).
+           eapply ubound_not_in_stack; eassumption.
+      * pose proof (Mem.alloc_result _ _ _ _ _ _ H1).
         pose proof (Mem.nextblock_free _ _ _ _ _ FREE).
         unfold Ple in *. lia.
-      * pose proof (Mem.nextblock_alloc _ _ _ _ _ H1).
+      * pose proof (Mem.nextblock_alloc _ _ _ _ _ _ H1).
         pose proof (Mem.nextblock_free _ _ _ _ _  FREE).
         unfold Ple in *. lia.
       * assumption.
-      * pose proof (Mem.alloc_result _ _ _ _ _ H1).
+      * pose proof (Mem.alloc_result _ _ _ _ _ _ H1).
         pose proof (Mem.nextblock_free _ _ _ _ _ FREE).
         apply good_meminj_subst; trivial.
         unfold Ple in *. lia.
@@ -2746,7 +2794,8 @@ Proof.
            eapply WEAKLY_ALLOCATED_FRAME.
            eapply Mem.perm_max.
            eassumption.
-        -- eapply mem_free_perm_4; eassumption.
+        -- eapply Mem.mem_free_perm_4; eassumption.
+        -- erewrite ubound_stack_align; eauto.
   - (* external call *)
     inv MATCH_FUNCTIONS.
     destruct (external_call_mem_inject ef _ _ _  (good_meminj_preserves_globals _ _ GLOBALS) H0 MATCH_MEM MATCH_ARGS) as (IF' & vres' & m2' & CALL' & MATCH_RES' & MATCH_MEM' & UNCHANGED1 & UNCHANGED2 & INCR & SEPARATED).
@@ -2756,10 +2805,12 @@ Proof.
       apply external_call_symbols_preserved with (ge1 := ge).
       { apply senv_preserved. }
       exact CALL'.
-    + apply match_states_return with (bound:=bound) (IF := IF'); trivial.
-      * pose proof (external_call_nextblock _ _ _ _ _ _ _ H0).
-        eapply ubound_stack_advance. 2: eassumption. assumption.
-      * eapply external_call_weakly_allocated_stack; eassumption.
+    + eapply match_states_return with (bound:=bound) (IF := IF'); trivial.
+      2: { eapply ubound_stack_None_setm; eauto.
+           unfold Mem.block_align; intros; erewrite Mem.unchanged_on_align; eauto.
+         }
+      * eapply (external_call_nextblock _ _ _ _ _ _ _ H0).
+      * eapply external_call_weakly_allocated_stack; eauto. reflexivity.
       * destruct UNCHANGED1.
         unfold Ple in *. lia.
       * destruct UNCHANGED2.
@@ -2773,6 +2824,7 @@ Proof.
     split.
     { apply plus_one. constructor. }
     econstructor; eauto.
+    extlia.
     apply match_regs_assign; auto.
 Qed.
 

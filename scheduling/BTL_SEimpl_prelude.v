@@ -1,6 +1,6 @@
 (* *************************************************************)
 (*                                                             *)
-(*             The Compcert verified compiler                  *)
+(*             The Chamois CompCert verified compiler          *)
 (*                                                             *)
 (*           Léo Gourdin        VERIMAG, UGA                   *)
 (*           Benjamin Bonneau   ENS, PSL                       *)
@@ -1163,6 +1163,7 @@ Lemma memcpy_run_preserv_alive m ctx chk args sm: eval_smem ctx sm = Some m ->
 Proof.
    intros; apply memcpy_perm_preserv_valid_equiv.
    intros; eapply mem_perm_preserv; eauto.
+   unfold Memory.Mem.block_align; erewrite mem_align_preserv; eauto.
 Qed.
 
 Lemma mcpy_ok_correct sm ctx mc:
@@ -1173,7 +1174,8 @@ Proof.
   intros [ok0 OK0]. rewrite OKset.eval_singleton, (okclause_eqP OK0); cbn.
   intros _; split;
   (repeat (autodestruct; cbn; try (intuition congruence));
-   intros; erewrite (memcpy_run_preserv_alive m) in *; intuition congruence || eauto).
+  intros; unfold Memory.Mem.block_align in *; erewrite mem_align_preserv in *; eauto;
+  erewrite (memcpy_run_preserv_alive m) in *; intuition congruence || eauto).
 Qed.
 
 Definition hmcpy (mc: memcpy_args list_sval) sm: ?? smem :=

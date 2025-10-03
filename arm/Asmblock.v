@@ -890,7 +890,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
   | PStore sti => exec_store sti rs m
   | PMemcpy cp ras rad ns nd => exec_memcpy cp ras rad ns nd rs m
   | Pallocframe sz pos =>
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       match Mem.storev Mint32 m1 (Val.offset_ptr sp pos) rs#IR13 with
       | None => Stuck

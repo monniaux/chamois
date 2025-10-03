@@ -507,7 +507,11 @@ Record globvar (V: Type) : Type := mkglobvar {
   gvar_info: V;                    (**r language-dependent info, e.g. a type *)
   gvar_init: list init_data;       (**r initialization data *)
   gvar_readonly: bool;             (**r read-only variable? (const) *)
-  gvar_volatile: bool              (**r volatile variable? *)
+  gvar_volatile: bool;             (**r volatile variable? *)
+  gvar_align: Z                    (**r alignment of the variable (from its type) 
+                                     TODO: do we need to ensure that gvar_align is a power of 2 ?
+                                     in this case, log2 of align could be a better encoding...
+                                   *)
 }.
 
 (** Whole programs consist of:
@@ -632,7 +636,7 @@ Variable transf_var: qualident -> V -> res W.
 
 Definition transf_globvar (i: qualident) (g: globvar V) : res (globvar W) :=
   do info' <- transf_var i g.(gvar_info);
-  OK (mkglobvar info' g.(gvar_init) g.(gvar_readonly) g.(gvar_volatile)).
+  OK (mkglobvar info' g.(gvar_init) g.(gvar_readonly) g.(gvar_volatile) g.(gvar_align)).
 
 Import ListNotations.
 

@@ -696,7 +696,7 @@ Proof.
 
   (* variable is not lifted out of memory *)
   exploit Mem.alloc_parallel_inject.
-    eauto. eauto. apply Z.le_refl. apply Z.le_refl.
+    eauto. eauto. apply Z.le_refl. apply Z.le_refl. reflexivity.
   intros [j1 [tm1 [tb1 [A [B [C [D E]]]]]]].
   exploit IHalloc_variables; eauto. instantiate (1 := PTree.set id (tb1, ty) te).
   intros [j' [te' [tm' [J [K [L [M [N [Q [O P]]]]]]]]]].
@@ -1044,6 +1044,8 @@ Proof.
   split. eapply assign_loc_copy; eauto.
   intros; extlia.
   intros; extlia.
+  intros; extlia.
+  intros; extlia.
   rewrite e; right; lia.
   apply Mem.loadbytes_empty. lia.
   split. eapply Mem.storebytes_empty_inject; eauto.
@@ -1075,6 +1077,9 @@ Proof.
   intros; eapply Mem.aligned_area_inject with (m := m); eauto.
   apply alignof_blockcopy_1248.
   apply sizeof_alignof_blockcopy_compat.
+  1-2: (intros; etransitivity; [ idtac |
+    eapply Mem.mi_base_align; eauto; eapply Mem.mi_inj; eauto ];
+    eauto).
   eapply Mem.disjoint_or_equal_inject with (m := m); eauto.
   apply Mem.range_perm_max with Cur; auto.
   apply Mem.range_perm_max with Cur; auto.

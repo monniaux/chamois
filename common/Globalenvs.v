@@ -658,13 +658,13 @@ Definition perm_globvar (gv: globvar V) : permission :=
 Definition alloc_global (m: mem) (idg: qualident * globdef F V): option mem :=
   match idg with
   | (id, Gfun f) =>
-      let (m1, b) := Mem.alloc m 0 1 in
+      let (m1, b) := Mem.alloc m 0 1 8 in
       Mem.drop_perm m1 b 0 1 Nonempty
   | (id, Gvar v) =>
       let init := v.(gvar_init) in
       let sz := init_data_list_size init in
       ASSERT (zle sz Ptrofs.max_unsigned) IN
-      let (m1, b) := Mem.alloc m 0 sz in
+      let (m1, b) := Mem.alloc m 0 sz v.(gvar_align) in
       SOME m2 <- store_zeros m1 b 0 sz IN
       SOME m3 <- store_init_data_list m2 b 0 init IN
       Mem.drop_perm m3 b 0 sz (perm_globvar v)
@@ -1162,6 +1162,81 @@ Proof.
   rewrite ! H. destruct a; intuition. red; intros; rewrite H; auto.
 Qed.
 
+Definition globals_aligned (g: t) (m: mem) :=
+  forall b gd,
+  find_def g b = Some gd ->
+  Mem.block_align m b = 
+      match gd with
+      | Gfun f => 8
+      | Gvar v => v.(gvar_align)
+      end.
+
+Lemma alloc_global_aligned:
+  forall g m id gd m',
+  genv_next g = Mem.nextblock m ->
+  alloc_global m (id, gd) = Some m' ->
+  globals_aligned g m ->
+     globals_aligned (add_global g (id, gd)) m'
+  /\ genv_next (add_global g (id, gd)) = Mem.nextblock m'.
+Proof.
+  intros.
+  exploit alloc_global_nextblock; eauto. intros NB. split.
+- (* globals_aligned *)
+  red; intros. unfold find_def in H2; simpl in H2.
+  rewrite PTree.gsspec in H2. destruct (peq b (genv_next g)).
+  + inv H2. destruct gd0 as [f|v]; simpl in H0.
+    * destruct Mem.alloc as [m1 b] eqn:ALLOC.
+      exploit Mem.alloc_result; eauto. intros RES.
+      exploit Mem.valid_new_block; eauto.
+      rewrite H, <- RES.
+      intros; exploit Mem.drop_perm_valid_block_1; eauto.
+      unfold Mem.block_align.
+      erewrite Mem.drop_align; eauto.
+      erewrite Mem.alloc_align_same; eauto.
+    * set (init := gvar_init v) in *.
+      set (sz := init_data_list_size init) in *.
+      destruct (zle _ _); try congruence.
+      destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
+      destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
+      destruct (store_init_data_list m2 b 0 init) as [m3|] eqn:?; try discriminate.
+      exploit Mem.alloc_result; eauto. intro RES.
+      rewrite H. subst.
+      unfold Mem.block_align.
+      erewrite Mem.drop_align; eauto.
+      exploit (store_zeros_unchanged (fun _ _ => False)); eauto.
+      intros UNCH2.
+      exploit Mem.valid_new_block; eauto.
+      intros VALID1.
+      exploit Mem.valid_block_unchanged_on; eauto.
+      intros VALID2.
+      exploit (store_init_data_list_unchanged (fun _ _ => False)); eauto.
+      intros UNCH3; exploit Mem.valid_block_unchanged_on; eauto.
+      intros VALID3. exploit Mem.drop_perm_valid_block_1; eauto.
+      auto.
+      do 2 (erewrite Mem.unchanged_on_align; eauto).
+      erewrite Mem.alloc_align_same; eauto.
+  + assert (U: Mem.unchanged_on (fun _ _ => True) m m') by (eapply alloc_global_unchanged; eauto).
+    unfold Mem.block_align.
+    erewrite Mem.unchanged_on_align; eauto.
+    red. rewrite <- H. eapply genv_defs_range; eauto.
+- simpl. congruence.
+Qed.
+
+Lemma alloc_globals_aligned:
+  forall gl ge m m',
+  alloc_globals m gl = Some m' ->
+  genv_next ge = Mem.nextblock m ->
+  globals_aligned ge m ->
+  globals_aligned (add_globals ge gl) m'.
+Proof.
+  induction gl; simpl; intros.
+- inv H; auto.
+- destruct a as [id g]. destruct (alloc_global m (id, g)) as [m1|] eqn:?; try discriminate.
+  exploit alloc_global_aligned; eauto. intros [P Q].
+  eapply IHgl; eauto.
+Qed.
+
+
 Definition globals_initialized (g: t) (m: mem) :=
   forall b gd,
   find_def g b = Some gd ->
@@ -1307,6 +1382,15 @@ Proof.
   intros. rewrite find_var_info_iff in H0. eapply find_def_not_fresh; eauto.
 Qed.
 
+Lemma init_mem_aligned:
+  forall p m,
+  init_mem p = Some m ->
+  globals_aligned (globalenv p) m.
+Proof.
+  intros. eapply alloc_globals_aligned; eauto.
+  red; intros. unfold find_def in H0; simpl in H0; rewrite PTree.gempty in H0; discriminate.
+Qed.
+
 Lemma init_mem_characterization_gen:
   forall p m,
   init_mem p = Some m ->
@@ -1405,7 +1489,7 @@ Proof.
   intros. destruct idg as [id [f|v]]; simpl in H.
   (* function *)
   destruct (Mem.alloc m 0 1) as [m1 b] eqn:?.
-  assert (Plt b thr). rewrite (Mem.alloc_result _ _ _ _ _ Heqp). auto.
+  assert (Plt b thr). rewrite (Mem.alloc_result _ _ _ _ _ _ Heqp). auto.
   eapply Mem.drop_inject_neutral; eauto.
   eapply Mem.alloc_inject_neutral; eauto.
   (* variable *)
@@ -1415,7 +1499,7 @@ Proof.
   destruct (Mem.alloc m 0 sz) as [m1 b] eqn:?.
   destruct (store_zeros m1 b 0 sz) as [m2|] eqn:?; try discriminate.
   destruct (store_init_data_list ge m2 b 0 init) as [m3|] eqn:?; try discriminate.
-  assert (Plt b thr). rewrite (Mem.alloc_result _ _ _ _ _ Heqp). auto.
+  assert (Plt b thr). rewrite (Mem.alloc_result _ _ _ _ _ _ Heqp). auto.
   eapply Mem.drop_inject_neutral; eauto.
   eapply store_init_data_list_neutral with (m := m2) (b := b); eauto.
   eapply store_zeros_neutral with (m := m1); eauto.

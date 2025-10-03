@@ -94,14 +94,15 @@ Parameter mem: Type.
 (** [empty] is the initial memory state. *)
 Parameter empty: mem.
 
-(** [alloc m lo hi] allocates a fresh block of size [hi - lo] bytes.
+(** [alloc m lo hi] allocates a fresh block of size [hi - lo] bytes, 
+   aligned on [al] bytes.
   Valid offsets in this block are between [lo] included and [hi] excluded.
   These offsets are writable in the returned memory state.
   This block is not initialized: its contents are initially undefined.
   Returns a pair [(m', b)] of the updated memory state [m'] and
   the identifier [b] of the newly-allocated block.
   Note that [alloc] never fails: we are modeling an infinite memory. *)
-Parameter alloc: forall (m: mem) (lo hi: Z), mem * block.
+Parameter alloc: forall (m: mem) (lo hi al: Z), mem * block.
 
 (** [free m b lo hi] frees (deallocates) the range of offsets from [lo]
   included to [hi] excluded in block [b].  Returns the updated memory
@@ -177,6 +178,8 @@ Parameter drop_perm: forall (m: mem) (b: block) (lo hi: Z) (p: permission), opti
 Parameter nextblock: mem -> block.
 
 Definition valid_block (m: mem) (b: block) := Plt b (nextblock m).
+
+Parameter block_align: mem -> block -> Z.
 
 Axiom valid_not_valid_diff:
   forall m b b', valid_block m b -> ~(valid_block m b') -> b <> b'.
@@ -612,44 +615,44 @@ Axiom storebytes_split:
   of the initial memory state. *)
 
 Axiom alloc_result:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   b = nextblock m1.
 
 (** Effect of [alloc] on block validity. *)
 
 Axiom nextblock_alloc:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   nextblock m2 = Pos.succ (nextblock m1).
 
 Axiom valid_block_alloc:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall b', valid_block m1 b' -> valid_block m2 b'.
 Axiom fresh_block_alloc:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   ~(valid_block m1 b).
 Axiom valid_new_block:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   valid_block m2 b.
 Axiom valid_block_alloc_inv:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall b', valid_block m2 b' -> b' = b \/ valid_block m1 b'.
 
 (** Effect of [alloc] on permissions. *)
 
 Axiom perm_alloc_1:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall b' ofs k p, perm m1 b' ofs k p -> perm m2 b' ofs k p.
 Axiom perm_alloc_2:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall ofs k, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b ofs k Freeable.
 Axiom perm_alloc_3:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall ofs k p, perm m2 b ofs k p -> lo <= ofs < hi.
 Axiom perm_alloc_4:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall b' ofs k p, perm m2 b' ofs k p -> b' <> b -> perm m1 b' ofs k p.
 Axiom perm_alloc_inv:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall b' ofs k p,
   perm m2 b' ofs k p ->
   if eq_block b' b then lo <= ofs < hi else perm m1 b' ofs k p.
@@ -657,17 +660,17 @@ Axiom perm_alloc_inv:
 (** Effect of [alloc] on access validity. *)
 
 Axiom valid_access_alloc_other:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk b' ofs p,
   valid_access m1 chunk b' ofs p ->
   valid_access m2 chunk b' ofs p.
 Axiom valid_access_alloc_same:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk ofs,
   Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.max_unsigned -> (align_chunk chunk | ofs) ->
   valid_access m2 chunk b ofs Freeable.
 Axiom valid_access_alloc_inv:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk b' ofs p,
   valid_access m2 chunk b' ofs p ->
   if eq_block b' b
@@ -677,22 +680,22 @@ Axiom valid_access_alloc_inv:
 (** Load-alloc properties. *)
 
 Axiom load_alloc_unchanged:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk b' ofs,
   valid_block m1 b' ->
   load chunk m2 b' ofs = load chunk m1 b' ofs.
 Axiom load_alloc_other:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk b' ofs v,
   load chunk m1 b' ofs = Some v ->
   load chunk m2 b' ofs = Some v.
 Axiom load_alloc_same:
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk ofs v,
   load chunk m2 b ofs = Some v ->
   v = Vundef.
 Axiom load_alloc_same':
-  forall m1 lo hi m2 b, alloc m1 lo hi = (m2, b) ->
+  forall m1 lo hi al m2 b, alloc m1 lo hi al = (m2, b) ->
   forall chunk ofs,
   Z.max min_ofs lo <= ofs -> ofs + size_chunk chunk <= Z.min hi Ptrofs.max_unsigned -> (align_chunk chunk | ofs) ->
   load chunk m2 b ofs = Some Vundef.
@@ -884,14 +887,25 @@ Axiom storebytes_outside_extends:
   (forall ofs', perm m1 b ofs' Cur Readable -> ofs <= ofs' < ofs + Z.of_nat (length bytes2) -> False) ->
   extends m1 m2'.
 
-Axiom alloc_extends:
-  forall m1 m2 lo1 hi1 b m1' lo2 hi2,
+Axiom alloc_align_extends:
+  forall m1 m2 lo1 hi1 al1 b m1' lo2 hi2 al2,
   extends m1 m2 ->
-  alloc m1 lo1 hi1 = (m1', b) ->
+  alloc m1 lo1 hi1 al1 = (m1', b) ->
+  lo2 <= lo1 -> hi1 <= hi2 ->
+  (lo1 < hi1 -> (al1 | al2)) ->
+  exists m2',
+     alloc m2 lo2 hi2 al2 = (m2', b)
+  /\ extends m1' m2'.
+
+Axiom alloc_extends:
+  forall m1 m2 lo1 hi1 al b m1' lo2 hi2,
+  extends m1 m2 ->
+  alloc m1 lo1 hi1 al = (m1', b) ->
   lo2 <= lo1 -> hi1 <= hi2 ->
   exists m2',
-     alloc m2 lo2 hi2 = (m2', b)
+     alloc m2 lo2 hi2 al = (m2', b)
   /\ extends m1' m2'.
+
 
 Axiom free_left_extends:
   forall m1 m2 b lo hi m1',
@@ -1132,15 +1146,15 @@ Axiom storebytes_outside_inject:
   inject f m1 m2'.
 
 Axiom alloc_right_inject:
-  forall f m1 m2 lo hi b2 m2',
+  forall f m1 m2 lo hi al b2 m2',
   inject f m1 m2 ->
-  alloc m2 lo hi = (m2', b2) ->
+  alloc m2 lo hi al = (m2', b2) ->
   inject f m1 m2'.
 
 Axiom alloc_left_unmapped_inject:
-  forall f m1 m2 lo hi m1' b1,
+  forall f m1 m2 lo hi al m1' b1,
   inject f m1 m2 ->
-  alloc m1 lo hi = (m1', b1) ->
+  alloc m1 lo hi al = (m1', b1) ->
   exists f',
      inject f' m1' m2
   /\ inject_incr f f'
@@ -1151,14 +1165,15 @@ Definition inj_offset_aligned (delta: Z) (size: Z) : Prop :=
   forall chunk, size_chunk chunk <= size -> (align_chunk chunk | delta).
 
 Axiom alloc_left_mapped_inject:
-  forall f m1 m2 lo hi m1' b1 b2 delta,
+  forall f m1 m2 lo hi al m1' b1 b2 delta,
   inject f m1 m2 ->
-  alloc m1 lo hi = (m1', b1) ->
+  alloc m1 lo hi al = (m1', b1) ->
   valid_block m2 b2 ->
   0 <= delta <= Ptrofs.max_unsigned ->
   (forall ofs k p, perm m2 b2 ofs k p -> delta = 0 \/ 0 <= ofs < Ptrofs.max_unsigned) ->
   (forall ofs k p, Z.max min_ofs lo <= ofs < Z.min hi Ptrofs.max_unsigned -> perm m2 b2 (ofs + delta) k p) ->
   inj_offset_aligned delta (hi-lo) ->
+  (lo < hi -> ((al | delta) /\ (al | block_align m2 b2))) ->
   (forall b delta' ofs k p,
    f b = Some (b2, delta') ->
    perm m1 b ofs k p ->
@@ -1170,12 +1185,13 @@ Axiom alloc_left_mapped_inject:
   /\ (forall b, b <> b1 -> f' b = f b).
 
 Axiom alloc_parallel_inject:
-  forall f m1 m2 lo1 hi1 m1' b1 lo2 hi2,
+  forall f m1 m2 lo1 hi1 al1 m1' b1 lo2 hi2 al2,
   inject f m1 m2 ->
-  alloc m1 lo1 hi1 = (m1', b1) ->
+  alloc m1 lo1 hi1 al1 = (m1', b1) ->
   lo2 <= lo1 -> hi1 <= hi2 ->
+  (lo1 < hi1 -> (al1 | al2)) ->
   exists f', exists m2', exists b2,
-  alloc m2 lo2 hi2 = (m2', b2)
+  alloc m2 lo2 hi2 al2 = (m2', b2)
   /\ inject f' m1' m2'
   /\ inject_incr f f'
   /\ f' b1 = Some(b2, 0)
@@ -1224,8 +1240,8 @@ Axiom empty_inject_neutral:
   forall thr, inject_neutral thr empty.
 
 Axiom alloc_inject_neutral:
-  forall thr m lo hi b m',
-  alloc m lo hi = (m', b) ->
+  forall thr m lo hi al b m',
+  alloc m lo hi al = (m', b) ->
   inject_neutral thr m ->
   Plt (nextblock m) thr ->
   inject_neutral thr m'.

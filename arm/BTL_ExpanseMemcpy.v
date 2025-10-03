@@ -300,7 +300,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
 
   Lemma memcpy_run_convert:
     forall chk b1 i1 b2 i2 m,
-    memcpy chk b1 (Ptrofs.unsigned i1) b2 (Ptrofs.unsigned i2) m m =
+    memcpy chk (bmal_of (Mem.block_align m) b1 b2) b1 (Ptrofs.unsigned i1) b2 (Ptrofs.unsigned i2) m m =
     memcpy_run chk (Vptr b1 i1 :: Vptr b2 i2 :: nil) m.
   Proof.
     auto.
@@ -682,8 +682,8 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma comp_loop_tripcount_specs:
-    forall chk n r asz bdst odst bsrc osrc
-    (OK: memcpy_args_ok chk bdst odst bsrc osrc)
+    forall chk bmal n r asz bdst odst bsrc osrc
+    (OK: memcpy_args_ok chk bmal bdst odst bsrc osrc)
     (BAL: cpy_bal chk = Some (0, asz)%Z \/ cpy_bal chk = None)
     (HSZ: (asz <= Zpos (cpy_sz chk))%Z)
     (HN: ((n, r), asz) = comp_loop_tripcount chk),
@@ -1078,7 +1078,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     all: 
       inv CPIB; simpl; destruct HCP as [(? & _)|(_ & ? & ?)]; try congruence; subst;
       exploit memcpy_select_split_None; eauto; simpl; intros HAT;
-      exploit select_split_None; eauto; intros; subst;
+      exploit select_split_None; try eapply HSPL'; eauto; intros; subst;
       exploit memcpy_args_ok_split; eauto; intros (_ & HSZ1 & _);
       repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia);
       erewrite Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto;

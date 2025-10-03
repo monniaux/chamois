@@ -796,10 +796,10 @@ Proof.
   left. assumption.
 Qed.
 
-Lemma f_out_of_bounds_alloc: forall m1 m2 f sp0 b lo hi
+Lemma f_out_of_bounds_alloc: forall m1 m2 f sp0 b lo hi al
   (VALID : Mem.valid_block m1 sp0)
   (OUT_OF_BOUNDS : f_out_of_bounds m1 f sp0)
-  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+  (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     f_out_of_bounds m2 f sp0.
 Proof.
   unfold Mem.valid_block, f_out_of_bounds, loc_out_of_bounds, Plt in *. intros.
@@ -810,9 +810,9 @@ Proof.
   lia.
 Qed.
   
-Lemma canary_perm_alloc: forall m1 m2 f sp0 b lo hi
+Lemma canary_perm_alloc: forall m1 m2 f sp0 b lo hi al
   (CANARY_PERM : canary_perm m1 f sp0)
-  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+  (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     canary_perm m2 f sp0.
 Proof.
   unfold canary_perm in *. intros.
@@ -821,9 +821,9 @@ Proof.
   apply CANARY_PERM. assumption.
 Qed.
   
-Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi
+Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi al
   (CANARY_PERM : canary_present m1 f sp0)
-  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+  (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     canary_present m2 f sp0.
 Proof.
   intros.
@@ -939,10 +939,10 @@ Proof.
 Qed.
 
 Lemma match_stacks_alloc:
-  forall stk stk' bound m m' lo lo' hi hi' m2 m2' b b'
+  forall stk stk' bound m m' lo lo' hi hi' al al' m2 m2' b b'
          (VALID : Ple bound (Mem.nextblock m))
-         (STORE: Mem.alloc m lo hi = (m2, b))
-         (STORE': Mem.alloc m' lo' hi' = (m2', b'))
+         (STORE: Mem.alloc m lo hi al = (m2, b))
+         (STORE': Mem.alloc m' lo' hi' al' = (m2', b'))
          (STACKS: match_stacks bound m m' stk stk'),
     match_stacks bound m2 m2' stk stk'.
 Proof.
@@ -1222,11 +1222,11 @@ Proof.
 Qed.
 
 Lemma match_stacks_create_frame: forall
-    s s' stk sp m m' m2 m2' m2'' sz extra ofs
+    s s' stk sp m m' m2 m2' m2'' sz al extra al' ofs
   (PLE: Ple sp stk)
   (STACKS: match_stacks sp m m' s s')
-  (ALLOC: Mem.alloc m 0 sz = (m2, stk))
-  (ALLOC': Mem.alloc m' 0 (sz + extra) = (m2', stk))
+  (ALLOC: Mem.alloc m 0 sz al = (m2, stk))
+  (ALLOC': Mem.alloc m' 0 (sz + extra) al' = (m2', stk))
   (EXTENDS : Mem.extends m m')
   (EXTENDS2 : Mem.extends m2 m2')
   (STORE' : Mem.store canary_chunk m2' stk ofs (canary_val tt) =
@@ -1241,7 +1241,7 @@ Proof.
   - unfold f_out_of_bounds, loc_out_of_bounds in *. intros.
     intro PERM2.
     assert (sp0 <> stk) as NEQ by mylia.
-    pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ PERM2 NEQ) as PERM.
+    pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ PERM2 NEQ) as PERM.
     pose proof (OUT_OF_BOUNDS ofs0 BEYOND).
     contradiction.
   - unfold canary_present in *. intro TRUE.
@@ -1251,7 +1251,7 @@ Proof.
     2: left; mylia.
     erewrite Mem.load_alloc_unchanged; try eassumption.
     rewrite <- Mem.valid_block_extends; try eassumption.
-    pose proof (Mem.alloc_result _ _ _ _ _ ALLOC).
+    pose proof (Mem.alloc_result _ _ _ _ _ _ ALLOC).
     mylia.
   - eapply IHs; try eassumption. mylia.
 Qed.
@@ -1645,7 +1645,9 @@ Proof.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
-    destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
+    exploit Mem.alloc_align_extends; eauto.
+    { intros; eapply Mem.size_alignment_monotonic. eapply HI. }
+    intros (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
       assert (Mem.range_perm m2' stk (canary_offset f)
@@ -1710,7 +1712,7 @@ Proof.
            rewrite NEEDED in RANGE. lia.
         -- intros ofs RANGE. unfold loc_out_of_bounds.
            intro PERM.
-           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
         -- unfold canary_present. intro TRUE.
            erewrite Mem.load_store_same. 2: exact STORE'.
@@ -1726,13 +1728,13 @@ Proof.
         -- eapply Mem.store_outside_extends. exact EXTENDS'.
            exact STORE'.
            intros ofs PERM RANGE.
-           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM).
            unfold canary_offset in RANGE.
            pose proof (f_padding_nonneg f).
            lia.
         -- eapply match_stacks_create_frame.
            apply Ple_refl.
-           { rewrite (Mem.alloc_result _ _ _ _ _ ALLOC).
+           { rewrite (Mem.alloc_result _ _ _ _ _ _ ALLOC).
              exact STACKS.
            }
            exact ALLOC.
@@ -1760,7 +1762,7 @@ Proof.
            lia.
         -- unfold f_out_of_bounds. intros ofs RANGE.
            unfold loc_out_of_bounds. intro PERM.
-           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
         -- unfold canary_present. intro TRUE. congruence.
         -- apply match_regs_params. assumption.

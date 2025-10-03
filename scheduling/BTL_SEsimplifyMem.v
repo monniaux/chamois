@@ -1,6 +1,6 @@
 (* *************************************************************)
 (*                                                             *)
-(*             The Compcert verified compiler                  *)
+(*             The Chamois CompCert verified compiler          *)
 (*                                                             *)
 (*           Benjamin Bonneau   ENS, PSL                       *)
 (*           Sylvain Boulmé     Grenoble-INP, VERIMAG          *)
@@ -170,8 +170,8 @@ Section LemmasMemory.
     - destruct H; feapply range_perm_memmove. congruence.
   Qed.
 
-  Lemma memcpy_success_iff chk bdst odst bsrc osrc rm wm:
-    memcpy chk bdst odst bsrc osrc rm wm <> None <-> (      memcpy_args_ok chk bdst odst bsrc osrc
+  Lemma memcpy_success_iff chk bmal bdst odst bsrc osrc rm wm:
+    memcpy chk bmal bdst odst bsrc osrc rm wm <> None <-> (memcpy_args_ok chk bmal bdst odst bsrc osrc
                                                      /\ Mem.range_perm rm bsrc osrc (osrc + (Zpos (cpy_sz chk))) Cur Readable
                                                      /\ Mem.range_perm wm bdst odst (odst + (Zpos (cpy_sz chk))) Cur Writable ).
   Proof.
@@ -183,8 +183,8 @@ Section LemmasMemory.
       feapply range_perm_memmove. congruence.
   Qed.
 
-  Lemma memcpy_fail_iff chk bdst odst bsrc osrc rm wm:
-    memcpy chk bdst odst bsrc osrc rm wm = None <-> (memcpy_args_ok chk bdst odst bsrc osrc ->
+  Lemma memcpy_fail_iff chk bmal bdst odst bsrc osrc rm wm:
+    memcpy chk bmal bdst odst bsrc osrc rm wm = None <-> (memcpy_args_ok chk bmal bdst odst bsrc osrc ->
                                                      ~ (Mem.range_perm rm bsrc osrc (osrc + (Zpos (cpy_sz chk))) Cur Readable
                                                         /\ Mem.range_perm wm bdst odst (odst + (Zpos (cpy_sz chk))) Cur Writable)).
   Proof.
@@ -218,17 +218,17 @@ Section LemmasMemory.
     reflexivity.
   Qed.
 
-  Lemma memcpy_fail_store_iff [chunk m1 b ofs v m2]:
+  Lemma memcpy_fail_store_iff [chunk bmal m1 b ofs v m2]:
     Mem.store chunk m1 b ofs v = Some m2 ->
     forall chk bdst odst bsrc osrc rm,
-    (memcpy chk bdst odst bsrc osrc rm m1 = None) <-> (memcpy chk bdst odst bsrc osrc rm m2 = None).
+    (memcpy chk bmal bdst odst bsrc osrc rm m1 = None) <-> (memcpy chk bmal bdst odst bsrc osrc rm m2 = None).
   Proof.
     intros; rewrite !memcpy_fail_iff, !range_perm_store_iff with (m1:=m1) (m2:=m2); eauto.
     reflexivity.
   Qed.
 
-  Lemma memcpy_valid_access_iff [chk bdst odst bsrc osrc rm m1 m2]:
-    memcpy chk bdst odst bsrc osrc rm m1 = Some m2 ->
+  Lemma memcpy_valid_access_iff [chk bmal bdst odst bsrc osrc rm m1 m2]:
+    memcpy chk bmal bdst odst bsrc osrc rm m1 = Some m2 ->
     forall (chunk' : memory_chunk) (b' : Values.block) (ofs' : Z) (p : permission),
     Mem.valid_access m1 chunk' b' ofs' p <-> Mem.valid_access m2 chunk' b' ofs' p.
   Proof.
@@ -236,10 +236,10 @@ Section LemmasMemory.
     reflexivity.
   Qed.
 
-  Lemma memcpy_fail_memcpy_iff [chk bdst odst bsrc osrc rm m1 m2]:
-    memcpy chk bdst odst bsrc osrc rm m1 = Some m2 ->
-    forall chk' bdst' odst' bsrc' osrc' rm',
-    (memcpy chk' bdst' odst' bsrc' osrc' rm' m1 = None) <-> (memcpy chk' bdst' odst' bsrc' osrc' rm' m2 = None).
+  Lemma memcpy_fail_memcpy_iff [chk bmal bdst odst bsrc osrc rm m1 m2]:
+    memcpy chk bmal bdst odst bsrc osrc rm m1 = Some m2 ->
+    forall chk' bmal' bdst' odst' bsrc' osrc' rm',
+    (memcpy chk' bmal' bdst' odst' bsrc' osrc' rm' m1 = None) <-> (memcpy chk' bmal' bdst' odst' bsrc' osrc' rm' m2 = None).
   Proof.
     intros; rewrite !memcpy_fail_iff, !range_perm_memcpy_iff with (m1:=m1) (m2:=m2); eauto.
     reflexivity.
@@ -268,6 +268,7 @@ Section LemmasMemory.
     Record mem_equiv_on (m0 m1 : mem) : Prop :=
       mk_mem_equiv_on {
         EQ_ACCESS    : Mem.mem_access m0 = Mem.mem_access m1;
+        EQ_ALIGN     : Mem.mem_align  m0 = Mem.mem_align  m1;
         EQ_NEXTBLOCK : Mem.nextblock  m0 = Mem.nextblock  m1;
         EQ_CTNT      : memct_equiv_on (Mem.mem_contents m0) (Mem.mem_contents m1);
     }.
@@ -293,8 +294,8 @@ Section LemmasMemory.
       reflexivity.
     Qed.
 
-    Lemma mem_equiv_on_memcpy_success [m0 m1] (E : mem_equiv_on m0 m1) chk bdst odst bsrc osrc rm:
-     (memcpy chk bdst odst bsrc osrc rm m0 <> None) <-> (memcpy chk bdst odst bsrc osrc rm m1 <> None).
+    Lemma mem_equiv_on_memcpy_success [m0 m1] (E : mem_equiv_on m0 m1) chk bmal bdst odst bsrc osrc rm:
+     (memcpy chk bmal bdst odst bsrc osrc rm m0 <> None) <-> (memcpy chk bmal bdst odst bsrc osrc rm m1 <> None).
     Proof.
       intros; rewrite !memcpy_success_iff, !(mem_equiv_on_range_perm E).
       reflexivity.
@@ -314,7 +315,7 @@ Section LemmasMemory.
       m0 = m1.
     Proof.
       apply Mem.mem_same_proof_irr; try apply EQ.
-      case EQ as [_ _ CT2].
+      case EQ as [_ _ _ CT2].
       apply PXMap.extensionality. intros.
       apply ZXMap.extensionality; intros. apply CT2; auto.
     Qed.
@@ -352,10 +353,10 @@ Section LemmasMemory.
     Qed.
     Local Opaque Mem.loadbytes.
 
-    Lemma memcpy_read_equiv_on rm0 rm1 chk bdst odst bsrc osrc wm:
+    Lemma memcpy_read_equiv_on rm0 rm1 chk bmal bdst odst bsrc osrc wm:
       mem_equiv_on rm0 rm1 ->
       (forall ofs, osrc <= ofs < osrc + Zpos (cpy_sz chk) -> P bsrc ofs) ->
-      memcpy chk bdst odst bsrc osrc rm0 wm = memcpy chk bdst odst bsrc osrc rm1 wm.
+      memcpy chk bmal bdst odst bsrc osrc rm0 wm = memcpy chk bmal bdst odst bsrc osrc rm1 wm.
     Proof.
       intros EQ HP.
       unfold memcpy, memmove. erewrite loadbytes_equiv_on; eauto.
@@ -466,6 +467,7 @@ Section LemmasMemory.
   Proof.
     constructor.
     - apply Mem.store_access in ST; congruence.
+    - apply Mem.store_align in ST; congruence.
     - apply Mem.nextblock_store in ST; congruence.
     - apply Mem.store_mem_contents in ST as ->.
       rewrite mem_setN_ctnt; generalize (Mem.mem_contents m); intro c.
@@ -484,6 +486,7 @@ Section LemmasMemory.
   Proof.
     constructor.
     - apply Mem.storebytes_access in ST; congruence.
+    - apply Mem.storebytes_align in ST; congruence.
     - apply Mem.nextblock_storebytes in ST; congruence.
     - apply Mem.storebytes_mem_contents in ST as ->.
       rewrite mem_setN_ctnt; generalize (Mem.mem_contents m); intro c.
@@ -495,8 +498,8 @@ Section LemmasMemory.
       apply memct_setN_equiv_on1; auto.
   Qed.
 
-  Lemma memcpy_equiv_on1 chk bdst odst bsrc osrc rm m m':
-    memcpy chk bdst odst bsrc osrc rm m = Some m' ->
+  Lemma memcpy_equiv_on1 chk bmal bdst odst bsrc osrc rm m m':
+    memcpy chk bmal bdst odst bsrc osrc rm m = Some m' ->
     mem_equiv_on (fun b' ofs' => ~(b' = bdst /\ odst <= ofs' < odst + Zpos (cpy_sz chk))) m m'.
   Proof.
     rewrite memcpy_Some_equiv. intros (_ & MOVE); revert MOVE.
@@ -529,6 +532,7 @@ Section LemmasMemory.
   Proof.
     destruct E; constructor.
     - apply Mem.store_access in ST0, ST1; congruence.
+    - apply Mem.store_align in ST0, ST1; congruence.
     - apply Mem.nextblock_store in ST0, ST1; congruence.
     - apply Mem.store_mem_contents in ST0 as ->, ST1 as ->.
       rewrite !mem_setN_ctnt.
@@ -561,6 +565,7 @@ Section LemmasMemory.
   Proof.
     destruct E; constructor.
     - apply Mem.storebytes_access in ST0, ST1; congruence.
+    - apply Mem.storebytes_align in ST0, ST1; congruence.
     - apply Mem.nextblock_storebytes in ST0, ST1; congruence.
     - apply Mem.storebytes_mem_contents in ST0 as ->, ST1 as ->.
       rewrite !mem_setN_ctnt.
@@ -573,10 +578,10 @@ Section LemmasMemory.
       eapply memct_setN_equiv_on2; eauto.
   Qed.
 
-  Lemma memcpy_equiv_on2 P m0 m1 chk bdst odst bsrc osrc rm m0' m1'
+  Lemma memcpy_equiv_on2 P m0 m1 chk bmal bdst odst bsrc osrc rm m0' m1'
     (EQ : mem_equiv_on P m0 m1):
-    (memcpy chk bdst odst bsrc osrc rm m0 = Some m0') ->
-    (memcpy chk bdst odst bsrc osrc rm m1 = Some m1') ->
+    (memcpy chk bmal bdst odst bsrc osrc rm m0 = Some m0') ->
+    (memcpy chk bmal bdst odst bsrc osrc rm m1 = Some m1') ->
     mem_equiv_on (fun b' ofs' => P b' ofs' \/ (b' = bdst /\ odst <= ofs' < odst + Zpos (cpy_sz chk))) m0' m1'.
   Proof.
     rewrite !memcpy_Some_equiv. intros (_ & MOVE1) (_ & MOVE2); revert MOVE1 MOVE2.
@@ -585,10 +590,10 @@ Section LemmasMemory.
     erewrite Mem.loadbytes_length, Z2Nat.id; eauto with zarith.
   Qed.
 
-  Lemma memcpy_morph_equiv_on P m0 m1 chk bdst odst bsrc osrc rm m0' m1'
+  Lemma memcpy_morph_equiv_on P m0 m1 chk bmal bdst odst bsrc osrc rm m0' m1'
     (EQ : mem_equiv_on P m0 m1)
-    (CPY1: memcpy chk bdst odst bsrc osrc rm m0 = Some m0')
-    (CPY2: memcpy chk bdst odst bsrc osrc rm m1 = Some m1'):
+    (CPY1: memcpy chk bmal bdst odst bsrc osrc rm m0 = Some m0')
+    (CPY2: memcpy chk bmal bdst odst bsrc osrc rm m1 = Some m1'):
     mem_equiv_on P m0' m1'.
   Proof.
     eapply mem_equiv_on_weaken. eapply memcpy_equiv_on2; eauto.
@@ -786,7 +791,7 @@ Lemma fmcpy_alive_eval_address ctx mc sm:
           eval_address ctx (mcpy_da mc) = Some dst
        /\ eval_address ctx (mcpy_sa mc) = Some src
        /\ eval_smem ctx sm = Some m
-       /\ eval_smem ctx (fmcpy mc sm) = memcpy (mcpy_chk mc) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src)) m m.
+       /\ eval_smem ctx (fmcpy mc sm) = memcpy (mcpy_chk mc) (bmal_of (Mem.block_align (cm1 ctx)) (fst dst) (fst src)) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src)) m m.
 Proof.
   unfold fmcpy, eval_address; cbn; do 8 autodestruct.
   destruct a.
@@ -798,7 +803,7 @@ Lemma eval_address_fmcpy ctx mc sm dst src m:
   eval_smem ctx sm = Some m ->
   eval_address ctx (mcpy_da mc) = Some dst ->
   eval_address ctx (mcpy_sa mc) = Some src ->
-  eval_smem ctx (fmcpy mc sm) = memcpy (mcpy_chk mc) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src)) m m.
+  eval_smem ctx (fmcpy mc sm) = memcpy (mcpy_chk mc) (bmal_of (Mem.block_align (cm1 ctx)) (fst dst) (fst src)) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src)) m m.
 Proof.
   unfold fmcpy, eval_address; simplify_option.
 Qed.
@@ -1126,7 +1131,7 @@ Lemma eval_aSmemcpy_eq ctx sm chk daddr dargs saddr sargs rom minfo hc:
   let (bsrc, osrc) := sa in
   SOME rm <- eval_smem ctx rom IN
   SOME wm <- eval_smem ctx sm IN
-  memcpy chk bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) rm wm.
+  memcpy chk (bmal_of (Mem.block_align (cm1 ctx)) bdst bsrc) bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) rm wm.
 Proof.
   unfold eval_address. cbn. symmetry.
   repeat autodestruct.
@@ -1232,7 +1237,8 @@ Proof.
   destruct (eval_address _ (mk_addr _ saddr0 _ _)) as [[]|] eqn: SADDR0; cbn in *. 2: { repeat autodestruct. }
   autodestruct. 2: { repeat autodestruct. }
   do 3 autodestruct. 2: { repeat autodestruct. intros.
-    rewrite memcpy_fail_memcpy_iff in EQ0; eauto.
+    erewrite memcpy_fail_memcpy_iff in EQ0. eauto.
+    eapply EQ.
   }
   autodestruct. 2: { intros.
     rewrite memcpy_fail_memcpy_iff in EQ; eauto.
@@ -1327,7 +1333,7 @@ Proof.
   intros M0'. apply elim_alive in M0' as (m0' & M0').
   cut (Some m0' <> None). 2: congruence.
   rewrite <- M0', mem_equiv_on_memcpy_success; eauto.
-  destruct (memcpy _ _ _ _ _ _ m1) as [m1'|] eqn: M1'; try congruence.
+  destruct (memcpy _ _ _ _ _ _ _ m1) as [m1'|] eqn: M1'; try congruence.
   intros _.
   exists m0' m1'.
     1,2:rewrite eval_aSmemcpy_eq; try_simplify_someHyps.
@@ -1960,18 +1966,19 @@ Variable bdst bsrc: Values.block.
 Variable odst osrc: ptrofs.
 Hypothesis ARGSOK: args_almost_ok (mcpy_chk tmc) bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc).
 
+Let bmal := (bmal_of (Mem.block_align (cm1 ctx)) bdst bsrc).
 Let tchk := (mcpy_chk tmc).
 
 Lemma check_balp_correct (omc: memcpy_args list_sval) balp ofs osrc' odst' m0 m
   (VALID: check_balp (mcpy_chk omc) tmc balp ofs = Some O)
-  (ARG1 : memcpy_args_ok (mcpy_chk omc) bdst (Ptrofs.unsigned odst') bsrc (Ptrofs.unsigned osrc'))
+  (ARG1 : memcpy_args_ok (mcpy_chk omc) bmal bdst (Ptrofs.unsigned odst') bsrc (Ptrofs.unsigned osrc'))
   (EQS : osrc' = Ptrofs.add osrc ofs)
   (EQD : odst' = Ptrofs.add odst ofs)
   (SM: ofs = Ptrofs.zero
        \/ exists sz, Zpos sz = Ptrofs.unsigned ofs /\
           memmove sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) m0 m0 = Some m)
-  (BALP: balp = O -> if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)))
-  :if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)).
+  (BALP: balp = O -> if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) bmal (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)))
+  :if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) bmal (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)).
 Proof.
   unfold tchk in *.
   revert VALID. unfold check_balp. autodestruct; eauto.
@@ -1981,7 +1988,7 @@ Proof.
   destruct ARGSOK as (_ & _ & _ & _ & _ & _ & ABA).
   rewrite BAL in ABA.
   destruct ABA as (? & ?).
-  destruct ARG1 as (ALIGN & _ & SRC & DST & _); subst.
+  destruct ARG1 as (ALIGN & _ & BMAL & SRC & DST & ?); subst.
   do 3 try (split; auto).
   assert (ALPOS: cpy_al (mcpy_chk omc) <> 0). {
     lapply (is_align_pos (cpy_al (mcpy_chk omc))); auto with zarith.
@@ -1997,7 +2004,7 @@ Proof.
     intros REP2.
     rewrite !SZ, !Ptrofs.repr_unsigned in *.
     rewrite REP1, REP2 in *.
-    rewrite <- !Z.mod_divide in SRC, DST; auto.
+    rewrite <- !Z.mod_divide in SRC, DST, BMAL; auto.
     rewrite <- !Z.mod_divide, !Zplus_mod_idemp_r; auto.
 Qed.
 
@@ -2005,6 +2012,7 @@ Hypothesis TDST: eval_address ctx (mcpy_da tmc) = Some (bdst, odst).
 Hypothesis TSRC: eval_address ctx (mcpy_sa tmc) = Some (bsrc, osrc).
 Hypothesis REPchunk: Zpos (cpy_sz (mcpy_chk tmc)) <= Ptrofs.max_unsigned.
 Hypothesis MODE: cpy_mode (mcpy_chk tmc) <> Some false.
+Hypothesis TBMAL: (cpy_al (mcpy_chk tmc) | bmal).
 
 Variable sm0: smem. (** initial symbolic memory from which we run the memcpy sequence *)
 Variable m0: mem.
@@ -2014,7 +2022,7 @@ Lemma check_memcpy_merge_fwd_correct (oseq: list (memcpy_args list_sval)): foral
   (VALID: check_mempcy_merge_loop oseq tmc balp ofs = true)
   sm (** init symbolic memory for next merges *)
   (ALIVE : alive (eval_smem ctx (fmcpy_merge oseq sm)))
-  (BALP: balp = O -> if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)))
+  (BALP: balp = O -> if_Some (cpy_bal tchk) (fun p => best_align (cpy_sz tchk) bmal (cpy_al tchk) (Ptrofs.unsigned odst) (Ptrofs.unsigned osrc) (fst p) (snd p)))
   (SM:    (ofs = Ptrofs.zero /\ smem_equiv ctx sm0 sm) (* first call *)
        \/ exists sz, Zpos sz = Ptrofs.unsigned ofs /\  (* next calls *)
              memmove sz bdst (Ptrofs.unsigned odst) bsrc (Ptrofs.unsigned osrc) m0 m0 = eval_smem ctx sm)
@@ -2155,7 +2163,8 @@ Lemma check_args_ok_correct ctx oseq tmc balp
               /\  eval_address ctx (mcpy_sa tmc) = Some src
               /\  eval_smem ctx sm = Some m0
               /\  args_almost_ok (mcpy_chk tmc) (fst dst) (Ptrofs.unsigned (snd dst)) (fst src) (Ptrofs.unsigned (snd src))
-              /\  (balp = O -> (cpy_bal (mcpy_chk tmc)) = None).
+              /\  (balp = O -> (cpy_bal (mcpy_chk tmc)) = None)
+              /\  (cpy_al (mcpy_chk tmc) | bmal_of (Mem.block_align (cm1 ctx)) (fst dst) (fst src)).
 Proof.
   revert VALID; unfold check_args_ok. destruct oseq as [|omc]; try congruence. do 6 autodestruct.
   rename d into AL. rename l into ALl. rename d0 into SZ.
@@ -2171,7 +2180,7 @@ Proof.
   revert MEMCPY; destruct (eval_smem ctx (fmcpy omc sm)) as [m|] eqn: SM; try congruence. clear ALIVE.
   rewrite memcpy_Some_equiv.
   unfold memcpy_args_ok.
-  intros ((ALIGN & _ & SRC & DST & NOV & MAOV & BOK) & _ ).
+  intros ((ALIGN & ? & BMAL & SRC & DST & NOV & MAOV & BOK) & _ ).
   do 7 try (split; auto).
   + eapply is_align_divides; eauto.
   + etransitivity. 2: apply SRC. auto.
@@ -2181,6 +2190,7 @@ Proof.
   + revert MODE. simplify_option;
     intros; exploit test_cmp_addr_correct; eauto;
     rewrite ?Zcompare_Gt_Lt_antisym; intuition auto with zarith.
+  + etransitivity. eapply AL. eauto.
 Qed.
 
 Definition check_memcpy_init_merge (oseq: list (memcpy_args list_sval)) (tmc: memcpy_args list_sval) (balp: nat): bool :=
@@ -2197,7 +2207,7 @@ Lemma check_memcpy_init_merge_fwd_correct ctx oseq tmc balp
 Proof.
   revert VALID. unfold check_memcpy_init_merge.
   do 2 autodestruct. intros. exploit check_args_ok_correct; eauto.
-  intros ((bdst & odst) & (bsrc & osrc) & ? & ? & ? & ? & ? & BAL). cbn in *.
+  intros ((bdst & odst) & (bsrc & osrc) & ? & ? & ? & ? & ? & BAL & BMAL). cbn in *.
   eapply check_memcpy_merge_fwd_correct; eauto.
   intros BALP. rewrite BAL; cbn; auto.
 Qed.
