@@ -63,7 +63,8 @@ let ssa_renaming_map n btl =
   snd (map_dest ibf.entry RM.empty IM.empty)
 
 (* applies the register map given onto btl node n
- * note: this could give incorrect code that needs to be fixed with restore_blocks *)
+ * note: this could give incorrect code that needs to be fixed with restore_blocks,
+ *       when working with superblocks  *)
 let apply_renaming_map n btl ren_map =
   let get_dest inumb p =
     match IM.find_opt inumb p with
