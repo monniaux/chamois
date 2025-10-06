@@ -198,7 +198,7 @@ Definition gen_load_double (rd1 rd2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 
       | Some (rd1, rd2, chk1, chk2, i) => OK (Asm.Pldrd rd1 rd2 ra chk1 chk2 i)
       | _ => Error (msg "Asmgen.gen_load_double: Pldrd construction is wrong")
       end
-  else Error (msg "Asmgen.gen_store_double: Pstrd chunks are wrong").
+  else Error (msg "Asmgen.gen_load_double: Pldrd chunks are wrong").
 
 Definition gen_store_double (rf1 rf2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1 i2: int) :=
   if ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2

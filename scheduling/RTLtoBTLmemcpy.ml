@@ -2,7 +2,6 @@
 open AST
 open RTL
 open BTL
-open BTLtypes
 open PrintBTL
 open BTLcommonaux
 open RTLcommonaux
@@ -12,53 +11,9 @@ open DebugPrint
 open RTLtoBTLaux
 open Op
 
-let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
-    split_critical_edges join_points =
-  let iinfo = BTL.make_def_inst_info iinfo in
-  let osucc = ref None in
-  let btli =
-    match inst with
-    | Inop s | Iassert (_, _, s) ->
-        osucc := Some s;
-        Bnop (Some iinfo)
-    | Iop (op, lr, rd, s) ->
-        osucc := Some s;
-        Bop (op, lr, rd, iinfo)
-    | Iload (trap, chk, addr, lr, rd, s) ->
-        osucc := Some s;
-        Bload (trap, chk, addr, lr, rd, iinfo)
-    | Istore (chk, addr, lr, src, s) ->
-        osucc := Some s;
-        Bstore (chk, addr, lr, src, iinfo)
-    | Icall (sign, fn, lr, rd, s) -> BF (Bcall (sign, fn, lr, rd, s), iinfo)
-    | Itailcall (sign, fn, lr) -> BF (Btailcall (sign, fn, lr), iinfo)
-    | Ibuiltin (ef, lr, rd, s) ->
-        (match ef with
-         | EF_memcpy Some chk ->
-             osucc := Some s;
-             Bmemcpy (chk, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo)
-         | _ -> BF (Bbuiltin (ef, lr, rd, s), iinfo))
-    | Icond (cond, lr, ifso, ifnot, info) ->
-        osucc := Some ifnot;
-        iinfo.iinfo_shadow.opt_info <- info;
-        Bcond (cond, lr, BF (Bgoto ifso, def_iinfo ()), Bnop None, iinfo)
-    | Ijumptable (arg, tbl) -> BF (Bjumptable (arg, tbl), iinfo)
-    | Ireturn oreg -> BF (Breturn oreg, iinfo)
-  in
-  if is_final then
-    encaps_final code btli !osucc split_critical_edges join_points
-  else btli
-
-let predicted_successor = function
-  | Inop n | Iop (_, _, _, n) | Iload (_, _, _, _, _, n) | Istore (_, _, _, _, n) | Iassert (_, _, n)
-  | Ibuiltin (EF_memcpy _, _, _, n)
-    ->
-      Some n
-  | Icall (_, _, _, _, n) | Ibuiltin (_, _, _, n) -> None
-  | Icond (_, _, n1, n2, p) -> (
-      match p with Some true -> Some n1 | Some false -> Some n2 | None -> None)
-  | Ijumptable _ | Itailcall _ | Ireturn _ -> None
-
+(* This function selects BTL instructions differently from scheduling/RTLtoBTLaux.ml:translate_function.
+ * It selects Bmemcpy instructions in such a way that all Bmemcpy instructions are placed alone in a block,
+ * to simplify expansions through XP_Monad *)
 let translate_function rtl entry join_points =
   let clen = List.length (PTree.elements rtl) in
   let reached = Bitv.create clen false in
@@ -71,12 +26,16 @@ let translate_function rtl entry join_points =
       let rec build_btl_block btl pci =
         let inst = get_some @@ PTree.get pci rtl in
         let iinfo = BTL.make_def_inst_info @@ mk_iinfo_shadow (p2i pci) None in
-        let next_inst ib1 s =
-          let (ib2, btl') = build_btl_block btl s in
-          (Bseq (ib1, ib2), btl') in
         let end_block ib inst =
           next_nodes := successors_instr inst @ !next_nodes;
           (ib, btl) in
+        let next_inst ib1 s =
+          if Bitv.get join_points (p2id s) then
+            (next_nodes := s :: !next_nodes;
+             (Bseq (ib1, BF (Bgoto s, def_iinfo ())), btl))
+          else
+            let (ib2, btl') = build_btl_block btl s in
+            (Bseq (ib1, ib2), btl') in
         (* translating instruction here *)
         match inst with
         | Inop s | Iassert (_, _, s) ->
@@ -94,10 +53,13 @@ let translate_function rtl entry join_points =
         (* place memcpy inst. in a separate node *)
         | Ibuiltin (EF_memcpy Some chk, lr, rd, s) ->
             next_nodes := successors_instr inst @ !next_nodes;
-            let nib = Bseq (Bmemcpy (chk, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo),
-                            BF (Bgoto s, def_iinfo ()))in
-            let nibf = mk_binfo (p2i pci) Regset.empty Regset.empty [] [] |> mk_ibinfo nib in
-            (BF (Bgoto pci, def_iinfo ()), PTree.set pci nibf btl)
+            let cpib = Bmemcpy (chk, List.map (fun x -> Option.get (to_abarg x)) lr, iinfo) in
+            let nib =  Bseq (cpib, BF (Bgoto s, def_iinfo ())) in
+            if pc <> pci then
+              let nibf = mk_binfo (p2i pci) Regset.empty Regset.empty [] [] |> mk_ibinfo nib in
+              (BF (Bgoto pci, def_iinfo ()), PTree.set pci nibf btl)
+            else
+              end_block nib inst
         | Ibuiltin (ef, lr, rd, s) ->
             end_block (BF (Bbuiltin (ef, lr, rd, s), iinfo)) inst
         | Icond (cond, lr, ifso, ifnot, info) ->
@@ -124,7 +86,7 @@ let rtl2btl (f : RTL.coq_function) =
   let btl_trans, dm_trans = translate_function rtl entry_rtl join_points
   in
   let (btl_ren, entry_ren), dm_ren =
-    BTL_Renumber.renumber btl_trans entry_rtl
+    BTL_Renumber.renumber (BTL_Renumber.regenerate_iinfos btl_trans) entry_rtl
   in
   (*debug_flag := true;*)
   debug "Entry ren %d\n" (p2i entry_ren);

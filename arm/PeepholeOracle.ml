@@ -186,7 +186,7 @@ let valid_ldrd ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
   then if c && (z2 = z1 + 4) && sld_is_valid_immofs_f_thumb z1
        then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
        else if c && (z2 + 4 = z1) && sld_is_valid_immofs_f_thumb z1
-       then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
+       then Some (PLoad (Pclddi (rd2, rd1, ra1, (chunk_ldi ldi2), (chunk_ldi ldi1), i2, i1)))
        else None
   else
   match c, ls_double_next_reg (DR (IR rd1)), ls_double_prev_reg (DR (IR rd1)) with

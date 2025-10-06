@@ -34,7 +34,6 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         let ib := Bop (Oaddimm ofs) (r :: nil) r' iinfo in
         ret (r', ib)
     | ABA_addrstack ofs =>
-        XPBIND r' <- fresh_reg;;
         let ib := Bop (Oaddrstack ofs) nil r' iinfo in
         ret (r', ib)
     end.
@@ -60,65 +59,69 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
    * Otherwise, expanse a loop of size n, and create a prologue
    * Note: basically, every function will be duplicated (forward/backward part) *)
 
-  Fixpoint split_memcpy_loop_pro_fw' (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): option (iblock * option cpychunk) :=
+  Fixpoint split_memcpy_loop_pro_fw' (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): K (iblock * option cpychunk) :=
     let (asz, ochk) := select_split chk in
     match ochk, fuel with
     | Some chk', S fuel =>
         match cpy_bal chk' with
-        | None => None (* should never occur *)
+        | None =>
+            (* should never occur *)
+            ret_err (msg "split_memcpy_loop_epi_bw': no bal found")
         | Some (ofs, _) =>
             if (ofs =? 0)%Z then
-              Some (Bseq (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo)
-                   (post_incr_block r1 r2 (Int.repr (Zpos asz)) iinfo), Some chk')
+              ret (Bseq (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo)
+                  (post_incr_block r1 r2 (Int.repr (Zpos asz)) iinfo), Some chk')
             else
-              SOME ret <- split_memcpy_loop_pro_fw' fuel chk' r1 r2 iinfo IN
-              let (ib', chk'') := ret in
-              Some (Bseq (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo)
-                   (Bseq (post_incr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
-                   ib'), chk'')
+              XPBIND (ib', chk'') <- split_memcpy_loop_pro_fw' fuel chk' r1 r2 iinfo;;
+              ret (Bseq (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo)
+                  (Bseq (post_incr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
+                  ib'), chk'')
         end
-    | None, _ => Some (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo, None)
-    | _, _ => None
+    | None, _ => ret (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo, None)
+    | _, _ =>
+        ret_err (msg "split_memcpy_loop_epi_bw': reached end of fuel")
     end.
 
-  Definition split_memcpy_loop_pro_fw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): option (iblock * option cpychunk) :=
+  Definition split_memcpy_loop_pro_fw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): K (iblock * option cpychunk) :=
     match cpy_bal chk with
-    | None => Some (Bnop None, Some chk)
+    | None => ret (Bnop (Some iinfo), Some chk)
     | Some (ofs, _) =>
         if (ofs =? 0)%Z
-        then Some (Bnop None, Some chk)
+        then ret (Bnop (Some iinfo), Some chk)
         else split_memcpy_loop_pro_fw' fuel chk r1 r2 iinfo
     end.
 
-  Fixpoint split_memcpy_loop_epi_bw' (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): option (iblock * option cpychunk) :=
+  Fixpoint split_memcpy_loop_epi_bw' (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): K (iblock * option cpychunk) :=
     let (asz, ochk) := select_split chk in
     match ochk, fuel with
     | Some chk', S fuel =>
         match cpy_bal chk' with
-        | None => None (* should never occur *)
+        | None =>
+            (* should never occur *)
+            ret_err (msg "split_memcpy_loop_epi_bw': no bal found")
         | Some (ofs, _) =>
             if (ofs =? 0)%Z then
-              Some (Bseq (post_decr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
-                   (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo), Some chk')
+              ret (Bseq (post_decr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
+                  (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo), Some chk')
             else
-              SOME ret <- split_memcpy_loop_epi_bw' fuel chk' r1 r2 iinfo IN
-              let (ib', chk'') := ret in
-              Some (Bseq ib'
-                   (Bseq (post_decr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
-                   (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo)), chk'')
+              XPBIND (ib', chk'') <- split_memcpy_loop_epi_bw' fuel chk' r1 r2 iinfo;;
+              ret (Bseq ib'
+                  (Bseq (post_decr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
+                  (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo)), chk'')
         end
     | None, _ =>
-        Some (Bseq (post_decr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
-             (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo), None)
-    | _, _ => None
+        ret (Bseq (post_decr_block r1 r2 (Int.repr (Zpos asz)) iinfo)
+            (Bmemcpy (atomic asz) (ABA r1 :: ABA r2 :: nil) iinfo), None)
+    | _, _ =>
+        ret_err (msg "split_memcpy_loop_epi_bw': reached end of fuel")
   end.
 
-  Definition split_memcpy_loop_epi_bw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): option (iblock * option cpychunk) :=
+  Definition split_memcpy_loop_epi_bw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): K (iblock * option cpychunk) :=
     match cpy_bal chk with
-    | None => Some (Bnop None, Some chk)
+    | None => ret (Bnop (Some iinfo), Some chk)
     | Some (ofs, _) =>
         if (ofs =? 0)%Z
-        then Some (Bnop None, Some chk)
+        then ret (Bnop (Some iinfo), Some chk)
         else split_memcpy_loop_epi_bw' fuel chk r1 r2 iinfo
     end.
 
@@ -167,84 +170,87 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     (Bseq (Bmemcpy (atomic (Z.to_pos bal)) (ABA r1 :: ABA r2 :: nil) iinfo)
     (Bcond (Ccomp Ceq) (ra :: r1 :: nil) (BF (Bgoto pc2) iinfo) (BF (Bgoto pc1) iinfo) iinfo)), chk').
 
-  Fixpoint split_memcpy_loop_epi_fw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): option iblock :=
+  Fixpoint split_memcpy_loop_epi_fw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): K iblock :=
     let (al, ochk) := select_split chk in
     match ochk, fuel with
     | Some chk', S fuel =>
-        SOME ib' <- split_memcpy_loop_epi_fw fuel chk' r1 r2 iinfo IN
-        Some (Bseq (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo)
-             (Bseq (post_incr_block r1 r2 (Int.repr (Zpos al)) iinfo) ib'))
-    | None, _ => Some (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo)
-    | _, _ => None
+        XPBIND ib' <- split_memcpy_loop_epi_fw fuel chk' r1 r2 iinfo;;
+        ret (Bseq (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo)
+            (Bseq (post_incr_block r1 r2 (Int.repr (Zpos al)) iinfo) ib'))
+    | None, _ => ret (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo)
+    | _, _ =>
+        ret_err (msg "split_memcpy_loop_pro_bw: fuel reached the end")
     end.
 
-  Fixpoint split_memcpy_loop_pro_bw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): option iblock :=
+  Fixpoint split_memcpy_loop_pro_bw (fuel: nat) (chk: cpychunk) (r1 r2: reg) (iinfo: inst_info): K iblock :=
     let (al, ochk) := select_split chk in
     match ochk, fuel with
     | Some chk', S fuel =>
-        SOME ib' <- split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo IN
-        Some (Bseq ib'
-             (Bseq (post_decr_block r1 r2 (Int.repr (Zpos al)) iinfo)
-             (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo)))
+        XPBIND ib' <- split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo;;
+        ret (Bseq ib'
+            (Bseq (post_decr_block r1 r2 (Int.repr (Zpos al)) iinfo)
+            (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo)))
     | None, _ =>
-        Some (Bseq (post_decr_block r1 r2 (Int.repr (Zpos al)) iinfo)
-             (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo))
-    | _, _ => None
+        ret (Bseq (post_decr_block r1 r2 (Int.repr (Zpos al)) iinfo)
+            (Bmemcpy (atomic al) (ABA r1 :: ABA r2 :: nil) iinfo))
+    | _, _ =>
+        ret_err (msg "split_memcpy_loop_pro_bw: fuel reached the end")
     end.
 
-  Definition expanse_iblocks_forward (fuel: nat) (chk: cpychunk) (r1 r2 ra: reg) (pc1 pc2: positive) (iinfo: inst_info) :=
+  Definition expanse_iblocks_forward (fuel: nat) (chk: cpychunk) (r1 r2 ra: reg) (iinfo: inst_info) :=
     (* forward prologue *)
-    SOME pro <- split_memcpy_loop_pro_fw fuel chk r1 r2 iinfo IN
-    let (pro, ochk') := pro in
+    XPBIND (pro, ochk') <- split_memcpy_loop_pro_fw fuel chk r1 r2 iinfo;;
     match ochk' with
-    | None => Some (inl (pro, Bnop None))
+    | None => ret (inl (pro, Bnop (Some iinfo)))
     | Some chk' =>
         let div := fst (comp_loop_tripcount chk') in
         (* decide whether we expanse a loop (forward) *)
         if Z.leb (fst div) (optim_memcpy_expanse_loop ())
         then
           (* expanse the rest as epilogue *)
-          SOME epi <- split_memcpy_loop_epi_fw fuel chk' r1 r2 iinfo IN
-          Some (inl (pro, epi))
+          XPBIND epi <- split_memcpy_loop_epi_fw fuel chk' r1 r2 iinfo;;
+          ret (inl (pro, epi))
         else
           (* expanse loop (forward) *)
+          XPBIND pc1 <- fresh_pc;;
+          XPBIND pc2 <- fresh_pc;;
           let init := split_memcpy_loop_init_fw chk' r1 ra pc1 iinfo in
           let (loop, ochk'') := split_memcpy_loop_body_fw chk' r1 r2 ra pc1 pc2 iinfo in
           match ochk'' with
           | Some chk'' =>
-              SOME epi <- split_memcpy_loop_epi_fw fuel chk'' r1 r2 iinfo IN
-              Some (inr (pro, init, loop, epi))
+              XPBIND epi <- split_memcpy_loop_epi_fw fuel chk'' r1 r2 iinfo;;
+              ret (inr (pro, init, loop, epi))
           | None =>
-              Some (inr (pro, init, loop, Bnop None))
+              ret (inr (pro, init, loop, Bnop (Some iinfo)))
           end
     end.
 
-  Definition expanse_iblocks_backward (fuel: nat) (chk: cpychunk) (r1 r2 ra: reg) (pc1 pc2: positive) (iinfo: inst_info) :=
+  Definition expanse_iblocks_backward (fuel: nat) (chk: cpychunk) (r1 r2 ra: reg) (iinfo: inst_info) :=
     (* backward epilogue *)
     let inc := post_incr_block r1 r2 (Int.repr (Zpos (cpy_sz chk))) iinfo in
-    SOME epi <- split_memcpy_loop_epi_bw fuel chk r1 r2 iinfo IN
-    let (epi, ochk') := epi in
+    XPBIND (epi, ochk') <- split_memcpy_loop_epi_bw fuel chk r1 r2 iinfo;;
     match ochk' with
-    | None =>
-        Some (inl (inc, epi))
+    | None => ret (inl (inc, epi))
     | Some chk' =>
         let div := fst (comp_loop_tripcount chk') in
         (* decide whether we expanse a loop (backward) *)
         if Z.leb (fst div) (optim_memcpy_expanse_loop ())
         then
           (* expanse the rest as prologue *)
-          SOME pro <- split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo IN
-          Some (inl (Bseq inc pro, epi))
+          XPBIND pro <- split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo;;
+          ret (inl (Bseq inc pro, epi))
         else
           (* expanse loop (backward) *)
+          XPBIND pc1 <- fresh_pc;;
+          XPBIND pc2 <- fresh_pc;;
           let init := split_memcpy_loop_init_bw chk' r1 ra pc1 iinfo in
           let (loop, ochk'') := split_memcpy_loop_body_bw chk' r1 r2 ra pc1 pc2 iinfo in
           match ochk'' with
           | Some chk'' =>
-              SOME pro <- split_memcpy_loop_pro_bw fuel chk'' r1 r2 iinfo IN
-              Some (inr (Bseq inc pro, init, loop, epi))
+              XPBIND pro <- split_memcpy_loop_pro_bw fuel chk'' r1 r2 iinfo;;
+              ret (inr (Bseq inc pro, init, loop, epi))
           | None =>
-              Some (inr (inc, init, loop, epi))
+              ret (inr (inc, init, loop, epi))
           end
     end.
 
@@ -255,33 +261,30 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         XPBIND (r1, b1) <- extract_offset a1 iinfo;;
         XPBIND (r2, b2) <- extract_offset a2 iinfo;;
         XPBIND ra <- fresh_reg;;
-        XPBIND pc1 <- fresh_pc;;
-        XPBIND pc2 <- fresh_pc;;
 
         (* fuel computation *)
         let fuel := comp_fuel chk in
-        let iblocks :=
+        XPBIND iblocks <-
           match cpy_mode chk with
           | Some false => (* backward *)
               (*
               expanse_iblocks_backward fuel chk r1 r2 ra pc1 pc2 iinfo
                *)
-              None
+              ret_err (msg "expanse: backward expansion is not supported yet!")
           | _ => (* forward *)
-              expanse_iblocks_forward fuel chk r1 r2 ra pc1 pc2 iinfo
-          end in
+              expanse_iblocks_forward fuel chk r1 r2 ra iinfo
+          end;;
 
         (* return expansed code (loop or not) *)
         match iblocks with
-        | Some (inl (pro, epi)) =>
+        | inl (pro, epi) =>
             ret (fun _ => mk_ibinfo (Bseq (Bseq b1 b2) (Bseq (Bseq pro epi) nib)) (binfo ibf))
-        | Some (inr (pro, init, loop, epi)) =>
+        | inr (pro, init, loop, epi) =>
             (* FIXME: use match instead *)
             ret (fun i =>
               if i =? 2 then mk_ibinfo loop (binfo ibf) else
               if i =? 3 then mk_ibinfo (Bseq epi nib) (binfo ibf) else
               mk_ibinfo (Bseq (Bseq b1 b2) (Bseq pro init)) (binfo ibf))
-        | _ => ret (fun _ => ibf)
         end
     | _ => ret (fun _ => ibf)
     end.
@@ -379,7 +382,8 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                  (Bseq (Bseq ib1 ib2) (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo)) rs' m =
                  Some (out rs0' m0 None)
                  /\ agree [fn_brs (sf ct)] rs0 rs0'
-                 /\ [fn_brs (sf ct)] <= r1 < r2.
+                 /\ [fn_brs (sf ct)] <= r1 < r2
+                 /\ xpn xp2 = cn ct.
   Proof.
     intros.
     eapply iblock_step_preserv in IBIS; eauto.
@@ -394,8 +398,8 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma split_memcpy_loop_pro_fw_end_exp:
-    forall fuel chk r1 r2 iinfo ib
-    (HSPLF: split_memcpy_loop_pro_fw' fuel chk r1 r2 iinfo = Some (ib, None)),
+    forall fuel chk r1 r2 iinfo ib xp xp'
+    (HSPLF: (split_memcpy_loop_pro_fw' fuel chk r1 r2 iinfo) xp = OK (ib, None, xp')),
     exists chk' asz, select_split chk' = (asz, None).
   Proof.
     induction fuel.
@@ -407,21 +411,21 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       + destruct (cpy_bal chk') as [bal|]; try congruence.
         destruct bal as [ofs _].
         destruct (ofs =? 0)%Z.
-        * inv HSPLF.
-        * revert HSPLF. autodestruct. destruct p as (ib' & ?). intros.
-          inv HSPLF. eapply IHfuel. eauto.
+        all: monadInv HSPLF.
+        revert EQ0. autodestruct. destruct x as (ib' & ?). intros.
+        inv EQ1. eapply IHfuel. eauto.
       + inv HSPLF. repeat eexists. eauto.
   Qed.
 
   Lemma run_split_memcpy_loop_pro_fw:
-    forall fuel chk ochk' (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib ib'
+    forall fuel chk ochk' (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib ib' xp xp'
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct)
            (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs m =
            Some (out rs1' m' None) /\
            agree [fn_brs (sf ct)] rs1 rs1')
     (HMODE: cpy_mode chk <> Some false)
-    (CPIB: split_memcpy_loop_pro_fw fuel chk r1 r2 iinfo = Some (ib, ochk'))
+    (CPIB: (split_memcpy_loop_pro_fw fuel chk r1 r2 iinfo) xp = OK (ib, ochk', xp'))
     (REST: match ochk' with
            | Some chk' => Bseq ib (Bmemcpy chk' (ABA r1 :: ABA r2 :: nil) iinfo)
            | None => ib
@@ -430,6 +434,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     exists rs1',
     iblock_istep_run (cge ct) (csp ct) ib' rs m = Some (out rs1' m' None) /\
     agree [fn_brs (sf ct)] rs1 rs1' /\
+    xp = xp' /\
     ((exists chk' ofs bal,
       ochk' = Some chk' /\
       cpy_bal chk' = Some (ofs, bal) /\
@@ -447,6 +452,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         * intros. inv CPIB.
           revert IBIS. simpl. do 3 autodestruct.
           eexists. do 2 try split; eauto.
+          split. auto.
           left. repeat eexists; eauto.
           revert EQ. unfold memcpy. autodestruct.
           intros OK _. apply Decidable_sound in OK.
@@ -455,17 +461,18 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
           destruct (select_split _) as [sz [chk' |]] eqn:HSPL; simpl; intros HSZ.
           -- exploit memcpy_args_ok_split; eauto. lia.
           -- exploit select_split_None; eauto. lia.
-        * destruct (select_split _) as [asz ochk''] eqn:HSPL, ochk''; try congruence.
-          intros. inv CPIB.
+        * destruct (select_split _) as [asz ochk''] eqn:HSPL, ochk''; intros; inv CPIB.
           revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
           rewrite memcpy_run_convert in EQ.
           exploit memcpy_select_split_None; eauto. simpl. intros.
           rewrite <- H.
           eexists. do 2 try split; eauto.
+          split. auto.
           do 2 right. repeat eexists. eauto.
       + intros. inv CPIB.
         revert IBIS. simpl. do 3 autodestruct.
         eexists. do 2 try split; eauto.
+        split. auto.
         right. left. repeat eexists; eauto.
         revert EQ. unfold memcpy. autodestruct.
         intros OK _. apply Decidable_sound in OK.
@@ -480,6 +487,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         * intros. inv CPIB.
           revert IBIS. simpl. do 3 autodestruct. intros.
           eexists. do 2 try split; eauto.
+          split. auto.
           left. repeat eexists; eauto.
           revert EQ. unfold memcpy. autodestruct.
           intros OK _. apply Decidable_sound in OK.
@@ -489,10 +497,9 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
           -- exploit memcpy_args_ok_split; eauto. lia.
           -- exploit select_split_None; eauto. lia.
         * destruct (select_split _) as [asz ochk''] eqn:HSPL, ochk'' as [chk''|].
-          -- destruct (cpy_bal chk'') as [[ofs' bal']|] eqn:HBAL'; try congruence.
-             destruct (ofs' =? 0)%Z eqn:HOFS'.
-             ++ intros. inv CPIB.
-                revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
+          -- destruct (cpy_bal chk'') as [[ofs' bal']|] eqn:HBAL';
+             try destruct (ofs' =? 0)%Z eqn:HOFS'; intros; monadInv CPIB.
+             ++ revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
                 rewrite memcpy_run_convert in EQ.
                 exploit memcpy_split_forward; eauto.
                 simpl. autodestruct. intros. simpl.
@@ -502,6 +509,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                 rewrite <- H.
                 eexists. split. auto. split.
                 unfold agree. intros. rewrite !PMap.gso; auto; lia.
+                split. auto.
                 left. repeat eexists; eauto;
                 try (apply select_split_keeps_mode in HSPL; inv HSPL; auto).
                 revert H. unfold memcpy. autodestruct.
@@ -511,14 +519,14 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                 destruct (select_split chk'') as [sz [chk' |]] eqn:HSPL'; simpl; intros HSZ.
                 ** exploit memcpy_args_ok_split; eauto. lia.
                 ** exploit select_split_None; eauto. lia.
-           ++ autodestruct. destruct p as [ib'' ?]. intros.
-               inv CPIB. destruct ochk' as [chk'''|].
+           ++ revert EQ0. autodestruct. destruct x as [ib'' ?]. intros.
+               inv EQ1. destruct ochk' as [chk'''|].
                ** revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
-                  rewrite memcpy_run_convert in EQ0.
+                  rewrite memcpy_run_convert in EQ1.
                   exploit memcpy_split_forward; eauto.
                   simpl. autodestruct. simpl. intros.
                   repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
-                  rewrite EQ1, EQ2. simpl.
+                  rewrite EQ2, EQ3. simpl.
                   erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
                   generalize HSPL. intros HMODE'.
                   apply select_split_keeps_mode in HMODE'.
@@ -529,25 +537,25 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                           Val.add (rs1' # r1) (Vint (Int.repr (Zpos asz)))).
                   { rewrite PMap.gso; try lia. rewrite PMap.gss. auto. }
                   rewrite H0. rewrite PMap.gss.
-                  rewrite EQ1, EQ2. simpl.
+                  rewrite EQ2, EQ3. simpl.
                   erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
                   rewrite <- H.
                   eexists. split. auto.
                   unfold agree. intros. rewrite !PMap.gso; eauto; lia.
                   unfold split_memcpy_loop_pro_fw. rewrite HBAL', HOFS'. eauto.
-                  simpl. rewrite EQ1, EQ2. simpl.
+                  simpl. rewrite EQ2, EQ3. simpl.
                   erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
-                  intros. destruct H0 as (rs1'' & IBIS'' & AGREE'' & POST).
+                  intros. destruct H0 as (rs1'' & IBIS'' & AGREE'' & EQXP & POST).
                   eexists. split. eauto.
                   split. unfold agree. intros. rewrite AGREE'; auto.
                   destruct POST as [?|[(_ & ? & _)|(_ & _ & ? & _)]]; try congruence.
                   rewrite <- HMODE' in H0. intuition.
                ** revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
-                  rewrite memcpy_run_convert in EQ0.
+                  rewrite memcpy_run_convert in EQ1.
                   exploit memcpy_split_forward; eauto.
                   simpl. autodestruct. simpl. intros.
                   repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
-                  rewrite EQ1, EQ2. simpl.
+                  rewrite EQ2, EQ3. simpl.
                   erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
                   assert (cpy_mode chk'' <> Some false) as HMODE'.
                   { apply select_split_keeps_mode in HSPL. inv HSPL. auto. }
@@ -557,16 +565,16 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                           Val.add (rs1' # r1) (Vint (Int.repr (Zpos asz)))).
                   { rewrite PMap.gso; try lia. rewrite PMap.gss. auto. }
                   rewrite H0. rewrite PMap.gss.
-                  rewrite EQ1, EQ2. simpl.
+                  rewrite EQ2, EQ3. simpl.
                   erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
                   rewrite <- H.
                   eexists. split. auto.
                   unfold agree. intros. rewrite !PMap.gso; eauto; lia.
                   unfold split_memcpy_loop_pro_fw. rewrite HBAL', HOFS'. eauto.
                   simpl.
-                  rewrite EQ1, EQ2. simpl.
+                  rewrite EQ2, EQ3. simpl.
                   erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
-                  intros. destruct H0 as (rs1'' & IBIS'' & AGREE'' & POST).
+                  intros. destruct H0 as (rs1'' & IBIS'' & AGREE'' & EQXP & POST).
                   eexists. split. eauto.
                   split. unfold agree. intros. rewrite AGREE'; auto.
                   destruct POST as [(? & _ & _ & ? & _)|[(? & ? & _)|?]]; try congruence.
@@ -577,10 +585,12 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
              exploit memcpy_select_split_None; eauto. simpl. intros.
              rewrite <- H.
              eexists. do 2 try split; eauto.
+             split. auto.
              do 2 right. repeat eexists. eauto.
       + intros. inv CPIB.
         revert IBIS. simpl. do 3 autodestruct.
         eexists. do 2 try split; eauto.
+        split. auto.
         right. left. repeat eexists; auto.
         revert EQ. unfold memcpy. autodestruct.
         intros OK _. apply Decidable_sound in OK.
@@ -590,15 +600,28 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         * exploit select_split_None; eauto. lia.
   Qed.
 
+  Lemma split_memcpy_loop_epi_fw_xps:
+    forall fuel chk r1 r2 iinfo ib xp xp'
+    (CPIB: (split_memcpy_loop_epi_fw fuel chk r1 r2 iinfo) xp = OK (ib, xp')),
+    xp = xp'.
+  Proof.
+    induction fuel; intros.
+    - unfold split_memcpy_loop_epi_fw in CPIB.
+      revert CPIB. repeat autodestruct; intros; inv CPIB; auto.
+    - revert CPIB. simpl. repeat autodestruct; intros.
+      + monadInv CPIB. exploit IHfuel; eauto.
+      + inv CPIB; auto.
+  Qed.
+
   Lemma run_split_memcpy_loop_epi_fw:
-    forall fuel chk (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib
+    forall fuel chk (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib xp xp'
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct)
            (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs m =
            Some (out rs1' m' None) /\
            agree [fn_brs (sf ct)] rs1 rs1')
     (HMODE: cpy_mode chk <> Some false)
-    (CPIB: split_memcpy_loop_epi_fw fuel chk r1 r2 iinfo = Some ib)
+    (CPIB: (split_memcpy_loop_epi_fw fuel chk r1 r2 iinfo) xp = OK (ib, xp'))
     (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
     exists rs1',
     iblock_istep_run (cge ct) (csp ct) ib rs m = Some (out rs1' m' None) /\
@@ -607,9 +630,9 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     induction fuel; intros;
     destruct IBIS as (rs1' & IBIS & AGREE); simpl in CPIB;
     destruct (select_split _) as [asz ochk'] eqn:HSPL, ochk' as [chk'|];
-    try congruence.
+    try monadInv CPIB.
     2: {
-      revert CPIB. autodestruct. rename i into epi. intros. inv CPIB.
+      rename x into epi.
       revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
       rewrite memcpy_run_convert in EQ0.
       exploit memcpy_split_forward; eauto. simpl.
@@ -626,7 +649,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       eexists. split. auto.
       unfold agree. intros. rewrite !PMap.gso; auto; lia. }
     all:
-      inv CPIB; revert IBIS; simpl; do 3 autodestruct; intros; inv IBIS;
+      revert IBIS; simpl; do 3 autodestruct; intros; inv IBIS;
       rewrite memcpy_run_convert in EQ;
       exploit memcpy_select_split_None; eauto; simpl; intros;
       rewrite <- H;
@@ -727,7 +750,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     (HNSPEC: (0 < n <= (Zpos (cpy_sz chk)))%Z)
     (CPIB1: split_memcpy_loop_body_fw chk r1 r2 ra pc1 pc2 iinfo = (ib1, ochk'))
     (CPIB2: (ochk' = Some chk' /\ ib2 = Bmemcpy chk' (ABA r1 :: ABA r2 :: nil) iinfo) \/
-            (ochk' = None /\ ib2 = Bnop None))
+            (ochk' = None /\ ib2 = Bnop (Some iinfo)))
     (CXP: entry (cxp ct 2) = ib1)
     (BND1: cn' ct = cn ct + 2 /\ pc1 = cn ct /\ pc2 = cn ct + 1)
     (BND2: [fn_brs (sf ct)] <= r1 /\ r1 < r2 /\ r2 < ra),
@@ -979,7 +1002,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     (CPIB1: split_memcpy_loop_init_fw chk r1 ra pc1 iinfo = ib1)
     (CPIB2: split_memcpy_loop_body_fw chk r1 r2 ra pc1 pc2 iinfo = (ib2, ochk'))
     (CPIB3: (ochk' = Some chk' /\ ib3 = Bmemcpy chk' (ABA r1 :: ABA r2 :: nil) iinfo) \/
-            (ochk' = None /\ ib3 = Bnop None))
+            (ochk' = None /\ ib3 = Bnop (Some iinfo)))
     (CXP: entry (cxp ct 2) = ib2)
     (BND1: cn' ct = cn ct + 2 /\ pc1 = cn ct /\ pc2 = cn ct + 1)
     (BND2: [fn_brs (sf ct)] <= r1 /\ r1 < r2 /\ r2 < ra),
@@ -1002,14 +1025,14 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma run_split_memcpy_loop_epi_bw_glue:
-    forall fuel chk1 chk2 ochk3 chk3 (ct: basic_simu_ctx) rs m m1 m2 m3 r1 r2 iinfo ib asz b1 i1 b2 i2 n
+    forall fuel chk1 chk2 ochk3 chk3 (ct: basic_simu_ctx) rs m m1 m2 m3 r1 r2 iinfo ib asz b1 i1 b2 i2 n xp xp'
     (HMEM1: memcpy_run chk1 (Vptr b1 i1 :: Vptr b2 i2 :: nil) m = Some m1)
     (HMEM2: memcpy_run chk2
               (map (fun v => Val.offset_ptr v (Ptrofs.repr (Z.pos asz)))
                 (Vptr b1 i1 :: Vptr b2 i2 :: nil)) m = Some m2)
     (HMODE: cpy_mode chk2 = Some false)
     (HSPL: select_split chk1 = (asz, Some chk2))
-    (CPIB: split_memcpy_loop_epi_bw' fuel chk2 r1 r2 iinfo = Some (ib, ochk3))
+    (CPIB: (split_memcpy_loop_epi_bw' fuel chk2 r1 r2 iinfo) xp = OK (ib, ochk3, xp'))
     (HCP: ochk3 = Some chk3 /\ n = Zneg (cpy_sz chk3) /\
             memcpy_run chk3
               (map (fun v => Val.offset_ptr v
@@ -1025,16 +1048,16 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Proof.
     induction fuel; intros; simpl in CPIB;
     destruct (select_split chk2) as [asz' ochk] eqn:HSPL', ochk as [chk2'|];
-    try congruence;
+    try monadInv CPIB;
     generalize HMEM1; simpl in HMEM1; unfold memcpy in HMEM1; revert HMEM1;
     generalize HMEM2; simpl in HMEM2; unfold memcpy in HMEM2; revert HMEM2;
     do 2 autodestruct; intros OK1 OK2 _ ? _ ?;
     apply Decidable_sound in OK2; apply Decidable_sound in OK1.
     2: {
-      destruct (cpy_bal _) as [[ofs bal]|] eqn:HBAL; try congruence.
+      destruct (cpy_bal _) as [[ofs bal]|] eqn:HBAL; try inv CPIB.
       exploit memcpy_args_ok_split. try apply HSPL'. eauto. intros (_ & HSZ & _).
-      revert CPIB. autodestruct.
-      - rewrite Z.eqb_eq. intros. inv CPIB. simpl.
+      revert H0. autodestruct.
+      - rewrite Z.eqb_eq. intros. inv H0. simpl.
         destruct HCP as [(HINV & ? & HMEM3)|(? & _)]; try congruence. inv HINV.
         exploit memcpy_split_backward; try apply HMEM2; eauto. autodestruct. intros HMEM3' HAT.
         revert HMEM3.
@@ -1052,7 +1075,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         simpl in HAT. rewrite <- HAT.
         do 2 (rewrite PMap.set_disjoint; try lia;
               rewrite PMap.set2); auto.
-      - autodestruct. destruct p as [ib' ochk']. intros CPIB _ HINV. inv HINV.
+      - intros. monadInv H0. destruct x as [ib' ochk']. inv EQ1.
         exploit memcpy_split_backward; try apply HMEM2; eauto. autodestruct. intros HMEM' HAT.
         exploit IHfuel; try apply HSPL'; eauto.
         1-2: simpl in *; eauto.
@@ -1063,8 +1086,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         by (rewrite <- !Pos2Z.add_pos_neg; lia). simpl in *.
         erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto. eauto.
         rewrite !val_ptr_add_convert, !val_ptr_int_add, HSZ, !Pos2Z.inj_add, !Z.add_assoc.
-        intros IBIS.
-        rewrite <- iblock_istep_run_equiv.
+        intros IBIS. rewrite <- iblock_istep_run_equiv.
         econstructor; rewrite iblock_istep_run_equiv; eauto.
         simpl.
         repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
@@ -1076,10 +1098,11 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         do 2 (rewrite PMap.set_disjoint; try lia;
               rewrite PMap.set2); auto. }
     all: 
-      inv CPIB; simpl; destruct HCP as [(? & _)|(_ & ? & ?)]; try congruence; subst;
+      simpl; destruct HCP as [(? & _)|(_ & ? & ?)]; try congruence; subst;
       exploit memcpy_select_split_None; eauto; simpl; intros HAT;
-      exploit select_split_None; try eapply HSPL'; eauto; intros; subst;
-      exploit memcpy_args_ok_split; eauto; intros (_ & HSZ1 & _);
+      exploit select_split_None; try apply HSPL'; eauto; intros; subst;
+      exploit memcpy_args_ok_split; eauto;
+      intros (_ & HSZ1 & _);
       repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia);
       erewrite Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto;
       rewrite !val_ptr_add_convert, Int.neg_repr, !val_ptr_int_add;
@@ -1094,14 +1117,14 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma run_split_memcpy_loop_epi_bw:
-    forall fuel chk ochk' (ct: basic_simu_ctx) rs1 m m' r1 r2 iinfo ib ib'
+    forall fuel chk ochk' (ct: basic_simu_ctx) rs1 m m' r1 r2 iinfo ib ib' xp xp'
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct)
            (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs1 m =
            Some (out rs1' m' None) /\
            agree [fn_brs (sf ct)] rs1 rs1')
     (HMODE: cpy_mode chk = Some false)
-    (CPIB: split_memcpy_loop_epi_bw fuel chk r1 r2 iinfo = Some (ib, ochk'))
+    (CPIB: (split_memcpy_loop_epi_bw fuel chk r1 r2 iinfo) xp = OK (ib, ochk', xp'))
     (REST: match ochk' with
            | Some chk' =>
                Bseq (post_incr_block r1 r2 (Int.repr (Zpos (cpy_sz chk))) iinfo)
@@ -1113,6 +1136,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     exists rs1',
     iblock_istep_run (cge ct) (csp ct) ib' rs1 m = Some (out rs1' m' None) /\
     agree [fn_brs (sf ct)] rs1 rs1' /\
+    xp = xp' /\
     ((exists chk' bal,
       ochk' = Some chk' /\
       cpy_bal chk' = Some (0%Z, bal) /\
@@ -1141,10 +1165,10 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         intros; subst;
         [ exploit memcpy_args_ok_split | exploit select_split_None ]; eauto; lia.
       + intros _ ?. simpl in CPIB.
-        destruct (select_split _) as [asz ochk] eqn:HSPL, ochk as [chk' |]; try congruence.
+        destruct (select_split _) as [asz ochk] eqn:HSPL, ochk as [chk' |]; inv CPIB.
         exploit memcpy_select_split_None; eauto. intros HAT.
         exploit select_split_None; eauto. intros. subst.
-        inv CPIB. simpl in *.
+        simpl in *.
         repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
         rewrite RS1, RS2, !val_ptr_add_neg_eq, <- HAT.
         eexists. repeat split.
@@ -1175,7 +1199,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         [ exploit memcpy_args_ok_split | exploit select_split_None ]; eauto; lia.
       + intros _ ?. simpl in CPIB.
         destruct (select_split _) as [asz ochk] eqn:HSPL, ochk as [chk' |].
-        * destruct (cpy_bal chk') as [[ofs' val']|] eqn:HBAL'; try congruence.
+        * destruct (cpy_bal chk') as [[ofs' val']|] eqn:HBAL'; try (inv CPIB; fail).
           exploit memcpy_split_backward; eauto. autodestruct. intros HMEM' HAT.
           exploit memcpy_args_ok_split; eauto. intros (_ & HSZ & _).
           revert CPIB. autodestruct.
@@ -1197,8 +1221,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
              intros; subst;
              [ exploit memcpy_args_ok_split | exploit select_split_None ]; eauto; lia.
              apply select_split_keeps_mode in HSPL. auto.
-          -- intros HOFS'. autodestruct; try congruence. destruct p as [ib' ?].
-             intros HIB ?. inv CPIB.
+          -- intros HOFS' HINV. monadInv HINV. destruct x as [ib' ?]. inv EQ0.
              destruct ochk' as [chk''|]; simpl.
              ++ repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
                 generalize HSPL. intros HMODE'. apply select_split_keeps_mode in HMODE'.
@@ -1215,7 +1238,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                    eexists. repeat split.
                 ** unfold split_memcpy_loop_epi_bw.
                    rewrite HBAL', HOFS'. eauto.
-                ** intros (rs' & IBIS & AGREE' & POST).
+                ** intros (rs' & IBIS & AGREE' & EQXP & POST).
                    revert IBIS. simpl.
                    repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
                    rewrite RS1, RS2, Int.neg_repr, !val_ptr_int_add. simpl.
@@ -1255,7 +1278,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                    eexists. repeat split.
                 ** unfold split_memcpy_loop_epi_bw.
                    rewrite HBAL', HOFS'. eauto.
-                ** intros (rs' & IBIS & AGREE' & POST).
+                ** intros (rs' & IBIS & AGREE' & EQXP & POST).
                    revert IBIS. simpl.
                    repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
                    rewrite RS1, RS2, Int.neg_repr, !val_ptr_int_add. simpl.
@@ -1302,14 +1325,14 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma run_split_memcpy_loop_pro_bw_glue:
-    forall fuel chk1 chk2 (ct: basic_simu_ctx) rs m m1 m2 r1 r2 iinfo ib asz b1 i1 b2 i2
+    forall fuel chk1 chk2 (ct: basic_simu_ctx) rs m m1 m2 r1 r2 iinfo ib asz b1 i1 b2 i2 xp xp'
     (HMEM1: memcpy_run chk1 (Vptr b1 i1 :: Vptr b2 i2 :: nil) m = Some m1)
     (HMEM2: memcpy_run chk2
               (map (fun v => Val.offset_ptr v (Ptrofs.repr (Z.pos asz)))
                 (Vptr b1 i1 :: Vptr b2 i2 :: nil)) m = Some m2)
     (HMODE: cpy_mode chk2 = Some false)
     (HSPL: select_split chk1 = (asz, Some chk2))
-    (CPIB: split_memcpy_loop_pro_bw fuel chk2 r1 r2 iinfo = Some ib)
+    (CPIB: (split_memcpy_loop_pro_bw fuel chk2 r1 r2 iinfo) xp = OK (ib, xp'))
     (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
     iblock_istep_run (cge ct) (csp ct) ib
     (rs # r1 <- (Val.add (Vptr b1 i1) (Vint (Int.repr (Zpos (cpy_sz chk1)))))
@@ -1318,12 +1341,12 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                   # r2 <- (Val.add (Vptr b2 i2) (Vint (Int.repr (Zpos asz))))) m2 None).
   Proof.
     induction fuel; intros; simpl in CPIB;
-    destruct (select_split chk2) as [asz' ochk] eqn:HSPL', ochk as [chk2'|]; try congruence;
+    destruct (select_split chk2) as [asz' ochk] eqn:HSPL', ochk as [chk2'|]; try (inv CPIB; fail);
     generalize HMEM1; simpl; unfold memcpy; autodestruct; intros OK1 _; apply Decidable_sound in OK1;
     generalize HMEM2; simpl; unfold memcpy; autodestruct; intros OK2 _; apply Decidable_sound in OK2;
     exploit memcpy_args_ok_split; try apply HSPL; eauto; intros (_ & HSZ & _).
     2: {
-      revert CPIB. autodestruct. intros PRO ?. inv CPIB. simpl.
+      monadInv CPIB. simpl.
       exploit memcpy_split_backward; eauto. autodestruct. intros HMEM' HAT.
       generalize HMEM'. simpl in HMEM'. unfold memcpy in HMEM'. revert HMEM'.
       autodestruct. intros OK2' _. apply Decidable_sound in OK2'.
@@ -1358,29 +1381,30 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
   
   Lemma run_split_memcpy_loop_pro_bw:
-    forall fuel chk (ct: basic_simu_ctx) rs1 m m' r1 r2 iinfo ib
+    forall fuel chk (ct: basic_simu_ctx) rs1 m m' r1 r2 iinfo ib xp xp'
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct)
            (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs1 m =
            Some (out rs1' m' None) /\
            agree [fn_brs (sf ct)] rs1 rs1')
     (HMODE: cpy_mode chk = Some false)
-    (CPIB: split_memcpy_loop_pro_bw fuel chk r1 r2 iinfo = Some ib)
+    (CPIB: (split_memcpy_loop_pro_bw fuel chk r1 r2 iinfo) xp = OK (ib, xp'))
     (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
     exists rs1',
     iblock_istep_run (cge ct) (csp ct)
     (Bseq (post_incr_block r1 r2 (Int.repr (Zpos (cpy_sz chk))) iinfo) ib) rs1 m =
     Some (out rs1' m' None) /\
+    xp = xp' /\
     agree [fn_brs (sf ct)] rs1 rs1'.
   Proof.
     induction fuel; intros; simpl in CPIB;
-    destruct (select_split _) as [asz ochk] eqn:HSPL, ochk as [chk'|]; try congruence;
+    destruct (select_split _) as [asz ochk] eqn:HSPL, ochk as [chk'|]; try (inv CPIB; fail);
     destruct IBIS as (rs1' & IBIS & AGREE);
     revert IBIS; simpl; do 3 autodestruct; intros HMEM RS2 RS1 ?; inv IBIS;
     rewrite memcpy_run_convert in HMEM; generalize HMEM; simpl; unfold memcpy;
     autodestruct; intros OK _; apply Decidable_sound in OK.
     2: {
-      revert CPIB. autodestruct. intros PRO ?. inv CPIB. simpl.
+      monadInv CPIB. simpl.
       repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
       erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
       exploit memcpy_split_backward; eauto. autodestruct. intros HMEM' HAT.
@@ -1402,7 +1426,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         do 2 (rewrite PMap.set_disjoint; try lia;
               rewrite PMap.set2); auto.
         rewrite RS1, RS2, val_ptr_add_convert, !val_ptr_int_add, <- Pos2Z.inj_add, <- HSZ.
-        intros (rs1'' & IBIS & AGREE').
+        intros (rs1'' & IBIS & EQXP & AGREE').
         rewrite IBIS. simpl.
         erewrite run_split_memcpy_loop_pro_bw_glue in IBIS; eauto.
         inv IBIS.
@@ -1410,7 +1434,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
         rewrite !val_ptr_add_convert, !val_ptr_add_neg_eq.
         simpl in HAT. rewrite <- HAT.
-        eexists. split. auto.
+        eexists. split. auto. split. auto.
         unfold agree. intros. rewrite !PMap.gso; auto; lia. }
     all:
       inv CPIB; simpl;
@@ -1420,14 +1444,14 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       exploit select_split_None; eauto; intros; subst;
       rewrite RS2, !val_ptr_add_convert, !val_ptr_add_neg_eq;
       simpl in HAT; rewrite <- HAT;
-      eexists; split; eauto;
+      eexists; split; auto; split; auto;
       unfold agree; intros; rewrite !PMap.gso; auto; lia.
   Qed.
 
   Lemma run_expanse_iblocks_forward_noloop:
-    forall chk (ct: basic_simu_ctx) rs0 m0 rs1 m1 r1 r2 ra pc1 pc2 iinfo pro epi
-    (IEXP: expanse_iblocks_forward (comp_fuel chk) chk r1 r2 ra pc1 pc2 iinfo =
-           Some (inl (pro, epi)))
+    forall chk (ct: basic_simu_ctx) rs0 m0 rs1 m1 r1 r2 ra iinfo pro epi xp xp'
+    (IEXP: (expanse_iblocks_forward (comp_fuel chk) chk r1 r2 ra iinfo) xp =
+           OK (inl (pro, epi), xp'))
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct) (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs0 m0 =
            Some (out rs1' m1 None) /\
@@ -1439,13 +1463,13 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     agree [fn_brs (sf ct)] rs1 rs1'.
   Proof.
     intros. destruct IBIS as (rs1' & IBIS & AGREE).
-    revert IEXP. unfold expanse_iblocks_forward.
-    repeat autodestruct.
+    unfold expanse_iblocks_forward in IEXP. monadInv IEXP.
+    revert EQ0. repeat autodestruct.
 
     (* expansion continues after prologue *)
-    - intros EPI _ ? ? PRO HINV. inv HINV. rename c into chk'.
+    - intros _ ? ? XPH. monadInv XPH. rename c into chk'.
       exploit run_split_memcpy_loop_pro_fw; eauto.
-      intros (rs2' & EXECP & AGREEP & POSTP).
+      intros (rs2' & EXECP & AGREEP & EQXP & POSTP).
       destruct POSTP as
       [(chk'' & ofs' & bal' & HINV & _ & _ & _ & HMODE')|
       [(HINV & _ & _)|(_ & _ & ? & _)]];
@@ -1460,8 +1484,12 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       try rewrite EXEC1; simpl;
       try apply EXECE; auto.
 
+    (* eliminate loop case *)
+    - intros. inv EQ3. revert H0.
+      repeat autodestruct; intros; monadInv H0.
+
     (* prologue finishes the expansion *)
-    - intros ? ? PRO HINV. inv HINV.
+    - intros ? ? XPH. inv XPH.
       exploit run_split_memcpy_loop_pro_fw; eauto.
       intros (rs2' & EXECP & AGREEP & _).
       (* insert runs in step *)
@@ -1474,9 +1502,9 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma run_expanse_iblocks_forward_loop:
-    forall chk (ct: basic_simu_ctx) rs m rs' m' r1 r2 ra pc1 pc2 iinfo pro init loop epi
-    (IEXP: expanse_iblocks_forward (comp_fuel chk) chk r1 r2 ra pc1 pc2 iinfo =
-           Some (inr (pro, init, loop, epi)))
+    forall chk (ct: basic_simu_ctx) rs m rs' m' r1 r2 ra iinfo pro init loop epi pc1 pc2 cr cr'
+    (IEXP: (expanse_iblocks_forward (comp_fuel chk) chk r1 r2 ra iinfo) (xps (cn ct) cr) =
+           OK (inr (pro, init, loop, epi), xps (cn' ct) cr'))
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct) (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs m =
            Some (out rs1' m' None) /\
@@ -1484,7 +1512,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     (CXP: loop = entry ((cxp ct) 2))
     (HMODE: cpy_mode chk <> Some false)
     (BNDR: [fn_brs (sf ct)] <= r1 /\ r1 < r2 < ra)
-    (BNDL: cn' ct = cn ct + 2 /\ pc1 = cn ct /\ pc2 = cn ct + 1),
+    (BNDL: pc1 = cn ct /\ pc2 = cn ct + 1),
     exists rs1' m1,
     iblock_istep_run (cge ct) (csp ct) pro rs m = Some (out rs1' m1 None) /\
     exists rs2',
@@ -1493,17 +1521,22 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     xp_istep ct loop rs2' m1 rs3' m3 (Bgoto pc2) /\
     exists rs4',
     iblock_istep_run (cge ct) (csp ct) epi rs3' m3 = Some (out rs4' m' None) /\
-    agree [fn_brs (sf ct)] rs' rs4'.
+    agree [fn_brs (sf ct)] rs' rs4' /\
+    cn' ct = cn ct + 2.
   Proof.
     intros. destruct IBIS as (rs1' & IBIS & AGREE).
-    revert IEXP. unfold expanse_iblocks_forward.
+    unfold expanse_iblocks_forward in IEXP. simpl in IEXP. monadInv IEXP.
+    revert EQ0. repeat autodestruct;
+    try (intros; try monadInv EQ2; try monadInv EQ3; fail).
+    intros COND ? ? HXP. inv HXP. revert H0.
+    destruct BNDL as (PC1 & PC2).
     repeat autodestruct.
 
     (* expansion continues after loop *)
-    - intros EPI ? LOOP HCOND ? ? PRO HINV. inv HINV.
-      rename c into chk'. rename c0 into chk''.
+    - intros ? LOOP HXP. monadInv HXP.
+      rename EQ into PRO. rename EQ1 into EPI. rename c into chk'.
       exploit run_split_memcpy_loop_pro_fw; eauto; try lia.
-      intros (rs2' & EXECP & AGREEP & POSTP).
+      intros (rs2' & EXECP & AGREEP & EQXP & POSTP).
       destruct POSTP as
       [(chk''' & ofs' & bal' & HINV & HBAL & HOFS & HSZ & HMODE')|
       [(HINV & HBAL & HSZ)|(_ & _ & ? & _)]];
@@ -1512,16 +1545,17 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       rewrite iblock_istep_run_equiv in EXEC1;
       rewrite iblock_istep_run_equiv in EXEC2;
       try (rewrite Z.eqb_eq in HOFS; subst);
-      destruct (comp_loop_tripcount _) eqn:HTC; clear HCOND;
+      destruct (comp_loop_tripcount _) eqn:HTC; clear COND;
       generalize HTC; unfold comp_loop_tripcount;
       rewrite HBAL; autodestruct; intros _ HINV;
       symmetry in HINV; inv HINV;
       generalize EXEC2; simpl; do 3 autodestruct;
       unfold memcpy; autodestruct;
       intros OK _ _ _ _; apply Decidable_sound in OK;
+      exploit split_memcpy_loop_epi_fw_xps; eauto; intros HCN; inv HCN;
       exploit comp_loop_tripcount_specs; eauto; intros HNSPEC;
       exploit run_split_memcpy_loop_body_fw; eauto;
-      try (rewrite HMODE'; auto);
+      try (rewrite HMODE'; auto); try (simpl; lia; fail);
       intros (rs3' & EXECI &
               rs4' & m6 & EXECL &
               rs5' & EXEC3 & AGREEL & HMODEL);
@@ -1533,12 +1567,14 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       rewrite EXEC1; simpl;
       do 2 eexists; split; eauto;
       eexists; split; eauto;
-      do 2 eexists; split; eauto.
+      replace (cn ct + 1) with (Pos.succ (cn ct)) by lia;
+      do 2 eexists; split; eauto;
+      eexists; split; eauto; split; eauto; lia.
 
     (* expansion stops after loop *)
-    - intros ? LOOP HCOND ? ? PRO HINV. inv HINV. rename c into chk'.
+    - intros ? LOOP HXP. inv HXP. rename c into chk'.
       exploit run_split_memcpy_loop_pro_fw; eauto; try lia.
-      intros (rs2' & EXECP & AGREEP & POSTP).
+      intros (rs2' & EXECP & AGREEP & EQXP & POSTP).
       destruct POSTP as
       [(chk'' & ofs' & bal' & HINV & HBAL & HOFS & HSZ & HMODE')|
       [(HINV & HBAL & HSZ)|(_ & _ & ? & _)]];
@@ -1547,23 +1583,25 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       rewrite iblock_istep_run_equiv in EXEC1;
       rewrite iblock_istep_run_equiv in EXEC2;
       try (rewrite Z.eqb_eq in HOFS; subst);
-      destruct (comp_loop_tripcount _) eqn:HTC; clear HCOND;
+      destruct (comp_loop_tripcount _) eqn:HTC; clear COND;
       generalize HTC; unfold comp_loop_tripcount;
       rewrite HBAL; autodestruct; intros _ HINV;
       symmetry in HINV; inv HINV;
       generalize EXEC2; simpl; do 3 autodestruct;
       unfold memcpy; autodestruct;
-      intros OK _ _ _ _; apply Decidable_sound in OK;
+      intros OK _ _ _ _; apply Decidable_sound in OK; inv H4;
       exploit comp_loop_tripcount_specs; eauto; intros HNSPEC;
       exploit run_split_memcpy_loop_body_fw; eauto;
-      try (rewrite HMODE'; auto);
+      try (rewrite HMODE'; auto); try (simpl; lia; fail);
       intros (rs3' & EXECI &
               rs4' & m6 & EXECL &
               rs5' & EXEC3 & AGREEL & _);
       rewrite EXEC1; simpl;
       do 2 eexists; split; eauto;
       eexists; split; eauto;
-      do 2 eexists; split; eauto.
+      replace (cn ct + 1) with (Pos.succ (cn ct)) by lia;
+      do 2 eexists; split; eauto;
+      eexists; split; eauto; split; eauto; lia.
 
     Unshelve.
     all: auto.
@@ -1571,8 +1609,8 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma run_expanse_iblocks_backward_pro_epi_glue:
-    forall fuel (ct: basic_simu_ctx) chk chk' r1 r2 iinfo pro m m' rs b1 i1 b2 i2
-    (PRO: split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo = Some pro)
+    forall fuel (ct: basic_simu_ctx) chk chk' r1 r2 iinfo pro m m' rs b1 i1 b2 i2 xp xp'
+    (PRO: (split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo) xp = OK (pro, xp'))
     (HMODE: cpy_mode chk' = Some false)
     (HMEM: memcpy_run chk' (map (fun v => (Val.add v (Vint (Int.repr (Z.pos_sub (cpy_sz chk) (cpy_sz chk'))))))
              (Vptr b1 i1 :: Vptr b2 i2 :: nil)) m = Some m')
@@ -1584,11 +1622,11 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
                   # r2 <- (Val.add (Vptr b2 i2) (Vint (Int.repr (Z.pos_sub (cpy_sz chk) (cpy_sz chk')))))) m' None).
   Proof.
     induction fuel; intros; simpl in PRO;
-    destruct (select_split _) as [al ochk] eqn:HSPL, ochk as [chk''|]; try congruence;
+    destruct (select_split _) as [al ochk] eqn:HSPL, ochk as [chk''|]; monadInv PRO;
     generalize HMEM; simpl in HMEM; unfold memcpy in HMEM; revert HMEM;
     autodestruct; intros OK _ ?; apply Decidable_sound in OK.
     2: {
-      revert PRO. autodestruct. intros PRO HINV. inv HINV.
+      rename EQ into PRO.
       exploit memcpy_split_backward; eauto. autodestruct. simpl.
       erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
       exploit memcpy_args_ok_split; eauto.
@@ -1615,7 +1653,6 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
       do 2 (rewrite PMap.set_disjoint; try lia;
             rewrite PMap.set2); auto. }
     all:
-      inv PRO;
       exploit memcpy_select_split_None; eauto; simpl;
       erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto;
       exploit select_split_None; eauto; intros ? HAT; subst;
@@ -1628,9 +1665,9 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Qed.
 
   Lemma run_expanse_iblocks_backward_noloop:
-    forall chk (ct: basic_simu_ctx) rs0 m0 rs1 m1 r1 r2 ra pc1 pc2 iinfo pro epi
-    (IEXP: expanse_iblocks_backward (comp_fuel chk) chk r1 r2 ra pc1 pc2 iinfo =
-           Some (inl (pro, epi)))
+    forall chk (ct: basic_simu_ctx) rs0 m0 rs1 m1 r1 r2 ra iinfo pro epi xp xp'
+    (IEXP: (expanse_iblocks_backward (comp_fuel chk) chk r1 r2 ra iinfo) xp =
+           OK (inl (pro, epi), xp'))
     (IBIS: exists rs1',
            iblock_istep_run (cge ct) (csp ct) (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs0 m0 =
            Some (out rs1' m1 None) /\
@@ -1642,17 +1679,18 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     agree [fn_brs (sf ct)] rs1 rs1'.
   Proof.
     intros. destruct IBIS as (rs1' & IBIS & AGREE).
-    revert IEXP. unfold expanse_iblocks_backward.
-    repeat autodestruct.
+    unfold expanse_iblocks_backward in IEXP. monadInv IEXP.
+    revert EQ0. repeat autodestruct.
 
-    (* expansion continues after prologue *)
-    - intros PRO _ ? ? EPI HINV. inv HINV.
-      rename i0 into pro. rename c into chk'.
+    (* expansion continues after epilogue *)
+    - intros _ ? ? HXP. monadInv HXP.
+      rename x1 into pro. rename c into chk'.
+      rename EQ into EPI. rename EQ2 into PRO.
       generalize IBIS. simpl. do 3 autodestruct. intros HMEM RS2 RS1 HINV. inv HINV.
       exploit run_split_memcpy_loop_epi_bw; eauto.
       simpl. rewrite RS1, RS2, HMEM.
       eexists. repeat split.
-      intros (rse & EXECE & AGREEE & POSTE).
+      intros (rse & EXECE & AGREEE & EQXP & POSTE).
       revert EXECE. simpl.
       repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
       rewrite RS1, RS2, Int.neg_repr, !val_ptr_int_add.
@@ -1676,7 +1714,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
         rewrite HMEM'.
         eexists. repeat split.
-        intros (rsp & EXECP & AGREEP).
+        intros (rsp & EXECP & EQXP & AGREEP).
         revert EXECP. rewrite RS1, RS2. simpl.
         repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
         erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
@@ -1697,7 +1735,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         unfold agree. intros. rewrite AGREE; auto.
       + exploit run_split_memcpy_loop_pro_bw; eauto.
         eexists. split; unfold agree; eauto.
-        intros (rs1'' & EXECP & AGREEP).
+        intros (rs1'' & EXECP & _).
         revert EXECP. simpl.
         rewrite PMap.gso, RS1, RS2; try lia.
         exploit run_expanse_iblocks_backward_pro_epi_glue; simpl; eauto.
@@ -1709,11 +1747,13 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         eexists. split.
         rewrite EXECP. simpl. eauto.
         unfold agree. intros. rewrite AGREE; auto.
-    - intros ? ? EPI HINV. inv HINV.
+    - intros _ _ _ HEXP. inv HEXP.
+      revert H0. repeat autodestruct; intros; monadInv H0.
+    - intros ? ? EPI. inv EPI.
       generalize IBIS. simpl. do 3 autodestruct. intros HMEM RS2 RS1 HINV. inv HINV.
       exploit run_split_memcpy_loop_epi_bw; eauto.
       eexists. split; unfold agree; eauto.
-      intros (rs1'' & EXECE & AGREEE & _).
+      intros (rs1'' & EXECE & AGREEE & EQXP & _).
       revert EXECE. rewrite <- RS1. simpl.
       (* insert runs in step *)
       eexists. split. eauto.
@@ -1758,7 +1798,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
 
     (* execute Bseq extract_args memcpy_exp *)
     exploit iblock_istep_run_extract_memcpy_bnd; eauto.
-    intros (rs2' & EXEC1' & AGREE1 & BND3).
+    intros (rs2' & EXEC1' & AGREE1 & BND3 & HXPN).
     rewrite <- iblock_istep_run_equiv in EXEC1'.
     inv EXEC1'. inv EXEC0.
     rewrite iblock_istep_run_equiv in EXEC4.
@@ -1767,20 +1807,16 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     destruct (cpy_mode chk) eqn:HMODE; try destruct b.
 
     (* forward expansion (mode = Some true) *)
-    - revert H0. autodestruct;
-      (* removing failed expansions *)
-      try (intros; eapply identity_basic_simu; inv H0; eauto; fail).
-      autodestruct.
+    - monadInv H0. revert EQ2. autodestruct.
 
       (* splitting with one block *)
-      * destruct p as [pro epi]. intros.
+      * autodestruct. intros ? ? HINV. inv HINV.
         exploit run_expanse_iblocks_forward_noloop; eauto.
         rewrite HMODE. congruence. intros (rs3' & EXEC7 & AGREESPL).
         rewrite <- iblock_istep_run_equiv in EXEC7.
         inv EXEC7.
         rewrite iblock_istep_run_equiv in EXEC0.
         rewrite iblock_istep_run_equiv in EXEC6.
-        inv H0.
 
         (* execute ib2 *)
         eapply iblock_step_preserv in EXEC2; eauto.
@@ -1795,19 +1831,16 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         apply EXEC2. auto.
 
       (* splitting with loop *)
-      * destruct p as [[[pro init] loop] epi]. intros.
-        assert (cn' ct = cn ct + 2).
-        2: exploit run_expanse_iblocks_forward_loop; eauto.
-        2: inv H0; auto. 2: rewrite HMODE; congruence.
-        1-3:
-        inv H0;
-        revert EQ1; autodestruct; intros; inv EQ1;
-        revert EQ; autodestruct; intros; inv EQ0; simpl; lia.
+      * destruct p as [[[pro init] loop] epi]. intros. rewrite HXPN in EQ0. inv EQ3.
+        exploit run_expanse_iblocks_forward_loop; eauto.
+        rewrite <- H0; auto.
+        rewrite HMODE; congruence.
+        revert EQ1; autodestruct; intros; inv EQ2;
+        revert EQ; autodestruct; intros; inv EQ1; simpl; lia.
         intros (rs4' & m5 & EXECP &
                 rs5' & EXECI &
                 rs6' & m6 & EXECL &
-                rs7' & EXECE & AGREEE).
-        inv H0.
+                rs7' & EXECE & AGREEE & HCN).
 
         (* execute ib2 *)
         eapply iblock_step_preserv in EXEC2; eauto.
@@ -1825,31 +1858,25 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         eapply EXECI.
         eapply (xp_branch_fresh ct 2); eauto; try lia.
         replace (2 + cn ct - 1) with (cn ct + 1) by lia.
-        rewrite <- H2. simpl.
-        replace (cn ct + 1) with (Pos.succ (xpn x1)) by lia. eauto.
-        constructor. rewrite <- H2. simpl.
+        rewrite <- H0. simpl. eauto.
+        constructor. rewrite <- H0. simpl.
         rewrite EXECE. simpl.
         apply EXEC2. auto.
 
     (* backward expansion (mode = Some false) *)
-    - unfold expanse_iblocks_backward in H0.
-      try (intros; eapply identity_basic_simu; inv H0; eauto; fail).
+    - unfold expanse_iblocks_backward in H0. monadInv H0. inv EQ0.
 
-    (* forward expansion (mode = None) *)
-    - revert H0. autodestruct;
-      (* removing failed expansions *)
-      try (intros; eapply identity_basic_simu; inv H0; eauto; fail).
-      autodestruct.
+    (* forward expansion (mode = Some true) *)
+    - monadInv H0. revert EQ2. autodestruct.
 
       (* splitting with one block *)
-      * destruct p as [pro epi]. intros.
+      * autodestruct. intros ? ? HINV. inv HINV.
         exploit run_expanse_iblocks_forward_noloop; eauto.
         rewrite HMODE. congruence. intros (rs3' & EXEC7 & AGREESPL).
         rewrite <- iblock_istep_run_equiv in EXEC7.
         inv EXEC7.
         rewrite iblock_istep_run_equiv in EXEC0.
         rewrite iblock_istep_run_equiv in EXEC6.
-        inv H0.
 
         (* execute ib2 *)
         eapply iblock_step_preserv in EXEC2; eauto.
@@ -1864,19 +1891,16 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         apply EXEC2. auto.
 
       (* splitting with loop *)
-      * destruct p as [[[pro init] loop] epi]. intros.
-        assert (cn' ct = cn ct + 2).
-        2: exploit run_expanse_iblocks_forward_loop; eauto.
-        2: inv H0; auto. 2: rewrite HMODE; congruence.
-        1-3:
-        inv H0;
-        revert EQ1; autodestruct; intros; inv EQ1;
-        revert EQ; autodestruct; intros; inv EQ0; simpl; lia.
+      * destruct p as [[[pro init] loop] epi]. intros. rewrite HXPN in EQ0. inv EQ3.
+        exploit run_expanse_iblocks_forward_loop; eauto.
+        rewrite <- H0; auto.
+        rewrite HMODE; congruence.
+        revert EQ1; autodestruct; intros; inv EQ2;
+        revert EQ; autodestruct; intros; inv EQ1; simpl; lia.
         intros (rs4' & m5 & EXECP &
                 rs5' & EXECI &
                 rs6' & m6 & EXECL &
-                rs7' & EXECE & AGREEE).
-        inv H0.
+                rs7' & EXECE & AGREEE & HCN).
 
         (* execute ib2 *)
         eapply iblock_step_preserv in EXEC2; eauto.
@@ -1894,397 +1918,13 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
         eapply EXECI.
         eapply (xp_branch_fresh ct 2); eauto; try lia.
         replace (2 + cn ct - 1) with (cn ct + 1) by lia.
-        rewrite <- H2. simpl.
-        replace (cn ct + 1) with (Pos.succ (xpn x1)) by lia. eauto.
-        constructor. rewrite <- H2. simpl.
+        rewrite <- H0. simpl. eauto.
+        constructor. rewrite <- H0. simpl.
         rewrite EXECE. simpl.
         apply EXEC2. auto.
 
     Unshelve.
     all: apply dummy_block_classification.
   Qed.
-
-  (*
-  Lemma val_ptr_add_neg_eq: forall x b o,
-    Val.add (Val.add (Vptr b o) (Vint (Int.repr x)))
-      (Vint (Int.neg (Int.repr x))) = Vptr b o.
-  Proof.
-    intros.
-    rewrite Val.add_assoc. simpl. rewrite Int.add_neg_zero.
-    simpl.
-    unfold Ptrofs.of_int. rewrite Int.unsigned_zero.
-    replace (Ptrofs.repr 0) with Ptrofs.zero by auto.
-    rewrite Ptrofs.add_zero. auto.
-  Qed.
-
-  Lemma val_ptr_int_add: forall x y b o,
-    Val.add (Val.add (Vptr b o) (Vint (Int.repr x)))
-      (Vint (Int.repr y)) =
-    Val.add (Vptr b o) (Vint (Int.repr (x + y))).
-  Proof.
-    intros. simpl.
-    rewrite Ptrofs.add_assoc.
-    unfold Ptrofs.of_int.
-    rewrite !Ptrofs.add_unsigned.
-    rewrite !Ptrofs.unsigned_repr_eq.
-    rewrite !Int.unsigned_repr_eq.
-    assert (Int.modulus = Ptrofs.modulus) by (compute; auto). rewrite !H.
-    rewrite !Z.mod_mod.
-    rewrite <- Z.add_mod. auto.
-    all: compute; congruence.
-  Qed.
-
-  Lemma iblock_istep_run_split_memcpy_bnd_forward:
-    forall chk (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib
-    (IBIS: exists rs1',
-           iblock_istep_run (cge ct) (csp ct)
-           (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs m =
-           Some (out rs1' m' None) /\
-           agree [fn_brs (sf ct)] rs1 rs1')
-    (CPIB: split_memcpy_loop_fw (comp_fuel chk) chk r1 r2 iinfo = Some ib)
-    (MODE: cpy_mode chk <> Some false)
-    (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
-    exists rs1',
-    iblock_istep_run (cge ct) (csp ct) ib rs m = Some (out rs1' m' None) /\
-    agree [fn_brs (sf ct)] rs1 rs1'.
-  Proof.
-    intros chk.
-    assert (exists x, comp_fuel chk = x) by (eexists; eauto).
-    destruct H. rewrite !H. clear H.
-    generalize dependent chk.
-    induction x; intros; destruct IBIS as (rs1' & IBIS & AGREE'), chk;
-    set (chk := cpy cpy_mode cpy_sz cpy_al cpy_bal);
-    simpl in CPIB; destruct (select_split _) as [sz ochk] eqn:HSEL;
-    destruct ochk; try congruence.
-    2: {
-      revert CPIB. autodestruct. intros. inv CPIB.
-      revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
-      assert (memcpy_run chk (Vptr b i0 :: Vptr b0 i1 :: nil) m = Some m') by auto.
-      exploit memcpy_split_forward; eauto; simpl; try congruence.
-      autodestruct. intros. simpl.
-      rewrite PMap.gso; try lia.
-      assert (AST.cpy_mode c <> Some false).
-      { apply select_split_keeps_mode in HSEL.
-        simpl in HSEL. inv HSEL. auto. }
-      eapply IHx; eauto. simpl.
-      rewrite PMap.gso; try lia.
-      rewrite !PMap.gss. rewrite EQ1, EQ2. simpl.
-      exploit Ptrofs.agree32_repr; auto. intros.
-      erewrite !Ptrofs.agree32_of_int_eq; eauto.
-      rewrite <- H0.
-      eexists. split. eauto.
-      unfold agree. intros. rewrite !PMap.gso; try rewrite AGREE'; auto; lia.
-    }
-    all:
-      inv CPIB;
-      revert IBIS; simpl; do 3 autodestruct; intros; inv IBIS;
-      assert (memcpy_run chk (Vptr b i :: Vptr b0 i0 :: nil) m = Some m') by auto;
-      exploit memcpy_select_split_None; eauto; intros;
-      simpl in H0; rewrite <- H0;
-      eexists; split; auto.
-  Qed.
-
-  Lemma iblock_istep_run_split_memcpy_bnd_backward_step:
-    forall fuel chk1 chk2 (ct: basic_simu_ctx) rs ib r1 r2 b1 b2 i1 i2 m m' m'' sz iinfo
-    (HMEM1: memcpy_run chk1 (Vptr b1 i1 :: Vptr b2 i2 :: nil) m = Some m'')
-    (HMEM2: memcpy_run chk2
-              (map (fun v : val => Val.offset_ptr v (Ptrofs.repr (Z.pos sz)))
-                (Vptr b1 i1 :: Vptr b2 i2 :: nil)) m = Some m')
-    (MODE: cpy_mode chk1 = Some false)
-    (HSPL: select_split chk1 = (sz, Some chk2))
-    (CPIB: split_memcpy_loop_bw fuel chk2 r1 r2 iinfo = Some ib)
-    (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
-    iblock_istep_run (cge ct) (csp ct) ib
-      (rs # r1 <- (Val.add (Vptr b1 i1) (Vint (Int.repr (Zpos (AST.cpy_sz chk1))))))
-          # r2 <- (Val.add (Vptr b2 i2) (Vint (Int.repr (Zpos (AST.cpy_sz chk1))))) m =
-    Some (out (rs # r1 <- (Val.add (Vptr b1 i1) (Vint (Int.repr (Zpos sz))))
-                  # r2 <- (Val.add (Vptr b2 i2) (Vint (Int.repr (Zpos sz)))))
-               m' None).
-  Proof.
-    induction fuel;
-    intros; simpl in CPIB; destruct (select_split chk2) as [sz' ochk] eqn:HSPL';
-    try destruct ochk as [chk3 |]; try congruence.
-    2: {
-      revert CPIB. autodestruct. intros. inv CPIB.
-      assert (cpy_mode chk2 = Some false) as MODE'.
-      { apply select_split_keeps_mode in HSPL. inv HSPL. auto. }
-      exploit memcpy_split_backward; eauto.
-      autodestruct. intros.
-      assert (memcpy_run chk2
-        (Vptr b1 (Ptrofs.add i1 (Ptrofs.repr (Zpos sz))) ::
-         Vptr b2 (Ptrofs.add i2 (Ptrofs.repr (Zpos sz))) :: nil) m = Some m')
-      as HMEM2' by (simpl in *; auto). clear HMEM2.
-      assert (memcpy_run chk3
-        (map (fun v => Val.offset_ptr v (Ptrofs.repr (Zpos sz')))
-          (Vptr b1 (Ptrofs.add i1 (Ptrofs.repr (Zpos sz))) ::
-         Vptr b2 (Ptrofs.add i2 (Ptrofs.repr (Zpos sz))) :: nil)) m = Some m0)
-      as HMEM3' by (simpl in *; auto). clear EQ0.
-      exploit IHfuel; eauto. intros.
-      assert (forall b i v,
-              Vptr b (Ptrofs.add i (Ptrofs.repr v)) =
-              Val.add (Vptr b i) (Vint (Int.repr v))).
-      { intros. simpl.
-        erewrite Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto. }
-      rewrite !H1 in H0.
-      rewrite !val_ptr_int_add in H0.
-      generalize HMEM1. simpl in HMEM1.
-      unfold memcpy in HMEM1. revert HMEM1. autodestruct. intros.
-      apply Decidable_sound in EQ0.
-      exploit memcpy_args_ok_split. apply HSPL. eauto.
-      intros (OK1 & HSZ & OK2).
-      replace (Zpos sz + Zpos (cpy_sz chk2))%Z with (Zpos (sz + (cpy_sz chk2)))
-      in H0 by auto.
-      rewrite <- HSZ in H0.
-      Local Opaque Val.add.
-      simpl. simpl in H0. rewrite H0. simpl.
-      repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
-      rewrite Int.neg_repr. simpl.
-      rewrite !val_ptr_int_add. simpl.
-      Local Transparent Val.add.
-      rewrite Z.pos_sub_gt; try lia.
-      rewrite Pos.add_sub.
-      simpl. simpl in H.
-      erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
-      rewrite <- H.
-      do 2 (rewrite PMap.set_disjoint; try lia;
-            rewrite PMap.set2).
-      auto.
-    }
-    Local Opaque Val.add.
-    all:
-      inv CPIB;
-      simpl;
-      repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia);
-      exploit memcpy_select_split_None; eauto; intros;
-      generalize HMEM2; simpl in HMEM2;
-      unfold memcpy in HMEM2; revert HMEM2; autodestruct; intros;
-      apply Decidable_sound in EQ;
-      exploit select_split_None; eauto; intros; subst;
-      generalize HMEM1; simpl in HMEM1;
-      unfold memcpy in HMEM1; revert HMEM1; autodestruct; intros;
-      apply Decidable_sound in EQ0;
-      exploit memcpy_args_ok_split; eauto;
-      intros (OK1 & HSZ & OK2); rewrite !HSZ;
-      rewrite Int.neg_repr; simpl;
-      rewrite !val_ptr_int_add; simpl;
-      rewrite Z.pos_sub_gt; try lia;
-      rewrite Pos.add_sub.
-    Local Transparent Val.add.
-    all:
-      simpl; simpl in H;
-      erewrite !Ptrofs.agree32_of_int_eq;
-      try apply Ptrofs.agree32_repr; auto;
-      rewrite <- H;
-      do 2 (rewrite PMap.set_disjoint; try lia;
-            rewrite PMap.set2);
-      auto.
-  Qed.
-
-  Lemma iblock_istep_run_split_memcpy_bnd_backward:
-    forall chk (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib1 ib2
-    (IBIS: exists rs1',
-           iblock_istep_run (cge ct) (csp ct)
-           (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs m =
-           Some (out rs1' m' None) /\
-           agree [fn_brs (sf ct)] rs1 rs1')
-    (MODE: cpy_mode chk = Some false)
-    (CPIB1: split_memcpy_loop_bw (comp_fuel chk) chk r1 r2 iinfo = Some ib1)
-    (CPIB2: Bseq (post_incr_block r1 r2 (Int.repr (Zpos (cpy_sz chk))) iinfo) ib1 = ib2)
-    (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
-    exists rs1',
-    iblock_istep_run (cge ct) (csp ct) ib2 rs m = Some (out rs1' m' None) /\
-    agree [fn_brs (sf ct)] rs1 rs1'.
-  Proof.
-    intros chk.
-    assert (exists x, comp_fuel chk = x) by (eexists; eauto).
-    destruct H. rewrite !H. clear H.
-    generalize dependent chk.
-    induction x; intros; destruct IBIS as (rs1' & IBIS & AGREE), chk;
-    set (chk := cpy cpy_mode cpy_sz cpy_al cpy_bal);
-    simpl in CPIB1;
-    destruct (select_split _) as [sz ochk] eqn:HSEL;
-    destruct ochk; try congruence.
-    2: {
-      revert CPIB1. autodestruct. intros. inv CPIB1.
-      revert IBIS. simpl. do 3 autodestruct. intros. inv IBIS.
-      assert (memcpy_run chk (Vptr b i0 :: Vptr b0 i1 :: nil) m = Some m') by auto.
-      exploit memcpy_split_backward; eauto.
-      autodestruct. intros.
-      rewrite PMap.gso; try lia.
-      assert (AST.cpy_mode c = Some false).
-      { apply select_split_keeps_mode in HSEL.
-        simpl in HSEL. inv HSEL. auto. }
-      exploit IHx; eauto.
-      eexists. split. simpl.
-      assert ((rs1' # r1 <- (Val.add (rs1' # r1) (Vint (Int.repr (Zpos sz))))
-                    # r2 <- (Val.add (rs1' # r2) (Vint (Int.repr (Zpos sz))))) # r1 =
-              Val.add (rs1' # r1) (Vint (Int.repr (Zpos sz)))).
-      { rewrite PMap.gso; try lia. rewrite PMap.gss. auto. }
-      rewrite H2. rewrite EQ2.
-      rewrite PMap.gss. rewrite EQ1. simpl.
-      erewrite !Ptrofs.agree32_of_int_eq; try apply Ptrofs.agree32_repr; auto.
-      simpl in EQ3. rewrite EQ3. auto.
-      unfold agree. intros. rewrite !PMap.gso; auto; lia.
-      intros (rs1'' & IBIS' & AGREE').
-      unfold memcpy in EQ0. revert EQ0. autodestruct. intros.
-      apply Decidable_sound in EQ0.
-      generalize EQ3.
-      simpl in EQ3. unfold memcpy in EQ3. revert EQ3. autodestruct. intros.
-      apply Decidable_sound in EQ3.
-      exploit memcpy_args_ok_split; eauto. intros (OK1 & HSZ & OK2).
-      simpl in HSZ. rewrite !HSZ.
-      simpl in IBIS'. revert IBIS'.
-      repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
-      rewrite !EQ2, !EQ1.
-      do 2 (rewrite PMap.set_disjoint; try lia;
-            rewrite PMap.set2).
-      rewrite !val_ptr_int_add.
-      Local Opaque Val.add.
-      simpl. intros. rewrite IBIS'. simpl.
-      Local Transparent Val.add.
-      repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia).
-      rewrite <- !HSZ in IBIS'.
-      replace cpy_sz with (AST.cpy_sz chk) in IBIS' by auto.
-      erewrite iblock_istep_run_split_memcpy_bnd_backward_step in IBIS'; eauto.
-      replace (rs1'' # r1) with (Val.add (Vptr b i0) (Vint (Int.repr (Z.pos sz)))).
-      replace (rs1'' # r2) with (Val.add (Vptr b0 i1) (Vint (Int.repr (Z.pos sz)))).
-      rewrite !val_ptr_add_neg_eq.
-      simpl in H0. rewrite <- H0.
-      eexists. split; auto.
-      unfold agree. intros. rewrite !PMap.gso; auto; lia.
-      inv IBIS'. rewrite PMap.gss. auto.
-      inv IBIS'. rewrite PMap.gso; try lia. rewrite PMap.gss. auto.
-    }
-    all:
-      inv CPIB1;
-      revert IBIS; simpl; do 3 autodestruct; intros; inv IBIS;
-      repeat (try rewrite !PMap.gss; try rewrite PMap.gso; try lia);
-      rewrite EQ0;
-      generalize EQ; intros;
-      unfold memcpy in EQ2; revert EQ2; autodestruct; intros;
-      apply Decidable_sound in EQ2;
-      exploit select_split_None; eauto; intros; simpl in H; subst;
-      rewrite !val_ptr_add_neg_eq;
-      assert (memcpy_run chk (Vptr b i :: Vptr b0 i0 :: nil) m = Some m') by auto;
-      exploit memcpy_select_split_None; eauto; intros;
-      simpl in H0; rewrite <- H0;
-      eexists; split; auto;
-      unfold agree; intros; rewrite !PMap.gso; auto; lia.
-  Qed.
-
-  Lemma iblock_istep_run_split_memcpy_bnd4:
-    forall chk (ct: basic_simu_ctx) rs rs1 m m' r1 r2 iinfo ib
-    (IBIS: exists rs1',
-           iblock_istep_run (cge ct) (csp ct)
-           (Bmemcpy chk (ABA r1 :: ABA r2 :: nil) iinfo) rs m =
-           Some (out rs1' m' None) /\
-           agree [fn_brs (sf ct)] rs1 rs1')
-    (CPIB: split_memcpy_loop (comp_fuel chk) chk r1 r2 iinfo = Some ib)
-    (BND: [fn_brs (sf ct)] <= r1 /\ r1 < r2),
-    exists rs1',
-    iblock_istep_run (cge ct) (csp ct) ib rs m = Some (out rs1' m' None) /\
-    agree [fn_brs (sf ct)] rs1 rs1'.
-  Proof.
-    intros.
-    destruct IBIS as (rs1' & IBIS & AGREE').
-    destruct chk, cpy_mode; try destruct b.
-    (* cpy_mode = Some true (forward) *)
-    + eapply iblock_istep_run_split_memcpy_bnd_forward; eauto.
-      simpl. congruence.
-    (* cpy_mode = Some false (backward) *)
-    + unfold split_memcpy_loop in CPIB. simpl in CPIB.
-      revert CPIB. autodestruct. intros. inv CPIB.
-      eapply iblock_istep_run_split_memcpy_bnd_backward; eauto.
-    (* cpy_mode = None (forward) *)
-    + eapply iblock_istep_run_split_memcpy_bnd_forward; eauto.
-      simpl. congruence.
-  Qed.
-
-  Definition expanse (pc0: RTL.node) (ibf: iblock_info): K (positive -> iblock_info) :=
-    match entry ibf with
-    | Bseq (Bmemcpy chk (a1 :: a2 :: nil) iinfo) nib =>
-        XPBIND (r1, b1) <- extract_offset a1 iinfo;;
-        XPBIND (r2, b2) <- extract_offset a2 iinfo;;
-        match split_memcpy_loop (comp_fuel chk) chk r1 r2 iinfo with
-        | Some ib' =>
-            ret (fun _ => mk_ibinfo (Bseq (Bseq (Bseq b1 b2) ib') nib) (binfo ibf))
-        | None =>
-            (* this case should not happen *)
-            ret (fun _ => ibf)
-        end
-    | _ => ret (fun _ => ibf)
-    end.
-
-  Definition basic_simu: forall junk (ct: basic_simu_ctx) ibf rs0 rs0' m0 rs1 m1 fin
-    (XPrun: expanse (cpc ct) ibf (xps (cn ct) (cr ct)) =
-            OK (cxp ct, xps (cn' ct) junk))
-    (IBIS: iblock_istep_run (sge ct) (csp ct) (entry ibf) rs0 m0 =
-           Some (out rs1 m1 (Some fin)))
-    (AGREE : agree [fn_brs (sf ct)] rs0 rs0')
-    (BND: [iblock_brs (entry ibf)] <= [fn_brs (sf ct)]),
-    exists rs1', xp_istep ct (entry (cxp ct 1)) rs0' m0 rs1' m1 fin /\
-                 agree [fn_brs (sf ct)] rs1 rs1'.
-  Proof.
-    intros.
-
-    (* clarify XP_run *)
-    destruct ibf as [ib binfo].
-    destruct ib; try destruct ib1; do 3 try destruct args as [|? args];
-    try (eapply identity_basic_simu; monadInv XPrun; eauto; fail).
-    unfold expanse in XPrun.
-    unfold entry in *.
-    monadInv XPrun. destruct x.
-    monadInv EQ0. destruct x.
-    destruct (split_memcpy_loop _ _ _ _) eqn:HSPL;
-    try (eapply identity_basic_simu; inv EQ2; eauto).
-    inv EQ2. clear H0.
-
-    (* execute Bseq memcpy_exp ib2 *)
-    rewrite <- iblock_istep_run_equiv in IBIS.
-    inv IBIS;
-    try (rewrite iblock_istep_run_equiv in EXEC; revert EXEC; simpl; do 3 autodestruct).
-    rewrite iblock_istep_run_equiv in EXEC1.
-    rewrite iblock_istep_run_equiv in EXEC2.
-    assert ([iblock_brs (Bmemcpy chk (a :: a0 :: nil) iinfo)] <= [fn_brs (sf ct)]) as BND1.
-    { revert BND. simpl. bps_simpl. simpl. lia. }
-    assert ([iblock_brs ib2] <= [fn_brs (sf ct)]) as BND2.
-    { revert BND. simpl. bps_simpl. simpl. lia. }
-    exploit iblock_istep_run_bseq_bnd;
-    try apply EXEC1; try apply EXEC2; eauto.
-    intros (rs1' & IBIS & AGREE').
-
-    (* execute Bseq extract_args memcpy_exp *)
-    exploit iblock_istep_run_extract_memcpy_bnd; eauto.
-    intros (rs2' & EXEC1' & AGREE1 & BND3).
-    rewrite <- iblock_istep_run_equiv in EXEC1'.
-    inv EXEC1'. inv EXEC0.
-    rewrite iblock_istep_run_equiv in EXEC4.
-    rewrite iblock_istep_run_equiv in EXEC5.
-    rewrite iblock_istep_run_equiv in EXEC3.
-
-    (* execute split_memcpy_loop *)
-    exploit iblock_istep_run_split_memcpy_bnd4; eauto.
-    intros (rs2'' & EXEC3' & AGREE3).
-
-    (* execute ib2 *)
-    assert (agree [fn_brs (sf ct)] rs2 rs2'') as AGREE4.
-    { unfold agree. intros. rewrite <- AGREE3; auto. }
-    eapply iblock_step_preserv in EXEC2; eauto.
-    revert EXEC2. intros (rs1'' & EXEC2 & AGREE2).
-
-    (* insert runs in step *)
-    eexists. split.
-    - constructor. simpl.
-      rewrite EXEC4. simpl.
-      rewrite EXEC5. simpl.
-      rewrite EXEC3'. simpl.
-      eauto.
-    - eauto.
-
-    Unshelve.
-    apply dummy_block_classification.
-    apply dummy_block_classification.
-  Qed.
-   *)
 
 End BTL_MemcpyExpansion.
