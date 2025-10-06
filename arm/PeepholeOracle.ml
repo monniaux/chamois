@@ -184,7 +184,6 @@ let valid_ldrd ldi1 ldi2 rd1 rd2 ra1 ra2 i1 i2 =
           && ld_is_valid_ldi ldi2
           && ireg_eq ra1 ra2
           && sld_is_valid_regs rd1 rd2 ra1 in
-  debug_print "cond c: %b\n" c;
   if !Clflags.option_mthumb
   then if c && (z2 = z1 + 4) && sld_is_valid_immofs_f_thumb z1      (* forward change *)
        then Some (PLoad (Pclddi (rd1, rd2, ra1, (chunk_ldi ldi1), (chunk_ldi ldi2), i1, i2)))
@@ -207,10 +206,12 @@ let valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
           && ireg_eq ra1 ra2
           && sld_is_valid_regs rs1 rs2 ra1 in
   if !Clflags.option_mthumb
-  then if c && (z1 + 4 = z2) && sld_is_valid_immofs_f_thumb z1      (* forward change *)
+  then if c && (z2 = z1 + 4) && sld_is_valid_immofs_f_thumb z1      (* forward change *)
        then Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
+       (*
        else if c && (z2 + 4 = z1) && sld_is_valid_immofs_b_thumb z1 (* backward change *)
        then Some (PStore (Pcstdi (rs2, rs1, ra1, (chunk_sti sti2), (chunk_sti sti1), i2, i1)))
+       *) (* FIXME: we can't permute stores *)
        else None
   else
   match c, ls_double_next_reg (DR (IR rs1)), ls_double_prev_reg (DR (IR rs1)) with
