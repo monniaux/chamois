@@ -27,7 +27,8 @@ Set inclusions and equivalences over BPSet.t can be proved by rewriting (thanks 
 
 *)
 
-Require Import Coqlib OptionMonad Program.
+Require Import Coqlib OptionMonad.
+From Stdlib Require Import Program Extraction.
 
 Require Export Setoid Relation_Definitions.
 
