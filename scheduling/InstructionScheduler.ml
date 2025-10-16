@@ -824,7 +824,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       let c = Seq.find (fun c -> not (Regset.mem c c_n)) (Seq.ints (p2i first_freg) |> Seq.map i2p) in 
       coloring.(v) <- c) ordering;
     let ret = Array.map get_some coloring in
-    (* updating synthetic register's name *)
+    (* updating virtual register's name *)
     if Array.length ret > 0 then reg := Array.fold_left max 1 (Array.map p2i ret);
     ret in
   
@@ -1246,6 +1246,13 @@ let regpres_scheduler (problem : problem) : solution option =
   debug "\nvr_arr:";
   Array.iteri (fun i r ->
     debug "\n.(%d): %d" i (p2i r)) vr_arr;
+
+  debug "\n\nsuccessors:\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (i, l) ->
+      debug " (%d, %d)" i l) l;
+    debug "\n") successors;
 
   let vals_to_free = ref (Hashtbl.fold
     (fun v n is -> if n = 1 then IS.add v is else is) counts' IS.empty)

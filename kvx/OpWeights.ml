@@ -99,6 +99,8 @@ let resources_of_store chunk addressing nargs =
   let record = basic_rec insn in
   rec_to_usage record;;
 
+let resources_of_memcpy _ = resource_bounds;;
+
 let resources_of_call _ _ = resource_bounds;;
 let resources_of_builtin _ = resource_bounds;;
   end;;
@@ -115,6 +117,7 @@ let get_opweights () : opweights =
        latency_of_load = KV3.latency_of_load;
        resources_of_load = KV3.resources_of_load;
        resources_of_store = KV3.resources_of_store;
+       resources_of_memcpy = KV3.resources_of_memcpy;
        resources_of_cond = KV3.resources_of_cond;
        latency_of_call = KV3.latency_of_call;
        resources_of_call = KV3.resources_of_call;

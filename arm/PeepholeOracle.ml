@@ -208,10 +208,8 @@ let valid_strd sti1 sti2 rs1 rs2 ra1 ra2 i1 i2 =
   if !Clflags.option_mthumb
   then if c && (z2 = z1 + 4) && sld_is_valid_immofs_f_thumb z1      (* forward change *)
        then Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
-       (*
        else if c && (z2 + 4 = z1) && sld_is_valid_immofs_b_thumb z1 (* backward change *)
-       then Some (PStore (Pcstdi (rs2, rs1, ra1, (chunk_sti sti2), (chunk_sti sti1), i2, i1)))
-       *) (* FIXME: we can't permute stores *)
+       then Some (PStore (Pcstdi (rs1, rs2, ra1, (chunk_sti sti1), (chunk_sti sti2), i1, i2)))
        else None
   else
   match c, ls_double_next_reg (DR (IR rs1)), ls_double_prev_reg (DR (IR rs1)) with

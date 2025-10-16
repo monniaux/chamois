@@ -13,7 +13,6 @@
 (** Translation from RTL to BTL and block selection *)
 
 open Maps
-open AST
 open RTL
 open BTL
 open PrintBTL
@@ -77,7 +76,7 @@ let encaps_final code inst osucc split_critical_edges join_points =
   | _ -> encaps_final_aux inst
 
 let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
-    split_critical_edges join_points with_Bmemcpy =
+    split_critical_edges join_points =
   let iinfo = BTL.make_def_inst_info iinfo in
   let osucc = ref None in
   let btli =
@@ -96,9 +95,6 @@ let translate_inst code (iinfo : BTL.inst_info_shadow) inst is_final
         Bstore (chk, addr, lr, src, iinfo)
     | Icall (sign, fn, lr, rd, s) -> BF (Bcall (sign, fn, lr, rd, s), iinfo)
     | Itailcall (sign, fn, lr) -> BF (Btailcall (sign, fn, lr), iinfo)
-    | Ibuiltin (EF_memcpy (Some chk), lr, rd, s) when with_Bmemcpy ->
-        osucc := Some s;
-        Bmemcpy (chk, List.map (fun x -> Option.get (Op.to_abarg x)) lr, iinfo)
     | Ibuiltin (ef, lr, rd, s) -> BF (Bbuiltin (ef, lr, rd, s), iinfo)
     | Icond (cond, lr, ifso, ifnot, info) ->
         osucc := Some ifnot;
@@ -115,8 +111,7 @@ let no_join_point_successor join_points = function
   | Some ps -> if Bitv.get join_points (p2id ps) then None else Some ps
   | None -> None
 
-let translate_function code entry join_points mk_basicblocks
-    split_critical_edges with_Bmemcpy =
+let translate_function code entry join_points mk_basicblocks split_critical_edges =
   let clen = List.length (PTree.elements code) in
   let reached = Bitv.create clen false
   and btl_code = ref PTree.empty
@@ -129,8 +124,7 @@ let translate_function code entry join_points mk_basicblocks
       let rec build_btl_block n =
         let end_block inst iinfo succs =
           next_nodes := succs @ !next_nodes;
-          translate_inst btl_code iinfo inst true split_critical_edges
-            join_points with_Bmemcpy
+          translate_inst btl_code iinfo inst true split_critical_edges join_points
         in
         let inst = get_some @@ PTree.get n code in
         let psucc = predicted_successor inst in
@@ -151,13 +145,11 @@ let translate_function code entry join_points mk_basicblocks
                   next_nodes :=
                     !next_nodes @ non_predicted_successors inst psucc;
                   Bseq
-                    ( translate_inst btl_code iinfo inst false
-                        split_critical_edges join_points with_Bmemcpy,
+                    ( translate_inst btl_code iinfo inst false split_critical_edges join_points,
                       build_btl_block s ))
             | _ ->
                 Bseq
-                  ( translate_inst btl_code iinfo inst false
-                      split_critical_edges join_points with_Bmemcpy,
+                  ( translate_inst btl_code iinfo inst false split_critical_edges join_points,
                     build_btl_block s ))
         | None -> end_block inst iinfo (successors_instr inst)
       in
@@ -180,9 +172,8 @@ let rtl2btl (f : RTL.coq_function) btl_bb btl_sn =
   let join_points = get_join_points rtl entry_rtl
   and typing = get_ok "RTLtoBTLaux.rtl2btl" (RTLtyping.type_function f) in
   find_last_node (PTree.elements rtl);
-  let with_Bmemcpy = btl_bb in (* FIXME: temporary way to start with Bmemcpy reordering ?? *) 
   let btl_trans, entry_trans, dm_trans =
-    translate_function rtl entry_rtl join_points btl_bb btl_sn with_Bmemcpy
+    translate_function rtl entry_rtl join_points btl_bb btl_sn
   in
   let (btl_ren, entry_ren), dm_ren =
     BTL_Renumber.renumber btl_trans entry_trans

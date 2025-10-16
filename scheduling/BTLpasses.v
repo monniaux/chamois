@@ -46,13 +46,21 @@ End RTLtoBTL_SuperBlocksOracle.
 
 Module RTLtoBTL_SuperBlocks := RTLtoBTL_Translationproof RTLtoBTL_SuperBlocksOracle.
 
-(** Translate from RTL to BTL by selecting Bmemcpy blocks *)
-Module RTLtoBTL_MemcpyOracle <: RTLtoBTL_TranslationOracle.
+(** Translate from RTL to BTL by separating Bmemcpy blocks *)
+Module RTLtoBTL_MemcpySeparateOracle <: RTLtoBTL_TranslationOracle.
   Axiom rtl2btl: RTL.function -> BTL.code * node * function_info * (PTree.t node).
-  Extract Constant rtl2btl => "RTLtoBTLmemcpy.rtl2btl".
-End RTLtoBTL_MemcpyOracle.
+  Extract Constant rtl2btl => "RTLtoBTLmemcpy.rtl2btl_separate".
+End RTLtoBTL_MemcpySeparateOracle.
 
-Module RTLtoBTL_Memcpy := RTLtoBTL_Translationproof RTLtoBTL_MemcpyOracle.
+Module RTLtoBTL_MemcpySeparate := RTLtoBTL_Translationproof RTLtoBTL_MemcpySeparateOracle.
+
+(** Translate from RTL to BTL by integrating Bmemcpy blocks *)
+Module RTLtoBTL_MemcpyIntegrateOracle <: RTLtoBTL_TranslationOracle.
+  Axiom rtl2btl: RTL.function -> BTL.code * node * function_info * (PTree.t node).
+  Extract Constant rtl2btl => "RTLtoBTLmemcpy.rtl2btl_integrate".
+End RTLtoBTL_MemcpyIntegrateOracle.
+
+Module RTLtoBTL_MemcpyIntegrate := RTLtoBTL_Translationproof RTLtoBTL_MemcpyIntegrateOracle.
 
 (** * BTL to RTL passes *)
 
@@ -137,6 +145,20 @@ Module BTL_SchedulingOracle <: BTL_BlockSimulationCompConfig.
 End BTL_SchedulingOracle.
 
 Module BTL_Scheduling := BTL_BlockSimulationComp BTL_SchedulingOracle.
+
+(** Memcpy fusion pass *)
+Module BTL_MemcpyFusionOracle <: BTL_BlockSimulationCompConfig.
+  Axiom btl_optim_oracle: BTL.function -> BTL.code * function_info * gluemap.
+  Extract Constant btl_optim_oracle => "BTL_BlockOptimizer.btl_memcpy_fusion_oracle".
+  Axiom btl_rrules: unit -> rrules_set.
+  Extract Constant btl_rrules => "BTL_BlockOptimizer.btl_memcpy_fusion_rrules".
+  Axiom btl_annotate_analysis: unit -> bool.
+  Extract Constant btl_annotate_analysis => "BTL_BlockOptimizer.btl_memcpy_fusion_annotate_analysis".
+  Definition analyse
+    := ipass_if btl_annotate_analysis ValueAnalysis_Annot.ipass (ipass_refl _).
+End BTL_MemcpyFusionOracle.
+
+Module BTL_MemcpyFusion := BTL_BlockSimulationComp BTL_MemcpyFusionOracle.
 
 (** * BTL composed passes (to have a single RTL to RTL pass in the end) *)
 
@@ -251,12 +273,29 @@ Module BTL_SBpassesproof := IPassProofModule BTL_SBpasses.
 (** Memcpy expanser *)
 Module BTL_MemcpyExpanser := BTL_BasicSimu_Expanser BTL_MemcpyExpansion.
 
-(** Passes for Memcpy expansion
-    RTL -> BTL (with Bmemcpy) -> RTL with normalized builtin memcpy
+(** Passes for Memcpy fusion
+    RTL -> BTL (with Bmemcpy) -> RTL with fused memcpys
  *)
-Module BTL_MemcpyPasses <: IPassModule.
+Module BTL_MemcpyFusionPass <: IPassModule.
   Definition ipass :=
-    RTLtoBTL_Memcpy.ipass :::
+    RTLtoBTL_MemcpyIntegrate.ipass :::
+    BTL_MemcpyFusion.ipass :::
+    BTLtoRTL_Classic.ipass.
+
+  Definition transf_program (p : RTL.program) : res RTL.program
+    := Eval cbn in ipass_impl ipass p.
+  Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
+  Global Opaque transf_program.
+End BTL_MemcpyFusionPass.
+
+Module BTL_MemcpyFusionPassproof := IPassProofModule BTL_MemcpyFusionPass.
+
+(** Passes for Memcpy expansion
+    RTL -> BTL (with separated Bmemcpy) -> RTL with normalized memcpys
+ *)
+Module BTL_MemcpyExpansionPass <: IPassModule.
+  Definition ipass :=
+    RTLtoBTL_MemcpySeparate.ipass :::
     BTL_MemcpyExpanser.ipass :::
     BTLtoRTL_Classic.ipass.
 
@@ -264,6 +303,6 @@ Module BTL_MemcpyPasses <: IPassModule.
     := Eval cbn in ipass_impl ipass p.
   Definition transf_program_eq : transf_program = ipass_impl ipass := eq_refl.
   Global Opaque transf_program.
-End BTL_MemcpyPasses.
+End BTL_MemcpyExpansionPass.
 
-Module BTL_MemcpyPassesproof := IPassProofModule BTL_MemcpyPasses.
+Module BTL_MemcpyExpansionPassproof := IPassProofModule BTL_MemcpyExpansionPass.

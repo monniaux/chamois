@@ -12,6 +12,7 @@ type opweights =
     latency_of_load : AST.trapping_mode -> AST.memory_chunk -> Op.addressing -> int -> int;
     resources_of_load : AST.trapping_mode -> AST.memory_chunk -> Op.addressing -> int -> int array;
     resources_of_store : AST.memory_chunk -> Op.addressing -> int -> int array;
+    resources_of_memcpy : AST.cpychunk -> BinNums.positive Op.abarg list -> int array;
     resources_of_cond : Op.condition -> int -> int array;
     latency_of_call : AST.signature -> called_function -> int;
     resources_of_call : AST.signature -> called_function -> int array;

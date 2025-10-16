@@ -74,8 +74,8 @@ EXTRWARNINGS=$(WARNINGS) \
   -w -unused-rec-flag \
   -w -ambiguous-name \
   -w -open-shadow-identifier \
-  -w -open-shadow-label-constructor \
   -w -unreachable-case \
+  -w -open-shadow-label-constructor \
   -w -unused-module \
   -w -unused-functor-parameter
 
@@ -103,6 +103,8 @@ OCAMLOPT=ocamlopt$(DOTOPT) $(COMPFLAGS)
 OCAMLDEP=ocamldep$(DOTOPT) -slash $(INCLUDES)
 OCAMLFIND=ocamlfind
 
+PPXFLAGS_LINK=
+PPXFLAGS_COMP=-package ppx_deriving.show
 LMFLAGS_LINK=-package landmarks -linkpkg
 LMFLAGS_COMP=-package landmarks -package landmarks-ppx -ppxopt landmarks-ppx,--auto
 BSFLAGS_LINK=-package bisect_ppx -linkpkg
@@ -199,54 +201,61 @@ endif
 
 # End of part that assumes .depend.extr already exists
 
-# DM: port this
-# ifeq ($(OCAML_INSTRUMENT), true)
-# %.cmi: %.mli
-# 	@echo "OCAMLC $< with instrumentation"
-# 	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
-# else
-# %.cmi: %.mli
-# 	@echo "OCAMLC $<"
-# 	@$(OCAMLC) -c $<
-# endif
-# ifeq ($(OCAML_INSTRUMENT), true)
-# %.cmo: %.ml
-# 	@echo "OCAMLC $< with instrumentation"
-# 	@$(OCAMLFIND) ocamlc $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
-# else
-# %.cmo: %.ml
-# 	@echo "OCAMLC $<"
-# 	@$(OCAMLC) -c $<
-# endif
-# ifeq ($(OCAML_INSTRUMENT), true)
-# %.cmx: %.ml
-# 	@echo "OCAMLOPT $< with instrumentation"
-# 	@$(OCAMLFIND) opt $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
-# else
-# %.cmx: %.ml
-# 	@echo "OCAMLOPT $<"
-# 	@$(OCAMLOPT) -c $<
-# endif
-
+ifeq ($(OCAML_INSTRUMENT), true)
+extraction/%.cmi: extraction/%.mli
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) ocamlc $(EXTRWARNINGS) $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+else
 extraction/%.cmi: extraction/%.mli
 	@echo "OCAMLC   $<"
 	@$(OCAMLC) $(EXTRWARNINGS) -c $<
+endif
+ifeq ($(OCAML_INSTRUMENT), true)
+extraction/%.cmo: extraction/%.ml
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) ocamlc $(EXTRWARNINGS) $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+else
 extraction/%.cmo: extraction/%.ml
 	@echo "OCAMLC   $<"
 	@$(OCAMLC) $(EXTRWARNINGS) -c $<
+endif
+ifeq ($(OCAML_INSTRUMENT), true)
+extraction/%.cmx: extraction/%.ml
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) opt $(EXTRWARNINGS) $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+else
 extraction/%.cmx: extraction/%.ml
 	@echo "OCAMLOPT $<"
 	@$(OCAMLOPT) $(EXTRWARNINGS) -c $<
+endif
 
+ifeq ($(OCAML_INSTRUMENT), true)
 %.cmi: %.mli
-	@echo "OCAMLC   $<"
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) ocamlc $(WARNINGS) $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+else
+%.cmi: %.mli
+	@echo "OCAMLC $<"
 	@$(OCAMLC) $(WARNINGS) -c $<
+endif
+ifeq ($(OCAML_INSTRUMENT), true)
 %.cmo: %.ml
-	@echo "OCAMLC   $<"
+	@echo "OCAMLC $< with instrumentation"
+	@$(OCAMLFIND) ocamlc $(WARNINGS) $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+else
+%.cmo: %.ml
+	@echo "OCAMLC $<"
 	@$(OCAMLC) $(WARNINGS) -c $<
+endif
+ifeq ($(OCAML_INSTRUMENT), true)
+%.cmx: %.ml
+	@echo "OCAMLOPT $< with instrumentation"
+	@$(OCAMLFIND) opt $(WARNINGS) $(COMPFLAGS) -c $(PPXFLAGS_COMP) $<
+else
 %.cmx: %.ml
 	@echo "OCAMLOPT $<"
 	@$(OCAMLOPT) $(WARNINGS) -c $<
+endif
 
 %.ml: %.mll
 	$(OCAMLLEX) $<

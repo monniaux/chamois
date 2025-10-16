@@ -1198,7 +1198,7 @@ Qed.
 Lemma store_double_reverse_aux_preserved n rs1 m1 rs1' m1' rs2 m2 (v1 v2: ireg) chk1 chk2 a: forall
   (BOUNDED: 0 <= n <= Ptrofs.max_unsigned)
   (MATCHI: match_internal n (State rs1 m1) (State rs2 m2))
-  (HREGS: ls_double_next_reg v1 = Some v2)
+  (HTHUMB: thumb tt = true \/ ls_double_next_reg v1 = Some v2)
   (HSTORE: exec_store_double_aux chk2 chk1 (Val.add a (Vint (Int.repr 4))) a v2 v1 rs1 m1 = Next rs1' m1')
   (DCHK: ls_double_valid_chunk chk1 && ls_double_valid_chunk chk2 = true),
   exists (rs2' : regset) (m2' : mem), Asm.exec_store_double chk1 chk2 a v1 v2 rs2 m2 = Next rs2' m2'
@@ -1207,19 +1207,19 @@ Proof.
   intros.
   unfold exec_store_double_aux, exec_store_double in *.
   inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
-  unfold ls_valid_regs; rewrite HREGS;
-  try (destruct v2 eqn:R2; rewrite orb_true_r); try rewrite orb_true_l; simpl;
-  rewrite <- !EQR; try discriminate;
-  destruct (Mem.storev _ _ _ _) eqn:S1; try discriminate;
-  generalize S1; clear S1; intros;
-  destruct (Mem.storev _ _ _ _) eqn:S2; try discriminate;
-  generalize S2; clear S2; intros;
+  unfold ls_valid_regs.
+  destruct HTHUMB as [HCOND|HCOND]; rewrite HCOND;
+  try (destruct (PregEq.eq v2 v2); try congruence;
+       simpl; rewrite orb_true_r); simpl;
+  destruct (Mem.storev chk2 _ _ _) eqn:S2; try congruence;
+  destruct (Mem.storev chk1 _ _ _) eqn:S1; try congruence;
+  inv HSTORE;
   exploit conseq_storev_storev_other'; try split; eauto;
-  intros; do 2 (destruct H); rewrite H; rewrite H0;
-  repeat destruct (Mem.storev _ _ _ _); try congruence;
-  inversion HSTORE; auto; repeat (econstructor; eauto);
-  try (apply nextinstr_agree_but_pc; subst; auto);
-  apply ptrofs_nextinstr_agree; subst; auto.
+  intros (m3 & S1' & S2');
+  do 2 eexists; find_rwrt_ag; erewrite S1', S2';
+  repeat (econstructor; eauto);
+  try (apply nextinstr_agree_but_pc; auto);
+  apply ptrofs_nextinstr_agree; auto.
 Qed.
 
 Lemma exec_basic_simulation:
@@ -1320,14 +1320,21 @@ Proof.
       desifH TRANSBI; try congruence.
       desifH TRANSBI.
       (* thumb mode *)
-      * desifH TRANSBI; try congruence.
+      * repeat desifH TRANSBI; try congruence.
         apply andb_prop in Heqb1. destruct Heqb1 as [_ Heqb1].
         apply Int.same_if_eq in Heqb1.
         monadInv TRANSBI.
-        inversion BASIC. inversion MATCHI.
-        subst. simpl.
+        inversion BASIC. inversion MATCHI. subst. simpl.
         rewrite <- Hadd in H0.
         eapply store_double_aux_preserved in H0; eauto.
+        find_rwrt_ag.
+        rewrite andb_comm in Heqb.
+        apply andb_prop in Heqb2. destruct Heqb2 as [_ Heqb2].
+        apply Int.same_if_eq in Heqb2.
+        monadInv TRANSBI.
+        inversion BASIC. inversion MATCHI. subst. simpl.
+        rewrite <- Hadd in H0.
+        eapply store_double_reverse_aux_preserved in H0; eauto.
         find_rwrt_ag.
       (* arm mode *)
       * unfold ls_double_constraints, ls_pair_reg in TRANSBI.

@@ -26,12 +26,14 @@ open BTLcommonaux
 open BTL_Liveness
 open PrepassSchedulingOracle
 open ExpansionOracle
+open MemcpyFusionOracle
 open BTL_RegisterRenaming
 open BTL_BlockOptimizeraux
 open BTL_IfLiftingOracle
 open LazyCodeOracle
 open BTL_SyntheticNodes
-module IM = Map.Make (Int)
+
+module IM = Map.Make(Int)
 
 let simple_schedule n btl typing va =
   let ibf = get_some @@ PTree.get n btl in
@@ -112,6 +114,25 @@ let schedule_tf (va : bool) btl fi n ibf =
   | Some tbtl -> tbtl
   | None -> btl
 
+let memcpy_fusion_tf (va: bool) btl fi n ibf =
+  compute_liveins n ibf btl;
+  let bseq, olast = flatten_blk_basics ibf in
+  let seqa = Array.map (fun inst -> (inst, get_liveins inst)) bseq in
+  let live_regs_entry = ibf.binfo.input_regs in
+  let live_regs_exit = ibf.binfo.s_output_regs in
+  let refcount = reference_counting seqa olast live_regs_exit fi.typing in
+  match memcpy_fuse seqa live_regs_entry fi.typing va refcount with
+  | Some bseq' ->
+      let ib' = build_iblock olast bseq' in
+      let ibf' = mk_ibinfo ib' ibf.binfo in
+      let btl' = PTree.set n ibf' btl in
+      (*debug "\nbefore fusion:\n";
+      print_btl_block stderr (get_some @@ (PTree.get n btl)) n;
+      debug "\nafter fusion:\n";
+      print_btl_block stderr (get_some @@ (PTree.get n btl')) n;*)
+      btl'
+  | None -> btl
+
 let rec apply_optims tf btl fi = function
   | [] -> btl
   | (n, ibf) :: blks -> apply_optims tf (tf btl fi n ibf) fi blks
@@ -183,6 +204,36 @@ let btl_store_motion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_in
     else StoreMotionOracle1.transfer f
   in ((btl_optim, f.fn_info), gm)
 
+let btl_memcpy_fusion_oracle (f : BTL.coq_function) : (BTL.code * BTL.function_info) * BTL_Invariants.gluemap =
+  (*debug_flag := true;*)
+  let need_dce = update_liveness_btl f.fn_code in
+  let btl_dce =
+    if need_dce then btl_simple_dead_code_elimination f.fn_code else f.fn_code
+  in
+  let elts = PTree.elements btl_dce in
+  find_last_reg_btl elts;
+  let btl_renamed = PTree.fold (fun btl n ibf ->
+      apply_renaming_map n btl (ssa_renaming_map n btl))
+    btl_dce btl_dce in
+  let btl_forw = PTree.map (fun _ ibf ->
+      let ib' = forward_moves_bmemcpy ibf.entry ibf.binfo.s_output_regs in
+      { entry = ib'; binfo = ibf.binfo })
+    btl_renamed in
+  let elts = PTree.elements btl_forw in
+  find_last_reg_btl elts;
+  let btl_optim = apply_optims (memcpy_fusion_tf !Clflags.option_fprepass_alias_abs) btl_forw f.fn_info elts in
+  debug "\nbefore fusion:\n";
+  print_btl_code stderr f.fn_code;
+  debug "\nafter renaming:\n";
+  print_btl_code stderr btl_renamed;
+  debug "\nafter forwarding:\n";
+  print_btl_code stderr btl_forw;
+  debug "\nafter fusion:\n";
+  print_btl_code stderr btl_optim;
+  (*debug_flag := false;*)
+  let gm = build_liveness_invariants elts PTree.empty in
+  ((btl_optim, f.fn_info), gm)
+
 let btl_expansions_rrules () = BTL_SEsimuref.RRexpansions
 
 let btl_lazy_code_rrules  () = BTL_SEsimuref.RRlct (!Clflags.option_flct_sr, !Clflags.option_flct_alias_abs)
@@ -198,4 +249,11 @@ let btl_scheduling_rrules () =
     then BTL_SEsimuref.RRschedule (!Clflags.option_fprepass_alias_rel, !Clflags.option_fprepass_alias_abs)
     else BTL_SEsimuref.RRnone
 let btl_scheduling_annotate_analysis () =
+    !Clflags.option_fprepass_alias_abs
+
+let btl_memcpy_fusion_rrules () =
+    if !Clflags.option_fprepass_alias_rel || !Clflags.option_fprepass_alias_abs
+    then BTL_SEsimuref.RRschedule (!Clflags.option_fprepass_alias_rel, !Clflags.option_fprepass_alias_abs)
+    else BTL_SEsimuref.RRnone
+let btl_memcpy_fusion_annotate_analysis () =
     !Clflags.option_fprepass_alias_abs

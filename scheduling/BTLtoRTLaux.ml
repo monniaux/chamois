@@ -341,8 +341,6 @@ let btl2rtl (f : BTL.coq_function) =
       (rtl, new_entry), dm in
   (*debug_flag := true;*)
   debug "Entry %d\n" (p2i new_entry);
-  debug "BTL Code (orig):\n";
-  print_btl_code stderr btl;
   debug "BTL Code:\n";
   print_btl_code stderr btl'';
   debug "RTL Code:";

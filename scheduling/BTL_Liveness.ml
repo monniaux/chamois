@@ -138,7 +138,8 @@ let get_liveins = function
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
-  | Bcond (_, _, _, _, iinfo) ->
+  | Bcond (_, _, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo) ->
       iinfo.iinfo_shadow.liveins
   | _ -> failwith "get_liveins: Bnop None, invalid iblock"
 

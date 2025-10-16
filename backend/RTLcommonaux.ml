@@ -16,6 +16,7 @@ open RTL
 open Camlcoq
 open Datatypes
 open Registers
+open AST
 
 (** Ordered set of positives *)
 module OrdPS = Set.Make (struct
@@ -112,7 +113,7 @@ let get_regs_inst = function
   | Icall (_, t, args, dest, _) -> dest :: (get_regindent t @ args)
   | Itailcall (_, t, args) -> get_regindent t @ args
   | Ibuiltin (_, args, dest, _) ->
-      AST.params_of_builtin_res dest @ AST.params_of_builtin_args args
+      params_of_builtin_res dest @ params_of_builtin_args args
   | Icond (_, args, _, _, _) -> args
   | Ijumptable (arg, _) -> [ arg ]
   | Ireturn (Some r) -> [ r ]
@@ -150,7 +151,7 @@ let find_last_node_reg_rtl code =
   find_last_node_reg_rec_rtl code
 
 let multiplicity_of_type = function
-  | AST.Tlong when Archi.splitlong -> 2
+  | Tlong when Archi.splitlong -> 2
   | _ -> 1;;
 
 

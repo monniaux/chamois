@@ -76,7 +76,13 @@ let apply_renaming_map n btl ren_map =
     match RM.find_opt r m with
     | Some r' -> r'
     | None -> r in
-  let change_args l m = List.fold_right (fun r l -> (get_reg r m)::l) l [] in
+  let change_args m = List.map (fun r -> (get_reg r m)) in
+  let change_abargs m =
+    List.map (fun r ->
+      match r with
+      | ABA r -> ABA (get_reg r m)
+      | ABA_indexed (r, i) -> ABA_indexed (get_reg r m, i)
+      | e -> e) in
   let change_ren inumb m p =
     match IM.find_opt inumb p with
     | Some (f, t) -> RM.add f t m
@@ -88,32 +94,35 @@ let apply_renaming_map n btl ren_map =
         let ib2', m = ren ib2 m p in
         Bseq (ib1', ib2'), m
     | Bop (op, args, dest, iinfo) ->
-        let args' = change_args args m in
+        let args' = change_args m args in
         let dest' = get_dest iinfo.iinfo_shadow.inumb p in
         let m = change_ren iinfo.iinfo_shadow.inumb m p in
         Bop (op, args', dest', iinfo), m
     | Bload (trap, chunk, addr, args, dest, iinfo) ->
-        let args' = change_args args m in
+        let args' = change_args m args in
         let dest' = get_dest iinfo.iinfo_shadow.inumb p in
         let m = change_ren iinfo.iinfo_shadow.inumb m p in
         Bload (trap, chunk, addr, args', dest', iinfo), m
     | Bstore (chunk, addr, args, src, iinfo) ->
-        let args' = change_args args m in
+        let args' = change_args m args in
         Bstore (chunk, addr, args', (get_reg src m), iinfo), m
+    | Bmemcpy (chk, args, iinfo) ->
+        let args' = change_abargs m args in
+        Bmemcpy (chk, args', iinfo), m
     | Bcond (cond, args, ifso, ifnot, iinfo) ->
-        let args' = change_args args m in
+        let args' = change_args m args in
         let ifso', m = ren ifso m p in
         let ifnot', m = ren ifnot m p in
         Bcond (cond, args', ifso', ifnot', iinfo), m
     | BF (Bcall (si, fn, args, dest, succ), iinfo) ->
-        let args' = change_args args m in
+        let args' = change_args m args in
         let fn' =
           match fn with
           | Coq_inl r -> Coq_inl (get_reg r m)
           | _ -> fn in
         BF (Bcall (si, fn', args', dest, succ), iinfo), m
     | BF (Btailcall (si, fn, args), iinfo) ->
-        let args' = change_args args m in
+        let args' = change_args m args in
         let fn' =
           match fn with
           | Coq_inl r -> Coq_inl (get_reg r m)

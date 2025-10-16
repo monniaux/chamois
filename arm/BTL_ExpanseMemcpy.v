@@ -347,28 +347,6 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     all: compute; congruence.
   Qed.
 
-  Lemma iblock_istep_run_bseq_bnd: forall (ct: basic_simu_ctx) rs rs' m rs1 m1 rs2 m2 ib1 ib2 fin
-    (IBIS1: iblock_istep_run (sge ct) (csp ct) ib1 rs m =
-            Some (out rs1 m1 None))
-    (IBIS2: iblock_istep_run (sge ct) (csp ct) ib2 rs1 m1 =
-            Some (out rs2 m2 fin))
-    (AGREE: agree [fn_brs (sf ct)] rs rs')
-    (BND1: [iblock_brs ib1] <= [fn_brs (sf ct)])
-    (BND2: [iblock_brs ib2] <= [fn_brs (sf ct)]),
-    exists rs2', iblock_istep_run (cge ct) (csp ct) (Bseq ib1 ib2) rs' m =
-                 Some (out rs2' m2 fin) /\
-                 agree [fn_brs (sf ct)] rs2 rs2'.
-  Proof.
-    intros.
-    eapply iblock_step_preserv in IBIS1; eauto.
-    revert IBIS1. intros (rs1' & IBIS1 & AGREE1).
-    eapply iblock_step_preserv in IBIS2; eauto.
-    revert IBIS2. intros (rs2' & IBIS2 & AGREE2).
-    eexists. split.
-    - simpl. rewrite IBIS1. simpl. eauto.
-    - auto.
-  Qed.
-
   Lemma iblock_istep_run_extract_memcpy_bnd:
     forall (ct: basic_simu_ctx) rs rs' m rs0 m0 ib1 ib2 chk iinfo a1 a2 r1 r2 xp1 xp2 ge
     (IBIS: iblock_istep_run (sge ct) (csp ct)
@@ -1792,9 +1770,6 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     { revert BND. simpl. bps_simpl. simpl. lia. }
     assert ([iblock_brs ib2] <= [fn_brs (sf ct)]) as BND2.
     { revert BND. simpl. bps_simpl. simpl. lia. }
-    exploit iblock_istep_run_bseq_bnd;
-    try apply EXEC1; try apply EXEC2; eauto.
-    intros (rs1' & IBIS & AGREE').
 
     (* execute Bseq extract_args memcpy_exp *)
     exploit iblock_istep_run_extract_memcpy_bnd; eauto.

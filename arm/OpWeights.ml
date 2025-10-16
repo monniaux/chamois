@@ -14,6 +14,7 @@
 
 open Op;;
 open PrepassSchedulingOracleDeps;;
+open Camlcoq;;
 
 (**
 Derived from my understanding of
@@ -76,7 +77,7 @@ module Cortex_R5=
       | Oshr
       | Oshru
       | Oshift _ -> 1
-      | Oshrximm n -> if Camlcoq.Z.to_int n <= 1 then 2 else 3
+      | Oshrximm n -> if Z.to_int n <= 1 then 2 else 3
       | Onegf
       | Oabsf -> 1
       | Oaddf
@@ -243,6 +244,8 @@ module Cortex_R5=
     
     let resources_of_load trap chunk addressing nargs = res_load_store;;
     
+    let resources_of_memcpy chk args = res_load_store;;
+
     let resources_of_store chunk addressing nargs = res_load_store;;
     
     let resources_of_call _ _ = resource_bounds;;
@@ -261,6 +264,7 @@ let get_opweights () : opweights =
     latency_of_load = Cortex_R5.latency_of_load;
     resources_of_load = Cortex_R5.resources_of_load;
     resources_of_store = Cortex_R5.resources_of_store;
+    resources_of_memcpy = Cortex_R5.resources_of_memcpy;
     resources_of_cond = Cortex_R5.resources_of_cond;
     latency_of_call = Cortex_R5.latency_of_call;
     resources_of_call = Cortex_R5.resources_of_call;

@@ -206,6 +206,8 @@ Definition gen_store_double (rf1 rf2 ra: Asm.ireg) (chk1 chk2: memory_chunk) (i1
     if thumb tt
     then if negb (Asm.preg_eq rf1 rf2) && Int.eq (Int.add i1 (Int.repr 4)) i2
          then OK (Asm.Pstrd rf1 rf2 ra chk1 chk2 i1)
+         else if negb (Asm.preg_eq rf1 rf2) && Int.eq (Int.add i2 (Int.repr 4)) i1
+         then OK (Asm.Pstrd rf2 rf1 ra chk2 chk1 i2)
          else Error (msg "Asmgen.gen_store_double: Pstrd construction is wrong (Thumb)")
     else match ls_double_constraints rf1 rf2 chk1 chk2 i1 i2 with
          | Some (rf1, rf2, chk1, chk2, i) => OK (Asm.Pstrd rf1 rf2 ra chk1 chk2 i)

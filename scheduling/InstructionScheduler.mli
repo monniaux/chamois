@@ -91,3 +91,6 @@ val mris_scheduler: problem -> bool -> bool -> solution option;;
 
 (** Schedule a problem using a scheduler given by a string name *)
 val scheduler_by_name : string -> problem -> solution option;;
+
+val get_successors : problem -> (int * int) list array;;
+val get_predecessors : problem -> (int * int) list array;;
