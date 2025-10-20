@@ -140,8 +140,15 @@ let rec print_iblock pp is_rec pref ib =
         print_store_info (BTL.store_info_of_iinfo iinfo) reg src
   | Bmemcpy (chk, args,  iinfo) ->
       print_pref pp pref;
-      fprintf pp "%d: Bmemcpy: (%d,%s)[%a] %a\n" iinfo.iinfo_shadow.inumb
-        (P.to_int chk.cpy_sz) (Z.to_string chk.cpy_al)
+      let bals =
+        match chk.cpy_bal with
+        | None -> "-"
+        | Some (o, a) -> Printf.sprintf "(%d,%d)" (Camlcoq.Z.to_int o) (Camlcoq.Z.to_int a) in
+      let modes =
+        match chk.cpy_mode with
+        | None -> "none" | Some true -> "forw" | Some false -> "back" in
+      fprintf pp "%d: Bmemcpy: (%d,%s,%s,%s)[%a] %a\n" iinfo.iinfo_shadow.inumb
+        (P.to_int chk.cpy_sz) (Z.to_string chk.cpy_al) bals modes
         (print_builtin_args reg) (List.map Op.from_abarg args)
         print_memcpy_info (BTL.memcpy_info_of_iinfo iinfo)
   | BF (Bcall (sg, fn, args, res, s), iinfo) ->

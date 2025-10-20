@@ -3,22 +3,25 @@ open PrepassSchedulingOracle
 open InstructionScheduler
 open BTL
 open Op
-open Camlcoq
 open AST
 open Registers
 
 module IS = Set.Make(Int)
 module IM = Map.Make (Int)
 
+let p2int = Camlcoq.P.to_int
+let int2p = Camlcoq.P.of_int
+let z2int = Camlcoq.Z.to_int
+let int2z = Camlcoq.Z.of_sint
+let nat2int = Camlcoq.Nat.to_int
+let int2nat = Camlcoq.Nat.of_int
+
 type cpy_merge_addressing = CpyReg of int | CpyStk
 type cpy_merge_info =
   { ids: int list; range_s: int * int; range_d: int * int;
     addr_s: cpy_merge_addressing; addr_d: cpy_merge_addressing;
-    al: int; iinfo: inst_info }
+    al: int; bal: (int * int) option; iinfo: inst_info }
 
-(* this function forwards all the simple MOV A B instructions
- * to Bmemcpy arguments, useful when we need to merge `Bmemcpy`s
- * N.B.: this needs ssa-like register renamed BB blocks *)
 let forward_moves_bmemcpy ib live_regs_exit =
   (* first pass consists in:
    * - keep track of simple MOV A B instructions in `regmap`
@@ -28,18 +31,18 @@ let forward_moves_bmemcpy ib live_regs_exit =
     | Bseq (ib1, ib2) -> first_pass (first_pass (regmap, to_remove) ib1) ib2
     | Bop (Omove, [rsrc], rdst, _) ->
         let rsrc' =
-          match IM.find_opt (P.to_int rsrc) regmap with
-          | Some rsrc' -> rsrc' | None -> (P.to_int rsrc) in
-        IM.add (P.to_int rdst) rsrc' regmap, to_remove
+          match IM.find_opt (p2int rsrc) regmap with
+          | Some rsrc' -> rsrc' | None -> (p2int rsrc) in
+        IM.add (p2int rdst) rsrc' regmap, to_remove
     | Bmemcpy (_, args, _) ->
         let retr to_remove rdst =
-          if Regset.mem (P.of_int rdst) live_regs_exit then to_remove else
+          if Regset.mem (int2p rdst) live_regs_exit then to_remove else
           match IM.find_opt rdst regmap with
           | Some rsrc -> IS.add rdst to_remove
           | None -> to_remove in
         let process_barg to_remove = function
           | ABA rdst | ABA_indexed (rdst, _) ->
-              retr to_remove (P.to_int rdst)
+              retr to_remove (p2int rdst)
           | _ -> to_remove in
         regmap, List.fold_left process_barg to_remove args
     | _ -> regmap, to_remove in
@@ -51,14 +54,14 @@ let forward_moves_bmemcpy ib live_regs_exit =
    * register to `Bmemcpy` arguments *)
   let rec second_pass = function
     | Bseq (Bop (Omove, [rsrc], rdst, iinfo), ib2)
-      when IS.mem (P.to_int rdst) to_remove ->
+      when IS.mem (p2int rdst) to_remove ->
         second_pass ib2
     | Bseq (ib1, ib2) -> Bseq (second_pass ib1, second_pass ib2)
     | Bmemcpy (chk, args, iinfo) ->
         let repl rdst =
-          let rdst' = P.to_int rdst in
+          let rdst' = p2int rdst in
           if IS.mem rdst' to_remove
-          then P.of_int (IM.find rdst' regmap) else rdst in
+          then int2p (IM.find rdst' regmap) else rdst in
         let change_arg = function
           | ABA rdst -> ABA (repl rdst)
           | ABA_indexed (rdst, ofs) -> ABA_indexed (repl rdst, ofs)
@@ -72,6 +75,12 @@ let set_memcpy_merge mrg iinfo =
     inst_promotion = iinfo.inst_promotion; meminv_annot = iinfo.meminv_annot;
     memcpy_saval = iinfo.memcpy_saval; memcpy_merge = mrg;
     memcpy_balp = iinfo.memcpy_balp; iinfo_shadow = iinfo.iinfo_shadow }
+
+let _set_memcpy_balp balp iinfo =
+  { addr_aval = iinfo.addr_aval; istore_num = iinfo.istore_num;
+    inst_promotion = iinfo.inst_promotion; meminv_annot = iinfo.meminv_annot;
+    memcpy_saval = iinfo.memcpy_saval; memcpy_merge = iinfo.memcpy_merge;
+    memcpy_balp = balp; iinfo_shadow = iinfo.iinfo_shadow }
 
 let memcpy_fuse seqa live_regs_entry typing va refcount =
   let opweights = OpWeights.get_opweights () in
@@ -108,39 +117,44 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
 
   (* a greedy algorithm seems to works because of the dependency graph *)
   let try_merge_insts cpy_insts ready bseq =
-
     (* conversion functions *)
     let abarg_info = function
-      | ABA r ->  (0, CpyReg (P.to_int r))
-      | ABA_indexed (r, i) -> (Z.to_int i, CpyReg (P.to_int r))
-      | ABA_addrstack i -> (Z.to_int i, CpyStk) in
+      | ABA r ->  (0, CpyReg (p2int r))
+      | ABA_indexed (r, i) -> (z2int i, CpyReg (p2int r))
+      | ABA_addrstack i -> (z2int i, CpyStk) in
     let info_abarg i = function
-      | CpyReg r when i = 0 -> ABA (P.of_int r)
-      | CpyReg r -> ABA_indexed (P.of_int r, Z.of_sint i)
-      | CpyStk -> ABA_addrstack (Z.of_sint i) in
+      | CpyReg r when i = 0 -> ABA (int2p r)
+      | CpyReg r -> ABA_indexed (int2p r, int2z i)
+      | CpyStk -> ABA_addrstack (int2z i) in
     let ib_to_info id = function
       | Bmemcpy (chk, dst :: src :: [], iinfo) ->
-          (* we fill the memcpy_merge field here *)
           let dst_info = abarg_info dst and src_info = abarg_info src in
           let addrd = addr_of_abarg dst and addrs = addr_of_abarg src in
-          let margs =
-            { mcpy_chk = chk; mcpy_daddr = fst addrd; mcpy_dargs = snd addrd;
-              mcpy_saddr = fst addrs; mcpy_sargs = snd addrs;
-              mcpy_info = memcpy_info_of_iinfo iinfo } in
-          let iinfo' = set_memcpy_merge [ margs ] iinfo in
+          let iinfo' =
+            (* if empty, we fill the memcpy_merge field here *)
+            if iinfo.memcpy_merge = []
+            then
+              let margs =
+                { mcpy_chk = chk; mcpy_daddr = fst addrd; mcpy_dargs = snd addrd;
+                  mcpy_saddr = fst addrs; mcpy_sargs = snd addrs;
+                  mcpy_info = memcpy_info_of_iinfo iinfo } in
+              set_memcpy_merge [ margs ] iinfo
+            else iinfo in
+          let bal = Option.map (fun (a, b) -> (z2int a, z2int b)) chk.cpy_bal in
           { ids = [ id ];
-            range_s = (fst src_info, fst src_info + (P.to_int chk.cpy_sz));
-            range_d = (fst dst_info, fst dst_info + (P.to_int chk.cpy_sz));
+            range_s = (fst src_info, fst src_info + (p2int chk.cpy_sz));
+            range_d = (fst dst_info, fst dst_info + (p2int chk.cpy_sz));
             addr_s = snd src_info; addr_d = snd dst_info;
-            al = Z.to_int chk.cpy_al; iinfo = iinfo' }
+            al = z2int chk.cpy_al; bal = bal; iinfo = iinfo' }
       | _ -> failwith "ib_to_info: given ib was not a Bmemcpy!" in
     let info_to_ib info =
       (* source and destination ranges must have the same length *)
       assert (snd info.range_s - fst info.range_s = snd info.range_d - fst info.range_d);
       (* range is not of length 0 *)
       assert (fst info.range_s <> snd info.range_s);
-      let chk = { cpy_mode = None; cpy_sz = P.of_int (snd info.range_s - fst info.range_s);
-                  cpy_al = Z.of_sint info.al; cpy_bal = None } in
+      let bal' = Option.map (fun (a, b) -> (int2z a, int2z b)) info.bal in
+      let chk = { cpy_mode = None; cpy_sz = int2p (snd info.range_s - fst info.range_s);
+                  cpy_al = int2z info.al; cpy_bal = bal' } in
       let dst = info_abarg (fst info.range_d) info.addr_d
       and src = info_abarg (fst info.range_s) info.addr_s in
       (* if no merge happened, do not give merge info *)
@@ -150,31 +164,36 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
         else info.iinfo in
       Bmemcpy (chk, dst :: src :: [], iinfo') in
 
-    (* overlapping & merge functions *)
-    let overlap_range r1 r2 =
-      if snd r1 >= fst r2 && fst r1 < snd r2
-      then Some (snd r1 - fst r2)
+    (* overlapping & merge condition functions *)
+    let aside_ranges r1 r2 a1 a2 =
+      snd r1 = fst r2 && fst r1 < snd r2 && a1 = a2 in
+    let can_merge_src_dst_forw i1 i2 =
+      aside_ranges i1.range_s i2.range_s i1.addr_s i2.addr_s &&
+      aside_ranges i1.range_d i2.range_d i1.addr_d i2.addr_d in
+    let can_merge_src_dst i1 i2 =
+      if can_merge_src_dst_forw i1 i2 then Some (i1, i2) else
+      if can_merge_src_dst_forw i2 i1 then Some (i2, i1)
       else None in
-    let can_merge_src_dst r1s r1d r2s r2d =
-      match overlap_range r1s r2s, overlap_range r1d r2d with
-      | Some i1, Some i2 -> (i1 = i2) && (i1 = 0)
-      | _, _ -> false in
     let merge_infos i1 i2 =
-      if i1.addr_s = i2.addr_s && i1.addr_d = i2.addr_d &&
-         can_merge_src_dst i1.range_s i1.range_d i2.range_s i2.range_d
-      then
-        let merge' = i1.iinfo.memcpy_merge @ i2.iinfo.memcpy_merge in
-        let iinfo' = set_memcpy_merge merge' i1.iinfo in
-        Some { ids = i1.ids @ i2.ids;
-          range_s = (fst i1.range_s, snd i2.range_s);
-          range_d = (fst i1.range_d, snd i2.range_d);
+      match can_merge_src_dst i1 i2 with
+      | Some (i1', i2') ->
+        let merge' = i1'.iinfo.memcpy_merge @ i2'.iinfo.memcpy_merge in
+        let sz' = snd i2'.range_s - fst i1'.range_s in
+        let al' = Int.shift_left 1 (nat2int Integers.(al_Z (al_Z (int2nat 3) (int2z i1.al)) (int2z sz'))) in
+        let bal', iinfo' = i1.bal, i1.iinfo in (* TODO: realignment *)
+        let iinfo' =
+          set_memcpy_merge merge' iinfo' |>
+          BTL.set_memcpy_avals i1'.iinfo.addr_aval i1'.iinfo.memcpy_saval in
+        Some { ids = i1'.ids @ i2'.ids;
+          range_s = (fst i1'.range_s, snd i2'.range_s);
+          range_d = (fst i1'.range_d, snd i2'.range_d);
           addr_s = i1.addr_s; addr_d = i1.addr_d;
-          al = i1.al; iinfo = iinfo' }
-      else None in
+          al = al'; bal = bal'; iinfo = iinfo' }
+      | _ -> None in
     let rec try_merge_inst = function
       | i1 :: i2 :: l ->
           (match merge_infos i1 i2 with
-           | Some i' -> i'
+           | Some i' -> try_merge_inst (i' :: l)
            | None -> try_merge_inst (i1 :: l))
       | i :: [] -> i
       | _ -> failwith "try_merge_inst: empty list was given" in

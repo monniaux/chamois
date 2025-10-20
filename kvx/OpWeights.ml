@@ -99,7 +99,7 @@ let resources_of_store chunk addressing nargs =
   let record = basic_rec insn in
   rec_to_usage record;;
 
-let resources_of_memcpy _ = resource_bounds;;
+let resources_of_memcpy _ _ = resource_bounds;;
 
 let resources_of_call _ _ = resource_bounds;;
 let resources_of_builtin _ = resource_bounds;;
