@@ -120,7 +120,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
   let is_cpy_inst = function Bmemcpy _ -> true | _ -> false in
 
   (* this function updates predecessors as a side effect *)
-  let schedule_instruction i ready =
+  let schedule_instruction i ready predecessors =
     debug "scheduling %d\n" i;
     let new_r = snd @@ Array.fold_left (fun (j, s) l ->
         j + 1, if l = [] then s else
@@ -130,7 +130,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
     IS.(remove i (union ready new_r)) in
 
   (* a greedy algorithm seems to works because of the dependency graph *)
-  let try_merge_insts cpy_insts ready bseq =
+  let merge_insts cpy_insts ready bseq =
     (* conversion functions *)
     let abarg_info = function
       | ABA r ->  (0, CpyReg (p2int r))
@@ -216,7 +216,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
 
     let rinst = try_merge_inst cpy_list in
     let ready = List.fold_left (fun s i ->
-        IS.union (schedule_instruction i ready) s)
+        IS.union (schedule_instruction i ready predecessors) s)
       ready rinst.ids in
     let cpy_insts' = IS.(diff cpy_insts (of_list rinst.ids)) in
     cpy_insts', ready, (info_to_ib rinst) :: bseq in
@@ -227,7 +227,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
         if cpy_insts = IS.empty then bseq
         else 
           (IS.iter (debug "cpy_insts contains %d\n") cpy_insts;
-           let cpy_insts', ready, bseq = try_merge_insts cpy_insts ready bseq in
+           let cpy_insts', ready, bseq = merge_insts cpy_insts ready bseq in
            sched_loop ready cpy_insts' bseq)
       else
       let i = IS.choose ready in
@@ -235,7 +235,33 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
         (debug "found cpy inst: placing in cpy_insts...\n";
          sched_loop (IS.remove i ready) (IS.add i cpy_insts) bseq)
       else
-        sched_loop (schedule_instruction i ready) cpy_insts (fst (seqa.(i)) :: bseq) in
+        sched_loop (schedule_instruction i ready predecessors) cpy_insts (fst (seqa.(i)) :: bseq) in
     List.rev (sched_loop ready IS.empty []) in
+
+  (* reschedule back to normal *)
+  let bseq_fused = sched ready in
+  let seqa = Array.(map (fun (i1, rs) ->
+      let lm = List.find_opt (fun i2 -> get_inum (i1, ()) = get_inum (i2, ())) bseq_fused in
+      Option.map (fun e -> (e, rs)) lm)
+    seqa |> to_list |> List.filter_map Fun.id |> of_list) in
+
+  let nr_instructions = Array.length seqa in
+  if nr_instructions <= 1 then None else
+  let problem = define_problem opweights live_regs_entry typing va (Some refcount) seqa Default in
+  let predecessors = get_predecessors problem in
+
+  let ready = snd @@ Array.fold_left (fun (i, ready) preds ->
+      i + 1, if i < nr_instructions && preds = []
+        then IS.add i ready else ready)
+    (0, IS.empty) predecessors in
+
+  IS.iter (fun i -> debug "post-fusion ready contains: %d\n" i) ready;
+
+  let sched ready =
+    let rec sched_loop ready bseq =
+      if ready = IS.empty then bseq else
+      let i = IS.choose ready in
+      sched_loop (schedule_instruction i ready predecessors) (fst (seqa.(i)) :: bseq) in
+    List.rev (sched_loop ready []) in
 
   Some (sched ready)

@@ -2,6 +2,7 @@ open DebugPrint
 open BTL
 open Op
 open Registers
+open Datatypes
 
 module IS = Set.Make(Int)
 module IM = Map.Make (Int)

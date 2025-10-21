@@ -74,8 +74,8 @@ EXTRWARNINGS=$(WARNINGS) \
   -w -unused-rec-flag \
   -w -ambiguous-name \
   -w -open-shadow-identifier \
-  -w -unreachable-case \
   -w -open-shadow-label-constructor \
+  -w -unreachable-case \
   -w -unused-module \
   -w -unused-functor-parameter
 

@@ -205,7 +205,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     | Some chk' =>
         let div := fst (comp_loop_tripcount chk') in
         (* decide whether we expanse a loop (forward) *)
-        if Z.leb (fst div) (optim_memcpy_expanse_loop ())
+        if Z.leb (fst div) (optim_memcpy_expanse_loop_size ())
         then
           (* expanse the rest as epilogue *)
           XPBIND epi <- split_memcpy_loop_epi_fw fuel chk' r1 r2 iinfo;;
@@ -234,7 +234,7 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
     | Some chk' =>
         let div := fst (comp_loop_tripcount chk') in
         (* decide whether we expanse a loop (backward) *)
-        if Z.leb (fst div) (optim_memcpy_expanse_loop ())
+        if Z.leb (fst div) (optim_memcpy_expanse_loop_size ())
         then
           (* expanse the rest as prologue *)
           XPBIND pro <- split_memcpy_loop_pro_bw fuel chk' r1 r2 iinfo;;

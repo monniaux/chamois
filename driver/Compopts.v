@@ -149,8 +149,14 @@ Parameter optim_lct_promote : unit -> bool.
 (* fstore-motion *)
 Parameter optim_store_motion : unit -> bool.
 
-(* fmemcpy-expanse-loop *)
-Parameter optim_memcpy_expanse_loop : unit -> Z.
+(* fmemcpy-fusion *)
+Parameter optim_memcpy_fusion : unit -> bool.
+
+(* fmemcpy-expanse *)
+Parameter optim_memcpy_expanse : unit -> bool.
+
+(* fmemcpy-expanse-loop-size *)
+Parameter optim_memcpy_expanse_loop_size : unit -> Z.
 
 (* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.
