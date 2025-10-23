@@ -154,7 +154,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
       assert (snd info.range_s - fst info.range_s = snd info.range_d - fst info.range_d);
       (* range is not of length 0 *)
       assert (fst info.range_s <> snd info.range_s);
-      let bal' = Option.map (fun (a, b) -> (int2z a, int2z b)) info.bal in
+      let bal' = None in (* TODO: place info.bal when realignment is done *)
       let chk = { cpy_mode = None; cpy_sz = int2p (snd info.range_s - fst info.range_s);
                   cpy_al = int2z info.al; cpy_bal = bal' } in
       let dst = info_abarg (fst info.range_d) info.addr_d
@@ -171,7 +171,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
       Bmemcpy (chk, dst :: src :: [], iinfo') in
 
     (* overlapping & merge condition functions *)
-    let aside_ranges r1 r2 (a1: cpy_merge_addressing) a2 =
+    let aside_ranges r1 r2 a1 a2 =
       snd r1 = fst r2 && fst r1 < snd r2 && a1 = a2 in
     let can_merge_src_dst_forw i1 i2 =
       aside_ranges i1.range_s i2.range_s i1.addr_s i2.addr_s &&
@@ -206,16 +206,6 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
 
     let cpy_list = List.map (fun i -> ib_to_info i (fst seqa.(i))) (IS.elements cpy_insts) in
     let rinst = try_merge_inst cpy_list in
-
-    (* temporary fix due to bal being there sometimes *)
-    let rinst = if List.length rinst.ids = 1 then rinst else
-      match rinst.bal with
-      | Some (ofs, bal) ->
-          (match List.(find_opt (fun (i, ri) -> mem (hd ri.ids) rinst.ids && ri.al = bal)
-                       (snd @@ fold_left (fun (i, l) e -> (i + 1, (i, e) :: l)) (1, []) cpy_list)) with
-           | Some (i, _) -> { rinst with balp = Some i }
-           | _ -> List.hd cpy_list)
-      | None -> rinst in
 
     let ready = List.fold_left (fun s i ->
         IS.union (schedule_instruction i ready predecessors) s)
