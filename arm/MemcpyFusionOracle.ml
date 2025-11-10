@@ -154,7 +154,9 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
       assert (snd info.range_s - fst info.range_s = snd info.range_d - fst info.range_d);
       (* range is not of length 0 *)
       assert (fst info.range_s <> snd info.range_s);
-      let bal' = None in (* TODO: place info.bal when realignment is done *)
+      (* TODO: compute bal and balp correctly *)
+      let bal' = if List.length info.ids = 1 then info.bal else None in
+      let bal' = Option.map (fun (a, b) -> int2z a, int2z b) bal' in
       let chk = { cpy_mode = None; cpy_sz = int2p (snd info.range_s - fst info.range_s);
                   cpy_al = int2z info.al; cpy_bal = bal' } in
       let dst = info_abarg (fst info.range_d) info.addr_d
@@ -231,6 +233,11 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
     sched_loop ready IS.empty in
 
   let bseq_fused = sched ready in
+
+  let o_cpy = Array.fold_left (fun a (inst, _) -> if is_cpy_inst inst then a + 1 else a) 0 seqa in
+  let m_cpy = List.fold_left (fun a inst -> if is_cpy_inst inst then a + 1 else a) 0 bseq_fused in
+  debug "[FUSE] memcpy in original block: %d\n" o_cpy;
+  debug "[FUSE] memcpy in transf.  block: %d\n" m_cpy;
 
   (* reschedule back to normal *)
   let seqa = Array.(map (fun (i1, rs) ->
