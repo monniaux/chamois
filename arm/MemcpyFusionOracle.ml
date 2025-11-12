@@ -90,6 +90,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
   if nr_instructions <= 1 then None else
   let problem = define_problem opweights live_regs_entry typing va (Some refcount) seqa Default in
   let predecessors = get_predecessors problem in
+  let predecessors' = Array.copy predecessors in (* copy used later *)
 
   debug "\npredecessors:\n";
   Array.iteri (fun i l ->
@@ -118,7 +119,7 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
     IS.(remove i (union ready new_r)) in
 
   (* a greedy algorithm seems to works because of the dependency graph *)
-  let merge_insts cpy_insts ready =
+  let merge_insts cpy_insts ready merge_hist =
     (* conversion functions *)
     let abarg_info = function
       | ABA r ->  (0, CpyReg (p2int r))
@@ -186,13 +187,14 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
       match can_merge_src_dst i1 i2 with
       | Some (i1', i2') ->
         let merge' = i1'.iinfo.memcpy_merge @ i2'.iinfo.memcpy_merge in
+        let ids' = i1'.ids @ i2'.ids in
         let sz' = snd i2'.range_s - fst i1'.range_s in
         let al' = Int.shift_left 1 (nat2int Integers.(al_Z (al_Z (int2nat 3) (int2z i1.al)) (int2z sz'))) in
         let bal', iinfo' = i1.bal, i1.iinfo in (* TODO: realignment *)
         let iinfo' =
           { iinfo' with memcpy_merge = merge' } |>
           BTL.set_memcpy_avals i1'.iinfo.addr_aval i1'.iinfo.memcpy_saval in
-        Some { ids = i1'.ids @ i2'.ids;
+        Some { ids = ids';
           range_s = (fst i1'.range_s, snd i2'.range_s);
           range_d = (fst i1'.range_d, snd i2'.range_d);
           addr_s = i1.addr_s; addr_d = i1.addr_d;
@@ -213,52 +215,57 @@ let memcpy_fuse seqa live_regs_entry typing va refcount =
         IS.union (schedule_instruction i ready predecessors) s)
       ready rinst.ids in
     let cpy_insts' = IS.(diff cpy_insts (of_list rinst.ids)) in
-    cpy_insts', ready, (info_to_ib rinst) in
+    cpy_insts', ready, (info_to_ib rinst), IM.add (List.hd rinst.ids) rinst.ids merge_hist in
 
   let sched ready =
-    let rec sched_loop ready cpy_insts =
+    let rec sched_loop ready cpy_insts merge_hist =
       if ready = IS.empty then
-        if cpy_insts = IS.empty then []
+        if cpy_insts = IS.empty then ([], merge_hist)
         else 
           (IS.iter (debug "cpy_insts contains %d\n") cpy_insts;
-           let cpy_insts', ready', ib' = merge_insts cpy_insts ready in
-           ib' :: sched_loop ready' cpy_insts')
+           let cpy_insts', ready', ib', merge_hist' = merge_insts cpy_insts ready merge_hist in
+           let bseq, merge_hist'' = sched_loop ready' cpy_insts' merge_hist' in
+           ib' :: bseq, merge_hist'')
       else
       let i = IS.choose ready in
       if is_cpy_inst (fst seqa.(i)) then
         (debug "found cpy inst: placing in cpy_insts...\n";
-         sched_loop (IS.remove i ready) (IS.add i cpy_insts))
+         sched_loop (IS.remove i ready) (IS.add i cpy_insts) merge_hist)
       else
-        fst (seqa.(i)) :: sched_loop (schedule_instruction i ready predecessors) cpy_insts in
+        let bseq, merge_hist' = sched_loop (schedule_instruction i ready predecessors) cpy_insts merge_hist in
+        fst (seqa.(i)) :: bseq, merge_hist' in
     sched_loop ready IS.empty in
 
-  let bseq_fused = sched ready in
+  let bseq_fused, merge_hist = sched ready IM.empty in
 
   let o_cpy = Array.fold_left (fun a (inst, _) -> if is_cpy_inst inst then a + 1 else a) 0 seqa in
   let m_cpy = List.fold_left (fun a inst -> if is_cpy_inst inst then a + 1 else a) 0 bseq_fused in
   debug "[FUSE] memcpy in original block: %d\n" o_cpy;
   debug "[FUSE] memcpy in transf.  block: %d\n" m_cpy;
 
-  (* reschedule back to normal *)
-  let seqa = Array.(map (fun (i1, rs) ->
-      let io = List.find_opt (fun i2 -> get_inum (i1, ()) = get_inum (i2, ())) bseq_fused in
-      Option.map (fun e -> (e, rs)) io)
-    seqa |> to_list |> List.filter_map Fun.id |> of_list) in
+  (* reschedule back to normal, Bnop None is a subtitute that must be removed later *)
+  let seqa = Array.map (fun (i1, rs) ->
+      ((match List.find_opt (fun i2 -> get_inum (i1, ()) = get_inum (i2, ())) bseq_fused with
+        | Some i -> i
+        | None -> Bnop None), rs)) seqa in
 
-  let nr_instructions = Array.length seqa in
-  let problem = define_problem opweights live_regs_entry typing va (Some refcount) seqa Default in
-  let predecessors = get_predecessors problem in
+  (* adding dependencies from merge history *)
+  IM.iter (fun i l ->
+    let n_deps = List.fold_left (fun l j -> l @ predecessors'.(j)) [] l in
+    predecessors'.(i) <- n_deps) merge_hist;
 
   let ready = snd @@ Array.fold_left (fun (i, ready) preds ->
       i + 1, if i < nr_instructions && preds = []
         then IS.add i ready else ready)
-    (0, IS.empty) predecessors in
+    (0, IS.empty) predecessors' in
 
   IS.iter (fun i -> debug "post-fusion ready contains: %d\n" i) ready;
 
   let rec sched ready =
     if ready = IS.empty then [] else
     let i = IS.choose ready in
-    fst (seqa.(i)) :: sched (schedule_instruction i ready predecessors) in
+    match fst seqa.(i) with
+    | Bnop None -> sched (schedule_instruction i ready predecessors')
+    | inst -> inst :: sched (schedule_instruction i ready predecessors') in
 
   Some (sched ready)
