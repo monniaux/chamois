@@ -903,38 +903,64 @@ Definition transl_store (chunk: memory_chunk) (addr: addressing)
 (** Translation of memory copies *)
 Definition extract_memcpy_builtin_arg (barg: builtin_arg mreg) :=
   match barg with
-  | BA r => do r' <- ireg_of r; OK r'
+  | BA r => do r' <- ireg_of r; OK (r', Int.zero)
+  | BA_addptr (BA r) (BA_int n) => do r' <- ireg_of r; OK (r', n)
+  | BA_addrstack ofs => OK (IR13, Ptrofs.to_int ofs)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid argument")
   end.
 
-Definition select_memcpy_inst (sz: memcpy_typ) (rad: ireg) :=
-  match sz with
-  | SZ1 => OK (Pmemcpy8 IR14)
-  | SZ2 => OK (Pmemcpy16 IR14)
-  | SZ4 => OK (Pmemcpy32 IR14)
-  | SZ8 =>
-      match Archi.expanse_memcpy_fpu, thumb tt  with
-      | true, _ =>
-          OK (Pmemcpyf64 FR7)
-      | false, true =>
-          if preg_eq rad IR11 
-          then OK (Pmemcpy64 IR10 IR14)
-          else OK (Pmemcpy64 IR11 IR14)
-      | _, _ =>
-          if preg_eq rad IR8 || preg_eq rad IR9
-          then OK (Pmemcpy64 IR10 IR11)
-          else OK (Pmemcpy64 IR8 IR9)
-      end
+Definition indexed_memcpy_access
+    (mk_instr: ireg -> ireg -> int -> int -> basic)
+    (mk_immed: int -> int)
+    (ras rad: ireg) (n1 n2: int) (k: bcode) :=
+  let n1' := mk_immed n1 in
+  let n2' := mk_immed n2 in
+  match Int.eq n1 n1', Int.eq n2 n2' with
+  | true, true => mk_instr ras rad n1' n2' ::bi k
+  | false, true =>
+      let ras' := if negb (PregEq.eq rad IR2) then IR2 else IR3 in
+      addimm ras' ras (Int.sub n1 n1') (mk_instr ras' rad n1' n2' ::bi k)
+  | true, false =>
+      let rad' := if negb (PregEq.eq ras IR3) then IR3 else IR2 in
+      addimm rad' rad (Int.sub n2 n2') (mk_instr ras rad' n1' n2' ::bi k)
+  | false, false =>
+      let ras' := if negb (PregEq.eq rad IR2) then IR2 else IR3 in
+      let rad' := if negb (PregEq.eq ras IR3) then IR3 else IR2 in
+      addimm ras' ras (Int.sub n1 n1')
+      (addimm rad' rad (Int.sub n2 n2')
+      (mk_instr ras' rad' n1' n2' ::bi k))
   end.
 
-(* TODO: define a more global function for expansions in BTL too? *)
+Definition select_memcpy_inst (sz: memcpy_typ) (ras rad: ireg) (ofss ofsd: int) (k: bcode) :=
+  let mcpy_inst := fun cpy r1 r2 i1 i2 => PMemcpy cpy r1 r2 (Ofs i1) (Ofs i2) in
+  let (mk_instr, mk_immed) :=
+    match sz with
+    | SZ1 => (mcpy_inst (Pmemcpy8 IR14), mk_immed_mem_word)
+    | SZ2 => (mcpy_inst (Pmemcpy16 IR14), mk_immed_mem_small)
+    | SZ4 => (mcpy_inst (Pmemcpy32 IR14), mk_immed_mem_word)
+    | SZ8 =>
+        match Archi.expanse_memcpy_fpu, thumb tt with
+        | true, _ =>
+            (fun r1 r2 i1 i2 => Pmemcpyf64 r1 r2 FR7 i1 i2, mk_immed_mem_float)
+        | false, true =>
+            if preg_eq rad IR11 
+            then (mcpy_inst (Pmemcpy64 IR10 IR14), mk_immed_mem_float)
+            else (mcpy_inst (Pmemcpy64 IR11 IR14), mk_immed_mem_float)
+        | _, _ =>
+            if preg_eq rad IR8 || preg_eq rad IR9
+            then (mcpy_inst (Pmemcpy64 IR10 IR11), mk_immed_mem_small)
+            else (mcpy_inst (Pmemcpy64 IR8 IR9), mk_immed_mem_small)
+        end
+    end in
+  indexed_memcpy_access mk_instr mk_immed ras rad ofss ofsd k.
+
 Definition transl_memcpy (sz: memcpy_typ) (bargs: list (builtin_arg mreg)) (k: bcode) :=
   match bargs with
   | ba1 :: ba2 :: nil =>
-      do rad <- extract_memcpy_builtin_arg ba1;
-      do ras <- extract_memcpy_builtin_arg ba2;
-      do inst <- select_memcpy_inst sz rad;
-      OK (PMemcpy inst ras rad None None :: k)
+      do (ras, ofss) <- extract_memcpy_builtin_arg ba2;
+      do (rad, ofsd) <- extract_memcpy_builtin_arg ba1;
+      assertion (negb (PregEq.eq ras rad));
+      OK (select_memcpy_inst sz ras rad ofss ofsd k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.
 

@@ -544,7 +544,9 @@ Proof.
     exploreInst; discriminate.
   - unfold transl_memcpy in TIB.
     do 3 (try destruct l); try congruence;
-    monadInv TIB. exploreInst; congruence.
+    monadInv TIB.
+    unfold select_memcpy_inst, indexed_memcpy_access, addimm, iterate_op.
+    exploreInst; congruence.
 Qed.
 
 Lemma transl_basic_code_nonil:

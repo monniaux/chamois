@@ -160,6 +160,7 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
 
 (** For most cases, scratch R14 is destroyed but not present in Machregs *)
 Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
+  R2 :: R3 :: 
   match m with
   | SZ1 | SZ2 | SZ4 => nil
   | SZ8 =>
@@ -170,7 +171,6 @@ Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
 
 Local Open Scope Z_scope.
  
-(* TODO: this should disappear in the future *)
 Definition destroyed_by_builtin_memcpy := R2 :: R3 :: R12 :: F7 :: nil.
 
 Definition destroyed_by_builtin (ef: external_function): list mreg :=

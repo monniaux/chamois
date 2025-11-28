@@ -99,7 +99,7 @@ Proof.
   repeat destruct i;
   repeat destruct ld;
   repeat destruct st;
-  try destruct cp, ns, nd;
+  try destruct cp, mas, mad;
   generalize H; simpl;
   unfold exec_load_aux, exec_load_pi_aux, exec_load_double_aux;
   unfold exec_store_aux, exec_store_pi_aux, exec_store_double_aux;

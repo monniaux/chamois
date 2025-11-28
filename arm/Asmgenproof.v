@@ -792,10 +792,8 @@ Proof.
     repeat destruct (Mem.storev _ _ _);
     try destruct o;
     inv BASIC; auto.
-  - unfold exec_memcpy in BASIC; destruct cp;
-    unfold exec_memcpy_aux in BASIC;
-    revert BASIC;
-    try (desif; try congruence);
+  - revert BASIC. unfold exec_memcpy, exec_memcpy_aux, mcpy_rs.
+    destruct cp; try (desif; try congruence);
     repeat (desmatch; try congruence);
     simpl; intros; inv BASIC; intros;
     unfold undef_flags; repeat (rewrite Pregmap.gso; try congruence).
@@ -811,6 +809,10 @@ Proof.
     inv BASIC; auto.
   - destruct (Val.divu (rs r1) (rs r2)); destruct (Archi.hardware_idiv tt);
     inv BASIC; auto.
+  - revert BASIC. unfold exec_memcpy, exec_memcpy_aux, mcpy_rs.
+    repeat (desmatch; try congruence);
+    simpl; intros; inv BASIC; intros;
+    unfold undef_flags; repeat (rewrite Pregmap.gso; try congruence).
 Qed.
 
 Lemma exec_body_dont_move_PC_aux:
@@ -1355,15 +1357,28 @@ Proof.
   (* PMemcpy *)
   - Local Opaque PregEq.eq.
     destruct cp; simpl in BASIC;
-    destruct ns, nd; monadInv TRANSBI; simpl;
+    destruct mas, mad; monadInv TRANSBI; simpl;
     unfold exec_memcpy_aux in BASIC; simpl in BASIC;
     inversion MATCHI; subst;
     unfold Asm.exec_memcpy;
+    unfold mcpy_rs_use_src, mcpy_rs_use_addr, mcpy_rs in *;
     try desifH BASIC; simpl in *; try congruence;
-    try rewrite Heqb;
-    rewrite <- !AG; try congruence;
+    repeat (apply orb_false_elim in Heqb; destruct Heqb as [Heqb ?]);
+    assert (rad <> ras) as HRSD
+    by (destruct (PregEq.eq ras rad); simpl in *; congruence);
+    try assert (rad <> tr) as HRDT
+    by (destruct (PregEq.eq rad tr); simpl in *; congruence);
+    try assert (rad <> tr1 /\ rad <> tr2) as [HRDT1 HRDT2]
+    by (split;
+        [ destruct (PregEq.eq rad tr1) | destruct (PregEq.eq rad tr2) ];
+        simpl in *; congruence);
+    find_rwrt_ag;
+    try rewrite Pregmap.gss in *; desmatch; try congruence;
+    try rewrite Pregmap.gss in *;
+    try rewrite !Pregmap.gso in *; try congruence;
+    find_rwrt_ag;
     repeat (desmatch; try congruence);
-    eexists; eexists; split; auto;
+    do 2 eexists; split; auto;
     inversion BASIC;
     econstructor; auto; simpl;
     try (apply ptrofs_nextinstr_agree; eauto);
@@ -1428,8 +1443,7 @@ Proof.
     repeat assign_once.
   (* Pudiv *)
   - monadInv TRANSBI. simpl. simpl in BASIC. inversion MATCHI; subst.
-    subst. simpl.
-    find_rwrt_ag.
+    simpl. find_rwrt_ag.
     destruct (Val.divu (rs1 r1) (rs1 r2));
     destruct (Archi.hardware_idiv tt); auto;
     try congruence;
@@ -1437,6 +1451,18 @@ Proof.
     try (eapply ptrofs_nextinstr_agree; eauto);
     apply nextinstr_agree_but_pc; intros;
     repeat assign_once.
+  (* Pmemcpyf64 *)
+  - revert BASIC. monadInv TRANSBI. simpl. inv MATCHI.
+    unfold exec_memcpy_aux, Asm.exec_memcpy,
+           mcpy_rs_use_src, mcpy_rs_use_addr, mcpy_rs.
+    find_rwrt_ag; rewrite !Pregmap.gss.
+    repeat (desmatch; try congruence). intros.
+    do 2 eexists. split. auto.
+    inversion BASIC.
+    econstructor; auto; simpl;
+    try (apply ptrofs_nextinstr_agree; eauto).
+    apply nextinstr_agree_but_pc.
+    intros. unfold undef_flags. repeat assign_once.
 Qed.
 
 Lemma find_basic_instructions b ofs f bb tc n: forall

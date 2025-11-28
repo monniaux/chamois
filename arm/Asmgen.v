@@ -486,19 +486,14 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
   | PStore (Pcstipi Pstrh_pi rd ra o) =>
       OK (Asm.Pstrh_pi rd ra o)
   (* Memcpy *)
-  | PMemcpy (Pmemcpy8 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpy8 ras ns rad nd tr)
-  | PMemcpy (Pmemcpy16 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpy16 ras ns rad nd tr)
-  | PMemcpy (Pmemcpy32 tr) ras rad ns nd =>
-      OK (Asm.Pmemcpy32 ras ns rad nd tr)
-  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad ns nd =>
-      OK (Asm.Pmemcpy64 ras ns rad nd tr1 tr2)
-  | PMemcpy (Pmemcpyf64 tr) ras rad ns nd =>
-      match ns, nd with
-      | None, None => OK (Asm.Pmemcpyf64 ras rad tr)
-      | _, _ => Error (msg "Asmgen.basic_to_instruction: memcpy using FPU can't be post-incremented")
-      end
+  | PMemcpy (Pmemcpy8 tr) ras rad mas mad =>
+      OK (Asm.Pmemcpy8 ras rad mas mad tr)
+  | PMemcpy (Pmemcpy16 tr) ras rad mas mad =>
+      OK (Asm.Pmemcpy16 ras rad mas mad tr)
+  | PMemcpy (Pmemcpy32 tr) ras rad mas mad =>
+      OK (Asm.Pmemcpy32 ras rad mas mad tr)
+  | PMemcpy (Pmemcpy64 tr1 tr2) ras rad mas mad =>
+      OK (Asm.Pmemcpy64 ras rad mas mad tr1 tr2)
   (* Others *)
   | Pallocframe sz linkofs =>
       OK (Asm.Pallocframe sz linkofs)
@@ -514,6 +509,7 @@ Definition basic_to_instruction (b: basic): res Asm.instruction :=
       OK (Asm.Psdiv rd r1 r2)
   | Pudiv rd r1 r2 =>
       OK (Asm.Pudiv rd r1 r2)
+  | Pmemcpyf64 ras rad tr is id => OK (Asm.Pmemcpyf64 ras rad tr is id)
   end.
 
 Definition cf_instruction_to_instruction (cfi: cf_instruction): Asm.instruction :=

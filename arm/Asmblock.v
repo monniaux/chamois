@@ -150,7 +150,6 @@ Inductive memcpy_instruction: Type :=
   | Pmemcpy16 (tr: ireg)
   | Pmemcpy32 (tr: ireg)
   | Pmemcpy64 (tr1 tr2: ireg)
-  | Pmemcpyf64 (tr: freg)
   .
 
 (* Arithmetics *)
@@ -317,18 +316,19 @@ Inductive basic: Type :=
   | PArith (i: ar_instruction)
   | PLoad (ld: ld_instruction)
   | PStore (st: st_instruction)
-  | PMemcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: option int) (** atomic copy instruction *)
-  | Pallocframe (sz: Z) (linkofs: ptrofs)                 (**r allocate new stack frame *)
-  | Pfreeframe (sz: Z) (linkofs: ptrofs)                  (**r deallocate stack frame and restore previous frame *)
-  | Ploadsymbol (rd: ireg) (id: qualident) (p: ptrofs)        (**r load the address of a symbol *)
-  | Pnop (real: bool)                                     (**r nop instruction *)
+  | PMemcpy (cp: memcpy_instruction) (ras rad: ireg) (mas mad: mcpy_addr) (** atomic copy instruction *)
+  | Pallocframe (sz: Z) (linkofs: ptrofs)                   (**r allocate new stack frame *)
+  | Pfreeframe (sz: Z) (linkofs: ptrofs)                    (**r deallocate stack frame and restore previous frame *)
+  | Ploadsymbol (rd: ireg) (id: qualident) (p: ptrofs)          (**r load the address of a symbol *)
+  | Pnop (real: bool)                                       (**r nop instruction *)
 (* not used in semantics
-  | Pcfi_adjust (ofs: int)                                (**r .cfi_adjust debug directive *)
+  | Pcfi_adjust (ofs: int)                                  (**r .cfi_adjust debug directive *)
 *)
-  | Pcfi_rel_offset (ofs: int)                            (**r .cfi_rel_offset debug directive *)
+  | Pcfi_rel_offset (ofs: int)                              (**r .cfi_rel_offset debug directive *)
   (* those arithmetic instructions may stuck *)
-  | Psdiv (rd r1 r2: ireg)                                (**r signed division *)
-  | Pudiv (rd r1 r2: ireg)                                (**r unsigned division *)
+  | Psdiv (rd r1 r2: ireg)                                  (**r signed division *)
+  | Pudiv (rd r1 r2: ireg)                                  (**r unsigned division *)
+  | Pmemcpyf64 (ras rad: ireg) (tr: freg) (ofs1 ofs2: int)  (**r 8-byte FPU memcpy operation *)
   .
 
 Coercion PCtlFlow: cf_instruction >-> control.
@@ -641,27 +641,18 @@ Definition exec_store (st: st_instruction) (rs: regset) (m: mem) :=
   end.
 
 (** execution of memcpys *)
-Definition exec_memcpy_aux (tr: list dreg) (ras rad: ireg) (ns nd: option int)
+Definition exec_memcpy_aux (tr: list dreg) (ras rad: ireg) (mas mad: mcpy_addr)
                            (sz: Z) (rs: regset) (m: mem) :=
-  (* compute register set *)
-  let rs' :=
-    match ns, nd with
-    | Some ns', Some nd' =>
-        undef_flags ((undef_regs (map DR tr) (rs#ras <- (Val.add rs#ras (Vint ns'))))
-                                                #rad <- (Val.add rs#rad (Vint nd')))
-    | Some ns', None =>
-        undef_flags (undef_regs (map DR tr) (rs#ras <- (Val.add rs#ras (Vint ns'))))
-    | None, Some nd' =>
-        undef_flags ((undef_regs (map DR tr) rs) #rad <- (Val.add rs#rad (Vint nd')))
-    | None, None =>
-        undef_regs (map DR tr) rs
-    end in
-  match rs#ras, rs#rad with
+  (* compute register sets *)
+  let rss := mcpy_rs_use_src tr ras mas rs in
+  let rsd := mcpy_rs tr ras rad mas mad rs mcpy_rs_use_addr in
+  let rsr := mcpy_rs tr ras rad mas mad rs mcpy_rs_ret_addr in
+  match rss#ras, rsd#rad with
   | Vptr bsrc osrc, Vptr bdst odst =>
       match Mem.loadbytes m bsrc (Ptrofs.unsigned osrc) sz with
       | Some bytes =>
           match Mem.storebytes m bdst (Ptrofs.unsigned odst) bytes with
-          | Some m' => Next rs' m'
+          | Some m' => Next rsr m'
           | None => Stuck
           end
       | None => Stuck
@@ -669,32 +660,26 @@ Definition exec_memcpy_aux (tr: list dreg) (ras rad: ireg) (ns nd: option int)
   | _, _ => Stuck
   end.
 
-Definition exec_memcpy (cp: memcpy_instruction) (ras rad: ireg) (ns nd: option int)
+Definition exec_memcpy (cp: memcpy_instruction) (ras rad: ireg) (mas mad: mcpy_addr)
                        (rs: regset) (m: mem) :=
-  let si := match ns with None => false | _ => true end in
-  let di := match nd with None => false | _ => true end in
   match cp with
   | Pmemcpy8 tr =>
-      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      if PregEq.eq rad tr || PregEq.eq ras rad
       then Stuck
-      else exec_memcpy_aux (IR tr :: nil) ras rad ns nd 1 rs m
+      else exec_memcpy_aux (IR tr :: nil) ras rad mas mad 1 rs m
   | Pmemcpy16 tr =>
-      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      if PregEq.eq rad tr || PregEq.eq ras rad
       then Stuck
-      else exec_memcpy_aux (IR tr :: nil) ras rad ns nd 2 rs m
+      else exec_memcpy_aux (IR tr :: nil) ras rad mas mad 2 rs m
   | Pmemcpy32 tr =>
-      if PregEq.eq rad tr || (si && di && PregEq.eq ras rad)
+      if PregEq.eq rad tr || PregEq.eq ras rad
       then Stuck
-      else exec_memcpy_aux (IR tr :: nil) ras rad ns nd 4 rs m
+      else exec_memcpy_aux (IR tr :: nil) ras rad mas mad 4 rs m
   | Pmemcpy64 tr1 tr2 =>
       if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
-         (si && di && PregEq.eq ras rad) ||
-         negb (thumb tt || ls_valid_regs tr1 tr2)
+         PregEq.eq ras rad || negb (thumb tt || ls_valid_regs tr1 tr2)
       then Stuck
-      else exec_memcpy_aux (IR tr1 :: IR tr2 :: nil) ras rad ns nd 8 rs m
-  | Pmemcpyf64 tr =>
-      if (si || di) then Stuck
-      else exec_memcpy_aux (FR tr :: nil) ras rad ns nd 8 rs m
+      else exec_memcpy_aux (IR tr1 :: IR tr2 :: nil) ras rad mas mad 8 rs m
   end.
 
 (** execution of arithmetics *)
@@ -888,7 +873,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
   | PArith ai => Next (exec_arith_instr ai rs m) m
   | PLoad ldi => exec_load ldi rs m
   | PStore sti => exec_store sti rs m
-  | PMemcpy cp ras rad ns nd => exec_memcpy cp ras rad ns nd rs m
+  | PMemcpy cp ras rad mas mad => exec_memcpy cp ras rad mas mad rs m
   | Pallocframe sz pos =>
       let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
@@ -935,6 +920,8 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
                     Next (rs#rd <- v) m
       | None => Stuck
       end
+  | Pmemcpyf64 ras rad tr ofs1 ofs2 =>
+      exec_memcpy_aux (FR tr :: nil) ras rad (Ofs ofs1) (Ofs ofs2) 8 rs m
   | Pnop _ | Pcfi_rel_offset _ => Next rs m
   end.
 

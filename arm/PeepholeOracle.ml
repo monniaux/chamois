@@ -93,10 +93,14 @@ let dummy_print_basic oc inst =
       dummy_print_load oc ld
   | PStore _ ->
       fprintf oc "PStore"
-  | PMemcpy (cp, ras, rad, ns, nd) ->
-      let ns' = match ns with Some ns -> Z.to_int ns | None -> 0 in
-      let nd' = match nd with Some nd -> Z.to_int nd | None -> 0 in
-      fprintf oc "PMemcpy %a %a %d %d" ireg ras ireg rad ns' nd'
+  | PMemcpy (cp, ras, rad, mas, mad) ->
+      let mcpy_addr_str = function
+        | Ofs n -> Printf.sprintf "Ofs %d" (Z.to_int n)
+        | PostIncr n -> Printf.sprintf "PostIncr %d" (Z.to_int n)
+        | PreIncr n -> Printf.sprintf "PreIncr %d" (Z.to_int n) in
+      let mas' = mcpy_addr_str mas in
+      let mad' = mcpy_addr_str mad in
+      fprintf oc "PMemcpy %a %a (%s, %s)" ireg ras ireg rad mas' mad'
   | Pnop _ ->
       fprintf oc "Pnop"
   | _ ->
@@ -263,36 +267,28 @@ let valid_str_pi sti rs1 rd2 ra1 ra2 i so =
   if c then Some (PStore (Pcstipi (chk, rs1, ra1, so)))
   else None
 
-let pi_is_valid_memcpy = function
-  | Asmblock.Pmemcpy8 _  | Asmblock.Pmemcpy16 _
-  | Asmblock.Pmemcpy32 _ | Asmblock.Pmemcpy64 _ -> true
-  | Asmblock.Pmemcpyf64 _ -> false
-
 let memcpy_tr_list = function
   | Asmblock.Pmemcpy8 tr
   | Asmblock.Pmemcpy16 tr
   | Asmblock.Pmemcpy32 tr -> [IR tr]
-  | Asmblock.Pmemcpyf64 tr -> [FR tr]
   | Asmblock.Pmemcpy64 (tr1, tr2) -> [IR tr1; IR tr2]
 
-let valid_memcpy_pi cp ras rad ns nd rd raa i =
+let valid_memcpy_pi cp ras rad mas mad rd raa i =
   let trl = memcpy_tr_list cp in
-  match ns, nd with
-  | ns, None ->
+  match mas, mad with
+  | mas, Ofs Z.Z0 ->
     (* placing post incr. on store (dest.) *)
-    let c = pi_is_valid_memcpy cp
-            && ireg_eq rad raa && ireg_eq rd raa
+    let c = ireg_eq rad raa && ireg_eq rd raa
             && not (List.mem (IR rad) trl)
             && not (ireg_eq ras rad) in
-    if c then Some (Asmblock.PMemcpy (cp, ras, rad, ns, Some i))
+    if c then Some (Asmblock.PMemcpy (cp, ras, rad, mas, PostIncr i))
     else None
-  | None, nd ->
+  | Ofs Z.Z0, nd ->
     (* placing post incr. on load (src.) *)
-    let c = pi_is_valid_memcpy cp
-            && ireg_eq ras raa && ireg_eq rd raa
+    let c = ireg_eq ras raa && ireg_eq rd raa
             && not (List.mem (IR ras) trl)
             && not (ireg_eq ras rad) in
-    if c then Some (Asmblock.PMemcpy (cp, ras, rad, Some i, nd))
+    if c then Some (Asmblock.PMemcpy (cp, ras, rad, PostIncr i, nd))
     else None
   | _, _ -> None
 
@@ -336,8 +332,8 @@ let rec perform_peephole (bb: bblock) =
                  debug_print "found post incr. STR candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)
              | None -> find_peephole_cand (c1, i) (IS.remove j is))
-        | PMemcpy (cp, ras, rad, ns, nd), PArith (PArithRRO (Padd, rd, raa, SOimm i')) ->
-            (match valid_memcpy_pi cp ras rad ns nd rd raa i' with
+        | PMemcpy (cp, ras, rad, mas, mad), PArith (PArithRRO (Padd, rd, raa, SOimm i')) ->
+            (match valid_memcpy_pi cp ras rad mas mad rd raa i' with
              | Some inst ->
                  debug_print "found post incr. MEMCPY candidate | fusing (%d, %d)\n" i j;
                  Some (j, inst)

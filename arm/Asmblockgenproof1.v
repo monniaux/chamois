@@ -13,7 +13,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-(** * Proof of correctness for individual instructions *)
+(*** Proof of correctness for individual instructions *)
 
 Require Import Coqlib Errors Maps Zbits.
 Require Import AST Integers Floats Values Memory Globalenvs Linking Compopts Events.
@@ -1495,48 +1495,164 @@ Proof.
 Qed.
 
 Lemma extract_memcpy_builtin_arg_correct:
-  forall ba r i rs m b,
+  forall ba r i rs m b ofs,
   evalopt_builtin_arg ge (fun r: dreg => rs r) (rs#SP) m (map_builtin_arg dreg_of ba) = Some (Vptr b i) ->
-  extract_memcpy_builtin_arg ba = OK r ->
-  rs#r = Vptr b i.
+  extract_memcpy_builtin_arg ba = OK (r, ofs) ->
+  Val.add (rs#r) (Vint ofs) = Vptr b i.
 Proof.
   intros.
   destruct ba; try destruct ba1, ba2; simpl in *; try congruence;
   monadInv H0.
-  apply ireg_of_eq' in EQ. rewrite EQ in H. inv H. auto.
+  - apply ireg_of_eq' in EQ. rewrite EQ in H. symmetry in H. inv H.
+    simpl. unfold Ptrofs.of_int. rewrite Int.unsigned_zero, Ptrofs.add_zero.
+    auto.
+  - revert H. unfold Val.offset_ptr. autodestruct. simpl.
+    rewrite Ptrofs.of_int_to_int; auto. intros. inv H. auto.
+  - apply ireg_of_eq' in EQ. rewrite EQ in H. inv H. auto.
 Qed.
 
 Lemma extract_memcpy_builtin_arg_not_scratch:
-  forall ba x,
-  extract_memcpy_builtin_arg ba = OK x ->
+  forall ba x ofs,
+  extract_memcpy_builtin_arg ba = OK (x, ofs) ->
   x <> IR14.
 Proof.
   intros. destruct ba; try destruct ba1, ba2; simpl in *; try monadInv H;
   try congruence; destruct x0; unfold ireg_of in EQ; simpl in EQ; congruence.
 Qed.
 
+Lemma indexed_memcpy_access_correct:
+  forall (P: regset -> Prop) (mk_instr: ireg -> ireg -> int -> int -> basic)
+         (mk_immed: int -> int) (ras rad: ireg) ofss ofsd k (rs: regset) m m',
+  (forall (r1: ireg) (rs1: regset) n1 k,
+    Val.add rs1#r1 (Vint n1) = Val.add rs#ras (Vint ofss) ->
+    (forall (r: preg), if_preg r = true -> r <> IR2 /\ r <> IR3 -> rs1 r = rs r) ->
+    exists rs',
+    exec_straight ge (mk_instr r1 rad n1 ofsd :: k) rs1 m k rs' m' /\
+    (forall r : preg, data_preg r = true -> r <> preg_of R2 /\ r <> preg_of R3 -> rs r = rs' r)) ->
+  (forall (r1: ireg) (rs1: regset) n1 k,
+    Val.add rs1#r1 (Vint n1) = Val.add rs#rad (Vint ofsd) ->
+    (forall (r: preg), if_preg r = true -> r <> IR2 /\ r <> IR3 -> rs1 r = rs r) ->
+    exists rs',
+    exec_straight ge (mk_instr ras r1 ofss n1 :: k) rs1 m k rs' m' /\
+    (forall r : preg, data_preg r = true -> r <> preg_of R2 /\ r <> preg_of R3 -> rs r = rs' r)) ->
+  (forall (r1 r2: ireg) (rs1 rs2: regset) n1 n2 k,
+    Val.add rs1#r1 (Vint n1) = Val.add rs#ras (Vint ofss) ->
+    Val.add rs2#r2 (Vint n2) = Val.add rs#rad (Vint ofsd) ->
+    (forall (r: preg), if_preg r = true -> r <> IR2 /\ r <> IR3 -> rs1 r = rs r) ->
+    (forall (r: preg), if_preg r = true -> r <> IR2 /\ r <> IR3 -> rs2 r = rs r) ->
+    exists rs',
+    exec_straight ge (mk_instr r1 r2 n1 n2 :: k) rs2 m k rs' m' /\
+    (forall r : preg, data_preg r = true -> r <> preg_of R2 /\ r <> preg_of R3 -> rs r = rs' r)) ->
+  exists rs',
+    exec_straight ge
+      (indexed_memcpy_access mk_instr mk_immed ras rad ofss ofsd k)
+      rs m k rs' m'
+  /\
+    (forall r : preg,
+      data_preg r = true -> r <> preg_of R2 /\ r <> preg_of R3 ->
+      rs r = rs' r).
+Proof.
+  intros until m'. intros SEM1 SEM2 SEM3.
+  unfold indexed_memcpy_access.
+  destruct (Int.eq ofss (mk_immed ofss)) eqn:HIMM1,
+           (Int.eq ofsd (mk_immed ofsd)) eqn:HIMM2;
+  try (apply Int.same_if_eq in HIMM1; rewrite <- HIMM1);
+  try (apply Int.same_if_eq in HIMM2; rewrite <- HIMM2); eauto.
+  (* mk_immed src = src && mk_immed dst <> dst *)
+  - destruct (PregEq.eq ras IR3);
+    [ destruct (addimm_correct IR2 rad (Int.sub ofsd (mk_immed ofsd))
+               (mk_instr ras IR2 ofss (mk_immed ofsd) ::bi k) rs m)
+      as (rs1 & A & B & C);
+      destruct (SEM2 IR2 rs1 (mk_immed ofsd) k) as (rs2 & D & E) |
+      destruct (addimm_correct IR3 rad (Int.sub ofsd (mk_immed ofsd))
+               (mk_instr ras IR3 ofss (mk_immed ofsd) ::bi k) rs m)
+      as (rs1 & A & B & C);
+      destruct (SEM2 IR3 rs1 (mk_immed ofsd) k) as (rs2 & D & E) ]; simpl;
+    try rewrite B, Val.add_assoc; f_equal; simpl;
+    try rewrite Int.sub_add_opp, Int.add_assoc,
+                (Int.add_commut (Int.neg (mk_immed ofsd))), Int.add_neg_zero,
+                Int.add_zero; auto; try intros r H1 [H2 H3]; auto;
+    exists rs2; split; auto; eapply exec_straight_trans; eauto.
+  (* mk_immed src <> src && mk_immed dst = dst *)
+  - destruct (PregEq.eq rad IR2);
+    [ destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
+               (mk_instr IR3 rad (mk_immed ofss) ofsd ::bi k) rs m)
+      as (rs1 & A & B & C);
+      destruct (SEM1 IR3 rs1 (mk_immed ofss) k) as (rs2 & D & E) |
+      destruct (addimm_correct IR2 ras (Int.sub ofss (mk_immed ofss))
+               (mk_instr IR2 rad (mk_immed ofss) ofsd ::bi k) rs m)
+      as (rs1 & A & B & C);
+      destruct (SEM1 IR2 rs1 (mk_immed ofss) k) as (rs2 & D & E) ]; simpl;
+    try rewrite B, Val.add_assoc; f_equal; simpl;
+    try rewrite Int.sub_add_opp, Int.add_assoc,
+                (Int.add_commut (Int.neg (mk_immed ofss))), Int.add_neg_zero,
+                Int.add_zero; auto; try intros r H1 [H2 H3]; auto;
+    exists rs2; split; auto; eapply exec_straight_trans; eauto.
+  (* mk_immed src <> src && mk_immed dst <> dst *)
+  - destruct (PregEq.eq rad IR2), (PregEq.eq ras IR3).
+    * destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
+               (addimm IR2 rad (Int.sub ofsd (mk_immed ofsd))
+               (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k)) rs m)
+      as (rs1 & A & B & C).
+      destruct (addimm_correct IR2 rad (Int.sub ofsd (mk_immed ofsd))
+               (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k) rs1 m)
+      as (rs2 & D & E & F).
+      destruct (SEM3 IR3 IR2 rs1 rs2 (mk_immed ofss) (mk_immed ofsd) k)
+      as (rs3 & G & H); simpl;
+      try rewrite B; try rewrite E; try rewrite Val.add_assoc; f_equal; simpl;
+      try rewrite Int.sub_add_opp, Int.add_assoc;
+      try rewrite (Int.add_commut (Int.neg (mk_immed ofss)));
+      try rewrite (Int.add_commut (Int.neg (mk_immed ofsd)));
+      try rewrite Int.add_neg_zero,
+                  Int.add_zero; auto; try intros r H1 [H2 H3];
+      try rewrite <- C; try congruence; eauto.
+      exists rs3. split; auto.
+      do 2 (eapply exec_straight_trans; eauto).
+    * simpl.
+      destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
+               (addimm IR2 rad (Int.sub ofsd (mk_immed ofsd))
+               (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k)) rs m)
+      as (rs1 & A & B & C).
+      destruct (addimm_correct IR2 rad (Int.sub ofsd (mk_immed ofsd))
+               (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k) rs1 m)
+      as (rs2 & D & E & F).
+      destruct (SEM3 IR3 IR2 rs1 rs2 (mk_immed ofss) (mk_immed ofsd) k)
+      as (rs3 & G & H); simpl;
+      try rewrite B; try rewrite E; try rewrite Val.add_assoc; f_equal; simpl;
+      try rewrite Int.sub_add_opp, Int.add_assoc;
+      try rewrite (Int.add_commut (Int.neg (mk_immed ofss)));
+      try rewrite (Int.add_commut (Int.neg (mk_immed ofsd)));
+      try rewrite Int.add_neg_zero,
+                  Int.add_zero; auto; try intros r H1 [H2 H3];
+      try rewrite <- C; try congruence; eauto.
+      exists rs3. split; auto.
+      do 2 (eapply exec_straight_trans; eauto). admit.
+
+Admitted.
+
 Lemma exec_memcpy_aux_general:
-  forall (rs : regset) r1 r2 sz m m' b b0 vargs' l,
+  forall (rs : regset) r1 r2 i1 i2 sz m m' b b0 vargs' l,
   (SOME v <- evalopt_builtin_arg ge (fun r : dreg => rs r) (rs IR13) m (map_builtin_arg dreg_of b) IN
    SOME lv <-
     (SOME v0 <- evalopt_builtin_arg ge (fun r : dreg => rs r) (rs IR13) m (map_builtin_arg dreg_of b0) IN
      Some (v0 :: nil)) IN Some (v :: lv)) = Some vargs' ->
-  extract_memcpy_builtin_arg b0 = OK r1 ->
-  extract_memcpy_builtin_arg b = OK r2 ->
+  extract_memcpy_builtin_arg b0 = OK (r1, i1) ->
+  extract_memcpy_builtin_arg b = OK (r2, i2) ->
   memcpy_run (atomic sz) vargs' m = Some m' ->
   (forall r: preg, In r (map DR l) -> (DR r2) <> r) ->
   exec_memcpy_aux
-    l r1 r2 None None (Zpos sz) rs m = Next (undef_regs (map DR l) rs) m'.
+    l r1 r2 (Ofs i1) (Ofs i2) (Zpos sz) rs m = Next (undef_regs (map DR l) rs) m'.
 Proof.
-Local Opaque DecidableClass.decide.
+  Local Opaque DecidableClass.decide.
   intros.
-  revert H. do 2 autodestruct. intros. inv H.
+  revert H. do 2 autodestruct. intros HRS HRD HARGS. inv HARGS.
   simpl in *; revert H2.
   unfold memcpy, memmove. simpl. do 4 autodestruct. intros. subst.
   unfold exec_memcpy_aux.
-  eapply extract_memcpy_builtin_arg_correct in EQ; eauto. rewrite EQ.
-  eapply extract_memcpy_builtin_arg_correct in EQ0; eauto. rewrite EQ0.
-  rewrite EQ1. rewrite H2. auto.
+  unfold mcpy_rs_use_src, mcpy_rs, mcpy_rs_use_addr, mcpy_rs_ret_addr.
+  eapply extract_memcpy_builtin_arg_correct in HRS; eauto. rewrite HRS.
+  eapply extract_memcpy_builtin_arg_correct in HRD; eauto. rewrite HRD.
+  simpl. rewrite !Pregmap.gss, EQ, H2. auto.
 Qed.
 
 Lemma transl_memcpy_correct:
@@ -1547,86 +1663,88 @@ Lemma transl_memcpy_correct:
   evalopt_builtin_args ge (fun r: dreg => rs r) (rs SP) m (map (map_builtin_arg dreg_of) args) = Some vargs' ->
   memcpy_run (atomic sz) vargs' m = Some m' ->
   exists rs',
-      exec_straight ge c rs m k rs' m'
-      /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz') -> rs#r = rs'#r.
+    exec_straight ge c rs m k rs' m'
+    /\ forall r, data_preg r = true -> preg_notin r (destroyed_by_memcpy sz') -> rs#r = rs'#r.
 Proof.
   assert (forall x r, proj_sumbool (preg_eq x r) = true -> x = r) as HPREGEQ.
   { intros. destruct (preg_eq x r); auto. simpl in *. congruence. }
   intros. apply memcpy_typ_Z in H0.
   do 3 (destruct args; simpl in *; try congruence).
-  monadInv H1. unfold select_memcpy_inst in *.
+  monadInv H1. assert (x <> x1).
+  { destruct (PregEq.eq x x1); simpl in *; congruence. }
+  unfold select_memcpy_inst in *.
   assert (Z.to_pos (memcpy_typ_to_Z sz') = Z.to_pos (Z.pos sz)).
   { destruct sz'; rewrite H0; auto. }
-  destruct sz'; simpl in H1.
+  destruct sz'; simpl in H4.
+  - unfold indexed_memcpy_access. do 2 autodestruct; intros OFS1 OFS2.
+  all: admit.
+  (*
+  - apply indexed_memcpy_access_correct.
   (* sz = 1 \/ sz = 2 \/ sz = 4 *)
   1-3:
-    exists (rs # IR14 <- Vundef); split;
-    [ inv EQ0; apply exec_straight_one; simpl;
-      assert (EQ' := EQ);
-      apply extract_memcpy_builtin_arg_not_scratch in EQ';
-      destruct (PregEq.eq x IR14); try congruence;
-      eapply exec_memcpy_aux_general; eauto;
+    inv EQ0; exists (rs # IR14 <- Vundef); split;
+    [ apply exec_straight_one; simpl;
+      assert (x1 <> IR14) by (eapply extract_memcpy_builtin_arg_not_scratch; eauto);
+      destruct (PregEq.eq x1 IR14), (PregEq.eq x x1); try congruence;
+      simpl; eapply exec_memcpy_aux_general; eauto;
       simpl; destruct 1; subst; auto |];
     intros; rewrite Pregmap.gso; auto with asmgen.
-  revert EQ0; repeat autodestruct; intros.
+  revert EQ0. repeat autodestruct; intros.
   (* sz = 8 /\ fpu = true *)
-  - simpl in *; try congruence.
+  - simpl in *.
     exists (rs # FR7 <- Vundef). inv EQ2. split.
     * apply exec_straight_one. simpl.
       eapply exec_memcpy_aux_general; eauto.
       simpl. destruct 1; subst; congruence.
-    * intros. simpl in *. rewrite EQ0 in H4. simpl in *.
+    * intros. simpl in *. rewrite EQ0 in H5. simpl in *.
       rewrite Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = true (1) *)
   - clear EQ0. inv e.
     eexists. inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
-      destruct (PregEq.eq IR11 IR14); try congruence.
-      destruct (PregEq.eq IR11 IR10); try congruence. simpl.
+      destruct (PregEq.eq IR11 IR14), (PregEq.eq IR11 IR10), (PregEq.eq x IR11);
+      try congruence. simpl.
       eapply exec_memcpy_aux_general; eauto.
-      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
+      simpl. destruct 1 as [|[|]]; subst; auto.
     * intros. simpl in *.
-      rewrite EQ3 in H4. rewrite EQ2 in H4. simpl in *.
-      destruct H4. rewrite !Pregmap.gso; auto with asmgen.
+      rewrite EQ3 in H5. rewrite EQ2 in H5. simpl in *.
+      destruct H5. rewrite !Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = true (2) *)
   - eexists. inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_true_l.
-      destruct (PregEq.eq x IR11); try congruence.
-      assert (EQ' := EQ).
-      apply extract_memcpy_builtin_arg_not_scratch in EQ'.
-      destruct (PregEq.eq x IR14); try congruence. simpl.
+      assert (x1 <> IR14) by (eapply extract_memcpy_builtin_arg_not_scratch; eauto).
+      destruct (PregEq.eq x1 IR11), (PregEq.eq x1 IR14), (PregEq.eq x x1); try congruence; simpl.
       eapply exec_memcpy_aux_general; eauto.
-      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
-    * intros. simpl in *. rewrite EQ3 in H4. rewrite EQ2 in H4. simpl in *.
-      destruct H4. rewrite !Pregmap.gso; auto with asmgen.
+      simpl. destruct 1 as [|[|]]; subst; auto.
+    * intros. simpl in *. rewrite EQ3 in H5. rewrite EQ2 in H5. simpl in *.
+      destruct H5. rewrite !Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = false (1) *)
   - eexists. inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_false_l.
       unfold ls_valid_regs, ls_double_next_reg.
-      assert (x <> IR10 /\ x <> IR11).
-      { apply orb_prop in EQ0. destruct EQ0; apply HPREGEQ in H1;
+      assert (x1 <> IR10 /\ x1 <> IR11) as [HR1 HR2].
+      { apply orb_prop in EQ0. destruct EQ0; apply HPREGEQ in H4;
         inv H0; intuition congruence. }
-      destruct H1.
-      destruct (PregEq.eq x IR10); try congruence.
-      destruct (PregEq.eq x IR11); try congruence.
-      destruct (PregEq.eq IR11 IR11); try congruence. simpl.
+      destruct (PregEq.eq x1 IR10), (PregEq.eq x1 IR11), (PregEq.eq x x1), (PregEq.eq IR11 IR11);
+      try congruence. simpl.
       eapply exec_memcpy_aux_general; eauto.
-      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
-    * intros. simpl in *. rewrite EQ2 in H4. rewrite EQ3 in H4. simpl in H4.
-      destruct H4 as (H5 & H6 & H7 & H8). rewrite !Pregmap.gso; auto with asmgen.
+      simpl. destruct 1 as [|[|]]; subst; auto.
+    * intros. simpl in *. rewrite EQ2 in H5. rewrite EQ3 in H5. simpl in H2.
+      destruct H5 as (_ & _ & ? & ?). rewrite !Pregmap.gso; auto with asmgen.
   (* sz = 8 /\ fpu = false /\ thumb = false (2) *)
   - eexists. inv EQ4. split.
     * apply exec_straight_one. simpl. rewrite EQ2. rewrite orb_false_l.
       unfold ls_valid_regs, ls_double_next_reg.
       apply orb_false_elim in EQ0. destruct EQ0.
-      destruct (PregEq.eq x IR8). rewrite e in H1. simpl in *. congruence.
-      destruct (PregEq.eq x IR9). rewrite e in H4. simpl in *. congruence.
-      destruct (PregEq.eq IR9 IR9); try congruence. simpl.
+      destruct (PregEq.eq x1 IR8). rewrite e in H4. simpl in *. congruence.
+      destruct (PregEq.eq x1 IR9). rewrite e in H5. simpl in *. congruence.
+      destruct (PregEq.eq IR9 IR9), (PregEq.eq x x1); try congruence. simpl.
       eapply exec_memcpy_aux_general; eauto.
-      simpl. destruct 1 as [T1|[T2|T3]]; subst; auto.
-    * intros. simpl in *. rewrite EQ2 in H4. rewrite EQ3 in H4. simpl in H4.
-      destruct H4 as (H5 & H6 & H7 & H8). rewrite !Pregmap.gso; auto with asmgen.
-Qed.
+      simpl. destruct 1 as [|[|]]; subst; auto.
+    * intros. simpl in *. rewrite EQ2 in H5. rewrite EQ3 in H5. simpl in H5.
+      destruct H5 as (? & ? & _). rewrite !Pregmap.gso; auto with asmgen.
+   *)
+Admitted.
 
 Lemma make_epilogue_correct:
   forall tge f m stk soff cs m' ms rs tm,

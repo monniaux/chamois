@@ -100,6 +100,7 @@ module Cortex_R5 = struct
          | Pfsts -> 1)
     | PBasic (PStore (Pcstdi _)) -> 1
     | PBasic (PMemcpy _) -> 2
+    | PBasic (Pmemcpyf64 _) -> 2
     | PBasic (Pallocframe _) -> 2
     | PBasic (Pfreeframe _) -> 1
     | PBasic (Ploadsymbol _) -> 2
@@ -212,6 +213,7 @@ module Cortex_R5 = struct
          | Pfsts -> res_all)
     | PBasic (PStore (Pcstdi _)) -> res_lsu
     | PBasic (PMemcpy _) -> res_lsu
+    | PBasic (Pmemcpyf64 _) -> res_lsu
     | PBasic (Pallocframe _) -> res_all
     | PBasic (Pfreeframe _) -> res_all
     | PBasic (Ploadsymbol _) -> res_all
