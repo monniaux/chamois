@@ -915,17 +915,16 @@ Definition indexed_memcpy_access
     (ras rad: ireg) (n1 n2: int) (k: bcode) :=
   let n1' := mk_immed n1 in
   let n2' := mk_immed n2 in
+  let (ras', rad') :=
+    if negb (PregEq.eq ras IR3) && negb (PregEq.eq rad IR2)
+    then (IR2, IR3) else (IR3, IR2) in
   match Int.eq n1 n1', Int.eq n2 n2' with
   | true, true => mk_instr ras rad n1' n2' ::bi k
   | false, true =>
-      let ras' := if negb (PregEq.eq rad IR2) then IR2 else IR3 in
       addimm ras' ras (Int.sub n1 n1') (mk_instr ras' rad n1' n2' ::bi k)
   | true, false =>
-      let rad' := if negb (PregEq.eq ras IR3) then IR3 else IR2 in
       addimm rad' rad (Int.sub n2 n2') (mk_instr ras rad' n1' n2' ::bi k)
   | false, false =>
-      let ras' := if negb (PregEq.eq rad IR2) then IR2 else IR3 in
-      let rad' := if negb (PregEq.eq ras IR3) then IR3 else IR2 in
       addimm ras' ras (Int.sub n1 n1')
       (addimm rad' rad (Int.sub n2 n2')
       (mk_instr ras' rad' n1' n2' ::bi k))
