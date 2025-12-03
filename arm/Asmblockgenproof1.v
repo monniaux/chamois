@@ -13,7 +13,7 @@
 (*                                                             *)
 (* *************************************************************)
 
-(*** Proof of correctness for individual instructions *)
+(** * Proof of correctness for individual instructions *)
 
 Require Import Coqlib Errors Maps Zbits.
 Require Import AST Integers Floats Values Memory Globalenvs Linking Compopts Events.

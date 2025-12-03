@@ -57,7 +57,7 @@ Notation "a @@ b" := (app a b) (at level 49, right associativity).
 (* pop_bc takes the body of the first bblock in the list if it does not have a header. *)
 Definition pop_bc (k: bblocks): bcode :=
   match k with
-  | bb :: k' => 
+  | bb :: k' =>
       match bb.(header) with
       | nil => (body bb)
       | _ => nil
@@ -71,7 +71,7 @@ Program Definition push_bc (bc: bcode) (k:bblocks): bblocks :=
   match bc with
   | bi :: bc' =>
       match k with
-      | bb :: k' => 
+      | bb :: k' =>
           match bb.(header) with
           | nil => {| header := nil; body := bc; exit := exit bb |} :: k'
           | _ => {| header := nil; body := bc; exit := None |} :: k
@@ -655,7 +655,7 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
         (Pmovite (cond_for_cond cmp) r (SOimm Int.one) (SOimm Int.zero) ::bi k)
   | Osel cmp, a1 :: a2 :: args =>
       match preg_of res with
-      | IR r => 
+      | IR r =>
           do r1 <- ireg_of a1; do r2 <- ireg_of a2;
           if ireg_eq r1 r2 then
             OK (Pmov r (SOreg r1) ::bi k)
@@ -685,17 +685,17 @@ Definition transl_op (op: operation) (args: list mreg) (res: mreg) (k: bcode) :=
       do r1 <- ireg_of a1;
       OK (Psingle_of_bits r r1 ::bi k)
   | (Osbfx lsb sz), a1 :: nil =>
-      do r  <- ireg_of res; 
+      do r  <- ireg_of res;
       do r1 <- ireg_of a1;
       OK (Psbfx lsb sz r r1 ::bi k)
   | (Oubfx lsb sz), a1 :: nil =>
-      do r  <- ireg_of res; 
+      do r  <- ireg_of res;
       do r1 <- ireg_of a1;
       OK (Pubfx lsb sz r r1 ::bi k)
   | (Obfc lsb sz), a1 :: nil =>
       assertion (mreg_eq a1 res);
       do r1 <- ireg_of a1;
-      OK (Pbfc lsb sz r1 r1 ::bi k) 
+      OK (Pbfc lsb sz r1 r1 ::bi k)
   | (Obfi lsb sz), a1 :: a2 :: nil =>
       assertion (mreg_eq a1 res);
       do r1 <- ireg_of a1;
@@ -942,7 +942,7 @@ Definition select_memcpy_inst (sz: memcpy_typ) (ras rad: ireg) (ofss ofsd: int) 
         | true, _ =>
             (fun r1 r2 i1 i2 => Pmemcpyf64 r1 r2 FR7 i1 i2, mk_immed_mem_float)
         | false, true =>
-            if preg_eq rad IR11 
+            if preg_eq rad IR11
             then (mcpy_inst (Pmemcpy64 IR10 IR14), mk_immed_mem_float)
             else (mcpy_inst (Pmemcpy64 IR11 IR14), mk_immed_mem_float)
         | _, _ =>
@@ -1074,7 +1074,7 @@ Definition transl_block (f: Machblock.function) (fb: Machblock.bblock) (ep: bool
 Fixpoint transl_blocks (f: Machblock.function) (lmb: list Machblock.bblock) (ep: bool) :=
   match lmb with
   | nil => OK nil
-  | mb :: lmb => 
+  | mb :: lmb =>
       do lb <- transl_block f mb (if Machblock.header mb then ep else false);
       do lb' <- transl_blocks f lmb false;
       OK (lb @@ lb')

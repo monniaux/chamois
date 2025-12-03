@@ -68,16 +68,16 @@ Proof.
 Qed.
 
 Remark builtin_res_eq_dreg: forall (a b: builtin_res dreg), {a=b} + {a<>b}.
-Proof. 
-  intros. 
+Proof.
+  intros.
   apply (eq_builtin_res dreg_eq).
 Qed.
 
-Definition assert_same_builtin (bb1 bb2: bblock): ?? unit := 
+Definition assert_same_builtin (bb1 bb2: bblock): ?? unit :=
   match exit bb1 with
   | Some (Pbuiltin ef1 lbar1 brr1) =>
      match exit bb2 with
-     | Some (Pbuiltin ef2 lbar2 brr2) => 
+     | Some (Pbuiltin ef2 lbar2 brr2) =>
         if (external_function_eq ef1 ef2) then
            if (list_eq_dec builtin_arg_eq_dreg lbar1 lbar2) then
               if (builtin_res_eq_dreg brr1 brr2) then RET tt
@@ -246,8 +246,8 @@ Definition v_compare_float32 (v1 v2: val) : CRflags :=
       {| _CN := (Val.of_bool (Float32.cmp Clt f1 f2));
          _CZ := (Val.of_bool (Float32.cmp Ceq f1 f2));
          _CC := (Val.of_bool (negb (Float32.cmp Clt f1 f2)));
-         _CV := (Val.of_bool (negb (Float32.cmp Ceq f1 f2 || 
-                                    Float32.cmp Clt f1 f2 || 
+         _CV := (Val.of_bool (negb (Float32.cmp Ceq f1 f2 ||
+                                    Float32.cmp Clt f1 f2 ||
                                     Float32.cmp Cgt f1 f2))) |}
   | _, _ =>
       {| _CN := Vundef;
@@ -814,7 +814,7 @@ Definition ppos (r: preg) : R.t :=
   end.
 Global Opaque ppos.
 
-Notation "# r" := (ppos r) (at level 100, right associativity). 
+Notation "# r" := (ppos r) (at level 100, right associativity).
 
 Lemma ppos_equal: forall r r', r = r' <-> ppos r = ppos r'.
 Proof.
@@ -837,16 +837,16 @@ Qed.
 
 Definition pos_to_ireg (p: R.t) : option ireg :=
   match p with
-  | 7  => Some IR0  | 8  => Some IR1  | 9  => Some IR2  | 10 => Some IR3  | 11 => Some IR4 
-  | 12 => Some IR5  | 13 => Some IR6  | 14 => Some IR7  | 15 => Some IR8  | 16 => Some IR9 
+  | 7  => Some IR0  | 8  => Some IR1  | 9  => Some IR2  | 10 => Some IR3  | 11 => Some IR4
+  | 12 => Some IR5  | 13 => Some IR6  | 14 => Some IR7  | 15 => Some IR8  | 16 => Some IR9
   | 17 => Some IR10 | 18 => Some IR11 | 19 => Some IR12 | 20 => Some IR13 | 21 => Some IR14
   | _ => None
   end.
 
 Definition pos_to_freg (p: R.t) : option freg :=
   match p with
-  | 22 => Some FR0  | 23 => Some FR1  | 24 => Some FR2  | 25 => Some FR3  | 26 => Some FR4 
-  | 27 => Some FR5  | 28 => Some FR6  | 29 => Some FR7  | 30 => Some FR8  | 31 => Some FR9 
+  | 22 => Some FR0  | 23 => Some FR1  | 24 => Some FR2  | 25 => Some FR3  | 26 => Some FR4
+  | 27 => Some FR5  | 28 => Some FR6  | 29 => Some FR7  | 30 => Some FR8  | 31 => Some FR9
   | 32 => Some FR10 | 33 => Some FR11 | 34 => Some FR12 | 35 => Some FR13 | 36 => Some FR14
   | 37 => Some FR15
   | _ => None
@@ -952,7 +952,7 @@ Definition trans_arith (ai: ar_instruction) : inst :=
       match shift_op_reg o with
       | inl i =>
           (#rd, Op (Arith (OArithRRO0 n i)) (PReg (#r1) @ Enil))
-      | inr (r2, s) => 
+      | inr (r2, s) =>
           (#rd, Op (Arith (OArithRRO1 n s)) (PReg (#r1) @ (PReg (#r2)) @ Enil))
       end :: ll
   | PArithAFFF n rd r1 r2 => [(#rd, Op (Arith (OArithAFFF n)) (PReg (#rd) @ PReg (#r1) @ PReg (#r2) @ Enil))]
@@ -1119,7 +1119,7 @@ Definition trans_basic (b: basic): inst :=
   | Pnop _ | Pcfi_rel_offset _ => []
   | Psdiv rd r1 r2 =>
       let undef_regs :=
-        if Archi.hardware_idiv tt then [] 
+        if Archi.hardware_idiv tt then []
         else [(#IR0, Op (Constant Vundef) Enil); (#IR1, Op (Constant Vundef) Enil); (#IR2, Op (Constant Vundef) Enil);
               (#IR3, Op (Constant Vundef) Enil); (#IR12, Op (Constant Vundef) Enil); (#FR0, Op (Constant Vundef) Enil);
               (#FR1, Op (Constant Vundef) Enil); (#FR2, Op (Constant Vundef) Enil); (#FR3, Op (Constant Vundef) Enil);
@@ -1128,7 +1128,7 @@ Definition trans_basic (b: basic): inst :=
         undef_regs ++ [(#rd, Op Osdiv (Old (PReg (#r1)) @ Old (PReg (#r2)) @ Enil))]
   | Pudiv rd r1 r2 =>
       let undef_regs :=
-        if Archi.hardware_idiv tt then [] 
+        if Archi.hardware_idiv tt then []
         else [(#IR0, Op (Constant Vundef) Enil); (#IR1, Op (Constant Vundef) Enil); (#IR2, Op (Constant Vundef) Enil);
               (#IR3, Op (Constant Vundef) Enil); (#IR12, Op (Constant Vundef) Enil); (#FR0, Op (Constant Vundef) Enil);
               (#FR1, Op (Constant Vundef) Enil); (#FR2, Op (Constant Vundef) Enil); (#FR3, Op (Constant Vundef) Enil);
@@ -1163,7 +1163,7 @@ Definition match_outcome (o: outcome) (s: option state) :=
   | Next rs m => exists s', s = Some s' /\ match_states (State rs m) s'
   | Stuck => s = None
   end.
- 
+
 Notation "a <[ b <- c ]>" := (assign a b c) (at level 102, right associativity).
 
 Definition trans_state (s: Asm.state): state :=
@@ -1312,7 +1312,7 @@ Proof.
 Qed.
 
 Lemma sr_gso: forall sr pos pos' v,
-  pos <> pos' ->    
+  pos <> pos' ->
   (sr <[ pos <- v ]>) pos' = sr pos'.
 Proof.
   intros. unfold assign.
@@ -1333,7 +1333,7 @@ Lemma general_same: forall sr rd v rsr mr
   exists sw,
     Some (sr <[ #rd <- Val v ]>) = Some sw /\
     sw pmem = Memstate mr /\
-    (forall r: preg, sw (#r) = Val (rsr #rd <- v r)). 
+    (forall r: preg, sw (#r) = Val (rsr #rd <- v r)).
 Proof.
   intros. eexists. split; [| split ]; eauto.
   - rewrite <- HMEM. apply assign_diff.
@@ -1397,7 +1397,7 @@ Lemma compare_float32_same: forall sr mr rsr v1 v2
   (HMEM: sr pmem = Memstate mr)
   (HEQV: forall r: preg, sr (#r) = Val (rsr r)),
   exists sw,
-    Some ((((sr <[ #CN <- Val (_CN (v_compare_float32 v1 v2)) ]>) 
+    Some ((((sr <[ #CN <- Val (_CN (v_compare_float32 v1 v2)) ]>)
                 <[ #CZ <- Val (_CZ (v_compare_float32 v1 v2)) ]>)
                 <[ #CC <- Val (_CC (v_compare_float32 v1 v2)) ]>)
                 <[ #CV <- Val (_CV (v_compare_float32 v1 v2)) ]>) = Some sw /\
@@ -1412,7 +1412,7 @@ Lemma compare_float_same: forall sr mr rsr v1 v2
   (HMEM: sr pmem = Memstate mr)
   (HEQV: forall r: preg, sr (#r) = Val (rsr r)),
   exists sw,
-    Some ((((sr <[ #CN <- Val (_CN (v_compare_float v1 v2)) ]>) 
+    Some ((((sr <[ #CN <- Val (_CN (v_compare_float v1 v2)) ]>)
                 <[ #CZ <- Val (_CZ (v_compare_float v1 v2)) ]>)
                 <[ #CC <- Val (_CC (v_compare_float v1 v2)) ]>)
                 <[ #CV <- Val (_CV (v_compare_float v1 v2)) ]>) = Some sw /\
@@ -1427,7 +1427,7 @@ Lemma compare_int_same: forall sr mr rsr v1 v2
   (HMEM: sr pmem = Memstate mr)
   (HEQV: forall r: preg, sr (#r) = Val (rsr r)),
   exists sw,
-    Some ((((sr <[ #CN <- Val (_CN (v_compare_int v1 v2 mr)) ]>) 
+    Some ((((sr <[ #CN <- Val (_CN (v_compare_int v1 v2 mr)) ]>)
                 <[ #CZ <- Val (_CZ (v_compare_int v1 v2 mr)) ]>)
                 <[ #CC <- Val (_CC (v_compare_int v1 v2 mr)) ]>)
                 <[ #CV <- Val (_CV (v_compare_int v1 v2 mr)) ]>) = Some sw /\
@@ -1648,7 +1648,7 @@ Proof.
     unfold mcpy_rs_chg_addr, mcpy_rs_ofs_addr;
     destruct (PregEq.eq ras rad);
     try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
-    try (destruct (PregEq.eq rad tr1), (PregEq.eq rad tr2); 
+    try (destruct (PregEq.eq rad tr1), (PregEq.eq rad tr2);
          simpl; destruct Ge; auto;
          desif; simpl; auto);
     rewrite !H0;
@@ -1751,7 +1751,7 @@ Theorem bisimu_body:
   match_states (State rsr mr) sr ->
   match_outcome (exec_body Ge.(_genv) bdy rsr mr) (exec Ge (trans_body bdy) sr).
 Proof.
-  induction bdy as [|i bdy]; simpl; eauto. 
+  induction bdy as [|i bdy]; simpl; eauto.
   intros.
   exploit (bisimu_basic rsr mr sr i); eauto.
   destruct exec_basic; simpl.
@@ -1767,7 +1767,7 @@ Proof.
   intros MS. simpl in *. inv MS.
   destruct ex.
   (* Pb *)
-  - rewrite H0. simpl. 
+  - rewrite H0. simpl.
     unfold goto_label, control_eval. destruct Ge.
     unfold goto_label_deps. destruct label_pos;
     try (unfold incrPC; rewrite Pregmap.gss; destruct Val.offset_ptr);
@@ -1961,7 +1961,7 @@ Proof.
   * discriminate.
 Qed.
 
-Lemma incrPC_set_res_commut res: forall d vres rs,  
+Lemma incrPC_set_res_commut res: forall d vres rs,
   incrPC d (set_res (map_builtin_res DR res) vres rs) =
   set_res (map_builtin_res DR res) vres (incrPC d rs).
 Proof.
@@ -2082,8 +2082,8 @@ Definition dreg_name (dr: dreg): ?? pstring :=
   | FR fr => RET (freg_name fr)
   end.
 
-Definition string_of_name (x: P.R.t): ?? pstring := 
-  if (Pos.eqb x pmem) then 
+Definition string_of_name (x: P.R.t): ?? pstring :=
+  if (Pos.eqb x pmem) then
     RET (Str "MEM")
   else
     match inv_ppos x with
@@ -2107,9 +2107,9 @@ Definition string_of_name_ArithP (n: arith_p): pstring :=
 
 Definition string_of_name_ArithPP (n: arith_pp): pstring :=
   match n with
-  | Pubfx _ _ => "Pubfx" 
-  | Psbfx _ _ => "Psbfx" 
-  | Pfcpyd => "Pfcpyd" 
+  | Pubfx _ _ => "Pubfx"
+  | Psbfx _ _ => "Psbfx"
+  | Pfcpyd => "Pfcpyd"
   | Pfabsd => "Pfabsd"
   | Pfnegd => "Pfnegd"
   | Pfabss => "Pfabss"
@@ -2453,7 +2453,7 @@ Definition string_of_freef (op: freef_op) : pstring :=
   | OFreef_Mem _ _ => "OFreef_Mem"
   end.
 
-Definition string_of_op (op: P.op): ?? pstring := 
+Definition string_of_op (op: P.op): ?? pstring :=
   match op with
   | Arith op => RET (string_of_arith op)
   | Load op => string_of_load op
@@ -2509,7 +2509,7 @@ Definition bblock_simu_test (verb: bool) (p1 p2: Asmblock.bblock) : ?? unit :=
 
 Local Hint Resolve IST.bblock_simu_test_correct IST.verb_bblock_simu_test_correct: wlp.
 
-(** Main simulation (Impure) theorem *) 
+(** Main simulation (Impure) theorem *)
 Theorem bblock_simu_test_correct verb p1 p2 :
   WHEN bblock_simu_test verb p1 p2 ~> _ THEN forall ge fn, Asmblockprops.bblock_simu ge fn p1 p2.
 Proof.
@@ -2521,12 +2521,12 @@ Qed.
 
 (** ** Coerce bblock_simu_test into a pure function. *)
 
-Definition pure_bblock_simu_test (verb: bool) (p1 p2: Asmblock.bblock): bool := 
+Definition pure_bblock_simu_test (verb: bool) (p1 p2: Asmblock.bblock): bool :=
   has_returned (bblock_simu_test verb p1 p2).
 
 Theorem pure_bblock_simu_test_correct verb p1 p2 ge fn: pure_bblock_simu_test verb p1 p2 = true -> Asmblockprops.bblock_simu ge fn p1 p2.
 Proof.
-   unfold pure_bblock_simu_test. 
+   unfold pure_bblock_simu_test.
    intros; exploit has_returned_correct; eauto.
    intros (r & X); eapply bblock_simu_test_correct; eauto.
 Qed.

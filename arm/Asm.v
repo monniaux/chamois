@@ -326,7 +326,7 @@ Inductive instruction : Type :=
   | Pmemcpy16: ireg -> ireg -> mcpy_addr -> mcpy_addr -> ireg -> instruction          (**r halfword memory copy *)
   | Pmemcpy32: ireg -> ireg -> mcpy_addr -> mcpy_addr -> ireg -> instruction          (**r word memory copy *)
   | Pmemcpy64: ireg -> ireg -> mcpy_addr -> mcpy_addr -> ireg -> ireg -> instruction  (**r doubleword memory copy *)
-  | Pmemcpyf64: ireg -> ireg -> freg -> int -> int -> instruction.                                    (**r doubleword memory copy *)
+  | Pmemcpyf64: ireg -> ireg -> freg -> int -> int -> instruction.                    (**r doubleword memory copy *)
 
 (** The pseudo-instructions are the following:
 
