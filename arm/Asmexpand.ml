@@ -673,88 +673,40 @@ let expand_instruction instr =
       emit instr;
       fixup_result Incoming sg
   | Pmemcpy8 (r1, r2, n1, n2, tr) ->
-      let offset_check_thumb n = assert (n >= -255l); assert (n <= 4095l) in
-      let offset_check_arm n = assert (n >= -4095l); assert (n <= 4095l) in
       begin match n1 with
-      | PostIncr n1 ->
-          emit (Pldrb_pi (tr, r1, SOimm n1));
-          let n1' = Z.to_int32 n1 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n1'
-          else offset_check_arm n1'
-      | Ofs n1 -> emit (Pldrb (tr, r1, SOimm n1));
+      | PostIncr n1 -> emit (Pldrb_pi (tr, r1, SOimm n1));
+      | Ofs n1 ->      emit (Pldrb    (tr, r1, SOimm n1));
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end;
       begin match n2 with
-      | PostIncr n2 ->
-          emit (Pldrb_pi (tr, r1, SOimm n2));
-          let n2' = Z.to_int32 n2 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n2'
-          else offset_check_arm n2'
-      | Ofs n2 -> emit (Pldrb (tr, r1, SOimm n2));
+      | PostIncr n2 -> emit (Pstrb_pi (tr, r2, SOimm n2));
+      | Ofs n2 ->      emit (Pstrb    (tr, r2, SOimm n2));
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end
   | Pmemcpy16 (r1, r2, n1, n2, tr) ->
-      let offset_check_thumb n = assert (n >= -255l); assert (n <= 255l) in
-      let offset_check_arm n = assert (n >= -255l); assert (n <= 255l) in
       begin match n1 with
-      | PostIncr n1 ->
-          emit (Pldrh_pi (tr, r1, SOimm n1));
-          let n1' = Z.to_int32 n1 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n1'
-          else offset_check_arm n1'
-      | Ofs n1 -> emit (Pldrh (tr, r1, SOimm n1))
+      | PostIncr n1 -> emit (Pldrh_pi (tr, r1, SOimm n1));
+      | Ofs n1 ->      emit (Pldrh    (tr, r1, SOimm n1))
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end;
       begin match n2 with
-      | PostIncr n2 ->
-          emit (Pstrh_pi (tr, r2, SOimm n2));
-          let n2' = Z.to_int32 n2 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n2'
-          else offset_check_arm n2'
-      | Ofs n2 -> emit (Pstrh (tr, r2, SOimm n2))
+      | PostIncr n2 -> emit (Pstrh_pi (tr, r2, SOimm n2));
+      | Ofs n2 ->      emit (Pstrh    (tr, r2, SOimm n2))
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end
   | Pmemcpy32 (r1, r2, n1, n2, tr) ->
-      let offset_check_thumb n = assert (n >= -255l); assert (n <= 4095l) in
-      let offset_check_arm n = assert (n >= -4095l); assert (n <= 4095l) in
       begin match n1 with
-      | PostIncr n1 ->
-          emit (Pldr_pi (tr, r1, SOimm n1));
-          let n1' = Z.to_int32 n1 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n1'
-          else offset_check_arm n1'
-      | Ofs n1 -> emit (Pldr (tr, r1, SOimm n1))
+      | PostIncr n1 -> emit (Pldr_pi (tr, r1, SOimm n1));
+      | Ofs n1 ->      emit (Pldr    (tr, r1, SOimm n1))
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end;
       begin match n2 with
-      | PostIncr n2 ->
-          emit (Pstr_pi (tr, r2, SOimm n2));
-          let n2' = Z.to_int32 n2 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n2'
-          else offset_check_arm n2'
-      | Ofs n2 -> emit (Pstr (tr, r2, SOimm Z.zero))
+      | PostIncr n2 -> emit (Pstr_pi (tr, r2, SOimm n2));
+      | Ofs n2 ->      emit (Pstr    (tr, r2, SOimm n2))
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end
   | Pmemcpy64 (r1, r2, n1, n2, tr1, tr2) ->
-      let offset_check_thumb n = assert (n >= -1020l); assert (n <= 1020l); assert ((Int32.logand n 3l) = 0l) in
-      let offset_check_arm n = assert (n >= -255l); assert (n <= 255l) in
       begin match n1 with
-      | PostIncr n1 ->
-          emit (Pldrd_pi (tr1, tr2, r1, Many32, Many32, n1));
-          let n1' = Z.to_int32 n1 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n1'
-          else offset_check_arm n1'
-      | Ofs n1 -> emit (Pldrd (tr1, tr2, r1, Many32, Many32, n1))
+      | PostIncr n1 -> emit (Pldrd_pi (tr1, tr2, r1, Many32, Many32, n1));
+      | Ofs n1 ->      emit (Pldrd    (tr1, tr2, r1, Many32, Many32, n1))
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end;
       begin match n2 with
-      | PostIncr n2 ->
-          emit (Pstrd_pi (tr1, tr2, r2, Many32, Many32, n2));
-          let n2' = Z.to_int32 n2 in
-          if !Clflags.option_mthumb
-          then offset_check_thumb n2'
-          else offset_check_arm n2'
-      | Ofs n2 -> emit (Pstrd (tr1, tr2, r2, Many32, Many32, n2))
+      | PostIncr n2 -> emit (Pstrd_pi (tr1, tr2, r2, Many32, Many32, n2));
+      | Ofs n2 ->      emit (Pstrd    (tr1, tr2, r2, Many32, Many32, n2))
       | _ -> failwith "expand_instruction: can't expanse pre-incremented Memcpy yet!" end
   | Pmemcpyf64 (r1, r2, tr, i1, i2) ->
       emit (Pfldd (tr, r1, i1));
