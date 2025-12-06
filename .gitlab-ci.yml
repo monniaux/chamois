@@ -84,7 +84,7 @@ workflow:
   stage: test
 
 docker_build:
-  image: docker:latest
+  image: docker
   stage: build
   services:
     - docker:dind
