@@ -189,7 +189,7 @@ Extract Constant Compopts.optim_memcpy_fusion =>
 Extract Constant Compopts.optim_memcpy_expanse =>
   "fun _ -> !Clflags.optim_memcpy_expanse".
 Extract Constant Compopts.optim_memcpy_expanse_loop_size =>
-  "fun _ -> (Camlcoq.Z.of_sint !Clflags.optim_memcpy_expanse_loop_size)".
+  "fun _ -> (Camlcoq.P.of_int !Clflags.optim_memcpy_expanse_loop_size)".
 Extract Constant Compopts.optim_reduce_memcpy =>
   "fun _ -> !Clflags.option_reduce_memcpy".
 Extract Constant Compopts.stack_protector =>

@@ -156,7 +156,7 @@ Parameter optim_memcpy_fusion : unit -> bool.
 Parameter optim_memcpy_expanse : unit -> bool.
 
 (* fmemcpy-expanse-loop-size *)
-Parameter optim_memcpy_expanse_loop_size : unit -> Z.
+Parameter optim_memcpy_expanse_loop_size : unit -> positive.
 
 (* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.
