@@ -1027,7 +1027,7 @@ Proof.
   intros.
   unfold exec_load_double, exec_load_double_aux in *.
   inversion MATCHI; subst.
-  destruct HTHUMB; unfold ls_valid_regs; rewrite H;
+  destruct HTHUMB; unfold ls_double_valid_regs; rewrite H;
   try (destruct rd2 eqn:R2; rewrite orb_true_r); try rewrite orb_true_l; simpl;
   repeat destruct (Mem.loadv _ _ _); try congruence;
   inversion HLOAD;
@@ -1051,7 +1051,7 @@ Proof.
   intros.
   unfold exec_load_double, exec_load_double_aux in *.
   inversion MATCHI; subst.
-  unfold ls_valid_regs; rewrite HREGS;
+  unfold ls_double_valid_regs; rewrite HREGS;
   try (destruct rd2 eqn:R2; rewrite orb_true_r); try rewrite orb_true_l; simpl;
   repeat destruct (Mem.loadv _ _ _); try congruence;
   inversion HLOAD;
@@ -1115,7 +1115,7 @@ Proof.
   intros.
   unfold exec_store_double_aux, exec_store_double in *.
   inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
-  destruct HTHUMB; unfold ls_valid_regs; rewrite H;
+  destruct HTHUMB; unfold ls_double_valid_regs; rewrite H;
   try (destruct v2 eqn:R2; rewrite orb_true_r); try rewrite orb_true_l; simpl;
   rewrite <- !EQR; try discriminate;
   repeat destruct (Mem.storev _ _ _ _); try congruence;
@@ -1209,7 +1209,7 @@ Proof.
   intros.
   unfold exec_store_double_aux, exec_store_double in *.
   inversion MATCHI as [n0 r1 mx1 r2 mx2 EQM EQR EQPC]; subst.
-  unfold ls_valid_regs.
+  unfold ls_double_valid_regs.
   destruct HTHUMB as [HCOND|HCOND]; rewrite HCOND;
   try (destruct (PregEq.eq v2 v2); try congruence;
        simpl; rewrite orb_true_r); simpl;
@@ -1362,16 +1362,10 @@ Proof.
     inversion MATCHI; subst;
     unfold Asm.exec_memcpy;
     unfold mcpy_rs_use_src, mcpy_rs_use_addr, mcpy_rs in *;
-    try desifH BASIC; simpl in *; try congruence;
-    repeat (apply orb_false_elim in Heqb; destruct Heqb as [Heqb ?]);
-    assert (rad <> ras) as HRSD
-    by (destruct (PregEq.eq ras rad); simpl in *; congruence);
-    try assert (rad <> tr) as HRDT
-    by (destruct (PregEq.eq rad tr); simpl in *; congruence);
-    try assert (rad <> tr1 /\ rad <> tr2) as [HRDT1 HRDT2]
-    by (split;
-        [ destruct (PregEq.eq rad tr1) | destruct (PregEq.eq rad tr2) ];
-        simpl in *; congruence);
+    try (destruct (PregEq.eq rad tr); simpl in *; try congruence);
+    try (destruct (PregEq.eq rad tr1), (PregEq.eq rad tr2); simpl in *; try congruence);
+    try (destruct (PregEq.eq ras rad); simpl in *; try congruence);
+    try (desif; try congruence);
     find_rwrt_ag;
     try rewrite Pregmap.gss in *; desmatch; try congruence;
     try rewrite Pregmap.gss in *;

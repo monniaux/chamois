@@ -541,7 +541,7 @@ Definition ls_double_constraints (rd1 rd2: ireg) (chk1 chk2: memory_chunk) (i1 i
   | _, _, _ => None
   end.
 
-Definition ls_valid_regs (rd1 rd2: preg) :=
+Definition ls_double_valid_regs (rd1 rd2: preg) :=
   match ls_double_next_reg rd1 with
   | Some rd2' => proj_sumbool (PregEq.eq rd2 rd2')
   | _ => false
@@ -556,7 +556,7 @@ Definition exec_load (chunk: memory_chunk) (addr: val) (r: preg)
 
 Definition exec_load_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
                             (rs: regset) (m: mem) :=
-  if negb (thumb tt || ls_valid_regs r1 r2) then Stuck else
+  if negb (thumb tt || ls_double_valid_regs r1 r2) then Stuck else
   let addr' := Val.add addr (Vint (Int.repr 4)) in
   match Mem.loadv chk1 m addr, Mem.loadv chk2 m addr' with
   | Some v1, Some v2 => Next (nextinstr (rs#r1 <- v1 #r2 <- v2)) m
@@ -579,7 +579,7 @@ Definition exec_store (chunk: memory_chunk) (addr: val) (r: preg)
 
 Definition exec_store_double (chk1 chk2: memory_chunk) (addr: val) (r1 r2: preg)
                              (rs: regset) (m: mem) :=
-  if negb (thumb tt || ls_valid_regs r1 r2) then Stuck else
+  if negb (thumb tt || ls_double_valid_regs r1 r2) then Stuck else
   let addr' := Val.add addr (Vint (Int.repr 4)) in
   match Mem.storev chk1 m addr rs#r1 with
   | Some m' =>
@@ -645,6 +645,12 @@ Definition exec_memcpy (tr: list dreg) (ras rad: ireg) (mas mad: mcpy_addr)
       | None => Stuck
       end
   | _, _ => Stuck
+  end.
+
+Definition mcpy_valid_reg (ras rad: ireg) (mas mad: mcpy_addr) :=
+  match mas, mad with
+  | Ofs _, Ofs _ => true
+  | _, _ => negb (PregEq.eq ras rad)
   end.
 
 (** Comparisons. *)
@@ -1071,20 +1077,20 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   | Pnop _ => Next (nextinstr rs) m
   | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
   | Pmemcpy8 r1 r2 ma1 ma2 tr =>
-      if PregEq.eq r2 tr || PregEq.eq r1 r2
+      if PregEq.eq r2 tr || negb (mcpy_valid_reg r1 r2 ma1 ma2)
       then Stuck
       else exec_memcpy (IR tr :: nil) r1 r2 ma1 ma2 1 rs m
   | Pmemcpy16 r1 r2 ma1 ma2 tr =>
-      if PregEq.eq r2 tr || PregEq.eq r1 r2
+      if PregEq.eq r2 tr || negb (mcpy_valid_reg r1 r2 ma1 ma2)
       then Stuck
       else exec_memcpy (IR tr :: nil) r1 r2 ma1 ma2 2 rs m
   | Pmemcpy32 r1 r2 ma1 ma2 tr =>
-      if PregEq.eq r2 tr || PregEq.eq r1 r2
+      if PregEq.eq r2 tr || negb (mcpy_valid_reg r1 r2 ma1 ma2)
       then Stuck
       else exec_memcpy (IR tr :: nil) r1 r2 ma1 ma2 4 rs m
   | Pmemcpy64 r1 r2 ma1 ma2 tr1 tr2 =>
-      if PregEq.eq r2 tr1 || PregEq.eq r2 tr2 ||
-         PregEq.eq r1 r2 || negb (thumb tt || ls_valid_regs tr1 tr2)
+      if PregEq.eq r2 tr1 || negb (mcpy_valid_reg r1 r2 ma1 ma2) ||
+         negb (thumb tt || ls_double_valid_regs tr1 tr2)
       then Stuck
       else exec_memcpy (IR tr1 :: IR tr2 :: nil) r1 r2 ma1 ma2 8 rs m
   | Pmemcpyf64 r1 r2 tr ofs1 ofs2 =>

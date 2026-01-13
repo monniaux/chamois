@@ -1084,20 +1084,21 @@ Definition trans_memcpy_common (ras rad: ireg) (sz: Z) (mas mad: mcpy_addr) (ow:
 Definition trans_memcpy (cp: memcpy_instruction) (ras rad: ireg) (mas mad: mcpy_addr) :=
   match cp with
   | Pmemcpy8 tr =>
-      if PregEq.eq rad tr || PregEq.eq ras rad
+      if PregEq.eq rad tr || negb (mcpy_valid_reg ras rad mas mad)
       then [(#PC, Op OError Enil)] else
       trans_memcpy_common ras rad 1 mas mad [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy16 tr =>
-      if PregEq.eq rad tr || PregEq.eq ras rad
+      if PregEq.eq rad tr || negb (mcpy_valid_reg ras rad mas mad)
       then [(#PC, Op OError Enil)] else
       trans_memcpy_common ras rad 2 mas mad [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy32 tr =>
-      if PregEq.eq rad tr || PregEq.eq ras rad
+      if PregEq.eq rad tr || negb (mcpy_valid_reg ras rad mas mad)
       then [(#PC, Op OError Enil)] else
       trans_memcpy_common ras rad 4 mas mad [(#tr, Op (Constant Vundef) Enil)]
   | Pmemcpy64 tr1 tr2 =>
       if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
-         PregEq.eq ras rad || negb (thumb tt || ls_valid_regs tr1 tr2)
+         negb (mcpy_valid_reg ras rad mas mad) ||
+         negb (thumb tt || ls_double_valid_regs tr1 tr2)
       then [(#PC, Op OError Enil)] else
       trans_memcpy_common ras rad 8 mas mad [(#tr1, Op (Constant Vundef) Enil); (#tr2, Op (Constant Vundef) Enil)]
   end.
@@ -1639,24 +1640,24 @@ Proof.
   (* Memcpy *)
   - Local Opaque PregEq.eq.
     assert (forall i, Ptrofs.add i (Ptrofs.of_int Int.zero) = i) as HZERO.
-    { intros. unfold Ptrofs.of_int. rewrite Int.unsigned_zero, Ptrofs.add_zero. auto. }
+    { intros. unfold Ptrofs.of_int.
+      rewrite Int.unsigned_zero, Ptrofs.add_zero. auto. }
     destruct mas eqn:HMAS, mad eqn:HMAD; simpl;
-    destruct cp; simpl;
+    destruct cp eqn:HCPY; simpl;
     unfold exec_memcpy_aux, trans_memcpy_common;
     unfold mcpy_rs, mcpy_rs_use_src;
     unfold mcpy_rs_use_addr, mcpy_rs_ret_addr;
     unfold mcpy_rs_chg_addr, mcpy_rs_ofs_addr;
-    destruct (PregEq.eq ras rad);
     try (destruct (PregEq.eq rad tr); simpl; destruct Ge; auto);
     try (destruct (PregEq.eq rad tr1), (PregEq.eq rad tr2);
-         simpl; destruct Ge; auto;
+         simpl; destruct Ge; auto);
+    try (destruct (PregEq.eq ras rad); simpl; destruct Ge; auto;
          desif; simpl; auto);
     rewrite !H0;
     try rewrite !Pregmap.gss; try rewrite !sr_gss;
     rewrite !assign_diff; try apply ppos_discr; try congruence;
     try rewrite !Pregmap.gso; try congruence;
-    try (rewrite H0; rewrite !sr_gso); try congruence;
-    rewrite H;
+    try (rewrite H0; rewrite !sr_gso); try congruence; rewrite H;
     destruct (rsr ras), (rsr rad); simpl; auto; repeat rewrite HZERO; intros;
     do 2 (autodestruct; simpl; auto); intros;
     try apply undef_flags_same';

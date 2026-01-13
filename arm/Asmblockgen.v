@@ -958,7 +958,9 @@ Definition transl_memcpy (sz: memcpy_typ) (bargs: list (builtin_arg mreg)) (k: b
   | ba1 :: ba2 :: nil =>
       do (ras, ofss) <- extract_memcpy_builtin_arg ba2;
       do (rad, ofsd) <- extract_memcpy_builtin_arg ba1;
-      assertion (negb (PregEq.eq ras rad));
+      (* necessary conditions on src & dst registers *)
+      assertion (negb (PregEq.eq ras IR2 && PregEq.eq rad IR2));
+      assertion (negb (PregEq.eq ras IR3 && PregEq.eq rad IR3));
       OK (select_memcpy_inst sz ras rad ofss ofsd k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.

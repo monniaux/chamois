@@ -664,20 +664,21 @@ Definition exec_memcpy (cp: memcpy_instruction) (ras rad: ireg) (mas mad: mcpy_a
                        (rs: regset) (m: mem) :=
   match cp with
   | Pmemcpy8 tr =>
-      if PregEq.eq rad tr || PregEq.eq ras rad
+      if PregEq.eq rad tr || negb (mcpy_valid_reg ras rad mas mad)
       then Stuck
       else exec_memcpy_aux (IR tr :: nil) ras rad mas mad 1 rs m
   | Pmemcpy16 tr =>
-      if PregEq.eq rad tr || PregEq.eq ras rad
+      if PregEq.eq rad tr || negb (mcpy_valid_reg ras rad mas mad)
       then Stuck
       else exec_memcpy_aux (IR tr :: nil) ras rad mas mad 2 rs m
   | Pmemcpy32 tr =>
-      if PregEq.eq rad tr || PregEq.eq ras rad
+      if PregEq.eq rad tr || negb (mcpy_valid_reg ras rad mas mad)
       then Stuck
       else exec_memcpy_aux (IR tr :: nil) ras rad mas mad 4 rs m
   | Pmemcpy64 tr1 tr2 =>
       if PregEq.eq rad tr1 || PregEq.eq rad tr2 ||
-         PregEq.eq ras rad || negb (thumb tt || ls_valid_regs tr1 tr2)
+         negb (mcpy_valid_reg ras rad mas mad) ||
+         negb (thumb tt || ls_double_valid_regs tr1 tr2)
       then Stuck
       else exec_memcpy_aux (IR tr1 :: IR tr2 :: nil) ras rad mas mad 8 rs m
   end.
