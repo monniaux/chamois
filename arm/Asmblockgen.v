@@ -918,16 +918,25 @@ Definition indexed_memcpy_access
   let (ras', rad') :=
     if negb (PregEq.eq ras IR3) && negb (PregEq.eq rad IR2)
     then (IR2, IR3) else (IR3, IR2) in
+  let eqr2 := PregEq.eq ras IR2 && PregEq.eq rad IR2 in
+  let eqr3 := PregEq.eq ras IR3 && PregEq.eq rad IR3 in
   match Int.eq n1 n1', Int.eq n2 n2' with
   | true, true => mk_instr ras rad n1' n2' ::bi k
   | false, true =>
-      addimm ras' ras (Int.sub n1 n1') (mk_instr ras' rad n1' n2' ::bi k)
+      let ras'' := if eqr3 then IR2 else ras' in
+      addimm ras'' ras (Int.sub n1 n1') (mk_instr ras'' rad n1' n2' ::bi k)
   | true, false =>
-      addimm rad' rad (Int.sub n2 n2') (mk_instr ras rad' n1' n2' ::bi k)
+      let rad'' := if eqr2 then IR3 else rad' in
+      addimm rad'' rad (Int.sub n2 n2') (mk_instr ras rad'' n1' n2' ::bi k)
   | false, false =>
-      addimm ras' ras (Int.sub n1 n1')
-      (addimm rad' rad (Int.sub n2 n2')
-      (mk_instr ras' rad' n1' n2' ::bi k))
+      if eqr3 then
+        addimm rad' rad (Int.sub n2 n2')
+        (addimm ras' ras (Int.sub n1 n1')
+        (mk_instr ras' rad' n1' n2' ::bi k))
+      else
+        addimm ras' ras (Int.sub n1 n1')
+        (addimm rad' rad (Int.sub n2 n2')
+        (mk_instr ras' rad' n1' n2' ::bi k))
   end.
 
 Definition select_memcpy_inst (sz: memcpy_typ) (ras rad: ireg) (ofss ofsd: int) (k: bcode) :=
@@ -958,9 +967,6 @@ Definition transl_memcpy (sz: memcpy_typ) (bargs: list (builtin_arg mreg)) (k: b
   | ba1 :: ba2 :: nil =>
       do (ras, ofss) <- extract_memcpy_builtin_arg ba2;
       do (rad, ofsd) <- extract_memcpy_builtin_arg ba1;
-      (* necessary conditions on src & dst registers *)
-      assertion (negb (PregEq.eq ras IR2 && PregEq.eq rad IR2));
-      assertion (negb (PregEq.eq ras IR3 && PregEq.eq rad IR3));
       OK (select_memcpy_inst sz ras rad ofss ofsd k)
   | _ => Error (msg "extract_memcpy_builtin_arg: invalid number of builtin arguments")
   end.

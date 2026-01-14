@@ -1529,8 +1529,6 @@ Qed.
 Lemma indexed_memcpy_access_correct:
   forall (mk_instr: ireg -> ireg -> int -> int -> basic)
          (mk_immed: int -> int) (ras rad: ireg) ofss ofsd k (rs: regset) m m' l,
-  (DR (IR ras) = IR2 /\ DR (IR rad) = IR2 -> False) ->
-  (DR (IR ras) = IR3 /\ DR (IR rad) = IR3 -> False) ->
   data_preg ras = true -> data_preg rad = true ->
   (forall (r1 r2: ireg) (rs1: regset) n1 n2 k,
     data_preg r1 = true -> data_preg r2 = true ->
@@ -1552,34 +1550,36 @@ Lemma indexed_memcpy_access_correct:
     (forall r: preg,
       data_preg r = true -> preg_notin r (R2 :: R3 :: l) -> rs r = rs' r).
 Proof.
-  intros until l. intros HRS2 HRS3 HDS HDD SEM.
+  intros until l. intros HDS HDD SEM.
   unfold indexed_memcpy_access;
   destruct (Int.eq ofss (mk_immed ofss)) eqn:HIMM1,
            (Int.eq ofsd (mk_immed ofsd)) eqn:HIMM2,
-           (PregEq.eq ras IR3), (PregEq.eq rad IR2); simpl;
+           (PregEq.eq ras IR3), (PregEq.eq rad IR3),
+           (PregEq.eq ras IR2), (PregEq.eq rad IR2);
   try (apply Int.same_if_eq in HIMM1; rewrite <- HIMM1);
-  try (apply Int.same_if_eq in HIMM2; rewrite <- HIMM2); eauto.
-  1-3:
+  try (apply Int.same_if_eq in HIMM2; rewrite <- HIMM2);
+  simpl; try congruence; auto.
+  1-3,8:
     destruct (addimm_correct IR2 rad (Int.sub ofsd (mk_immed ofsd))
              (mk_instr ras IR2 ofss (mk_immed ofsd) ::bi k) rs m)
     as (rs1 & A & B & C);
     specialize SEM with ras IR2 rs1 ofss (mk_immed ofsd) k.
-  4:
-    destruct (addimm_correct IR3 rad (Int.sub ofsd (mk_immed ofsd))
-             (mk_instr ras IR3 ofss (mk_immed ofsd) ::bi k) rs m)
-    as (rs1 & A & B & C);
-    specialize SEM with ras IR3 rs1 ofss (mk_immed ofsd) k.
-  5-7:
-    destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
-             (mk_instr IR3 rad (mk_immed ofss) ofsd ::bi k) rs m)
-    as (rs1 & A & B & C);
-    specialize SEM with IR3 rad rs1 (mk_immed ofss) ofsd k.
-  8:
+  10,13,14,16,18:
     destruct (addimm_correct IR2 ras (Int.sub ofss (mk_immed ofss))
              (mk_instr IR2 rad (mk_immed ofss) ofsd ::bi k) rs m)
     as (rs1 & A & B & C);
     specialize SEM with IR2 rad rs1 (mk_immed ofss) ofsd k.
-  1-8:
+  5-9:
+    destruct (addimm_correct IR3 rad (Int.sub ofsd (mk_immed ofsd))
+             (mk_instr ras IR3 ofss (mk_immed ofsd) ::bi k) rs m)
+    as (rs1 & A & B & C);
+    specialize SEM with ras IR3 rs1 ofss (mk_immed ofsd) k.
+  15-18:
+    destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
+             (mk_instr IR3 rad (mk_immed ofss) ofsd ::bi k) rs m)
+    as (rs1 & A & B & C);
+    specialize SEM with IR3 rad rs1 (mk_immed ofss) ofsd k.
+  1-18:
     destruct SEM as (rs2 & D & E); try congruence; simpl; auto;
     try (rewrite C; auto; try congruence; fail);
     try rewrite B, Val.add_assoc; f_equal; simpl;
@@ -1589,7 +1589,16 @@ Proof.
     try (destruct l; intros ? ?; (intros (? & ? & ?) || intros (? & ?));
          apply C; try apply data_if_preg; auto);
     exists rs2; split; auto; eapply exec_straight_trans; eauto.
-  1-3:
+  1:
+    destruct (addimm_correct IR2 rad (Int.sub ofsd (mk_immed ofsd))
+             (addimm IR3 ras (Int.sub ofss (mk_immed ofss))
+             (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k)) rs m)
+    as (rs1 & A & B & C);
+    destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
+             (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k) rs1 m)
+    as (rs2 & D & E & F);
+    specialize SEM with IR3 IR2 rs2 (mk_immed ofss) (mk_immed ofsd) k.
+  2,3,6,8:
     destruct (addimm_correct IR3 ras (Int.sub ofss (mk_immed ofss))
              (addimm IR2 rad (Int.sub ofsd (mk_immed ofsd))
              (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k)) rs m)
@@ -1598,7 +1607,7 @@ Proof.
              (mk_instr IR3 IR2 (mk_immed ofss) (mk_immed ofsd) ::bi k) rs1 m)
     as (rs2 & D & E & F);
     specialize SEM with IR3 IR2 rs2 (mk_immed ofss) (mk_immed ofsd) k.
-  4:
+  6-9:
     destruct (addimm_correct IR2 ras (Int.sub ofss (mk_immed ofss))
              (addimm IR3 rad (Int.sub ofsd (mk_immed ofsd))
              (mk_instr IR2 IR3 (mk_immed ofss) (mk_immed ofsd) ::bi k)) rs m)
@@ -1661,12 +1670,6 @@ Proof.
   intros. apply memcpy_typ_Z in H0.
   destruct args as [|a1[|a2[]]]; simpl in H1; try congruence.
   monadInv H1.
-  assert (DR (IR x) = IR2 /\ DR (IR x1) = IR2 -> False) as HRS2.
-  { intros (? & ?). destruct (PregEq.eq x IR2), (PregEq.eq x1 IR2);
-    simpl in *; congruence. }
-  assert (DR (IR x) = IR3 /\ DR (IR x1) = IR3 -> False) as HRS3.
-  { intros (? & ?). destruct (PregEq.eq x IR3), (PregEq.eq x1 IR3);
-    simpl in *; congruence. }
   unfold select_memcpy_inst in *.
   assert (Z.to_pos (memcpy_typ_to_Z sz') = Z.to_pos (Z.pos sz)).
   { destruct sz'; rewrite H0; auto. }
