@@ -1575,6 +1575,16 @@ Proof.
   - exploit select_split_nobal_sz; eauto.
 Qed.
 
+Lemma select_split_keeps_mode:
+  forall chk1 chk2 sz
+  (SELECT: select_split chk1 = (sz, Some chk2)),
+  cpy_mode chk1 = cpy_mode chk2.
+Proof.
+  intros until sz.
+  unfold select_split, split.
+  repeat autodestruct; intros; inv SELECT; auto.
+Qed.
+
 Lemma select_split_al chk chk2 sz
   (SELECT: select_split chk = (sz, Some chk2)):
   cpy_al chk = cpy_al chk2.
