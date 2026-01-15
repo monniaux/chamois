@@ -238,7 +238,7 @@ Definition builtin_constraints (ef: external_function) :
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
   | EF_memcpy _ =>
-      let addrmode := if Compopts.optims_expanse tt
+      let addrmode := if Compopts.optim_memcpy_expanse tt
                       then OK_addressing
                       else OK_addrstack in
       addrmode :: addrmode :: nil
