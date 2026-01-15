@@ -10,6 +10,8 @@
 (*                                                                     *)
 (* *********************************************************************)
 
+Require Import ZArith.
+
 (** Compilation options *)
 
 (** This file collects Coq functions to query the command-line
@@ -99,8 +101,11 @@ Parameter optim_fast_isxx: unit -> bool.
 (* leaf function optimization *)
 Parameter optim_leaf: unit -> bool.
 
-(** Flag -fthumb.  For the ARM back-end. *)
+(** Flag -mthumb.  For the ARM back-end. *)
 Parameter thumb: unit -> bool.
+
+(** Flag -ffpu. Use FP registers for some integer operations *)
+Parameter fpu: unit -> bool.
 
 (** Flag -g.  For insertion of debugging information. *)
 Parameter debug: unit -> bool.
@@ -143,6 +148,15 @@ Parameter optim_lct_promote : unit -> bool.
 
 (* fstore-motion *)
 Parameter optim_store_motion : unit -> bool.
+
+(* fmemcpy-fusion *)
+Parameter optim_memcpy_fusion : unit -> bool.
+
+(* fmemcpy-expanse *)
+Parameter optim_memcpy_expanse : unit -> bool.
+
+(* fmemcpy-expanse-loop-size *)
+Parameter optim_memcpy_expanse_loop_size : unit -> positive.
 
 (* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.

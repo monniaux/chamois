@@ -172,6 +172,7 @@ Definition eval_static_operation (op: operation) (vl: list aval): aval :=
   | (Obfc lsb sz), v1::nil =>
       eval_static_clearf lsb sz v1
   | Ogetcanary, nil => canary_aval
+  | Oaddimm_reg n, v1::nil => add v1 (I n)
   | OEaddimm n, v1::nil => add v1 (I n)
   | OEsubimm n, v1::nil => sub v1 (I n)
   | OErsbimm n, v1::nil => sub (I n) v1

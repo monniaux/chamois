@@ -80,8 +80,9 @@ let name_of_external = function
   | EF_vstore chunk -> sprintf "volatile store %s" (name_of_chunk chunk)
   | EF_malloc -> "malloc"
   | EF_free -> "free"
-  | EF_memcpy(sz, al) ->
-      sprintf "memcpy size %s align %s " (Z.to_string sz) (Z.to_string al)
+  | EF_memcpy(chk) ->
+      sprintf "memcpy%s size %s align %s " (match AST.ocpy_mode chk with None -> "" | Some true -> " overlap fwd" | Some false -> " overlap bwd")
+      (Z.to_string (AST.ocpy_sz chk)) (Z.to_string (AST.ocpy_al chk))
   | EF_annot(kind,text, targs) -> sprintf "annot %S" (camlstring_of_coqstring text)
   | EF_annot_val(kind,text, targ) ->  sprintf "annot_val %S" (camlstring_of_coqstring text)
   | EF_inline_asm(text, sg, clob) -> sprintf "inline_asm %S" (camlstring_of_coqstring text)

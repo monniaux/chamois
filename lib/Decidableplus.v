@@ -25,6 +25,14 @@ Require Import Coqlib.
 
 Ltac decide_goal := eapply Decidable_sound; reflexivity.
 
+Lemma decide_impl {P: Prop} {dP: Decidable P}: 
+  decide P = true -> forall Q (dQ: Decidable Q), (P -> Q) -> decide Q = decide P.
+Proof.
+  unfold decide; intros H Q dQ H0; rewrite H; eapply Decidable_complete.
+  apply H0.
+  eapply Decidable_sound; auto.
+Qed.
+
 (** Deciding logical connectives *)
 
 Global Program Instance Decidable_not (P: Prop) (dP: Decidable P) : Decidable (~ P) := {
@@ -70,6 +78,23 @@ Next Obligation.
   eapply Decidable_complete. apply H. eapply Decidable_sound; eauto.
 Qed.
 
+Global Program Instance Decidable_ifbool (b: bool) (P Q: Prop) (dP: Decidable P) (dQ: Decidable Q) : Decidable (if b then P else Q) := {
+  Decidable_witness := if b then @Decidable_witness P dP else @Decidable_witness Q dQ
+}.
+Next Obligation.
+  destruct b; rewrite !Decidable_spec; reflexivity.
+Qed.
+
+Global Program Instance Decidable_ifSome (T: Type) (P: T -> Prop) (dP: forall x:T, Decidable (P x)) (x: option T) : Decidable (if_Some x P) := {
+  Decidable_witness :=  match x with
+                        | Some a => @Decidable_witness _ (dP a)
+                        | None => true
+                        end
+}.
+Next Obligation.
+  destruct x; rewrite ?Decidable_spec; cbn; intuition auto.
+Qed.
+
 (** Deciding equalities. *)
 
 Program Definition Decidable_eq {A: Type} (eqdec: forall (x y: A), {x=y} + {x<>y}) (x y: A) : Decidable (eq x y) := {|
@@ -84,6 +109,26 @@ Global Program Instance Decidable_eq_bool : forall (x y : bool), Decidable (eq x
 }.
 Next Obligation.
   apply eqb_true_iff.
+Qed.
+
+Global Program Instance Decidable_eq_option (A: Type) (eqA: forall x y: A, Decidable (x=y)) (x y : option A): Decidable (eq x y) := {|
+  Decidable_witness := 
+    match x, y with
+    | Some a, Some b => @Decidable_witness _ (eqA a b)
+    | None, None => true
+    | _, _ => false
+    end
+|}.
+Next Obligation.
+  intuition congruence.
+Qed.
+Next Obligation.
+  intuition congruence.
+Qed.
+Next Obligation.
+  destruct x as [a|], y as [b|]; intuition (congruence || auto).
+  + erewrite (Decidable_sound (a = b)); eauto.
+  + eapply Decidable_complete. congruence.
 Qed.
 
 Global Program Instance Decidable_eq_nat : forall (x y : nat), Decidable (eq x y) := {
@@ -105,6 +150,36 @@ Global Program Instance Decidable_eq_Z : forall (x y : Z), Decidable (eq x y) :=
 }.
 Next Obligation.
   apply Z.eqb_eq.
+Qed.
+
+(** Deciding order on positive *)
+
+Global Program Instance Decidable_le_pos : forall x y, Decidable (x <= y)%positive := {
+  Decidable_witness := Pos.leb x y
+}.
+Next Obligation.
+  apply Pos.leb_le.
+Qed.
+
+Global Program Instance Decidable_lt_pos : forall x y, Decidable (x < y)%positive := {
+  Decidable_witness := Pos.ltb x y
+}.
+Next Obligation.
+  apply Pos.ltb_lt.
+Qed.
+
+Global Program Instance Decidable_ge_pos : forall x y, Decidable (x >= y)%positive := {
+  Decidable_witness := Pos.leb y x
+}.
+Next Obligation.
+  rewrite Pos.leb_le. intuition lia.
+Qed.
+
+Global Program Instance Decidable_gt_pos : forall x y, Decidable (x > y)%positive := {
+  Decidable_witness := Pos.ltb y x
+}.
+Next Obligation.
+  rewrite Pos.ltb_lt. intuition lia.
 Qed.
 
 (** Deciding order on Z *)
@@ -183,7 +258,6 @@ Class Finite (T: Type) := {
 }.
 
 (** Deciding forall and exists quantification over finite types. *)
-
 Global Program Instance Decidable_forall : forall (T: Type) (fT: Finite T) (P: T -> Prop) (dP: forall x:T, Decidable (P x)), Decidable (forall x, P x) := {
   Decidable_witness := List.forallb (fun x => @Decidable_witness (P x) (dP x)) (@Finite_elements T fT)
 }.

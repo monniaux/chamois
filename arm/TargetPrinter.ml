@@ -59,8 +59,8 @@ let single_param_reg_name = function
     | SR28 -> "s28" | SR29 -> "s29" | SR30 -> "s30" | SR31 -> "s31"
 
 let preg_annot = function
-  | IR r -> int_reg_name r
-  | FR r -> float_reg_name r
+  | DR (IR r) -> int_reg_name r
+  | DR (FR r) -> float_reg_name r
   | _ -> assert false
 
 let condition_name = function
@@ -126,8 +126,8 @@ struct
   let freg_param_single oc r = output_string oc (single_param_reg_name r)
 
   let preg_asm oc ty = function
-    | IR r -> ireg oc r
-    | FR r -> if ty = Tsingle then freg_single oc r else freg oc r
+    | DR (IR r) -> ireg oc r
+    | DR (FR r) -> if ty = Tsingle then freg_single oc r else freg oc r
     | _    -> assert false
 
   (* In Thumb2 mode, some arithmetic instructions have shorter encodings
@@ -250,7 +250,7 @@ struct
       fprintf oc "%s:\n" jlbl;
       fprintf oc "%s end profiling %a %d\n" comment
         Profilingaux.pp_id id kind;;
-
+    
     let print_instruction oc previous insn =
       begin
       match insn with
@@ -309,20 +309,62 @@ struct
       fprintf oc "	isb\n"
     | Pldr(r1, r2, sa) | Pldr_a(r1, r2, sa) ->
       fprintf oc "	ldr	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldrd(r1, r2, r3, _, _, n) ->
+       let n' = Z.to_int32 n in
+       if !Clflags.option_mthumb then
+         begin
+           assert(n' >= -1020l);
+           assert(n' <= 1020l);
+           assert((Int32.logand n' 3l) = 0l);
+           fprintf oc "	ldrd	%a, %a, [%a, #%a]\n" ireg r1 ireg r2 ireg r3 coqint n
+         end
+       else
+         begin
+           assert (ls_double_next_reg (DR (IR r1)) = Some r2);
+           assert(n' >= -255l);
+           assert(n' <= 255l);
+           fprintf oc "	ldrd	%a, [%a, #%a]\n" ireg r1 ireg r3 coqint n
+         end
     | Pldrb(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pldrh(r1, r2, sa) ->
       fprintf oc "	ldrh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsb(r1, r2, sa) ->
+      fprintf oc "	ldrsb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsh(r1, r2, sa) ->
+      fprintf oc "	ldrsh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pldr_pi(r1, r2, sa) | Pldr_api(r1, r2, sa) ->
+      fprintf oc "	ldr	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrb_pi(r1, r2, sa) ->
+      fprintf oc "	ldrb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrh_pi(r1, r2, sa) ->
+      fprintf oc "	ldrh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsb_pi(r1, r2, sa) ->
+      fprintf oc "	ldrsb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrsh_pi(r1, r2, sa) ->
+      fprintf oc "	ldrsh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pldrd_pi(r1, r2, r3, _, _, n) ->
+       let n' = Z.to_int32 n in
+       if !Clflags.option_mthumb then
+         begin
+           assert(n' >= -1020l);
+           assert(n' <= 1020l);
+           assert((Int32.logand n' 3l) = 0l);
+           fprintf oc "	ldrd	%a, %a, [%a], #%a\n" ireg r1 ireg r2 ireg r3 coqint n
+         end
+       else
+         begin
+           assert (ls_double_next_reg (DR (IR r1)) = Some r2);
+           assert(n' >= -255l);
+           assert(n' <= 255l);
+           fprintf oc "	ldrd	%a, [%a], #%a\n" ireg r1 ireg r3 coqint n
+         end
     | Pldr_p(r1, r2, sa)  ->
       fprintf oc "	ldr	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pldrb_p(r1, r2, sa) ->
       fprintf oc "	ldrb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pldrh_p(r1, r2, sa) ->
       fprintf oc "	ldrh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
-    | Pldrsb(r1, r2, sa) ->
-      fprintf oc "	ldrsb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
-    | Pldrsh(r1, r2, sa) ->
-      fprintf oc "	ldrsh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Plsl(r1, r2, r3) ->
       fprintf oc "	lsl%t	%a, %a, %a\n"
         thumbS ireg r1 ireg r2 ireg r3
@@ -370,10 +412,48 @@ struct
     | Pnop real -> if real then output_string oc "	nop\n"
     | Pstr(r1, r2, sa) | Pstr_a(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pstrd(r1, r2, r3, _, _, n) ->
+       let n' = Z.to_int32 n in
+       if !Clflags.option_mthumb then
+         begin
+           assert(n' >= -1020l);
+           assert(n' <= 1020l);
+           assert(Int32.rem n' 4l = 0l);
+           fprintf oc "	strd	%a, %a, [%a, #%a]\n" ireg r1 ireg r2 ireg r3 coqint n
+         end
+       else
+         begin
+           assert (ls_double_next_reg (DR (IR r1)) = Some r2);
+           assert(n' >= 0l);
+           assert(n' <= 255l);
+           fprintf oc "	strd	%a, [%a, #%a]\n" ireg r1 ireg r3 coqint n
+         end
     | Pstrb(r1, r2, sa) ->
       fprintf oc "	strb	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
     | Pstrh(r1, r2, sa) ->
       fprintf oc "	strh	%a, [%a, %a]\n" ireg r1 ireg r2 shift_op sa
+    | Pstr_pi(r1, r2, sa) | Pstr_api(r1, r2, sa) ->
+      fprintf oc "	str	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pstrb_pi(r1, r2, sa) ->
+      fprintf oc "	strb	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pstrh_pi(r1, r2, sa) ->
+      fprintf oc "	strh	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
+    | Pstrd_pi(r1, r2, r3, _, _, n) ->
+       let n' = Z.to_int32 n in
+       if !Clflags.option_mthumb then
+         begin
+           assert(n' >= -1020l);
+           assert(n' <= 1020l);
+           assert((Int32.logand n' 3l) = 0l);
+           fprintf oc "	strd	%a, %a, [%a], #%a\n" ireg r1 ireg r2 ireg r3 coqint n
+         end
+       else
+         begin
+           assert (ls_double_next_reg (DR (IR r1)) = Some r2);
+           assert(n' >= -255l);
+           assert(n' <= 255l);
+           fprintf oc "	strd	%a, [%a], #%a\n" ireg r1 ireg r3 coqint n
+         end
     | Pstr_p(r1, r2, sa) ->
       fprintf oc "	str	%a, [%a], %a\n" ireg r1 ireg r2 shift_op sa
     | Pstrb_p(r1, r2, sa) ->
@@ -500,13 +580,37 @@ struct
     | Pfcvtds(r1, r2) ->
       fprintf oc "	vcvt.f64.f32	%a, %a\n" freg r1 freg_single r2
     | Pfldd(r1, r2, n) | Pfldd_a(r1, r2, n) ->
-      fprintf oc "	vldr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
+       let n' = Z.to_int32 n in
+       begin
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
+         fprintf oc "	vldr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
+       end
     | Pflds(r1, r2, n) ->
-      fprintf oc "	vldr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
+       let n' = Z.to_int32 n in
+       begin
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
+         fprintf oc "	vldr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
+       end
     | Pfstd(r1, r2, n) | Pfstd_a(r1, r2, n) ->
-      fprintf oc "	vstr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
+       let n' = Z.to_int32 n in
+       begin
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
+         fprintf oc "	vstr	%a, [%a, #%a]\n" freg r1 ireg r2 coqint n
+       end
     | Pfsts(r1, r2, n) ->
-       fprintf oc "	vstr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
+       let n' = Z.to_int32 n in
+       begin
+         assert(n' >= -1020l);
+         assert(n' <= 1020l);
+         assert((Int32.logand n' 3l) = 0l);
+         fprintf oc "	vstr	%a, [%a, #%a]\n" freg_single r1 ireg r2 coqint n
+       end
     | Pbits_of_single(r1, r2) ->
        fprintf oc "	vmov	%a, %a\n" ireg r1 freg_single r2
     | Psingle_of_bits(r1, r2) ->
@@ -675,6 +779,12 @@ struct
            fprintf oc "0:	ldr	%a, [%a]\n" ireg rd ireg rd
          end
     | Pstack_chk_fail -> fprintf oc "	bl	__stack_chk_fail\n"
+    (* Mem. copies should be eliminated in expand constants *)
+    | Pmemcpy8 _ -> assert false
+    | Pmemcpy16 _ -> assert false
+    | Pmemcpy32 _ -> assert false
+    | Pmemcpy64 _ -> assert false
+    | Pmemcpyf64 _ -> assert false
       end;
       match insn with
       | Plabel lbl ->

@@ -141,6 +141,8 @@ module FU74 = struct
 
   let resources_of_store chunk addressing nargs = [| 1; 1; 0; 0; 0 |]
 
+  let resources_of_memcpy chk args = resource_bounds
+
   let resources_of_call _ _ = resource_bounds
 
   let resources_of_builtin _ = resource_bounds
@@ -234,6 +236,8 @@ module Rocket = struct
 
   let resources_of_store chunk addressing nargs = resource_bounds
 
+  let resources_of_memcpy chk args = resource_bounds
+
   let resources_of_call _ _ = resource_bounds
 
   let resources_of_builtin _ = resource_bounds
@@ -277,6 +281,8 @@ module SweRV_EH1 = struct
 
   let resources_of_store chunk addressing nargs = [| 1; 1; 0 |]
 
+  let resources_of_memcpy chk args = resource_bounds
+
   let resources_of_call _ _ = resource_bounds
 
   let resources_of_builtin _ = resource_bounds
@@ -294,6 +300,7 @@ let get_opweights () : opweights =
         latency_of_load = Rocket.latency_of_load;
         resources_of_load = Rocket.resources_of_load;
         resources_of_store = Rocket.resources_of_store;
+        resources_of_memcpy = Rocket.resources_of_memcpy;
         resources_of_cond = Rocket.resources_of_cond;
         latency_of_call = Rocket.latency_of_call;
         resources_of_call = Rocket.resources_of_call;
@@ -309,6 +316,7 @@ let get_opweights () : opweights =
         latency_of_load = SweRV_EH1.latency_of_load;
         resources_of_load = SweRV_EH1.resources_of_load;
         resources_of_store = SweRV_EH1.resources_of_store;
+        resources_of_memcpy = SweRV_EH1.resources_of_memcpy;
         resources_of_cond = SweRV_EH1.resources_of_cond;
         latency_of_call = SweRV_EH1.latency_of_call;
         resources_of_call = SweRV_EH1.resources_of_call;
@@ -324,6 +332,7 @@ let get_opweights () : opweights =
         latency_of_load = FU74.latency_of_load;
         resources_of_load = FU74.resources_of_load;
         resources_of_store = FU74.resources_of_store;
+        resources_of_memcpy = FU74.resources_of_memcpy;
         resources_of_cond = FU74.resources_of_cond;
         latency_of_call = FU74.latency_of_call;
         resources_of_call = FU74.resources_of_call;

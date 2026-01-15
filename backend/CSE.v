@@ -582,15 +582,16 @@ Definition transfer (f: function) (dm: defmap) rm (approx: PMap.t VA.t) (pc: nod
               | Some bf => add_builtin before res bf args
               | None    => set_res_unknown (kill_all_loads rm before) res
               end
-          | EF_memcpy sz al =>
-              match args with
-              | dst :: src :: nil =>
+          | EF_memcpy ochunk =>
+              match ochunk, args with
+              | Some chk, dst :: src :: nil =>
+                  let sz := Zpos (cpy_sz chk) in
                   let app := approx!!pc in
                   let adst := xaaddr_arg rm app dst in (* why aaddr_arg in mainline CompCert ? *)
                   let asrc := xaaddr_arg rm app src in (* why aaddr_arg in mainline CompCert ? *)
                   let n := kill_loads_after_storebytes rm before adst sz in
                   set_res_unknown (add_memcpy before n asrc adst sz) res
-              | _ =>
+              | _, _ =>
                   empty_numbering
               end
           | EF_vload _ | EF_annot _ _ _ | EF_annot_val _ _ _ | EF_debug _ _ _ | EF_profiling _ _ =>

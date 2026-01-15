@@ -44,12 +44,15 @@ Record magree (m1 m2: mem) (P: locset) : Prop := mk_magree {
   ma_perm_inv:
     forall b ofs k p,
     Mem.perm m2 b ofs k p -> Mem.perm m1 b ofs k p \/ ~Mem.perm m1 b ofs Max Nonempty;
+  ma_perm_align:
+    forall b ofs k p,
+    Mem.perm m1 b ofs k p -> (Mem.block_align m1 b | Mem.block_align m2 b);
   ma_memval:
     forall b ofs,
     Mem.perm m1 b ofs Cur Readable ->
     P b ofs ->
-    memval_lessdef (ZMap.get ofs (PMap.get b (Mem.mem_contents m1)))
-                   (ZMap.get ofs (PMap.get b (Mem.mem_contents m2)));
+    memval_lessdef (ZXMap.get ofs (PXMap.get b (Mem.mem_contents m1)))
+                   (ZXMap.get ofs (PXMap.get b (Mem.mem_contents m2)));
   ma_nextblock:
     Mem.nextblock m2 = Mem.nextblock m1
 }.
@@ -69,6 +72,8 @@ Proof.
   intros. destruct H. destruct mext_inj. constructor; intros.
 - replace ofs with (ofs + 0) by lia. eapply mi_perm; eauto. auto.
 - eauto.
+- exploit mi_base_align; eauto. unfold inject_id; eauto.
+  intuition auto with zarith.
 - exploit mi_memval; eauto. unfold inject_id; eauto.
   rewrite Z.add_0_r. auto.
 - auto.
@@ -82,6 +87,8 @@ Proof.
   intros. destruct H0. constructor; auto. constructor; unfold inject_id; intros.
 - inv H0. rewrite Z.add_0_r. eauto.
 - inv H0. apply Z.divide_0_r.
+- inv H0.
+  intuition eauto with zarith.
 - inv H0. rewrite Z.add_0_r. eapply ma_memval0; eauto.
 Qed.
 
@@ -93,7 +100,7 @@ Lemma magree_loadbytes:
   exists bytes', Mem.loadbytes m2 b ofs n = Some bytes' /\ list_forall2 memval_lessdef bytes bytes'.
 Proof.
   assert (GETN: forall c1 c2 n ofs,
-    (forall i, ofs <= i < ofs + Z.of_nat n -> memval_lessdef (ZMap.get i c1) (ZMap.get i c2)) ->
+    (forall i, ofs <= i < ofs + Z.of_nat n -> memval_lessdef (ZXMap.get i c1) (ZXMap.get i c2)) ->
     list_forall2 memval_lessdef (Mem.getN n ofs c1) (Mem.getN n ofs c2)).
   {
     induction n; intros; simpl.
@@ -140,16 +147,16 @@ Proof.
   assert (SETN: forall (access: Z -> Prop) bytes1 bytes2,
     list_forall2 memval_lessdef bytes1 bytes2 ->
     forall p c1 c2,
-    (forall i, access i -> i < p \/ p + Z.of_nat (length bytes1) <= i -> memval_lessdef (ZMap.get i c1) (ZMap.get i c2)) ->
+    (forall i, access i -> i < p \/ p + Z.of_nat (length bytes1) <= i -> memval_lessdef (ZXMap.get i c1) (ZXMap.get i c2)) ->
     forall q, access q ->
-    memval_lessdef (ZMap.get q (Mem.setN bytes1 p c1))
-                   (ZMap.get q (Mem.setN bytes2 p c2))).
+    memval_lessdef (ZXMap.get q (Mem.setN bytes1 p c1))
+                   (ZXMap.get q (Mem.setN bytes2 p c2))).
   {
     induction 1; intros; simpl.
   - apply H; auto. simpl. lia.
   - simpl length in H1; rewrite Nat2Z.inj_succ in H1.
     apply IHlist_forall2; auto.
-    intros. rewrite ! ZMap.gsspec. destruct (ZIndexed.eq i p). auto.
+    intros. rewrite ! ZXMap.gsspec. destruct (ZIndexed.eq i p). auto.
     apply H1; auto. unfold ZIndexed.t in *; lia.
   }
   intros.
@@ -163,9 +170,14 @@ Proof.
   eapply Mem.perm_storebytes_2; eauto.
 - exploit ma_perm_inv; eauto using Mem.perm_storebytes_2.
   intuition eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2.
+- unfold Mem.block_align.
+  erewrite Mem.storebytes_align; eauto.
+  erewrite Mem.storebytes_align with (m2 := m2'). 2: eauto.
+  eapply ma_perm_align; eauto.
+  eapply Mem.perm_storebytes_2; eauto.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
   rewrite (Mem.storebytes_mem_contents _ _ _ _ _ ST2).
-  rewrite ! PMap.gsspec. destruct (peq b0 b).
+  rewrite ! PXMap.gsspec. destruct (peq b0 b).
 + subst b0. apply SETN with (access := fun ofs => Mem.perm m1' b ofs Cur Readable /\ Q b ofs); auto.
   intros. destruct H5. eapply ma_memval; eauto.
   eapply Mem.perm_storebytes_2; eauto.
@@ -208,8 +220,12 @@ Proof.
 - eapply ma_perm; eauto. eapply Mem.perm_storebytes_2; eauto.
 - exploit ma_perm_inv; eauto.
   intuition eauto using Mem.perm_storebytes_1, Mem.perm_storebytes_2.
+- unfold Mem.block_align.
+  erewrite Mem.storebytes_align; eauto.
+  eapply ma_perm_align; eauto.
+  eapply Mem.perm_storebytes_2; eauto.
 - rewrite (Mem.storebytes_mem_contents _ _ _ _ _ H0).
-  rewrite PMap.gsspec. destruct (peq b0 b).
+  rewrite PXMap.gsspec. destruct (peq b0 b).
 + subst b0. rewrite Mem.setN_outside. eapply ma_memval; eauto. eapply Mem.perm_storebytes_2; eauto.
   destruct (zlt ofs0 ofs); auto. destruct (zle (ofs + Z.of_nat (length bytes1)) ofs0); try lia.
   elim (H1 ofs0). lia. auto.
@@ -254,6 +270,12 @@ Proof.
   eapply Mem.perm_free_inv in A; eauto. destruct A as [[A B] | A]; auto.
   subst b0; right; eapply Mem.perm_free_2; eauto.
   right; intuition eauto using Mem.perm_free_3.
+- (* base align *)
+  unfold Mem.block_align.
+  erewrite Mem.free_align; eauto.
+  erewrite Mem.free_align with (m2 := m2'). 2: eauto.
+  eapply ma_perm_align; eauto.
+  eapply Mem.perm_free_3; eauto.
 - (* contents *)
   rewrite (Mem.free_result _ _ _ _ _ H0).
   rewrite (Mem.free_result _ _ _ _ _ FREE).
@@ -1077,9 +1099,32 @@ Ltac UseTransfer :=
   simpl; eauto.
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_set_res; auto.
-+ (* memcpy *)
-  rewrite e1 in TI.
++ (* memcpy None*)
   inv H0. inv H6. inv H7. rename b1 into v1. rename b0 into v2.
+  set (adst := aaddr_arg (vanalyze cu f) # pc dst) in *.
+  set (asrc := aaddr_arg (vanalyze cu f) # pc src) in *.
+  destruct (transfer_builtin_arg All (kill_builtin_res res ne, nm) dst)
+           as (ne2, nm2) eqn: TR2.
+  destruct (transfer_builtin_arg All (ne2, nm2) src) as (ne1, nm1) eqn: TR1.
+  InvSoundState.
+  exploit transfer_builtin_arg_sound. eexact H3. eauto. eauto. eauto. eauto. eauto.
+  intros (tv1 & A1 & B1 & C1 & D1).
+  exploit transfer_builtin_arg_sound. eexact H4. eauto. eauto. eauto. eauto. eauto.
+  intros (tv2 & A2 & B2 & C2 & D2).
+  inv H1; try congruence.
+  left; econstructor; split.
+  eapply exec_Ibuiltin; eauto.
+  apply eval_builtin_args_preserved with (ge1 := ge); eauto. exact symbols_preserved.
+  constructor. eauto. constructor. eauto. constructor.
+  eapply external_call_symbols_preserved. apply senv_preserved.
+  simpl in B1; inv B1. simpl in B2; inv B2.
+  econstructor; eauto.
+  eapply match_succ_states; eauto. simpl; auto.
+  apply eagree_set_res; auto.
++ (* memcpy *)
+  rewrite e2 in TI.
+  inv H0. inv H6. inv H7. rename b1 into v1. rename b0 into v2.
+  set (sz := Zpos (cpy_sz chk)) in *. 
   set (adst := aaddr_arg (vanalyze cu f) # pc dst) in *.
   set (asrc := aaddr_arg (vanalyze cu f) # pc src) in *.
   destruct (transfer_builtin_arg All
@@ -1092,7 +1137,7 @@ Ltac UseTransfer :=
   intros (tv1 & A1 & B1 & C1 & D1).
   exploit transfer_builtin_arg_sound. eexact H4. eauto. eauto. eauto. eauto. eauto.
   intros (tv2 & A2 & B2 & C2 & D2).
-  inv H1.
+  inv H1; try congruence. inv H5.
   exploit magree_loadbytes. eauto. eauto.
   intros. eapply nlive_add; eauto.
   unfold asrc, vanalyze, vrelax in *; rewrite AN; eapply aaddr_arg_sound_1; eauto.
@@ -1114,15 +1159,19 @@ Ltac UseTransfer :=
   apply eval_builtin_args_preserved with (ge1 := ge). exact symbols_preserved.
   constructor. eauto. constructor. eauto. constructor.
   eapply external_call_symbols_preserved. apply senv_preserved.
-  simpl in B1; inv B1. simpl in B2; inv B2. econstructor; eauto.
+  simpl in B1; inv B1. simpl in B2; inv B2.
+  eapply extcall_memcpy_sem_Some; eauto.
+  { eapply memmove_memcpy_args_preserv; eauto.
+    intros; eapply ma_perm_align; eauto.
+  }
   eapply match_succ_states; eauto. simpl; auto.
   apply eagree_set_res; auto.
 + (* memcpy eliminated *)
-  rewrite e1 in TI.
+  rewrite e2 in TI.
   inv H0. inv H6. inv H7. rename b1 into v1. rename b0 into v2.
   set (adst := aaddr_arg (vanalyze cu f) # pc dst) in *.
   set (asrc := aaddr_arg (vanalyze cu f) # pc src) in *.
-  inv H1.
+  inv H1; try congruence. inv H5.
   left; econstructor; split.
   eapply exec_Inop; eauto.
   eapply match_succ_states; eauto. simpl; auto.

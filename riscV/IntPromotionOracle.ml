@@ -287,7 +287,7 @@ let rec build_iblock_graph (regs : pnode PTree.t) (ib : BTL.iblock) : pnode PTre
            Some (make_instr_node regs regs1 (Nnoprom instr) PRimpossible args_n res_n)
       | None -> Some (make_noprom_node regs instr args [dst])
       end
-  | Bload (_, _, _, _, _, iinfo) | Bstore (_, _, _, _, iinfo) ->
+  | Bload (_, _, _, _, _, iinfo) | Bstore (_, _, _, _, iinfo) | Bmemcpy (_, _, iinfo) ->
       let (src, dst) = instr_all_deps ib in
       Some (make_noprom_node regs iinfo.iinfo_shadow.inumb src dst)
   | Bseq (ib0, ib1) ->
@@ -396,8 +396,9 @@ let rec promote_iblock (regs : bool PTree.t) (ib : BTL.iblock) : (bool PTree.t o
                  end
              | _ -> false, instr
       in (Some (PTree.set dst pres regs), instr)
-  | Bload (_, _, _, _, dst, _) | Bstore (_, _, _, dst, _) ->
-      (Some (PTree.set dst false regs), ib)
+  | Bload (_, _, _, _, dst, _) ->
+       (Some (PTree.set dst false regs), ib)
+  | Bstore (_, _, _, _, _) | Bmemcpy (_, _, _) -> (Some regs, ib)
   | Bseq (ib0, ib1) ->
       begin match promote_iblock regs ib0 with
       | (Some regs1, ib0') -> let (regs2, ib1') = promote_iblock regs1 ib1 in

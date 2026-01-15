@@ -477,7 +477,7 @@ let make_builtin_memcpy args =
       if not (Z.eq (Z.modulo sz1 al1) Z.zero) then
         error "alignment argument of '__builtin_memcpy_aligned' must be a divisor of the size";
       (* Issue #28: must decay array types to pointer types *)
-      Ebuiltin(AST.EF_memcpy(sz1, al1),
+      Ebuiltin(AST.EF_memcpy(AST.ocpy sz1 al1),
                [typeconv(typeof dst); typeconv(typeof src)],
                Econs(dst, Econs(src, Enil)), Tvoid)
   | _ ->
@@ -774,8 +774,10 @@ let global_for_string s id =
     init := AST.Init_int8(Z.of_uint(Char.code c)) :: !init in
   add_char '\000';
   for i = String.length s - 1 downto 0 do add_char s.[i] done;
-  AST.([id], Gvar { gvar_info = typeStringLiteral s;  gvar_init = !init;
-                    gvar_readonly = true;  gvar_volatile = false})
+  let ty = typeStringLiteral s in
+  AST.([id], Gvar { gvar_info = ty;  gvar_init = !init;
+                    gvar_readonly = true;  gvar_volatile = false;
+                    gvar_align= Ctypes.alignof !comp_env ty})
 
 let is_C_wide_string s = not (List.mem 0L s)
 
@@ -815,9 +817,11 @@ let global_for_wide_string (s, ik) id =
     init := init_of_char(Z.of_uint64 c) :: !init in
   List.iter add_char s;
   add_char 0L;
+  let ty = typeWideStringLiteral s ik in
   AST.([id], Gvar { gvar_info = typeWideStringLiteral s ik;
                     gvar_init = List.rev !init;
-                    gvar_readonly = true; gvar_volatile = false})
+                    gvar_readonly = true; gvar_volatile = false;
+                    gvar_align= Ctypes.alignof !comp_env ty})
 
 let globals_for_strings globs =
   let globs1 =
@@ -1142,7 +1146,7 @@ let rec convertExpr env e =
   | C.ECall({edesc = C.EVar {name = "__builtin_va_copy"}}, [arg1; arg2]) ->
       let dst = convertExpr env arg1 in
       let src = convertExpr env arg2 in
-      Ebuiltin(AST.EF_memcpy(Z.of_uint CBuiltins.size_va_list, Z.of_uint 4),
+      Ebuiltin(AST.EF_memcpy(AST.ocpy (Z.of_uint CBuiltins.size_va_list) (Z.of_uint 4)),
                [Tpointer(Tvoid, noattr); Tpointer(Tvoid, noattr)],
                Econs(va_list_ptr dst, Econs(va_list_ptr src, Enil)),
                Tvoid)
@@ -1478,7 +1482,8 @@ let convertGlobvar loc env (sto, id, ty, optinit) =
   let volatile = List.mem C.AVolatile attr in
   let readonly = List.mem C.AConst attr && not volatile in
   ([id'],  AST.Gvar { AST.gvar_info = ty'; gvar_init = init';
-                      gvar_readonly = readonly; gvar_volatile = volatile})
+                      gvar_readonly = readonly; gvar_volatile = volatile;
+                      gvar_align = al })
 
 (** Convert a list of global declarations.
   Result is a list of CompCert C global declarations (functions +

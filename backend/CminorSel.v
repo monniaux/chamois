@@ -436,7 +436,7 @@ Inductive step: state -> trace -> state -> Prop :=
 
   | step_internal_function: forall f vargs k m m' sp e,
       Val.has_argtype_list vargs f.(fn_sig).(sig_args) ->
-      Mem.alloc m 0 f.(fn_stackspace) = (m', sp) ->
+      Mem.alloc m 0 f.(fn_stackspace) (Mem.size_alignment (fn_stackspace f)) = (m', sp) ->
       set_locals f.(fn_vars) (set_params vargs f.(fn_params)) = e ->
       step (Callstate (Internal f) vargs k m)
         E0 (State f f.(fn_body) k (Vptr sp Ptrofs.zero) e m')

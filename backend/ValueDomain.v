@@ -5379,8 +5379,8 @@ Proof.
 Qed.
 
 Lemma romatch_alloc:
-  forall m b lo hi m' rm,
-  Mem.alloc m lo hi = (m', b) ->
+  forall m b lo hi al m' rm,
+  Mem.alloc m lo hi al = (m', b) ->
   bc_below bc (Mem.nextblock m) ->
   romatch m rm ->
   romatch m' rm.
@@ -6119,10 +6119,13 @@ Proof.
 - (* alignment *)
   intros. exploit inj_of_bc_inv; eauto. intros (A & B & C); subst.
   apply Z.divide_0_r.
+- (* base alignment *)
+  intros. exploit inj_of_bc_inv; eauto.
+  intuition (subst; auto with zarith).
 - (* contents *)
   intros. exploit inj_of_bc_inv; eauto. intros (A & B & C); subst.
   rewrite Z.add_0_r.
-  set (mv := ZMap.get ofs (PMap.get b1 (Mem.mem_contents m))).
+  set (mv := ZXMap.get ofs (PXMap.get b1 (Mem.mem_contents m))).
   assert (Mem.loadbytes m b1 ofs 1 = Some (mv :: nil)).
   {
     Local Transparent Mem.loadbytes.

@@ -16,6 +16,7 @@ open RTL
 open Camlcoq
 open Datatypes
 open Registers
+open AST
 
 (** Ordered set of positives *)
 module OrdPS = Set.Make (struct
@@ -80,7 +81,7 @@ let predicted_successor = function
 
 let non_predicted_successors i = function
   | None -> successors_instr i
-  | Some ps -> List.filter (fun s -> s != ps) (successors_instr i)
+  | Some ps -> List.filter ((<>) ps) (successors_instr i)
 
 let change_successor old_s new_s = function
   | Inop _ -> Inop new_s
@@ -112,7 +113,7 @@ let get_regs_inst = function
   | Icall (_, t, args, dest, _) -> dest :: (get_regindent t @ args)
   | Itailcall (_, t, args) -> get_regindent t @ args
   | Ibuiltin (_, args, dest, _) ->
-      AST.params_of_builtin_res dest @ AST.params_of_builtin_args args
+      params_of_builtin_res dest @ params_of_builtin_args args
   | Icond (_, args, _, _, _) -> args
   | Ijumptable (arg, _) -> [ arg ]
   | Ireturn (Some r) -> [ r ]
@@ -150,5 +151,14 @@ let find_last_node_reg_rtl code =
   find_last_node_reg_rec_rtl code
 
 let multiplicity_of_type = function
-  | AST.Tlong when Archi.splitlong -> 2
+  | Tlong when Archi.splitlong -> 2
   | _ -> 1;;
+
+
+(* TODO: better integration with CompCert warnings framework ?
+   => at least, with -Wall or -Werror
+*)
+let memcpy_update_al_warning al1 al2 =
+  Printf.fprintf stderr "Warning: unexpected %d-aligned memcpy over %d-aligned addresses\nThis looks like a bug, e.g. check with ccomp -interp\n"
+      (Z.to_int al1) (Z.to_int al2);
+  true;;

@@ -4,6 +4,7 @@
 (*                                                             *)
 (*           Benjamin Bonneau   ENS, PSL                       *)
 (*           David Monniaux     CNRS, VERIMAG                  *)
+(*           Sylvain Boulmé     Grenoble INP, Verimag          *)
 (*                                                             *)
 (*  Copyright VERIMAG. All rights reserved.                    *)
 (*  This file is distributed under the terms of the INRIA      *)
@@ -14,9 +15,10 @@
 Require Import ZArith List Maps Coqlib Lattice Smallstep.
 Require Import AST BTL Registers Op.
 Require Import Linking IPass Values Integers Memory Events Globalenvs.
-Require Import AnalysisDomain.
+Require Import AnalysisDomain  OptionMonad.
 Require RTL ValueDomain.
 Require Kildall MultiFixpoint.
+Require Axioms.
 
 Section BINARY_TREE.
 
@@ -62,9 +64,9 @@ Lemma In_rev_append:
 Proof.
   induction l1; intros; cbn.
   tauto.
-  split; intro IN.
-  { apply IHl1 in IN.
-    cbn in IN.
+  split; intro INL.
+  { apply IHl1 in INL.
+    cbn in INL.
     tauto.
   }
   pose proof (IHl1 (a :: l2) x) as Z.
@@ -139,43 +141,65 @@ Module BTL_AbstractAnalysis (D : AADomain BTL_IRspec).
 Definition outcome :=  (VA.t * (option final))%type.
 Definition outcomes := binary_tree outcome.
 
-Definition apply_on_outcomes (f : astate -> outcomes):=
-  apply_at_leaves
-  (fun (oc : outcome) =>
-     let (s, final) := oc in
-     match filter_astate s with
-     | None => binary_tree_leaf oc
-     | Some s =>
-         match final with
-         | Some _ => binary_tree_leaf oc
-         | None => f s
-         end
-     end).
+(** apply [kreturn oc] if [oc] is Some final or unreachable, otherwise apply [kcont (fst oc)] *)
+Definition return_or_continue {A} (kreturn: outcome -> binary_tree A) (kcont : astate -> binary_tree A)  (oc: outcome): binary_tree A :=
+  let (s, final) := oc in
+  match filter_astate s with
+  | None => kreturn oc
+  | Some s =>
+      match final with
+      | Some _ => kreturn oc
+      | None => kcont s
+      end
+  end.
 
-Fixpoint transfer_iblock (pi: prog_info) (ib : iblock) (s : astate) : outcomes :=
+Lemma apply_at_leaves_return_or_continue {A} (k: outcome -> binary_tree A) (kcont : astate -> binary_tree outcome) b:
+  apply_at_leaves (return_or_continue k (fun s => apply_at_leaves k (kcont s))) b =
+  apply_at_leaves k (apply_at_leaves (return_or_continue binary_tree_leaf kcont) b).
+Proof.
+  induction b as [[]|]; cbn; repeat autodestruct; congruence.
+Qed.
+
+Fixpoint transfer_iblock {A} (pi: prog_info) (ib : iblock)  (k: outcome -> binary_tree A) (s : astate) : binary_tree A :=
   match ib with
-  | BF fi _ => binary_tree_leaf (Astate s, Some fi)
-  | Bnop  _ => binary_tree_leaf (Astate s, None)
+  | BF fi _ => k (Astate s, Some fi)
+  | Bnop  _ => k (Astate s, None)
   | Bop op args res _ =>
-      binary_tree_leaf (transfer_op pi op args res s, None)
+      k (transfer_op pi op args res s, None)
   | Bload trap chunk addr args dst _ =>
-      binary_tree_leaf (transfer_load pi trap chunk addr args dst s, None)
+      k (transfer_load pi trap chunk addr args dst s, None)
   | Bstore chunk addr args src _ =>
-      binary_tree_leaf (transfer_store pi chunk addr args src s, None)
+      k (transfer_store pi chunk addr args src s, None)
+  | Bmemcpy chk args _ =>
+      k (transfer_memcpy pi chk (map from_abarg args) s, None)
   | Bseq b1 b2 =>
-      apply_on_outcomes (transfer_iblock pi b2)
-                        (transfer_iblock pi b1 s)
+      transfer_iblock pi b1 (return_or_continue k (transfer_iblock pi b2 k)) s
   | Bcond cond args ifso ifnot _ =>
       let (sso, snot) := transfer_condition pi cond args s in
       match filter_astate sso, filter_astate snot with
-      | None,      None => binary_tree_leaf (VA.bot, None)
-      | Some sso,  None => transfer_iblock pi ifso sso
-      | None, Some snot => transfer_iblock pi ifnot snot
+      | None,      None => k (VA.bot, None)
+      | Some sso,  None => transfer_iblock pi ifso k sso
+      | None, Some snot => transfer_iblock pi ifnot k snot
       | Some sso, Some snot =>
-          binary_tree_split (transfer_iblock pi ifso  sso)
-                            (transfer_iblock pi ifnot snot)
+          binary_tree_split (transfer_iblock pi ifso k sso)
+                            (transfer_iblock pi ifnot k snot)
       end
   end.
+
+Lemma apply_transfer_iblock (pi: prog_info) (ib : iblock): forall A (k: outcome -> binary_tree A),
+  transfer_iblock pi ib k = (fun s => apply_at_leaves k (transfer_iblock pi ib binary_tree_leaf s)).
+Proof.
+  induction ib; cbn; auto.
+  + (* Bseq *)
+    intros A k; apply Axioms.extensionality; intros s.
+    rewrite IHib1, (IHib1 _ (return_or_continue binary_tree_leaf (transfer_iblock pi ib2 binary_tree_leaf))).
+    rewrite (IHib2 _ k).
+    apply apply_at_leaves_return_or_continue.
+  + (* Bcond *)
+    intros A k; apply Axioms.extensionality; intros s.
+    do 3 autodestruct;
+    intros; try (rewrite IHib1); try (rewrite IHib2); cbn; auto.
+Qed.
 
 Definition final_outcome := (exit * VA.t)%type.
 Definition final_outcomes := binary_tree (list final_outcome).
@@ -194,7 +218,7 @@ Definition transfer_final (pi: prog_info) (fi : final) (s : astate): list final_
   end.
 
 Definition transfer_block (pi: prog_info) (ib : iblock) (s : astate): final_outcomes :=
-  apply_at_leaves
+  transfer_iblock pi ib
     (fun (oc : outcome) =>
        let (s, ofi) := oc in
        binary_tree_leaf
@@ -206,7 +230,7 @@ Definition transfer_block (pi: prog_info) (ib : iblock) (s : astate): final_outc
               end
           | None => nil
           end))
-    (transfer_iblock pi ib s).
+    s.
 
 Definition flat_transfer_block (pi: prog_info) (ibi : iblock_info) (s : astate) : list final_outcome :=
    flatten_outcomes (transfer_block pi ibi.(entry) s).
@@ -270,7 +294,7 @@ Qed.
 Lemma analyze_successor [pi f n s ibi n' s']
   (ANALYZE : (analyze pi f)!!n = Astate s)
   (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', s') (flat_transfer_block pi ibi s)):
+  (INL : In (n', s') (flat_transfer_block pi ibi s)):
   VA.ge (analyze pi f)!!n' s'.
 Proof.
   unfold analyze in *; intros.
@@ -280,7 +304,7 @@ Proof.
   apply STABLE with (n := n).
   unfold transfer.
   rewrite ANALYZE, AT, Astate_filter.
-  exact IN.
+  exact INL.
 Qed.
 
 Lemma analyze_entrypoint [pi ge gh sp e m f s0]
@@ -311,14 +335,14 @@ Qed.
 Lemma analyze_succ [pi ge gh sp e m f n s0 ibi n' s1]
   (ANALYZE : (analyze pi f)!!n = Astate s0)
   (AT : f.(fn_code)!n = Some ibi)
-  (IN : In (n', Astate s1) (flat_transfer_block pi ibi s0))
+  (INL : In (n', Astate s1) (flat_transfer_block pi ibi s0))
   (MATCH : asmatch pi ge gh sp e m s1):
   exists s2,
      (analyze pi f)!!n' = Astate s2 /\
      asmatch pi ge gh sp e m s2.
 Proof.
   intros.
-  pose proof (analyze_successor ANALYZE AT IN) as SUCC.
+  pose proof (analyze_successor ANALYZE AT INL) as SUCC.
   destruct (filter_astate (analyze pi f) # n') as [s2|] eqn:ANALYZE'.
   2:{ exfalso.
       exploit filter_ge; eauto.
@@ -367,9 +391,9 @@ Proof.
     split; [intros [[s]|[s]]|intros (s & [|] & ?); [left|right]]; exists s; tauto.
 Qed.
 
-Lemma match_apply_on_outcomes1 oc1 f2 e1 m1 fi1
+Lemma match_return_or_continue1 oc1 f2 e1 m1 fi1
     (MATCH1 : match_outcomes e1 m1 (Some fi1) oc1):
-    match_outcomes e1 m1 (Some fi1) (apply_on_outcomes f2 oc1).
+    match_outcomes e1 m1 (Some fi1) (apply_at_leaves (return_or_continue binary_tree_leaf f2) oc1).
 Proof.
   induction oc1; cbn; intros.
   - destruct a as (s1, ofi1).
@@ -381,11 +405,11 @@ Proof.
     + right. apply IHoc1_2; auto.
 Qed.
 
-Lemma match_apply_on_outcomes2 oc1 f2 e1 m1 e2 m2 ofi2
+Lemma match_return_or_continue2 oc1 f2 e1 m1 e2 m2 ofi2
     (MATCH1 : match_outcomes e1 m1 None oc1)
     (MATCH2 : forall s1, amatch e1 m1 s1 ->
                 match_outcomes e2 m2 ofi2 (f2 s1)):
-    match_outcomes e2 m2 ofi2 (apply_on_outcomes f2 oc1).
+    match_outcomes e2 m2 ofi2  (apply_at_leaves (return_or_continue binary_tree_leaf f2) oc1).
 Proof.
   induction oc1; cbn; intros.
   - destruct a as (s1, ofi1).
@@ -401,7 +425,7 @@ Qed.
 Lemma transfer_iblock_correct gh0 ib e m e' m' ofi
   (STEP : iblock_istep AnnotTrap ge (Vptr sp Ptrofs.zero) gh0 e m ib e' m' ofi):
   forall s (MATCH : amatch e m s),
-    match_outcomes e' m' ofi (transfer_iblock pi ib s) /\
+    match_outcomes e' m' ofi (transfer_iblock pi ib binary_tree_leaf s) /\
     succ_state pi ge sp gh m gh m'.
 Proof.
   Local Ltac slv := rewrite Astate_filter; intuition auto using succ_state_refl.
@@ -412,12 +436,15 @@ Proof.
   - inv UDP.
     eapply transfer_load_correct  in LOAD  as (s1 & -> & ?); eauto. slv.
   - eapply transfer_store_correct in STORE as (s1 & -> & ?); eauto. slv.
+  - eapply transfer_memcpy_correct in MEMCPY as (s1 & -> & ?); eauto. slv.
   - case (IHSTEP _ MATCH) as (IH & SUCC). split. 2:exact SUCC.
-    apply match_apply_on_outcomes1.
+    rewrite apply_transfer_iblock.
+    apply match_return_or_continue1.
     apply IH; auto.
   - case (IHSTEP1 _ MATCH) as (IH1 & SUCC1).
     split.
-    + eapply match_apply_on_outcomes2.
+    + rewrite apply_transfer_iblock.
+      eapply match_return_or_continue2.
       * exact IH1.
       * apply IHSTEP2.
     + apply match_outcomes_iff_exists in IH1 as (s1 & _ & MATCH1).
@@ -491,7 +518,7 @@ Qed.
 Lemma sound_succ_state gh pc s0 ibi s1  stk f sp pc' e' m' _bc
   (ANALYZE : (analyze pi f)!!pc = Astate s0)
   (AT : f.(fn_code)!pc = Some ibi)
-  (IN : In (pc', Astate s1) (flat_transfer_block pi ibi s0))
+  (INL : In (pc', Astate s1) (flat_transfer_block pi ibi s0))
   (MATCH : amatch gh sp e' m' s1)
   (STACK : sound_stack gh stk m' sp):
   sound_state_base gh (State stk f (Vptr sp Ptrofs.zero) pc' e' m' _bc).
@@ -501,19 +528,19 @@ Proof.
 Qed.
 
 Lemma propagate_to_final ib fin s0 s1 x
-    (MID : match_tree (fun l : outcome => l = (Astate s1, Some fin))
-                      (transfer_iblock pi (entry ib) s0))
+    (MID : match_tree (fun oc => oc = (Astate s1, Some fin))
+                      (transfer_iblock pi (entry ib) binary_tree_leaf s0))
     (END : In x (transfer_final pi fin s1)):
     In x (flat_transfer_block pi ib s0).
 Proof.
   unfold flat_transfer_block.
   rewrite In_binary_tree_flatten_outcomes.
   unfold transfer_block.
-  apply apply_match_tree with (P := (fun l : outcome => l = (Astate s1, Some fin))).
+  rewrite apply_transfer_iblock.
+  eapply apply_match_tree with (P := (fun oc => oc = (Astate s1, Some fin))).
   - intros. subst; rewrite Astate_filter. exact END.
   - assumption.
 Qed.
-
 
 Definition final_preserv_gh (f : final) : bool :=
   match f with
@@ -533,8 +560,8 @@ Proof.
   inv SOUND.
   eapply transfer_iblock_correct in ISTEP as (MATCH_ISTEP & SUCC); eauto.
   rewrite match_outcomes_iff_exists in MATCH_ISTEP.
-  case MATCH_ISTEP as (aa' & IN' & MATCH').
-  unfold In_tree in IN'.
+  case MATCH_ISTEP as (aa' & INL' & MATCH').
+  unfold In_tree in INL'.
   eapply sound_stack_succ in STK; eauto. clear SUCC.
   clear MATCH.
   inversion FINAL; subst; simpl; try rename bc' into _bc'.
@@ -550,14 +577,14 @@ Proof.
     eapply sound_stack_succ; eauto.
   
   - (* call *)
-    eapply propagate_to_final in IN'.
+    eapply propagate_to_final in INL'.
       2:{ cbn. left. reflexivity. }
     ecase transfer_call_correct as (gh_ce0 & VCS & RT); eauto.
     exists gh_ce0; constructor; eauto.
     econstructor.
     intros gh_ce1 m_ce1 vres VRS SUCC.
     ecase RT as (s1 & gh_cr1 & TR & MATH_CR1 & SUCC1); eauto.
-    rewrite TR in IN'.
+    rewrite TR in INL'.
     eapply (sound_stack_succ SUCC1) in STK.
     ecase analyze_succ as (s1' & -> & MATCH_CR1'); eauto.
 
@@ -568,23 +595,23 @@ Proof.
     exact (sound_stack_succ_imp STK IMP).
 
   - (* builtin *)
-    eapply propagate_to_final in IN'.
+    eapply propagate_to_final in INL'.
       2:{ simpl. left. reflexivity. }
     ecase transfer_builtin_correct as (aa2 & gh' & TR & MATCH2 & SUCC); eauto.
-    rewrite TR in IN'.
+    rewrite TR in INL'.
     ecase analyze_succ as (s2 & ? & ?); eauto.
     exists gh'; econstructor; eauto.
     eapply sound_stack_succ; eauto.
 
   - (* jumptable *)
-    eapply propagate_to_final in IN'.
+    eapply propagate_to_final in INL'.
       2:{ simpl.
           eapply list_nth_z_in.
           eapply list_nth_z_mapi.
           eassumption. }
-    rewrite Int.repr_unsigned in IN'.
+    rewrite Int.repr_unsigned in INL'.
     ecase transfer_jumpi_correct as (aa2 & TR & MATCH2); eauto.
-    rewrite TR in IN'.
+    rewrite TR in INL'.
     ecase analyze_succ as (s2 & ? & ?); eauto.
     econstructor; eauto.
 Qed.
@@ -735,12 +762,16 @@ Fixpoint transf_iblock_bot (ib : iblock) :=
       Bload trap chunk addr args dst (set_addr_aval unreachable_addr_aval iinfo)
   | Bstore chunk addr args src iinfo =>
       Bstore chunk addr args src (set_addr_aval unreachable_addr_aval iinfo)
+  | Bmemcpy chk args iinfo =>
+      Bmemcpy chk args (set_memcpy_avals unreachable_addr_aval unreachable_addr_aval iinfo)
   | Bseq b1 b2 =>
       Bseq (transf_iblock_bot b1) (transf_iblock_bot b2)
   | Bcond cond args ifso ifnot iinfo =>
       Bcond cond args (transf_iblock_bot ifso) (transf_iblock_bot ifnot)
         (set_inst_promotion (unreachable_inst_promotable (inr cond) args) iinfo)
   end.
+
+Import ListNotations.
 
 Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   iblock * VA.t :=
@@ -761,6 +792,14 @@ Fixpoint transf_iblock (pi: prog_info) (ib : iblock) (s : VA.t) {struct ib}:
   | Bstore chunk addr args src iinfo =>
       (Bstore chunk addr args src (set_addr_aval (get_addr_aval pi aa addr args) iinfo),
        transfer_store pi chunk addr args src aa)
+  | Bmemcpy chk ([daba;saba] as args) info =>
+      let (daddr, dargs) := addr_of_abarg daba in
+      let daaddr := get_addr_aval pi aa daddr dargs in
+      let (saddr, sargs) := addr_of_abarg saba in
+      let saaddr := get_addr_aval pi aa saddr sargs in
+      (Bmemcpy chk args (set_memcpy_avals daaddr saaddr info),
+       transfer_memcpy pi chk (map from_abarg args) aa)
+  | Bmemcpy chk args _ => (ib, transfer_memcpy pi chk (map from_abarg args) aa)
   | Bseq b1 b2 =>
       let (b1', s1) := transf_iblock pi b1 (Astate aa) in
       let (b2', s2) := transf_iblock pi b2 s1          in
@@ -850,14 +889,35 @@ Proof.
        erewrite eval_addressing_preserved; eauto.
  - (* exec_store *)
    pose proof (EVAL1 := EVAL).
-   rewrite eval_addressing_preserved with (ge1 := ge1) in EVAL1 by auto.
+   erewrite eval_addressing_preserved with (ge1 := ge1) in EVAL1 by auto.
    split.
    + ecase transfer_store_correct as (aa1 & ? & ? & _); eauto.
    + econstructor; simpl; eauto.
-     apply AssertTrue.
-     unfold adp_store, adp_addr_match; rewrite EVAL1; simpl.
-     apply if_Some_iff; intros ? ?.
+     apply AssertTrue, if_Some_iff. intros ? ?.
      eapply get_addr_aval_correct; eauto.
+     destruct (get_addr_aval pi aa addr args); simpl in *; congruence.
+ - (* exec_memcpy *)
+   pose proof (ARGS1 := ARGS).
+   erewrite evalopt_builtin_args_preserved with (ge2 := ge1) in ARGS1 by auto.
+   revert MEMCPY.
+   unfold memcpy_run.
+   do 5 autodestruct. intros; subst.
+   revert ARGS1.
+   repeat (autodestruct; cbn; try (intros; subst; congruence)).
+   try_simplify_someHyps.
+   split.
+   + ecase transfer_memcpy_correct as (aa1 & ? & ? & _); eauto.
+     ** try_simplify_someHyps.
+     ** simpl; eauto.
+   + econstructor; simpl; eauto.
+     ** try_simplify_someHyps.
+     ** simpl; unfold reg in *.
+        apply AssertTrue; split;
+        apply if_Some_iff; intros; eapply get_addr_aval_correct; eauto;
+        erewrite eval_addressing_preserved with (ge1 := ge1) by auto;
+        erewrite addr_of_abarg_correct; eauto;
+        erewrite ?EQ3, ?EQ6, Val.addnull_Vptr; auto.
+     ** simpl; eauto.
  - (* exec_seq_stop *)
    specialize (IHSTEP aa).
    destruct (transf_iblock _ b1) as [b1' s1];

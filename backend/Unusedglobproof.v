@@ -1098,7 +1098,7 @@ Proof.
   econstructor; eauto.
 
 - (* internal function *)
-  exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl. apply Z.le_refl.
+  exploit Mem.alloc_parallel_inject. eauto. eauto. apply Z.le_refl. apply Z.le_refl. reflexivity.
   intros (j' & tm' & tstk & C & D & E & F & G).
   assert (STK: stk = Mem.nextblock m) by (eapply Mem.alloc_result; eauto).
   assert (TSTK: tstk = Mem.nextblock tm) by (eapply Mem.alloc_result; eauto).
@@ -1207,7 +1207,7 @@ Lemma Mem_getN_forall2:
   forall (P: memval -> memval -> Prop) c1 c2 i n p,
   list_forall2 P (Mem.getN n p c1) (Mem.getN n p c2) ->
   p <= i -> i < p + Z.of_nat n ->
-  P (ZMap.get i c1) (ZMap.get i c2).
+  P (ZXMap.get i c1) (ZXMap.get i c2).
 Proof.
   induction n; simpl Mem.getN; intros.
 - simpl in H1. extlia.
@@ -1233,6 +1233,12 @@ Proof.
   apply P2. lia.
 - exploit init_meminj_invert; eauto. intros (A & id & B & C).
   subst delta. apply Z.divide_0_r.
+- exploit init_meminj_invert_strong; eauto. intros (A & id & gd & B & C & D & E & F).
+  exploit (Genv.init_mem_aligned p); eauto.
+  exploit (Genv.init_mem_aligned tp); eauto.
+  unfold Mem.block_align.
+  intros -> ->. subst.
+  intuition auto with zarith.
 - exploit init_meminj_invert_strong; eauto. intros (A & id & gd & B & C & D & E & F).
   exploit (Genv.init_mem_characterization_gen p); eauto.
   exploit (Genv.init_mem_characterization_gen tp); eauto.
@@ -1293,8 +1299,8 @@ Proof.
   assert (P: (prog_defmap tp)!.id = Some (Gvar v)).
   { eapply prog_defmap_norepet; eauto. eapply match_prog_unique; eauto. }
   rewrite (match_prog_def _ _ _ TRANSF) in P. destruct (IS.mem id used) eqn:U; try discriminate.
-  exploit Genv.init_mem_inversion; eauto. apply in_prog_defmap; eauto. intros [AL FV].
-  split. auto.
+  exploit Genv.init_mem_inversion; eauto. apply in_prog_defmap; eauto. intros (AL & BND & FV).
+  split. auto. split. auto.
   intros. exploit FV; eauto. intros (b & FS).
   apply transform_find_symbol_1 with b; auto.
   apply kept_closed with id (Gvar v).
@@ -1386,6 +1392,8 @@ Local Transparent Linker_def Linker_fundef Linker_varinit Linker_vardef Linker_u
     destruct (zeq sz (init_data_list_size il)); inv H0; auto.
     destruct (zeq sz (init_data_list_size il)); inv H0; auto. }
   apply eqb_prop in RO. apply eqb_prop in VO.
+  destruct Zeq_bool eqn: EQB; try discriminate.
+  exploit Zeq_bool_eq; eauto. intros <-.
   intro EQ; inv EQ. destruct EITHER; subst init; auto.
 Qed.
 

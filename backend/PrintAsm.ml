@@ -148,6 +148,7 @@ module Printer(Target:TARGET) =
             match C2C.atom_alignof name with
             | Some a -> a
             | None -> 8 in (* 8-alignment is a safe default *)
+          assert (align = Camlcoq.Z.to_int v.gvar_align);
           let name_sec = Target.name_of_section sec in
           if name_sec <> "COMM" then begin
             fprintf oc "	%s\n" name_sec;

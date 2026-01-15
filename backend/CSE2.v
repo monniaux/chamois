@@ -292,7 +292,7 @@ Definition apply_external_call ef (rel : RELATION.t) : RELATION.t :=
   | EF_external _ _
   | EF_vstore _ 
   | EF_free (* would need lessdef? *)
-  | EF_memcpy _ _ (* FIXME *)
+  | EF_memcpy _ (* FIXME *)
   | EF_inline_asm _ _ _ => kill_mem rel
   | _ => rel
   end.

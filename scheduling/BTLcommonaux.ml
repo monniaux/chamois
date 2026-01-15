@@ -22,10 +22,8 @@ open Datatypes
 open Camlcoq
 open BTL_Invariants
 open AST
-
+    
 (** Shadowfields related functions *)
-
-let undef_node = -1
 
 let mk_iinfo_shadow _inumb _opt_info =
   {
@@ -79,16 +77,6 @@ let mk_binfo _bnumb _input_regs _s_output_regs _successors _predecessors =
     predecessors = _predecessors;
   }
 
-let def_binfo () =
-  {
-    bnumb = undef_node;
-    visited = false;
-    input_regs = Regset.empty;
-    s_output_regs = Regset.empty;
-    successors = [];
-    predecessors = [];
-  }
-
 let mk_ibinfo _entry _binfo = { entry = _entry; binfo = _binfo }
 let mk_finfo _typing _bb_mode = { typing = _typing; bb_mode = _bb_mode }
 
@@ -128,9 +116,10 @@ let rec reset_visited_ib_rec pc = function
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo)
   | BF (_, iinfo) ->
       iinfo.iinfo_shadow.visited <- false
-  | _ -> ()
+  | Bnop _ -> ()
 
 let get_visited = function
   | Bcond (_, _, _, _, iinfo)
@@ -138,9 +127,10 @@ let get_visited = function
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo)
   | BF (_, iinfo) ->
       iinfo.iinfo_shadow.visited
-  | _ -> failwith "get_visited: invalid iblock"
+  | Bnop _ | Bseq (_, _) -> failwith "get_visited: invalid iblock"
 
 let jump_visit = function
   | Bcond (_, _, _, _, iinfo)
@@ -148,6 +138,7 @@ let jump_visit = function
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo)
   | BF (_, iinfo) ->
       if iinfo.iinfo_shadow.visited then true
       else (
@@ -163,10 +154,11 @@ let rec get_inumb skip_goto = function
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo)
   | Bcond (_, _, _, _, iinfo) ->
       iinfo.iinfo_shadow.inumb
   | Bseq (ib1, _) -> get_inumb skip_goto ib1
-  | _ -> failwith "get_inumb: Bnop None, invalid iblock"
+  | Bnop _ -> failwith "get_inumb: Bnop None, invalid iblock"
 
 let get_inumb_succ btl skip_goto s = get_inumb skip_goto (pget s btl).entry
 
@@ -203,6 +195,7 @@ let rec get_regs_ib = function
   | Bop (_, args, dest, _) -> dest :: args
   | Bload (_, _, _, args, dest, _) -> dest :: args
   | Bstore (_, _, args, src, _) -> src :: args
+  | Bmemcpy (_, args, _) -> AST.params_of_builtin_args (List.map Op.from_abarg args)
   | Bcond (_, args, ib1, ib2, _) -> get_regs_ib ib1 @ get_regs_ib ib2 @ args
   | Bseq (ib1, ib2) -> get_regs_ib ib1 @ get_regs_ib ib2
   | BF (Breturn (Some r), _) -> [ r ]
@@ -298,6 +291,7 @@ let instr_all_deps : BTL.iblock -> reg list * reg list =
   function
   | Bop (_, args, dst, _) | Bload (_, _, _, args, dst, _) -> (args, [dst])
   | Bstore (_, _, args, src, _) -> (src :: args, [])
+  | Bmemcpy  (_, args, _) -> (AST.params_of_builtin_args (List.map Op.from_abarg args),[])
   | Bnop _ | Bseq _ -> ([], [])
   | Bcond (_, args, _, _, _) -> (args, [])
   | BF (fin, _) ->

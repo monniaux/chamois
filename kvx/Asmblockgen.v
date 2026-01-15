@@ -1108,6 +1108,7 @@ Definition transl_instr_basic (f: Machblock.function) (i: Machblock.basic_inst)
       transl_load trap chunk addr args dst k
   | MBstore chunk addr args src =>
       transl_store chunk addr args src k
+  | MBmemcpy _ _ => Error (msg ("transl_instr_basic: MBmemcpy cannot be translated"))
   end.
 
 Definition transl_instr_control (f: Machblock.function) (oi: option Machblock.control_flow_inst)
@@ -1148,6 +1149,7 @@ Definition fp_is_parent (before: bool) (i: Machblock.basic_inst) : bool :=
   | MBop op args res => before && negb (mreg_eq res MFP)
   | MBload trapping_mode chunk addr args dst => before && negb (mreg_eq dst MFP)
   | MBstore chunk addr args res => before
+  | MBmemcpy chk bargs => before
   end.
 
 (** This is the naive definition, which is not tail-recursive unlike the other backends *)

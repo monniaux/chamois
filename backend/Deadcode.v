@@ -101,13 +101,18 @@ Function transfer_builtin (app: VA.t) (ef: external_function)
           (transfer_builtin_arg (store_argument chunk)
                                 (kill_builtin_res res ne, nm) a2)
           a1
-  | EF_memcpy sz al, dst::src::nil =>
+  | EF_memcpy ochunk, dst::src::nil =>
+    match ochunk with
+    | None => transfer_builtin_args (kill_builtin_res res ne, nm) args
+    | Some chk =>
+      let sz := Zpos (cpy_sz chk) in
       if nmem_contains nm (aaddr_arg app dst) sz then
         transfer_builtin_args
            (kill_builtin_res res ne,
             nmem_add (nmem_remove nm (aaddr_arg app dst) sz) (aaddr_arg app src) sz)
            args
       else (ne, nm)
+    end
   | (EF_annot _ _ _ | EF_annot_val _ _ _), _ =>
       transfer_builtin_args (kill_builtin_res res ne, nm) args
   | EF_debug _ _ _, _ =>
@@ -221,10 +226,15 @@ Definition transf_instr (dm: defmap) (approx: PMap.t VA.t) (an: PMap.t NA.t)
           let nres := nreg (fst an!!pc) res in
           if is_dead nres then Inop s else instr
       end
-  | Ibuiltin (EF_memcpy sz al) (dst :: src :: nil) res s =>
-      if nmem_contains (snd an!!pc) (aaddr_arg approx!!pc dst) sz
-      then instr
-      else Inop s
+  | Ibuiltin (EF_memcpy ochunk) (dst :: src :: nil) res s =>
+      match ochunk with
+      | None => instr
+      | Some chk =>
+        let sz := Zpos (cpy_sz chk) in
+        if nmem_contains (snd an!!pc) (aaddr_arg approx!!pc dst) sz
+        then instr
+        else Inop s
+      end
   | Ibuiltin (EF_builtin name sg) args res s =>
       match lookup_builtin_function name sg, builtin_res_dead res (fst an!!pc) with
       | Some bf, true => Inop s
@@ -233,8 +243,7 @@ Definition transf_instr (dm: defmap) (approx: PMap.t VA.t) (an: PMap.t NA.t)
   | Icond cond args s1 s2 _ =>
       if peq s1 s2 then Inop s1 else instr
   | Iassert _ _ s => Inop s
-  | _ =>
-      instr
+  | _ => instr
   end.
 
 Definition vrelax := true. (* relaxation in analyze *)

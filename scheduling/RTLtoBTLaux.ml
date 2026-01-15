@@ -111,8 +111,7 @@ let no_join_point_successor join_points = function
   | Some ps -> if Bitv.get join_points (p2id ps) then None else Some ps
   | None -> None
 
-let translate_function code entry join_points mk_basicblocks
-    split_critical_edges =
+let translate_function code entry join_points mk_basicblocks split_critical_edges =
   let clen = List.length (PTree.elements code) in
   let reached = Bitv.create clen false
   and btl_code = ref PTree.empty
@@ -125,8 +124,7 @@ let translate_function code entry join_points mk_basicblocks
       let rec build_btl_block n =
         let end_block inst iinfo succs =
           next_nodes := succs @ !next_nodes;
-          translate_inst btl_code iinfo inst true split_critical_edges
-            join_points
+          translate_inst btl_code iinfo inst true split_critical_edges join_points
         in
         let inst = get_some @@ PTree.get n code in
         let psucc = predicted_successor inst in
@@ -147,13 +145,11 @@ let translate_function code entry join_points mk_basicblocks
                   next_nodes :=
                     !next_nodes @ non_predicted_successors inst psucc;
                   Bseq
-                    ( translate_inst btl_code iinfo inst false
-                        split_critical_edges join_points,
+                    ( translate_inst btl_code iinfo inst false split_critical_edges join_points,
                       build_btl_block s ))
             | _ ->
                 Bseq
-                  ( translate_inst btl_code iinfo inst false
-                      split_critical_edges join_points,
+                  ( translate_inst btl_code iinfo inst false split_critical_edges join_points,
                     build_btl_block s ))
         | None -> end_block inst iinfo (successors_instr inst)
       in

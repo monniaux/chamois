@@ -14,6 +14,7 @@ From Coq Require Import String.
 Require Import Coqlib Decidableplus Maps.
 Require Import AST Op Globalenvs Values.
 Require Compopts.
+Require Import MemcpyTypes.
 
 (** ** Machine registers *)
 
@@ -157,9 +158,31 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
       end
   end.
 
+(** For most cases, scratch R14 is destroyed but not present in Machregs *)
+Definition destroyed_by_memcpy (m: memcpy_typ): list mreg :=
+  R2 :: R3 ::
+  match m with
+  | SZ1 | SZ2 | SZ4 => nil
+  | SZ8 =>
+      if Archi.expanse_memcpy_fpu then F7 :: nil
+      else if Compopts.thumb tt then R10 :: R11 :: nil
+      else R8 :: R9 :: R10 :: R11 :: nil
+  end.
+
+Local Open Scope Z_scope.
+ 
+Definition destroyed_by_builtin_memcpy := R2 :: R3 :: R12 :: F7 :: nil.
+
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
-  | EF_memcpy sz al => R2 :: R3 :: R12 :: F7 :: nil
+  | EF_memcpy (Some chk) =>
+      let sz := Zpos (cpy_sz chk) in
+      let al := cpy_al chk in
+      match (sz =? al) && Archi.expanse_memcpy, Z_to_memcpy_typ sz with
+      | true, Some sz => destroyed_by_memcpy sz
+      | _, _ => destroyed_by_builtin_memcpy
+      end
+  | EF_memcpy None => destroyed_by_builtin_memcpy
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
   | EF_profiling _ _ => R2 :: R3 :: R12 :: nil
   | _ => nil
@@ -199,7 +222,8 @@ Global Opaque
 Definition two_address_op (op: operation) : bool :=
   match op with
   | Ocopy | Ocopyimm _
-  | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _ => true
+  | Omlaf | Omlsf | Omlafs | Omlsfs | Obfc _ _ | Obfi _ _
+  | Oaddimm_reg _ => true
   | Osel _ => Compopts.binary_cmov tt
   | _ => false
   end.
@@ -213,7 +237,11 @@ Definition builtin_constraints (ef: external_function) :
   match ef with
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addrstack :: OK_addrstack :: nil
+  | EF_memcpy _ =>
+      let addrmode := if Compopts.optims_expanse tt
+                      then OK_addressing
+                      else OK_addrstack in
+      addrmode :: addrmode :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

@@ -204,12 +204,17 @@ Definition transfer_builtin
       let av := abuiltin_arg ae am rm v in
       let am' := storev chunk am aaddr av in
       VA.State (set_builtin_res res ntop ae) (mlub am am')
-  | EF_memcpy sz al, dst :: src :: nil =>
-      let adst := abuiltin_arg ae am rm dst in
-      let asrc := abuiltin_arg ae am rm src in
-      let p := loadbytes am rm (aptr_of_aval asrc) in
-      let am' := storebytes am (aptr_of_aval adst) sz p in
-      VA.State (set_builtin_res res ntop ae) am'
+  | EF_memcpy ochk, dst :: src :: nil =>
+      match ochk with
+      | None => VA.State (set_builtin_res res ntop ae) am
+      | Some chk =>
+        let sz := Zpos (cpy_sz chk) in
+        let adst := abuiltin_arg ae am rm dst in
+        let asrc := abuiltin_arg ae am rm src in
+        let p := loadbytes am rm (aptr_of_aval asrc) in
+        let am' := storebytes am (aptr_of_aval adst) sz p in
+        VA.State (set_builtin_res res ntop ae) am'
+      end
   | (EF_annot _ _ _ | EF_debug _ _ _ | EF_profiling _ _), _ =>
       VA.State (set_builtin_res res ntop ae) am
   | EF_annot_val _ _ _, v :: nil =>
@@ -609,8 +614,8 @@ End NOSTACK.
 Ltac splitall := repeat (match goal with |- _ /\ _ => split end).
 
 Theorem allocate_stack:
-  forall {F V : Type} (ge : Genv.t F V) m sz m' sp bc rm am,
-  Mem.alloc m 0 sz = (m', sp) ->
+  forall {F V : Type} (ge : Genv.t F V) m sz al m' sp bc rm am,
+  Mem.alloc m 0 sz al = (m', sp) ->
   genv_match bc ge ->
   romatch bc m rm ->
   mmatch bc m am ->
@@ -1316,7 +1321,7 @@ Definition is_tr_default (ef: external_function) (args: list (builtin_arg reg)) 
   match ef, args with
   | EF_vload _, _ :: nil
   | EF_vstore _, _ :: _ :: nil
-  | EF_memcpy _ _, _ :: _ :: nil
+  | EF_memcpy _, _ :: _ :: nil
   | EF_annot_val _ _ _, _ :: nil => false
   | (EF_annot _ _ _ | EF_debug _ _ _ | EF_profiling _ _), _ => false
   | (EF_builtin name sg | EF_runtime name sg), _ =>
@@ -1331,7 +1336,7 @@ Definition is_tr_default (ef: external_function) (args: list (builtin_arg reg)) 
 Definition bc_unchanged_builtin (ef: external_function): bool :=
   match ef with
   (* we safely ignore the arguments *)
-  | EF_vload _ | EF_vstore _ | EF_memcpy _ _ | EF_annot_val _ _ _ => true
+  | EF_vload _ | EF_vstore _ | EF_memcpy _ | EF_annot_val _ _ _ => true
   | _ => negb (is_tr_default ef nil)
   end.
 
@@ -1471,12 +1476,14 @@ Proof.
       * eapply storev_stack_preserving with (addr := Vptr b ofs); eauto.
   - (* memcpy *)
     inv EVAL; auto. inv H0; auto. inv H2; auto.
-    inv CALL.
+    inv CALL; simpl in *. { (* sz = 0 *) 
+      intro_goal bc. constructor.
+    }
     exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H.  intros VM1.
     exploit (abuiltin_arg_sound ge). eauto. eauto. eauto. eauto. eauto. eexact H1. intros VM2.
     intro_goal bc.
     + constructor.
-    + eapply romatch_storebytes; eauto.
+    + simpl. eapply romatch_storebytes; eauto.
     + eapply storebytes_sound; eauto.
       * apply match_aptr_of_aval; auto.
       * eapply Mem.loadbytes_length; eauto.
@@ -2354,6 +2361,7 @@ Proof.
   eapply Mem.loadbytes_drop; eauto.
   eapply Mem.loadbytes_alloc_unchanged; eauto.
 - set (sz := init_data_list_size (gvar_init gv)) in *.
+  destruct (zle _ _); try discriminate.
   destruct (Mem.alloc m 0 sz) as [m1 b1] eqn:ALLOC.
   destruct (store_zeros m1 b1 0 sz) as [m2 | ] eqn:STZ; try discriminate.
   destruct (Genv.store_init_data_list ge m2 b1 0 (gvar_init gv)) as [m3 | ] eqn:SIDL; try discriminate.

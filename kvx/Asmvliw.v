@@ -1360,7 +1360,7 @@ Definition bstep (bi: basic) (rsr rsw: regset) (mr mw: mem) :=
     parexec_store_o_offset rsr rsw mr mw s a ofs
 
   | Pallocframe sz pos =>
-      let (mw, stk) := Mem.alloc mr 0 sz in
+      let (mw, stk) := Mem.alloc mr 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       match Mem.storev Mptr mw (Val.offset_ptr sp pos) rsr#SP with
       | None => Stuck

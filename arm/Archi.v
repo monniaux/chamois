@@ -17,7 +17,7 @@
 
 (** Architecture-dependent parameters for ARM *)
 
-From Coq Require Import ZArith List.
+From Coq Require Import ZArith List Extraction.
 From Flocq Require Import Binary Bits.
 
 Definition ptr64 := false.
@@ -34,6 +34,11 @@ Lemma splitlong_ptr32: splitlong = true -> ptr64 = false.
 Proof.
   unfold splitlong, ptr64; congruence.
 Qed.
+
+Definition expanse_memcpy := true.
+(* TODO: remove fpu memcpy? they can't use post-increment *)
+Parameter expanse_memcpy_fpu: bool.
+Extract Constant expanse_memcpy_fpu => "false".
 
 Definition default_nan_64 := (false, iter_nat 51 _ xO xH).
 Definition default_nan_32 := (false, iter_nat 22 _ xO xH).

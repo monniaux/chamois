@@ -56,6 +56,11 @@ let find_array arr n =
    with Exit -> ());
   get_some @@ !index
 
+let rec build_iblock olast = function
+  | [] -> failwith "build_iblock: empty list"
+  | [ ib ] -> (match olast with Some last -> Bseq (ib, last) | None -> ib)
+  | ib1 :: ib2 :: k -> Bseq (ib1, build_iblock olast (ib2 :: k))
+
 let apply_schedule bseq olast positions =
   let bseq_new = Array.map (fun i -> bseq.(i)) positions in
   (if !config.has_non_trapping_loads && !Clflags.option_fnontrap_loads then
@@ -80,12 +85,7 @@ let apply_schedule bseq olast positions =
        | _ -> ())
      bseq);
   let ibl = Array.to_list bseq_new in
-  let rec build_iblock = function
-    | [] -> failwith "build_iblock: empty list"
-    | [ ib ] -> (match olast with Some last -> Bseq (ib, last) | None -> ib)
-    | ib1 :: ib2 :: k -> Bseq (ib1, build_iblock (ib2 :: k))
-  in
-  build_iblock ibl
+  build_iblock olast ibl
 
 type mentions_element = Def | Arg | ExtArg
 type register_info = {
@@ -157,6 +157,18 @@ let reference_counting (seqa : (iblock * Regset.t) array) olast (out_regs : Regs
                  add_reg reg;
                  (reg, Arg) :: map_arg args
              | _ -> map_arg args)
+       | Bmemcpy (_, args, _) ->
+           let args' = List.map Op.from_abarg args in
+           let rec bar = function
+             | AST.BA r ->
+                 add_reg r;
+                 retr.(i) <- (r, Arg) :: retr.(i)
+             | AST.BA_splitlong (hi, lo) | AST.BA_addptr (hi, lo) ->
+                 bar hi;
+                 bar lo
+             | _ -> ()
+           in
+           List.iter bar args'
        | BF (Bbuiltin (_, args, dest, _), _) ->
            let rec bar = function
              | AST.BA r ->

@@ -190,13 +190,14 @@ let chamois_optims_opts =
                         optimization [regpres] (<optim>=list: list scheduling,
                         <optim>=revlist: reverse list scheduling,
                         <optim>=regpres: list scheduling aware of register
-                        pressure,
+                                         pressure,
                         <optim>=regpres_old: old variant of regpres,
                         <optim>=bnb: branch and bound approach,
                         <optim>=mris: list scheduling with minimum register
-                        instruction sequence,
+                                      instruction sequence,
                         <optim>=mris_lazy: lazy version of the mris scheduler,
-                        <optim>=mris_ren: like mris, but virtual registers are renamed,
+                        <optim>=mris_ren: like mris, but virtual registers are
+                                          renamed,
                         <optim>=zigzag: zigzag scheduling,
                         <optim>=ilp: ILP, <optim>=greedy: just packing bundles)
     -fprepass-alias-rel    Use alias analysis for relative addressing during
@@ -210,12 +211,14 @@ let chamois_optims_opts =
                               decrease register pressure
     -fregpres-wait-window  When register pressure is high, use a 5-cycle waiting
                            window instead of scheduling short paths first [off]
-    -fpostpass             Perform postpass scheduling on aarch64 and kvx [on] 
+    -fpostpass             Perform postpass scheduling on aarch64, arm and kvx [on]
     -fpostpass= <optim>    Perform postpass scheduling with the specified
                            optimization [list] (<optim>=list: list scheduling,
+                           <optim>=bnb: branch and bound approach,
                            <optim>=ilp: ILP,
                            <optim>=greedy: just packing bundles)
-    -fcoalesce-mem      Perform load pairing by peephole on aarch64 and kvx [on]
+    -fcoalesce-mem      Perform load pairing by peephole on aarch64, arm and
+                        kvx [on]
     -fexpanse-rtlcond   Expanse branches on riscv [on]
     -fexpanse-others    Expanse operations on riscv [on]
     -fshort-branches    Use short branches when available (experimental) [on]
@@ -572,6 +575,9 @@ let cmdline_actions =
   @ [ Exact "-flct-tlimit", Integer (fun n -> option_flct_tlimit := n) ]
   @ [ Exact "-flct-nlimit", Integer (fun n -> option_flct_nlimit := n) ]
   @ f_opt "lct-alias-abs" option_flct_alias_abs
+  @ f_opt "memcpy-fusion" optim_memcpy_fusion
+  @ f_opt "memcpy-expanse" optim_memcpy_expanse
+  @ [ Exact "-fmemcpy-expanse-loop-size", Integer (fun n -> optim_memcpy_expanse_loop_size := n) ]
   @ f_opt "store-motion" option_fstore_motion
   @ [ Exact "-fstore-motion-alias-abs", Integer (fun n -> option_fstore_motion_alias_abs := n) ]
   @ f_opt "prepass" option_fprepass
