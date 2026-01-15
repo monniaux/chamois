@@ -187,7 +187,7 @@ Extract Constant Compopts.optim_lct_promote =>
 Extract Constant Compopts.optim_memcpy_fusion =>
   "fun _ -> !Clflags.optim_memcpy_fusion".
 Extract Constant Compopts.optim_memcpy_expanse =>
-  "fun _ -> Archi.expanse_memcpy && !Clflags.optim_memcpy_expanse".
+  "fun _ -> !Clflags.optim_memcpy_expanse".
 Extract Constant Compopts.optim_memcpy_expanse_loop_size =>
   "fun _ -> (Camlcoq.P.of_int !Clflags.optim_memcpy_expanse_loop_size)".
 Extract Constant Compopts.optim_reduce_memcpy =>
