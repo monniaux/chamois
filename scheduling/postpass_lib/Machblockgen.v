@@ -49,8 +49,8 @@ Definition trans_inst (i:Mach.instruction) : Machblock_inst :=
       | EF_memcpy (Some chk) =>
           let sz := cpy_sz chk in
           let al := cpy_al chk in
-          match Z_to_memcpy_typ al, cpy_mode chk, (Zpos sz =? al) && Archi.expanse_memcpy, cpy_bal chk with
-          | Some sz', None, true, None => MB_basic (MBmemcpy sz' args)
+          match (Zpos sz =? al), cpy_mode chk, cpy_bal chk, Z_to_memcpy_typ al with
+          | true, None, None, Some sz' => MB_basic (MBmemcpy sz' args)
           | _, _, _, _ => MB_cfi (MBbuiltin ef args BR_none)
           end
       | _ => MB_cfi (MBbuiltin ef args BR_none)

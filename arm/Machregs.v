@@ -178,7 +178,7 @@ Definition destroyed_by_builtin (ef: external_function): list mreg :=
   | EF_memcpy (Some chk) =>
       let sz := Zpos (cpy_sz chk) in
       let al := cpy_al chk in
-      match (sz =? al) && Archi.expanse_memcpy, Z_to_memcpy_typ sz with
+      match (sz =? al), Z_to_memcpy_typ sz with
       | true, Some sz => destroyed_by_memcpy sz
       | _, _ => destroyed_by_builtin_memcpy
       end

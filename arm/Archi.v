@@ -35,8 +35,6 @@ Proof.
   unfold splitlong, ptr64; congruence.
 Qed.
 
-Definition expanse_memcpy := true.
-(* TODO: remove fpu memcpy? they can't use post-increment *)
 Parameter expanse_memcpy_fpu: bool.
 Extract Constant expanse_memcpy_fpu => "false".
 

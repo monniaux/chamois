@@ -34,9 +34,6 @@ Proof.
   unfold splitlong, ptr64; congruence.
 Qed.
 
-(* FIXME: all architectures should expanse memcpy of size 1 in Machblockgen *)
-Definition expanse_memcpy := false.
-
 Definition default_nan_64 := (false, iter_nat 51 _ xO xH).
 Definition default_nan_32 := (false, iter_nat 22 _ xO xH).
 

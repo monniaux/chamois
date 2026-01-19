@@ -498,7 +498,20 @@ Proof.
   destruct i; simpl in *; try discriminate; intros H X;
   revert H; repeat autodestruct; intros;
   try rewrite andb_false_r; simpl; try congruence;
-  inv H; inv X; eexists; eexists; intuition.
+  inv H; inv X; eexists; eexists; intuition;
+  (* try solve memcpy_specific parts *)
+  try (set (HCPY := EQ); apply memcpy_typ_Z in HCPY;
+  apply evalopt_builtin_args_spec in H10;
+  erewrite evalopt_builtin_args_preserved in H10; eauto;
+  inv H11; try discriminate; inv H;
+  destruct chk; simpl in *; subst;
+  rewrite Pos.eqb_eq in EQ2;
+  subst; try rewrite Pos.eqb_refl; simpl;
+  rewrite EQ; econstructor; eauto;
+  apply memcpy_Some_intros; auto;
+  unfold memmove; simpl; rewrite H1; auto);
+  try (inv H11; auto).
+  (* general instructions cases *)
   - eapply exec_MBgetparam; eauto. exploit (functions_translated); eauto. intro.
     destruct H as (tf & A & B). subst. eapply A.
     all: cbn; rewrite <- parent_sp_preserved; auto.
@@ -510,22 +523,10 @@ Proof.
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
   - eapply exec_MBload_notrap2; eauto; rewrite <- H12; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
     unfold Genv.symbol_address; rewrite symbols_preserved; auto.
-  - eapply exec_MBstore; eauto; rewrite <- H11; destruct a; cbn; auto; destruct (rs ## l); cbn; auto;
-    unfold Genv.symbol_address; rewrite symbols_preserved; auto.
-  - inv H11; auto.
-  - assert (HCPY := EQ3). apply memcpy_typ_Z in HCPY.
-    apply evalopt_builtin_args_spec in H10.
-    erewrite evalopt_builtin_args_preserved in H10; eauto.
-    inv H11; try discriminate. inv H.
-    destruct chk; simpl in *; subst.
-    destruct Archi.expanse_memcpy;
-    try rewrite andb_false_r in EQ0; try discriminate.
-    rewrite andb_true_r in EQ0. rewrite Pos.eqb_eq in EQ0.
-    subst. try rewrite Pos.eqb_refl; simpl.
-    try (destruct m0; rewrite <- HCPY; simpl);
-    try (rewrite EQ3);
-    eapply exec_MBmemcpy; eauto; apply memcpy_Some_intros; eauto;
-    unfold memmove; simpl; rewrite H1; auto.
+  - eapply exec_MBstore; eauto;
+    try (rewrite <- H0; destruct a; cbn; auto;
+      destruct (rs ## l); cbn; auto;
+      unfold Genv.symbol_address; rewrite symbols_preserved; auto).
 Qed.
 
 Lemma star_step_simu_body_step s f sp c bdy c':
