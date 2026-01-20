@@ -208,18 +208,18 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Function check_chk (chk: cpychunk) :=
     match cpy_al chk, cpy_bal chk with
     | Zneg _, _ | Z0, _ =>
-        ret_err (msg "check_chk: al is not strictly positive")
+        ret_err (msg "check_chk: al is <= 0")
     | _, Some (Zneg _, _) =>
-        ret_err (msg "check_chk: bal offset is negative")
+        ret_err (msg "check_chk: bal offset is < 0")
     | _, Some (_, Zneg _) | _, Some (_, Z0) =>
-        ret_err (msg "check_chk: bal is not strictly positive")
+        ret_err (msg "check_chk: bal is <= 0")
     | _, _ => ret ()
     end.
 
   Function abort_backward (chk: cpychunk) :=
     match cpy_mode chk with
     | Some false =>
-        ret_err (msg "expanse_iblocks_loop: backward mode not supported")
+        ret_err (msg "expanse_iblocks_loop: backward mode invalid")
     | _ => ret ()
     end.
 
@@ -366,7 +366,9 @@ Module BTL_MemcpyExpansion <: BTL_Expansion.
   Lemma check_chk_valid: forall chk xs ret,
     (check_chk chk xs = OK ret) -> chk_valid chk.
   Proof.
-    intros. unfold chk_valid. remember (check_chk chk) as ckchk.
+    intros. unfold chk_valid.
+    set (chkck := check_chk chk).
+    remember (check_chk chk) as ckchk.
     functional inversion Heqckchk; subst; simpl in *; try congruence.
     revert H2. repeat autodestruct; intuition.
   Qed.
