@@ -442,7 +442,7 @@ Global Opaque smart_set.
 Definition hsmem_set (hd:hsmem) x (t:term) :=
   DO pt <~ reduce t;;
   DO lht <~ hterm_append pt.(mayfail) hd.(hpre);;
-  DO ht <~ hterm_lift pt.(effect);;
+  DO ht <~ hterm_lift pt.(bbeffect);;
   log_new_hterm ht;;
   DO nd <~ smart_set hd x ht;;
   RET {| hpre := lht; hpost := nd |}.
