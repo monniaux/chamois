@@ -222,7 +222,7 @@ BTL= \
   BTL_AnalysisLib.v BTL_ValueAnalysis.v BTL_ZIntervalAnalysis.v \
   BTL_ResetAnnots.v BTL_SEsimplifyMem.v BTL_XP_Monad.v BTL_XP_Monadproof.v \
   BTL_SEsimplify.v BTL_SEsimplifyproof.v \
-	BTL_ExpanseMemcpy.v
+	BTL_ExpanseMemcpy.v BTL_ExpanseMemcpyproof.v
 
 # C front-end modules (in cfrontend/)
 

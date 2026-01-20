@@ -17,7 +17,7 @@ Require Import RTLtoBTL RTLtoBTLproof.
 Require Import BTLtoRTL BTLtoRTLproof.
 Require Import BTL_Invariants BTL_SEsimuref.
 Require Import BTL_BlockSimulation BTL_BlockSimulationproof BTL_AnalysisLib.
-Require Import BTL_XP_Monad BTL_XP_Monadproof BTL_ExpanseMemcpy.
+Require Import BTL_XP_Monad BTL_XP_Monadproof BTL_ExpanseMemcpyproof.
 Require BTL_ValueAnalysis BTL_ZIntervalAnalysis.
 
 (** * RTL to BTL passes *)
