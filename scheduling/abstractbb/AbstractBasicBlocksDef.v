@@ -347,14 +347,14 @@ Qed.
 
 Record pseudo_term: Type := intro_fail {
   mayfail: list term;
-  effect: term
+  bbeffect: term
 }.
 
 (** Simulation relation between a term and a pseudo-term *)
 
 Definition match_pt (t: term) (pt: pseudo_term) :=
       (forall ge m, term_eval ge t m <> None <-> allvalid ge pt.(mayfail) m)
-   /\ (forall ge m0 m1, term_eval ge t m0 = Some m1 -> term_eval ge pt.(effect) m0 = Some m1).
+   /\ (forall ge m0 m1, term_eval ge t m0 = Some m1 -> term_eval ge pt.(bbeffect) m0 = Some m1).
 
 Lemma inf_option_equivalence (A:Type) (o1 o2: option A):
   (o1 <> None -> o1 = o2) <-> (forall m1, o1 = Some m1 -> o2 = Some m1).
@@ -419,11 +419,11 @@ Qed.
 
 (** Other generic reductions *)
 Definition app_fail (l: list term) (pt: pseudo_term): pseudo_term :=
-  {| mayfail := List.rev_append l pt.(mayfail); effect := pt.(effect) |}.
+  {| mayfail := List.rev_append l pt.(mayfail); bbeffect := pt.(bbeffect) |}.
 
 Lemma app_fail_allvalid_correct l pt t1 t2: forall
   (V1: forall (ge : genv) (m : mem), term_eval ge t1 m <> None <-> allvalid ge (mayfail pt) m)
-  (V2: forall (ge : genv) (m : mem), term_eval ge t2 m <> None <-> allvalid ge (mayfail {| mayfail := t1 :: l; effect := t1 |}) m)
+  (V2: forall (ge : genv) (m : mem), term_eval ge t2 m <> None <-> allvalid ge (mayfail {| mayfail := t1 :: l; bbeffect := t1 |}) m)
   (ge : genv) (m : mem), term_eval ge t2 m <> None <-> allvalid ge (mayfail (app_fail l pt)) m.
 Proof.
   intros; generalize (V1 ge m) (V2 ge m); rewrite !allvalid_extensionality; cbn. clear V1 V2.
@@ -438,7 +438,7 @@ Local Hint Resolve app_fail_allvalid_correct: core.
 
 Lemma app_fail_correct l pt t1 t2: 
   match_pt t1 pt -> 
-  match_pt t2 {| mayfail:=t1::l; effect:=t1 |} ->
+  match_pt t2 {| mayfail:=t1::l; bbeffect:=t1 |} ->
   match_pt t2 (app_fail l pt).
 Proof.
   unfold match_pt in * |- *; intros (V1 & E1) (V2 & E2); split; intros ge m; try (eauto; fail).
