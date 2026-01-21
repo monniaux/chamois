@@ -152,10 +152,9 @@ Parameter optim_lct_promote : unit -> bool.
 (* fstore-motion *)
 Parameter optim_store_motion : unit -> bool.
 
-<<<<<<< HEAD
 (* optims_scheduling = freg-renaming \/ fif-lift \/ fprepass *)
 Parameter optims_scheduling : unit -> bool.
-=======
+
 (* fmemcpy-fusion *)
 Parameter optim_memcpy_fusion : unit -> bool.
 
@@ -164,7 +163,6 @@ Parameter optim_memcpy_expanse : unit -> bool.
 
 (* fmemcpy-expanse-loop-size *)
 Parameter optim_memcpy_expanse_loop_size : unit -> positive.
->>>>>>> origin/chamois-merge-btlmemcpy
 
 (* btl_bb = optims_expanse \/ optim_lct \/ option_store_motion *)
 Parameter btl_bb : unit -> bool.
