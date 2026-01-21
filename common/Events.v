@@ -725,13 +725,12 @@ Record extcall_properties (sem: extcall_sem) (sg: signature) : Prop :=
     sem ge vargs m t1 vres1 m1 -> sem ge vargs m t2 vres2 m2 ->
     match_traces ge t1 t2 /\ (t1 = t2 -> vres1 = vres2 /\ m1 = m2);
 
-<<<<<<< HEAD
 (** External calls cannot suffer faults. *)
   ec_nofault:
     forall ge vargs m t vres m',
     sem ge vargs m t vres m' ->
-    nofault t
-=======
+    nofault t;
+
 (** External calls must preserve block alignment on valid blocks *)
   ec_block_align:
     forall ge vargs m t vres m' b,
@@ -739,7 +738,6 @@ Record extcall_properties (sem: extcall_sem) (sg: signature) : Prop :=
     Mem.valid_block m b ->
     Mem.block_align m' b = Mem.block_align m b;
 
->>>>>>> origin/chamois-merge-btlmemcpy
 }.
 
 (** ** Semantics of volatile loads *)
@@ -851,14 +849,11 @@ Proof.
   assert (v = v0) by (eapply eventval_match_determ_1; eauto). subst v0.
   auto.
   split. constructor. intuition congruence.
-<<<<<<< HEAD
 (* no fault *)
 - inv H; inv H0.
   all:repeat constructor. congruence.
-=======
 (* block align *)
 - inv H. inv H0. inv H1; auto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of volatile stores *)
@@ -1016,15 +1011,12 @@ Proof.
   assert (ev = ev0) by (eapply eventval_match_determ_2; eauto). subst ev0.
   split. constructor. auto.
   split. constructor. intuition congruence.
-<<<<<<< HEAD
 (* no fault *)
 - inv H; inv H0.
   all:repeat constructor. congruence.
-=======
 (* block align *)
 - inv H; inv H0. inv H1; auto.
   unfold Mem.block_align; erewrite Mem.store_align; eauto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of dynamic memory allocation (malloc) *)
@@ -1110,15 +1102,12 @@ Proof.
   }
   subst.
   split. constructor. intuition congruence.
-<<<<<<< HEAD
 (* no fault *)
 - inv H. constructor.
-=======
 - (* block align *)
   inv H. unfold Mem.block_align. erewrite Mem.store_align. 2: eauto.
   erewrite Mem.alloc_align_other; eauto.
   intro X; subst. eapply Mem.fresh_block_alloc; eauto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of dynamic memory deallocation (free) *)
@@ -1222,14 +1211,11 @@ Proof.
   subst sz0.
   split. constructor. intuition congruence.
 + split. constructor. intuition auto.
-<<<<<<< HEAD
 (* no fault *)
 - inv H; constructor.
-=======
 - (* block align *)
   unfold Mem.block_align. inv H; auto.
   erewrite Mem.free_align; eauto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of [memcpy] operations. *)
@@ -1426,11 +1412,11 @@ Proof.
   assert (t1 = t2). inv H; inv H0; auto. subst t2.
   exists vres1; exists m1; auto.
 - (* determ *)
-<<<<<<< HEAD
-  intros; inv H; inv H0. split. constructor. intros; split; congruence.
+  intros; inv H; inv H0.
+  all: split ; [constructor | intros; split; congruence].
 - (* no fault *)
   intros; inv H; constructor.
-=======
+(*  
   intros. 
   feapply (@extcall_memcpy_sem_trace_vres t1 vres1); subst.
   feapply (@extcall_memcpy_sem_trace_vres t2 vres2); subst.
@@ -1442,11 +1428,10 @@ Proof.
   }
   feapply (@memcpy_run_Some_complete m1).
   feapply (@memcpy_run_Some_complete m2).
-  congruence.
+  congruence. *)
 - (* block align *)
   intros. inv H; auto.
   unfold Mem.block_align; erewrite Mem.storebytes_align; eauto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of annotations. *)
@@ -1494,14 +1479,11 @@ Proof.
 - inv H; inv H0.
   assert (args = args0). eapply eventval_list_match_determ_2; eauto. subst args0.
   split. constructor. auto.
-<<<<<<< HEAD
 (* no fault *)
 - intros; inv H.
   all: repeat constructor. congruence.
-=======
 - (* block align *)
   inv H; auto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 Inductive extcall_annot_val_sem (text: string) (targ: typ) (ge: Senv.t):
@@ -1547,10 +1529,11 @@ Proof.
 - inv H; inv H0.
   assert (arg = arg0). eapply eventval_match_determ_2; eauto. subst arg0.
   split. constructor. auto.
-<<<<<<< HEAD
 (* no fault *)
 - intros; inv H.
   repeat constructor. congruence.
+(* align *)
+- inv H. inv H1; trivial.
 Qed.
 
 (** ** Semantics of observe *)
@@ -1592,10 +1575,8 @@ Proof.
 (* no fault *)
 - intros; inv H.
   repeat constructor.
-=======
 - (* block align *)
   inv H; auto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 Inductive extcall_debug_sem (ge: Senv.t):
@@ -1640,14 +1621,11 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. auto.
-<<<<<<< HEAD
 (* no fault *)
 - intros; inv H.
   repeat constructor.
-=======
 - (* block align *)
   inv H; auto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 Lemma extcall_profiling_ok:
@@ -1682,14 +1660,11 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. auto.
-<<<<<<< HEAD
 (* no fault *)
 - intros; inv H.
   repeat constructor.
-=======
 - (* block align *)
   inv H; auto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of known built-in functions. *)
@@ -1755,14 +1730,11 @@ Proof.
 (* determ *)
 - inv H; inv H0.
   split. constructor. intuition congruence.
-<<<<<<< HEAD
 (* no fault *)
 - intros; inv H.
   repeat constructor.
-=======
 - (* block align *)
   inv H; auto.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 
 (** ** Semantics of external functions. *)
@@ -1866,11 +1838,8 @@ Definition external_call_mem_inject_gen ef := ec_mem_inject (external_call_spec 
 Definition external_call_trace_length ef := ec_trace_length (external_call_spec ef).
 Definition external_call_receptive ef := ec_receptive (external_call_spec ef).
 Definition external_call_determ ef := ec_determ (external_call_spec ef).
-<<<<<<< HEAD
 Definition external_call_nofault ef := ec_nofault (external_call_spec ef).
-=======
 Definition external_block_align ef := ec_block_align (external_call_spec ef).
->>>>>>> origin/chamois-merge-btlmemcpy
 
 (** Corollary of [external_call_well_typed_gen]. *)
 
