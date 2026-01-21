@@ -1425,15 +1425,19 @@ Theorem eval_addressing:
   end.
 Proof.
   intros until v. unfold addressing; case (addressing_match a); intros; InvEval.
-  - exists (@nil val);  split. eauto with evalexpr. simpl. auto.
+  - exists (@nil val);  split. eauto with evalexpr; simpl. auto.
   - destruct (orb _ _).
   + exists (Vptr b ofs0 :: nil); split.
-    constructor. EvalOp. simpl. congruence. constructor. simpl. rewrite Ptrofs.add_zero. congruence.
+    constructor.
+    * EvalOp. simpl. congruence.
+    * constructor.
+    * simpl. rewrite Val.addptr_ptrofs, Ptrofs.add_zero. congruence.
   + exists (@nil val); split. constructor. simpl; auto.
   - exists (v1 :: nil); split. eauto with evalexpr. simpl.
     destruct v1; simpl in H; try discriminate.
   - exists (v1 :: nil); split. eauto with evalexpr. simpl.
-    destruct v1; simpl in H; try discriminate. destruct Archi.ptr64 eqn:SF; inv H. 
+    destruct v1; simpl in H; try discriminate.
+    rewrite Val.addptr_ptrofs. destruct Archi.ptr64 eqn:SF; inv H. 
     simpl. auto.
   - destruct (Compopts.optim_xsaddr tt).
     + destruct (Z.eq_dec _ _).
@@ -1467,8 +1471,10 @@ Proof.
         reflexivity.
         simpl. unfold int_of_shift1_4 in *. congruence.
   - exists (v1 :: v0 :: nil); split. repeat (constructor; auto). simpl. congruence.
-  - exists (v :: nil);  split. eauto with evalexpr. subst. simpl. rewrite Ptrofs.add_zero; auto.
+  - exists (v :: nil);  split. eauto with evalexpr. subst. simpl. 
+    rewrite Val.addptr_ptrofs, Ptrofs.add_zero; auto.
 Qed.
+
 
 Theorem eval_builtin_arg:
   forall a v,

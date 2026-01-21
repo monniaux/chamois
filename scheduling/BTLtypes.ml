@@ -68,3 +68,16 @@ let (!$+) is = OrdIS.max_elt is
 
 (** Type of invariants in oracles *)
 type inv_t = Gluing | History
+
+let undef_node = -1
+
+(* TODO: remove the useless arg ? *)
+let def_binfo () =
+  {
+    bnumb = undef_node;
+    visited = false;
+    input_regs = Regset.empty;
+    s_output_regs = Regset.empty;
+    successors = [];
+    predecessors = [];
+  }

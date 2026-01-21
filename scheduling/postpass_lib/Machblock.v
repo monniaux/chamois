@@ -30,6 +30,9 @@ Require Stacklayout.
 Require Import Mach.
 Require Import Linking.
 Require Import Lia.
+Require Import OptionMonad.
+Require Import MemcpyTypes.
+Require Import Memcpy.
 
 (** * Abstract Syntax *)
 
@@ -41,6 +44,7 @@ Inductive basic_inst: Type :=
   | MBop: operation -> list mreg -> mreg -> basic_inst
   | MBload: trapping_mode -> memory_chunk -> addressing -> list mreg -> mreg -> basic_inst
   | MBstore: memory_chunk -> addressing -> list mreg -> mreg -> basic_inst
+  | MBmemcpy: memcpy_typ -> list (builtin_arg mreg) -> basic_inst
   .
 
 Definition bblock_body := list basic_inst.
@@ -252,8 +256,14 @@ Inductive basic_step (s: list stackframe) (fb: block) (sp: val) (rs: regset) (m:
       Mem.storev chunk m a (rs src) = Some m' ->
       rs' = undef_regs (destroyed_by_store chunk addr) rs ->
       basic_step s fb sp rs m (MBstore chunk addr args src) rs' m'
+  | exec_MBmemcpy:
+      forall sz sz' args vargs m' rs',
+      evalopt_builtin_args ge (fun r => rs r) sp m args = Some vargs ->
+      memcpy_run (atomic sz) vargs m = Some m' ->
+      Z_to_memcpy_typ (Zpos sz) = Some sz' ->
+      rs' = undef_regs (destroyed_by_memcpy sz') rs ->
+      basic_step s fb sp rs m (MBmemcpy sz' args) rs' m'
   .
-
 
 Inductive body_step (s: list stackframe) (f: block) (sp: val): bblock_body -> regset -> mem -> regset -> mem -> Prop :=
    | exec_nil_body:
@@ -349,7 +359,7 @@ Inductive step: state -> trace -> state -> Prop :=
   | exec_function_internal:
       forall s fb rs m f m1 m2 m3 stk rs',
       Genv.find_funct_ptr ge fb = Some (Internal f) ->
-      Mem.alloc m 0 f.(fn_stacksize) = (m1, stk) ->
+      Mem.alloc m 0 f.(fn_stacksize) 8 = (m1, stk) ->
       let sp := Vptr stk Ptrofs.zero in
       store_stack m1 sp Tptr f.(fn_link_ofs) (parent_sp s) = Some m2 ->
       store_stack m2 sp Tptr f.(fn_retaddr_ofs) (PAC.pointer_auth_encode f.(fn_retaddr_pac) (parent_ra s) (parent_sp s)) = Some m3 ->

@@ -351,6 +351,8 @@ module Cortex_A53=
     let resources_of_load trap chunk addressing nargs = [| 1; 0; 0; 1 |];;
     
     let resources_of_store chunk addressing nargs = [| 1; 0; 0; 1 |];;
+
+    let resources_of_memcpy chk args = resource_bounds;;
     
     let resources_of_call _ _ = resource_bounds;;
     let resources_of_builtin _ = resource_bounds;;
@@ -368,6 +370,7 @@ let get_opweights () : opweights =
        latency_of_load = Cortex_A53.latency_of_load;
        resources_of_load = Cortex_A53.resources_of_load;
        resources_of_store = Cortex_A53.resources_of_store;
+       resources_of_memcpy = Cortex_A53.resources_of_memcpy;
        resources_of_cond = Cortex_A53.resources_of_cond;
        latency_of_call = Cortex_A53.latency_of_call;
        resources_of_call = Cortex_A53.resources_of_call;

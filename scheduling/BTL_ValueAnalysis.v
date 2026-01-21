@@ -134,6 +134,10 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
                   (areg ae src) in
     VA.State ae am'.
 
+  Definition transfer_memcpy (rm : prog_info) chk (args: list (builtin_arg reg)) (aa : astate) : VA.t :=
+     let (ae, am) := aa in
+     ValueAnalysis.transfer_builtin ae am rm (EF_memcpy (Some chk)) args BR_none.
+
   Notation filter_condition := ValueAnalysis.filter_condition.
   Definition transfer_condition (_ : prog_info) (cond : condition) (args : list reg) (aa : astate) : VA.t * VA.t :=
     let (ae, am) := aa in
@@ -291,7 +295,6 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     - erewrite <- Mem.nextblock_store by eauto. reflexivity.
   Qed.
 
-
   (* intial state *)
 
   Lemma romem_for_consistent_2 (prog cunit : program)
@@ -440,7 +443,7 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
   Lemma function_init pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
     (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
-    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)):
+    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) (Mem.size_alignment (IR.fn_stacksize f)) = (m', sp)):
     exists aa gh',
       entry_state f = Astate aa /\
       asmatch pi ge gh' sp (RTL.init_regs args (IR.fn_params f)) m' aa /\
@@ -517,6 +520,43 @@ Module ValueAADomain (IR : IRspec) <: AADomain IR.
     - destruct a; try discriminate STORE; simpl in STORE.
       eapply succ_state_store; eauto.
       eapply match_not_invalid; eauto.
+  Qed.
+
+  Lemma transfer_memcpy_correct chk args m' vargs
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
+    (MEMCPY : memcpy_run chk vargs m = Some m'):
+    exists s1,
+      transfer_memcpy pi chk args s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
+  Proof.
+    case s0 as (ae, am), MATCH.
+    revert EVAL.
+    eapply memcpy_run_sound with (ge:=ge) in MEMCPY.
+    unfold transfer_memcpy. cbn.
+    generalize MEMCPY.
+    inv MEMCPY; try congruence. inv H. unfold evalopt_builtin_args.
+    repeat autodestruct; try_simplify_someHyps.
+    erewrite !evalopt_builtin_arg_spec.
+    intros LOAD STORE ARG1 ARG2.
+    exploit (ValueAnalysis.abuiltin_arg_sound ge). 6: eexact ARG1. 
+    all: eauto.
+    intros VM1.
+    exploit (ValueAnalysis.abuiltin_arg_sound ge). 6: eexact ARG2.
+    all: eauto.
+    intros VM2.
+    eexists (mk_astate _ _); split. reflexivity.
+    split. constructor; eauto with va.
+    + eapply romatch_storebytes; eauto.
+    + eapply storebytes_sound; eauto.
+      * apply match_aptr_of_aval; auto.
+      * eapply Mem.loadbytes_length; eauto.
+      * intros. eapply loadbytes_sound; eauto. apply match_aptr_of_aval; auto.
+    + exploit ValueAnalysis.storebytes_stack_preserving; eauto.
+      destruct 1; econstructor; eauto.
+      eapply external_call_nextblock with (ef:=EF_memcpy (Some chk0)).
+      cbn; eauto.
   Qed.
 
   Lemma filter_condition_sound cond args ae

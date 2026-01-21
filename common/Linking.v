@@ -16,7 +16,7 @@
 
 (** Separate compilation and syntactic linking *)
 
-Require Import Coqlib Maps Errors AST.
+Require Import Coqlib Maps Errors AST OptionMonad.
 
 (** This file follows "approach A" from the paper
        "Lightweight Verification of Separate Compilation"
@@ -150,18 +150,20 @@ Definition link_vardef {V: Type} {LV: Linker V} (v1 v2: globvar V) :=
       | Some init =>
           if eqb v1.(gvar_readonly) v2.(gvar_readonly)
           && eqb v1.(gvar_volatile) v2.(gvar_volatile)
+          && Zeq_bool v1.(gvar_align) v2.(gvar_align)
           then Some {| gvar_info := info; gvar_init := init;
                        gvar_readonly := v1.(gvar_readonly);
-                       gvar_volatile := v1.(gvar_volatile) |}
+                       gvar_volatile := v1.(gvar_volatile);
+                       gvar_align := v1.(gvar_align) |}
           else None
       end
   end.
 
 Inductive linkorder_vardef {V: Type} {LV: Linker V}: globvar V -> globvar V -> Prop :=
-  | linkorder_vardef_intro: forall info1 info2 i1 i2 ro vo,
+  | linkorder_vardef_intro: forall info1 info2 i1 i2 ro vo al,
       linkorder info1 info2 ->
       linkorder i1 i2 ->
-      linkorder_vardef (mkglobvar info1 i1 ro vo) (mkglobvar info2 i2 ro vo).
+      linkorder_vardef (mkglobvar info1 i1 ro vo al) (mkglobvar info2 i2 ro vo al).
 
 Global Program Instance Linker_vardef (V: Type) {LV: Linker V}: Linker (globvar V) := {
   link := link_vardef;
@@ -179,12 +181,13 @@ Next Obligation.
   destruct (link f1 f2) as [f|] eqn:LF; try discriminate.
   destruct (link i1 i2) as [i|] eqn:LI; try discriminate.
   destruct (eqb r1 r2) eqn:ER; try discriminate.
-  destruct (eqb v1 v2) eqn:EV; intros EQ; inv EQ.
+  simpl. unfold andb. do 2 autodestruct.
+  intros EA EV. exploit Zeq_bool_eq; eauto. intros EQ; inv EQ.
+  try_simplify_someHyps; intros; simpl.
   apply eqb_prop in ER; apply eqb_prop in EV; subst r2 v2.
   apply link_linkorder in LF. apply link_linkorder in LI.
   split; constructor; tauto.
 Defined.
-
 Global Opaque Linker_vardef.
 
 (** A trivial linker for the trivial var info [unit]. *)
@@ -404,9 +407,9 @@ Variable match_fundef: C -> F1 -> F2 -> Prop.
 Variable match_varinfo: V1 -> V2 -> Prop.
 
 Inductive match_globvar: globvar V1 -> globvar V2 -> Prop :=
-  | match_globvar_intro: forall i1 i2 init ro vo,
+  | match_globvar_intro: forall i1 i2 init ro vo al,
       match_varinfo i1 i2 ->
-      match_globvar (mkglobvar i1 init ro vo) (mkglobvar i2 init ro vo).
+      match_globvar (mkglobvar i1 init ro vo al) (mkglobvar i2 init ro vo al).
 
 Inductive match_globdef (ctx: C): globdef F1 V1 -> globdef F2 V2 -> Prop :=
   | match_globdef_fun: forall ctx' f1 f2,
@@ -596,9 +599,11 @@ Lemma link_match_globvar:
   exists tv, link tv1 tv2 = Some tv /\ match_globvar match_varinfo v tv.
 Proof.
   simpl; intros. unfold link_vardef in *. inv H0; inv H1; simpl in *.
+  revert H.
   destruct (link i1 i0) as [info'|] eqn:LINFO; try discriminate.
   destruct (link init init0) as [init'|] eqn:LINIT; try discriminate.
-  destruct (eqb ro ro0 && eqb vo vo0); inv H.
+  autodestruct; try_simplify_someHyps.
+  intros. 
   exploit link_match_varinfo; eauto. intros (tinfo & P & Q). rewrite P.
   econstructor; split. eauto. constructor. auto.
 Qed.

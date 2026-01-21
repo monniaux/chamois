@@ -1810,14 +1810,48 @@ Proof.
   intros. unfold Mptr. assert (Archi.ptr64 = true); auto.
 Qed.
 
+Local Transparent Archi.ptr64.
+
 Lemma transl_memory_access_correct:
+  forall mk_instr addr args k c (rs: regset) m b i,
+  transl_memory_access mk_instr addr args k = OK c ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some (Vptr b i) ->
+  exists base ofs rs' ptr,
+     exec_straight_opt (basics_to_code c) rs m (mk_instr base ofs ::g (basics_to_code k)) rs' m
+  /\ eval_offset ofs = OK ptr
+  /\ Val.offset_ptr rs'#base ptr = (Vptr b i)
+  /\ forall r, r <> PC -> r <> RTMP -> rs'#r = rs#r.
+Proof.
+  intros until i; intros TR EV. 
+  unfold transl_memory_access in TR; destruct addr; ArgsInv.
+- (* indexed *)
+  inv EV. exploit indexed_memory_access_correct; eauto. intros (base' & ofs' & rs' & ptr' & EOPT & EVALOFF & VALOFF & RSEQ).
+  eexists; eexists; eexists; eexists. split; try split; try split.
+  eapply EOPT. unfold eval_offset in EVALOFF. inv EVALOFF. eauto.
+  + erewrite Val.addptr_ptrofs_alt; eauto.
+  + intros. destruct r; rewrite RSEQ; auto.
+- (* global *)
+  simpl in EV. inv EV. inv TR.  econstructor; econstructor; econstructor; econstructor; split.
+  constructor. apply exec_straight_one. simpl; eauto. auto. 
+  split; split; intros; Simpl.
+  revert H0; unfold Val.offset_ptr. destruct (Genv.symbol_address ge _ _); try discriminate.
+  rewrite Ptrofs.add_zero; auto.
+- (* stack *)
+  inv TR. inv EV. 
+  exploit indexed_memory_access_correct; eauto. intros (base' & ofs' & rs' & ptr' & EOPT & EVALOFF & VALOFF & RSEQ).
+  eexists; eexists; eexists; eexists. split; try split; try split.
+  eapply EOPT. unfold eval_offset in EVALOFF. inv EVALOFF. eauto.
+  { intros. destruct r; rewrite RSEQ; auto. }
+Qed.
+
+Lemma transl_memory_access_correct_maytrap:
   forall mk_instr addr args k c (rs: regset) m v,
   transl_memory_access mk_instr addr args k = OK c ->
   eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
   exists base ofs rs' ptr,
      exec_straight_opt (basics_to_code c) rs m (mk_instr base ofs ::g (basics_to_code k)) rs' m
   /\ eval_offset ofs = OK ptr
-  /\ Val.offset_ptr rs'#base ptr = v
+  /\ Val.lessdef (Val.offset_ptr rs'#base ptr) v
   /\ forall r, r <> PC -> r <> RTMP -> rs'#r = rs#r.
 Proof.
   intros until v; intros TR EV. 
@@ -1826,31 +1860,23 @@ Proof.
   inv EV. exploit indexed_memory_access_correct; eauto. intros (base' & ofs' & rs' & ptr' & EOPT & EVALOFF & VALOFF & RSEQ).
   eexists; eexists; eexists; eexists. split; try split; try split.
   eapply EOPT. unfold eval_offset in EVALOFF. inv EVALOFF. eauto.
-  { intros. destruct r; rewrite RSEQ; auto. }
+  + rewrite VALOFF; apply Val.addptr_ptrofs_lessdef; eauto.
+  + intros. destruct r; rewrite RSEQ; auto.
 - (* global *)
   simpl in EV. inv EV. inv TR.  econstructor; econstructor; econstructor; econstructor; split.
   constructor. apply exec_straight_one. simpl; eauto. auto. 
   split; split; intros; Simpl.
-  assert (Val.lessdef (Val.offset_ptr (Genv.symbol_address ge q i) Ptrofs.zero) (Genv.symbol_address ge q i)).
-  { apply Val.offset_ptr_zero. }
-  remember (Genv.symbol_address ge q i) as symbol.
-  destruct symbol; auto.
-  + contradict Heqsymbol; unfold Genv.symbol_address.
-    destruct (Genv.find_symbol ge q); discriminate.
-  + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge q); discriminate.
-  + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge q); discriminate.
-  + contradict Heqsymbol; unfold Genv.symbol_address;
-    destruct (Genv.find_symbol ge q); discriminate.
-  + simpl. rewrite Ptrofs.add_zero; auto.
+  unfold Val.offset_ptr. destruct (Genv.symbol_address ge _ _); auto.
+  rewrite Ptrofs.add_zero; auto.
 - (* stack *)
   inv TR. inv EV. 
   exploit indexed_memory_access_correct; eauto. intros (base' & ofs' & rs' & ptr' & EOPT & EVALOFF & VALOFF & RSEQ).
   eexists; eexists; eexists; eexists. split; try split; try split.
-  eapply EOPT. unfold eval_offset in EVALOFF. inv EVALOFF. eauto.
+  eapply EOPT. unfold eval_offset in EVALOFF. inv EVALOFF. rewrite VALOFF. eauto.
   { intros. destruct r; rewrite RSEQ; auto. }
 Qed.
+
+
 
 Lemma transl_memory_access2_correct:
   forall mk_instr addr args k c (rs: regset) m v,
@@ -1987,12 +2013,12 @@ Proof.
 Qed.
 
 Lemma transl_load_access_correct:
-  forall trap chunk (mk_instr: ireg -> offset -> basic) addr args k c rd (rs: regset) m v v',
+  forall trap chunk (mk_instr: ireg -> offset -> basic) addr args k c rd (rs: regset) m b i v',
   (forall base ofs rs,
      exec_basic_instr ge (mk_instr base ofs) rs m = exec_load_offset trap chunk rs m rd base ofs) ->
   transl_memory_access mk_instr addr args k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
-  Mem.loadv chunk m v = Some v' ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some (Vptr b i) ->
+  Mem.loadv chunk m (Vptr b i) = Some v' ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
   /\ rs'#rd = v'
@@ -2008,25 +2034,28 @@ Proof.
 Qed.
 
 Lemma transl_load_access_correct_notrap2:
-  forall chunk (mk_instr: ireg -> offset -> basic) addr args k c rd (rs: regset) m v,
+  forall chunk (mk_instr: ireg -> offset -> basic) addr args k c rd (rs: regset) m a,
   (forall base ofs rs,
      exec_basic_instr ge (mk_instr base ofs) rs m = exec_load_offset NOTRAP chunk rs m rd base ofs) ->
   transl_memory_access mk_instr addr args k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
-  Mem.loadv chunk m v = None ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some a ->
+  Mem.loadv chunk m a = None ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
   /\ rs'#rd = Vundef
   /\ forall r, r <> PC -> r <> RTMP -> r <> rd -> rs'#r = rs#r.
 Proof.
-  intros until v; intros INSTR TR EV LOAD. 
-  exploit transl_memory_access_correct; eauto.
-  intros (base & ofs & rs' & ptr & A & PtrEq & B & C).
+  intros until a; intros INSTR TR EV LOAD.
+  exploit transl_memory_access_correct_maytrap; eauto.
+  intros (base & ofs & rs' & ptr & A & PtrEq & B & C). 
   econstructor; split.
-  eapply exec_straight_opt_right. eexact A. apply exec_straight_one. 
-  rewrite INSTR. unfold exec_load_offset. unfold parexec_load_offset. rewrite PtrEq, B, LOAD. reflexivity. Simpl. 
-  split. trivial. intros. Simpl.
+  + eapply exec_straight_opt_right. eexact A. apply exec_straight_one. 
+    rewrite INSTR. unfold exec_load_offset. unfold parexec_load_offset.
+    rewrite PtrEq; inv B; simpl; auto.
+    rewrite LOAD. reflexivity.
+  + Simpl. split; intros; Simpl. auto.
 Qed.
+
 
 Lemma transl_load_memory_access_ok:
   forall addr trap chunk args dst k c rs a v m,
@@ -2164,10 +2193,10 @@ Proof.
 Qed.
 
 Lemma transl_load_correct:
-  forall trap chunk addr args dst k c (rs: regset) m a v,
+  forall trap chunk addr args dst k c (rs: regset) m b i v,
   transl_load trap chunk addr args dst k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some a ->
-  Mem.loadv chunk m a = Some v ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some (Vptr b i) ->
+  Mem.loadv chunk m (Vptr b i) = Some v ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m
   /\ rs'#(preg_of dst) = v
@@ -2267,12 +2296,12 @@ Proof.
 Qed.
 
 Lemma transl_store_access_correct:
-  forall chunk (mk_instr: ireg -> offset -> basic) addr args k c r1 (rs: regset) m v m',
+  forall chunk (mk_instr: ireg -> offset -> basic) addr args k c r1 (rs: regset) m b i m',
   (forall base ofs rs,
      exec_basic_instr ge (mk_instr base ofs) rs m = exec_store_offset chunk rs m r1 base ofs) ->
   transl_memory_access mk_instr addr args k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some v ->
-  Mem.storev chunk m v rs#r1 = Some m' ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some (Vptr b i) ->
+  Mem.storev chunk m (Vptr b i) rs#r1 = Some m' ->
   r1 <> RTMP ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m'
@@ -2286,21 +2315,6 @@ Proof.
   rewrite INSTR. unfold exec_store_offset. unfold parexec_store_offset. rewrite PtrEq, B. rewrite C; try discriminate. rewrite STORE. auto.
   intro. inv H. contradiction.
   auto.
-Qed.
-
-
-Remark exec_store_offset_8_sign rs m x base ofs:
-  exec_store_offset Mint8unsigned rs m x base ofs = exec_store_offset Mint8signed rs m x base ofs.
-Proof.
-  unfold exec_store_offset. unfold parexec_store_offset. unfold eval_offset; auto. unfold Mem.storev.
-  destruct (Val.offset_ptr _ _); auto. erewrite <- Mem.store_signed_unsigned_8. reflexivity.
-Qed.
-
-Remark exec_store_offset_16_sign rs m x base ofs:
-  exec_store_offset Mint16unsigned rs m x base ofs = exec_store_offset Mint16signed rs m x base ofs.
-Proof.
-  unfold exec_store_offset. unfold parexec_store_offset. unfold eval_offset; auto. unfold Mem.storev.
-  destruct (Val.offset_ptr _ _); auto. erewrite <- Mem.store_signed_unsigned_16. reflexivity.
 Qed.
 
 Lemma transl_store_memory_access_ok:
@@ -2322,8 +2336,6 @@ Proof.
     all: ArgsInv; eexists; eexists; eexists; split; try split; [
       repeat (destruct args; try discriminate); eassumption
     | split; eauto; intros; simpl; try reflexivity].
-    eapply exec_store_offset_8_sign.
-    eapply exec_store_offset_16_sign.
 
   - monadInv TR. destruct chunk; inv EQ; unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
     all: repeat (destruct args; try discriminate); cbn in EQ2; inv EQ2.
@@ -2331,44 +2343,12 @@ Proof.
     all: split; [repeat f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
     all: split; [idtac | reflexivity].
     all: intros ; try reflexivity.
-    eapply exec_store_offset_8_sign; fail.
-    eapply exec_store_offset_16_sign; fail.
   - monadInv TR. destruct chunk; inv EQ; unfold ireg_of in EQ1; destruct (preg_of src); inv EQ1.
     all: repeat (destruct args; try discriminate); cbn in EQ2; inv EQ2.
     all: eexists; eexists; eexists; split; [reflexivity | cbn].
     all: split; [repeat f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
     all: split; [idtac | reflexivity].
     all: intros ; try reflexivity.
-    eapply exec_store_offset_8_sign; fail.
-    eapply exec_store_offset_16_sign; fail.
-Qed.
-
-Remark exec_store_reg_8_sign rs m x base ofs:
-  exec_store_reg Mint8unsigned rs m x base ofs = exec_store_reg Mint8signed rs m x base ofs.
-Proof.
-  unfold exec_store_reg. unfold parexec_store_reg. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_8. reflexivity.
-Qed.
-
-Remark exec_store_reg_16_sign rs m x base ofs:
-  exec_store_reg Mint16unsigned rs m x base ofs = exec_store_reg Mint16signed rs m x base ofs.
-Proof.
-  unfold exec_store_reg. unfold parexec_store_reg. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_16. reflexivity.
-Qed.
-
-Remark exec_store_regxs_8_sign rs m x base ofs:
-  exec_store_regxs Mint8unsigned rs m x base ofs = exec_store_regxs Mint8signed rs m x base ofs.
-Proof.
-  unfold exec_store_regxs. unfold parexec_store_regxs. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_8. reflexivity.
-Qed.
-
-Remark exec_store_regxs_16_sign rs m x base ofs:
-  exec_store_regxs Mint16unsigned rs m x base ofs = exec_store_regxs Mint16signed rs m x base ofs.
-Proof.
-  unfold exec_store_regxs. unfold parexec_store_regxs. unfold Mem.storev. destruct (Val.addl _ _); auto.
-  erewrite <- Mem.store_signed_unsigned_16. reflexivity.
 Qed.
 
 Lemma transl_store_memory_access2_ok:
@@ -2400,8 +2380,6 @@ Proof.
   all: cbn; unfold ireg_of; rewrite M0; rewrite M1; split; [cbn; f_equal; f_equal ; match goal with | |- (?z ?c ?d) = PStore (?f ?a ?b ?c ?d) => instantiate (1 := f a b) end; reflexivity | idtac].
   all: split; [idtac | reflexivity].
   all: intros; try reflexivity.
-  eapply exec_store_reg_8_sign; fail.
-  eapply exec_store_reg_16_sign; fail.
 Qed.
 
 Lemma transl_store_memory_access2XS_ok:
@@ -2432,15 +2410,13 @@ Proof.
   all: cbn; unfold ireg_of; rewrite M0; rewrite M1; split; [cbn; f_equal; f_equal ; f_equal; match goal with Heqb : (zscale_of_chunk ?chunk =? _) = true |- _ => instantiate (2 := chunk) end; rewrite Heqb; f_equal; f_equal; match goal with |- ?l ?x1 ?x2 = PStore (?r ?a ?b ?x1 ?x2) => instantiate (1 := r a b) end; reflexivity | idtac ].
   all: intros; split ; [idtac | reflexivity].
   all: intros; simpl; try reflexivity.
-  - eapply exec_store_regxs_8_sign; fail.
-  - eapply exec_store_regxs_16_sign; fail.
 Qed.
 
 Lemma transl_store_correct:
-  forall chunk addr args src k c (rs: regset) m a m',
+  forall chunk addr args src k c (rs: regset) m b i m',
   transl_store chunk addr args src k = OK c ->
-  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some a ->
-  Mem.storev chunk m a rs#(preg_of src) = Some m' ->
+  eval_addressing ge rs#SP addr (map rs (map preg_of args)) = Some (Vptr b i) ->
+  Mem.storev chunk m (Vptr b i) rs#(preg_of src) = Some m' ->
   exists rs',
      exec_straight ge (basics_to_code c) rs m (basics_to_code k) rs' m'
   /\ forall r, r <> PC -> r <> RTMP -> rs'#r = rs#r.
@@ -2494,7 +2470,8 @@ Proof.
   exploit lessdef_parent_sp; eauto. intros EQ; subst parent'; clear LDP'.
   exploit lessdef_parent_ra; eauto. intros EQ; subst ra'; clear LDRA'.
   exploit Mem.free_parallel_extends; eauto. intros (tm' & FREE' & MEXT').
-  unfold make_epilogue. 
+  unfold make_epilogue.
+  unfold Mach.load_stack in *. 
   rewrite chunk_of_Tptr in *.
 
   exploit ((loadind_ptr_correct SP (fn_retaddr_ofs f) GPRA (Pset RA GPRA ::g Pfreeframe (fn_stacksize f) (fn_link_ofs f) ::g k))
@@ -2514,7 +2491,7 @@ Proof.
         { eapply exec_straight_trans.
           { eapply A2. }
           { apply exec_straight_one. simpl.
-            rewrite (C2 SP) by auto with asmgen. rewrite <- (sp_val _ _ rs1 AG1). simpl; rewrite LP'.
+            rewrite (C2 SP) by auto with asmgen. rewrite <- (sp_val _ _ rs1 AG1). unfold Mptr; simpl. rewrite LP'.
             rewrite FREE'. eauto. } }
       * split. apply agree_set_other; auto with asmgen. 
     apply agree_change_sp with (Vptr stk soff).

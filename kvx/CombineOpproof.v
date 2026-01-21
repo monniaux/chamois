@@ -137,18 +137,20 @@ Proof.
   apply (combine_comparison_cmplu_sound valu m c v v0 res res'); auto.
 Qed.
 
+Local Transparent Archi.ptr64.
+
 Theorem combine_addr_sound:
   forall addr args addr' args',
   combine_addr get addr args = Some(addr', args') ->
   eval_addressing ge sp addr' (map valu args') = eval_addressing ge sp addr (map valu args).
 Proof.
-  intros. functional inversion H; subst.
+  intros. functional inversion H; subst. 
 - (* indexed - addimm *)
-  UseGetSound. cbn. rewrite <- H0. destruct v; auto. cbn; rewrite H7; cbn.
-  rewrite Ptrofs.add_assoc. auto.
+  unfold Archi.ptr64 in *. congruence.
 - (* indexed - addimml *)
-  UseGetSound. cbn. rewrite <- H0. destruct v; auto. cbn; rewrite H7; cbn.
-  rewrite Ptrofs.add_assoc. auto.
+  UseGetSound. cbn. rewrite <- H0.
+  rewrite Val.addl_assoc; auto.  simpl.
+  do 3 f_equal; auto with ptrofs.
 Qed.
 
 

@@ -460,6 +460,7 @@ Proof.
   pose proof (Znearest_ge_floor rnd x).
   pose proof (Zfloor_le _ _ ORDER) as KK.
   rewrite Zfloor_IZR in KK.
+  change Raux.Zfloor with Zfloor in *.
   lia.
 Qed.
 
@@ -470,6 +471,7 @@ Proof.
   pose proof (Znearest_le_ceil rnd x).
   pose proof (Zceil_le _ _ ORDER) as KK.
   rewrite Zceil_IZR in KK.
+  change Raux.Zceil with Zceil in *.
   lia.
 Qed.
 

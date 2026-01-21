@@ -15,7 +15,7 @@ Require Import AST Registers Op.
 Require Import Linking Values Integers Memory Events Globalenvs.
 Require ValueDomain.
 
-Definition ghost_env := ValueDomain.block_classification.  
+Definition ghost_env := ValueDomain.block_classification.
 
 Definition dummy_ghost_env : ghost_env.
 Proof.
@@ -60,6 +60,8 @@ Module Type AADomain (IR : IRspec).
   Parameter transfer_load      : prog_info -> trapping_mode -> memory_chunk -> addressing -> list reg -> reg ->
                                  astate -> VA.t.
   Parameter transfer_store     : prog_info -> memory_chunk -> addressing -> list reg -> reg ->
+                                 astate -> VA.t.
+  Parameter transfer_memcpy    : prog_info -> cpychunk -> list (builtin_arg reg) ->
                                  astate -> VA.t.
   Parameter transfer_condition : prog_info -> condition -> list reg ->
                                  astate -> VA.t * VA.t.
@@ -135,7 +137,7 @@ Module Type AADomain (IR : IRspec).
   Axiom function_init: forall pi ge gh m args f m' sp
     (VCS : valid_callstate pi ge gh m args)
     (ARGTYPE: Val.has_argtype_list args (IR.fn_sig f).(sig_args))
-    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) = (m', sp)),
+    (ALLOC: Mem.alloc m 0 (IR.fn_stacksize f) (Mem.size_alignment (IR.fn_stacksize f)) = (m', sp)),
     exists aa gh',
       entry_state f = Astate aa /\
       asmatch pi ge gh' sp (RTL.init_regs args (IR.fn_params f)) m' aa /\
@@ -162,6 +164,15 @@ Module Type AADomain (IR : IRspec).
     (STORE : Mem.storev chunk m a rs # src = Some m'),
     exists s1,
       transfer_store pi chunk addr args src s0 = Astate s1 /\
+      asmatch pi ge gh sp rs m' s1 /\
+      succ_state pi ge sp gh m gh m'.
+
+  Axiom transfer_memcpy_correct: forall pi ge gh sp rs m s0 chk args m' vargs
+    (MATCH : asmatch pi ge gh sp rs m s0)
+    (EVAL  : evalopt_builtin_args ge (fun r : positive => rs # r) (Vptr sp Ptrofs.zero) m args = Some vargs)
+    (MEMCPY : memcpy_run chk vargs m = Some m'),
+    exists s1,
+      transfer_memcpy pi chk args s0 = Astate s1 /\
       asmatch pi ge gh sp rs m' s1 /\
       succ_state pi ge sp gh m gh m'.
 

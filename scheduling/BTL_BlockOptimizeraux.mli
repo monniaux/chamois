@@ -38,3 +38,6 @@ val apply_schedule : BTL.iblock array -> BTL.iblock option -> int array -> BTL.i
 (** Takes a BTL tree and returns a list of instructions and the last instruction
     of the BTL block *)
 val flatten_blk_basics : BTL.iblock_info -> BTL.iblock array * BTL.iblock option;;
+
+(** Takes the ending block of a BTL block and a list of BTL instructions and rebuilds a full BTL block *)
+val build_iblock : BTL.iblock option -> BTL.iblock list -> BTL.iblock;;

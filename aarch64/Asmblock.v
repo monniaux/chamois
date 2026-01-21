@@ -934,7 +934,7 @@ Definition exec_basic (b: basic) (rs: regset) (m: mem): outcome :=
   | PLoad ldi => exec_load ldi rs m
   | PStore sti => exec_store sti rs m
   | Pallocframe sz pos =>
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       SOME m2 <- Mem.storev Mint64 m1 (Val.offset_ptr sp pos) rs#SP IN
       Next (rs #X15 <- (rs#SP) #SP <- sp #X16 <- Vundef) m2

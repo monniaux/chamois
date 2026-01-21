@@ -511,7 +511,8 @@ Proof.
   - simpl in TIB. unfold transl_load in TIB. exploreInst; try discriminate.
     all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate.
   - simpl in TIB. unfold transl_store in TIB. exploreInst; try discriminate.
-    all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate. 
+    all: monadInv TIB; unfold transl_memory_access in EQ2; unfold transl_memory_access2 in EQ2; unfold transl_memory_access2XS in EQ2; exploreInst; try discriminate.
+  - simpl in TIB. congruence.
 Qed.
 
 Lemma transl_basic_code_nonil:
@@ -1158,6 +1159,7 @@ Local Transparent destroyed_by_op.
     exploit eval_addressing_lessdef. eapply preg_vals; eauto. eexact H1.
     intros [a' [A B]]. rewrite (sp_val _ _ _ AG) in A.
     exploit Mem.loadv_extends; eauto. intros [v' [C D]].
+    destruct a'; simpl in *; try discriminate.
     exploit transl_load_correct; eauto.
     intros [rs2 [P [Q R]]].
 
@@ -1198,6 +1200,7 @@ Local Transparent destroyed_by_op.
 
     destruct (Mem.loadv chunk m1 a') as [v' | ] eqn:Hload.
     {
+    destruct a'; simpl in *; try discriminate.
     exploit transl_load_correct; eauto.
     intros [rs2 [P [Q R]]].
 
@@ -1220,7 +1223,8 @@ Local Transparent destroyed_by_op.
     apply preg_of_not_FP.
     destruct ep0; simpl in *; congruence.
     }
-    { 
+    {
+    
     exploit transl_load_correct_notrap2; eauto.
     intros [rs2 [P [Q R]]].
 
@@ -1253,6 +1257,7 @@ Local Transparent destroyed_by_op.
     intros [a' [A B]]. rewrite (sp_val _ _ _ AG) in A.
     assert (Val.lessdef (ms src) (rs1 (preg_of src))). eapply preg_val; eauto.
     exploit Mem.storev_extends; eauto. intros [m2' [C D]].
+    destruct a'; simpl in *; try congruence.
     exploit transl_store_correct; eauto. intros [rs2 [P Q]].
 
     eapply exec_straight_body in P.
@@ -1270,6 +1275,8 @@ Local Transparent destroyed_by_op.
     eapply agree_undef_regs; eauto with asmgen.
     intro Hep. simpl in Hep.
     subst. rewrite <- DXP. rewrite Q; try discriminate. reflexivity. reflexivity.
+  - (* MBmemcpy *)
+    simpl in EQ0. congruence.
 Qed.
 
 Lemma exec_body_trans:

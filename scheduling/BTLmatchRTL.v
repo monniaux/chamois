@@ -99,11 +99,14 @@ Inductive match_iblock (dupmap: PTree.t node) (cfg: BTL.code) (cfg': RTL.code) (
       cfg'!pc = Some (Iop op lr r pc') ->
       match_iblock dupmap cfg cfg' indirect isfst pc (Bop op lr r iinfo) (Some pc')
   | mib_load isfst pc pc' trap m a lr r iinfo:
-      cfg'!pc = Some (Iload trap m a lr r pc') -> 
+      cfg'!pc = Some (Iload trap m a lr r pc') ->
       match_iblock dupmap cfg cfg' indirect isfst pc (Bload trap m a lr r iinfo) (Some pc')
   | mib_store isfst pc pc' m a lr r iinfo:
-      cfg'!pc = Some (Istore m a lr r pc') -> 
+      cfg'!pc = Some (Istore m a lr r pc') ->
       match_iblock dupmap cfg cfg' indirect isfst pc (Bstore m a lr r iinfo) (Some pc')
+  | mib_memcpy isfst pc pc' chk aba iinfo:
+      cfg'!pc = Some (Ibuiltin (EF_memcpy (Some chk)) (map from_abarg aba) BR_none pc') ->
+      match_iblock dupmap cfg cfg' indirect isfst pc (Bmemcpy chk aba iinfo) (Some pc')
   | mib_exit pc pc' iinfo: 
       match_nodes dupmap cfg indirect pc pc' ->
       match_iblock dupmap cfg cfg' indirect false pc' (BF (Bgoto pc) iinfo) None
@@ -318,6 +321,15 @@ Fixpoint verify_block (dupmap: PTree.t node) (cfg: code) (cfg': RTL.code)
           else Error (msg "BTL.verify_block: different chunk in Bstore")
       | _ => Error (msg "BTL.verify_block: incorrect cfg Bstore")
       end
+  | Bmemcpy chk aba _ =>
+      match cfg'!pc with
+      | Some (Ibuiltin (EF_memcpy (Some chk')) args BR_none pc') =>
+          if cpychunk_eq chk chk' then
+            if (list_eq_dec eq_builtin_arg (map from_abarg aba) args) then OK (Some pc')
+            else Error (msg "BTL.verify_block: incorrect builtin args lr in Bmemcpy")
+          else Error (msg "BTL.verify_block: different cpychunk in Bmemcpy")
+      | _ => Error (msg "BTL.verify_block: incorrect cfg Bmemcpy")
+      end
   | Bseq b1 b2 =>
       do opc <- verify_block dupmap cfg cfg' indirect isfst pc b1;
       match opc with
@@ -419,6 +431,10 @@ Proof.
     destruct (list_eq_dec _ _ _); try discriminate.
     destruct (Pos.eq_dec _ _); try discriminate. inv H.
     constructor; assumption.
+  - (* Bmemcpy *)
+    revert H; repeat autodestruct.
+    intros; subst. inv H.
+    constructor; auto.
   - (* Bseq *)
     monadInv H.
     destruct x; try discriminate.

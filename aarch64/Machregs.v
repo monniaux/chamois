@@ -13,6 +13,7 @@
 From Coq Require Import String.
 Require Import Coqlib Decidableplus Maps.
 Require Import AST Globalenvs Values Op.
+Require Import MemcpyTypes.
 
 (** ** Machine registers *)
 
@@ -154,9 +155,12 @@ Fixpoint destroyed_by_clobber (cl: list string): list mreg :=
       end
   end.
 
+(* unimplemented memcpy functions for Aarch64 *)
+Definition destroyed_by_memcpy (m: memcpy_typ): list mreg := R14 :: R15 :: R17 :: nil.
+
 Definition destroyed_by_builtin (ef: external_function): list mreg :=
   match ef with
-  | EF_memcpy sz al => R14 :: R15 :: R17 :: nil
+  | EF_memcpy _ => R14 :: R15 :: R17 :: nil
   | EF_inline_asm txt sg clob => destroyed_by_clobber clob
   | EF_profiling _ _ => R15 :: R17 :: R29 :: nil
   | _ => nil
@@ -204,7 +208,7 @@ Definition builtin_constraints (ef: external_function) :
   match ef with
   | EF_vload _ => OK_addressing :: nil
   | EF_vstore _ => OK_addressing :: OK_default :: nil
-  | EF_memcpy _ _ => OK_addrstack :: OK_addrstack :: nil
+  | EF_memcpy _ => OK_addrstack :: OK_addrstack :: nil
   | EF_annot kind txt targs => map (fun _ => OK_all) targs
   | EF_debug kind txt targs => map (fun _ => OK_all) targs
   | _ => nil

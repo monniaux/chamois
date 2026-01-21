@@ -77,7 +77,7 @@ Definition eval_static_condition (cond: condition) (vl: list aval): abool :=
 
 Definition eval_static_addressing (addr: addressing) (vl: list aval): aval :=
   match addr, vl with
-  | Aindexed n, v1::nil => offset_ptr v1 n
+  | Aindexed n, v1::nil => addl v1 (L (Ptrofs.to_int64 n))
   | Aindexed2, v1::v2::nil => addl v1 v2
   | Aindexed2XS scale, v1::v2::nil => addl v1 (shll v2 (I (Int.repr scale)))
   | Aglobal s ofs, nil => Ptr (Gl s ofs)
@@ -529,6 +529,8 @@ Ltac InvHyps :=
   | _ => idtac
   end.
 
+Local Transparent Archi.ptr64.
+
 Theorem eval_static_addressing_sound:
   forall addr vargs vres aargs,
   eval_addressing ge (Vptr sp Ptrofs.zero) addr vargs = Some vres ->
@@ -537,7 +539,9 @@ Theorem eval_static_addressing_sound:
 Proof.
   unfold eval_addressing, eval_static_addressing; intros;
   destruct addr; InvHyps; eauto with va.
-  rewrite Ptrofs.add_zero_l; eauto with va.
+  + unfold Val.addptr, Val.of_ptrofs; simpl.
+    InvHyps; eauto with va.
+  + rewrite Ptrofs.add_zero_l; eauto with va.
 Qed.
 
 Theorem eval_static_addressing_sound_none:
@@ -604,12 +608,8 @@ Proof.
   - destruct (propagate_float_constants tt); constructor.
   - destruct (propagate_float_constants tt); constructor.
   - rewrite Ptrofs.add_zero_l; eauto with va.
-  - replace(match Val.shl a1 (Vint (int_of_shift1_4 shift)) with
+  - replace (match Val.shl a1 (Vint (int_of_shift1_4 shift)) with
     | Vint n2 => Vint (Int.add n n2)
-    | Vptr b2 ofs2 =>
-        if Archi.ptr64
-        then Vundef
-        else Vptr b2 (Ptrofs.add ofs2 (Ptrofs.of_int n))
     | _ => Vundef
     end)  with (Val.add (Vint n) (Val.shl a1 (Vint (int_of_shift1_4 shift)))).
     + eauto with va.

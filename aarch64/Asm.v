@@ -1237,7 +1237,7 @@ Definition exec_instr (f: function) (i: instruction) (rs: regset) (m: mem) : out
   (** Pseudo-instructions *)
   | Pgetcanary rd => Next (nextinstr (rs #rd <- (canary_val tt))) m
   | Pallocframe sz pos =>
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       match Mem.storev Mint64 m1 (Val.offset_ptr sp pos) rs#SP with
       | None => Stuck

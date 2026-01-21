@@ -834,7 +834,34 @@ Module PTree <: TREE.
     - specialize (H x). destruct (get x m1), (get x m2); intuition auto.
     Qed.
 
+    Theorem beq_eq: forall
+      (beqA_eq: forall x y, beqA x y = true <-> x=y)
+      m1 m2,
+         beq m1 m2 = true <-> m1=m2.
+    Proof.
+      intros. rewrite beq_correct.
+      split. 
+      + intros EQ; apply extensionality.
+        intros i. generalize (EQ i); clear EQ.
+        destruct (get i m1); destruct (get i m2); try (intuition congruence).
+        rewrite beqA_eq; congruence.
+      + intros; subst. destruct (get _ _); eauto.
+        rewrite beqA_eq; auto.
+    Qed.
+
   End BOOLEAN_EQUALITY.
+
+  Theorem eq_dec: forall {A:Type} (eqA_dec: forall (x y:A), {x=y} + {x<>y} )
+     (m1 m2: t A), { m1=m2 } + { m1<>m2 }.
+  intros.
+    set (beqA := fun x y => if eqA_dec x y then true else false).
+    assert (beqA_eq: forall x y, beqA x y = true <-> x=y). {
+      abstract (unfold beqA; intros; destruct (eqA_dec _ _); intuition congruence).
+    }
+    destruct (beq beqA m1 m2) eqn: X.
+    - left. abstract (eapply beq_eq; eauto).
+    - right. abstract (intros Y; eapply beq_eq in Y; eauto; congruence).
+  Defined.
 
 (** ** Collective operations *)
 
@@ -3024,6 +3051,7 @@ Module PMap <: MAP.
 
 End PMap.
 
+
 (** * An implementation of maps over any type that injects into type [positive] *)
 
 Module Type INDEXED_TYPE.
@@ -3141,6 +3169,356 @@ Module NIndexed.
 End NIndexed.
 
 Module NMap := IMap(NIndexed).
+
+
+
+
+(** * Extensional (and efficient) implementations of maps over any type able to discriminate the default value.
+      Author: S. Boulmé - 2025.
+*)
+
+Class DefaultDiscr {Value:Type} := {
+  default: Value;
+  is_default: Value -> bool;
+  is_default_true: forall x, is_default x = true <-> x = default
+}.
+
+
+Module Type XMAP.
+  Parameter elt: Type.
+  Parameter elt_eq: forall (a b: elt), {a = b} + {a <> b}.
+  Parameter t: forall `(DefaultDiscr), Type.
+  Parameter init: forall `(A: DefaultDiscr), t A.
+  Parameter get: forall `(A: DefaultDiscr), elt -> t A -> Value.
+  Parameter set: forall `(A: DefaultDiscr), elt -> Value -> t A -> t A.
+  Parameter is_init: forall `(A: DefaultDiscr), t A -> bool.
+
+  Axiom is_init_true: forall `(A: DefaultDiscr) (m: t A), is_init m = true <-> m = init A.
+
+  Axiom gi:
+    forall `(A: DefaultDiscr) (i: elt), get i (init A) = default.
+  Axiom extensionality: 
+    forall `(A: DefaultDiscr) (m1 m2: t A), (forall i, get i m1 = get i m2) -> m1 = m2.
+
+
+  Axiom gss:
+    forall `(A: DefaultDiscr) (i: elt) x (m: t A), get i (set i x m) = x.
+  Axiom gso:
+    forall `(A: DefaultDiscr) (i j: elt) x (m: t A),
+    i <> j -> get i (set j x m) = get i m.
+  Axiom gsspec:
+    forall `(A: DefaultDiscr) (i j: elt) x (m: t A),
+    get i (set j x m) = if elt_eq i j then x else get i m.
+  Axiom gsident:
+    forall `(A: DefaultDiscr) (i j: elt) (m: t A), get j (set i (get i m) m) = get j m.
+
+(* NOT YET SUPPORTED. Would require a [DefautDiscr] morphism 
+
+  Parameter map: forall (A B: Type), (A -> B) -> t A -> t B.
+  Axiom gmap:
+    forall (A B: Type) (f: A -> B) (i: elt) (m: t A),
+    get i (map f m) = f(get i m).
+*)
+
+   Global Instance xmap_default `(A: DefaultDiscr): @DefaultDiscr (t A) := {| 
+     default := init A;
+     is_default := is_init (A:=A);
+     is_default_true := is_init_true (A:=A)
+  |}.
+
+End XMAP.
+
+
+
+(** Positive Tree implementation of PXMAP
+
+    NB: This is expected to be even more efficient than PMap (provided that [is_default] is fast) 
+    since the default value is never stored in the map !
+*)
+Module PXMap <: XMAP.
+
+  Require Import Eqdep_dec.
+
+  Definition elt := positive.
+  Definition elt_eq := peq.
+
+  Section PXMapBasics.
+
+  Context `(A: DefaultDiscr).
+
+  Definition t := PTree.t { x: Value | is_default x = false }.
+
+  Definition init : t := PTree.empty _.
+
+  Definition is_init (m: t) : bool :=
+   match m with
+   | PTree.Empty => true
+   | _ => false
+   end.
+
+   Lemma is_init_true: forall m, is_init m = true <-> m = init.
+   Proof.
+     unfold init; intros; split.
+     - destruct m; simpl; reflexivity || congruence.
+     - intros; subst; simpl; auto.
+   Qed.
+
+  Definition get (i : positive) (m : t): Value :=
+    match PTree.get i m with
+    | Some x => ` x
+    | None => default
+    end.
+
+  Theorem gi: forall (i: positive), get i init = default.
+  Proof.
+    intros. reflexivity.
+  Qed.
+
+  Remark is_default_false: forall x, is_default x = false <-> x<>default.
+  Proof.
+    intros x; generalize (is_default_true x).
+    destruct (is_default x) eqn: EQ; intuition congruence.
+  Qed.
+
+  Theorem extensionality: forall (m1 m2: t), (forall i, get i m1 = get i m2) -> m1 = m2.
+  Proof.
+    unfold get; intros m1 m2 GET. apply PTree.extensionality.
+    intros i; generalize (GET i); clear GET.
+    destruct (PTree.get i m1) as [ [] | ]; destruct (PTree.get i m2) as [ [] | ]; cbn; auto.
+    - intros; subst. rewrite (UIP_dec bool_dec e e0). auto.
+    - intros; subst. generalize e. rewrite is_default_false in e. congruence.
+    - intros; subst. generalize e. rewrite is_default_false in e. congruence.
+  Qed.
+
+  Program Definition set_spec (i : positive) (x: Value) (m : t) :
+    { m' | (forall j, get j m' = if peq j i then x else get j m) } :=
+    match is_default x with
+    | true => PTree.remove i m
+    | _ => PTree.set i (exist _ x _) m
+    end.
+  Next Obligation.
+    symmetry in Heq_anonymous.
+    apply is_default_true in Heq_anonymous. subst.
+    unfold get.
+    rewrite PTree.grspec. unfold PTree.elt_eq.
+    destruct (peq _ _); auto.
+  Qed.
+  Next Obligation.
+    destruct (is_default x); congruence.
+  Qed.
+  Next Obligation.
+    unfold get. rewrite PTree.gsspec.
+    destruct (peq _ _); auto.
+  Qed.
+
+  Definition set i x m := ` (set_spec i x m).
+
+  Theorem gsspec:
+    forall (i j: positive) x (m: t),
+    get i (set j x m) = if peq i j then x else get i m.
+  Proof.
+    intros. unfold set. destruct (set_spec _ _ _). cbn; auto.
+  Qed.
+
+  Theorem gss:
+    forall (i: positive) x (m: t), get i (set i x m) = x.
+  Proof.
+    intros; rewrite gsspec. rewrite pred_dec_true; auto.
+  Qed.
+
+  Theorem gso:
+    forall (i j: positive) x (m: t),
+    i <> j -> get i (set j x m) = get i m.
+  Proof.
+    intros; rewrite gsspec. rewrite pred_dec_false; auto.
+  Qed.
+
+  Theorem gsident:
+    forall (i j: positive) (m: t),
+    get j (set i (get i m) m) = get j m.
+  Proof.
+    intros. destruct (peq i j).
+     rewrite e. rewrite gss. auto.
+     rewrite gso; auto.
+  Qed.
+
+  (* consequences of extensionality (NB: this could be functorized !) *)
+  Theorem set_get_id:
+    forall (i: elt) (m: t),
+    set i (get i m) m = m.
+  Proof.
+    intros; apply extensionality; intros j.
+    rewrite ! gsspec. destruct (peq j i); try congruence.
+  Qed.
+
+  Theorem set2:
+    forall (i: elt) (m: t) v1 v2,
+    set i v2 (set i v1 m) = set i v2 m.
+  Proof.
+    intros; apply extensionality; intros j.
+    rewrite ! gsspec. destruct (peq j i); auto.
+  Qed.
+
+  Theorem set_disjoint:
+    forall (i j : elt) x y (m: t),
+      i <> j ->
+      set j y (set i x m) = set i x (set j y m).
+  Proof.
+    intros. apply extensionality; intros k.
+    rewrite ! gsspec.
+    destruct (peq k j).
+    - subst; rewrite pred_dec_false; auto.
+    - destruct (peq k i); auto.
+  Qed.
+
+  Global Instance xmap_default: @DefaultDiscr t := {| 
+     default := init;
+     is_default := is_init;
+     is_default_true := is_init_true
+  |}.
+
+  End PXMapBasics.
+
+End PXMap.
+
+
+(** Extensional version of IMap 
+
+Use proof irrelevance axiom (Axioms.proof_irr).
+We could avoid it by extending INDEXED_TYPE with a decidable test that a positive is an image of an index.
+*)
+Module IXMap(X: INDEXED_TYPE) <: XMAP.
+
+
+  Require Import Axioms.
+
+  Definition elt := X.t.
+  Definition elt_eq := X.eq.
+
+  Section IXMapBasics.
+
+  Context `(A: DefaultDiscr).
+
+  Definition t : Type := { m: PXMap.t A | forall i, is_default (PXMap.get i m) = false -> exists x, i = X.index x}.
+
+  Program Definition init : t := PXMap.init A.
+  Next Obligation.
+    rewrite PXMap.gi, PXMap.is_default_false in H. congruence.
+  Qed.
+
+  Program Definition get (i: X.t) (m: t) : Value := PXMap.get (X.index i) m.
+
+  Program Lemma inv_irr (m1 m2: t): (`m1) = (`m2) -> m1 = m2.
+  Proof.
+    destruct m1 as (m1 & INV1). destruct m2 as (m2 & INV2). simpl in *.
+    intros; subst; f_equal. apply proof_irr.
+  Qed.
+
+  Lemma extensionality: forall (m1 m2: t), (forall i, get i m1 = get i m2) -> m1 = m2.
+  Proof.
+    unfold get; intros. apply inv_irr.
+    destruct m1 as (m1 & INV1). destruct m2 as (m2 & INV2). simpl in *.
+    apply PXMap.extensionality.
+    intros i; destruct (is_default (PXMap.get i m1)) eqn: X.
+    - destruct (is_default (PXMap.get i m2)) eqn: Y.
+      + rewrite !is_default_true in X,Y. congruence.
+      + feapply INV2. subst; auto.
+    - feapply INV1. subst; auto.
+  Qed.
+
+  Program Definition set (i: X.t) (v: Value) (m: t): t := PXMap.set (X.index i) v m.
+  Next Obligation.
+    rewrite PXMap.gsspec in H. destruct (peq _ _).
+    - eauto.
+    - destruct m. simpl in *; auto. 
+  Qed.
+
+  Program Definition is_init (m: t) : bool := PXMap.is_init m.
+
+  Lemma gi:
+    forall (i: X.t), get i init = default.
+  Proof.
+    intros. apply PXMap.gi.
+  Qed.
+
+  Lemma gss:
+    forall (i: X.t) (x: Value) (m: t), get i (set i x m) = x.
+  Proof.
+    intros. apply PXMap.gss.
+  Qed.
+
+  Lemma gso:
+    forall (i j: X.t) (x: Value) (m: t),
+    i <> j -> get i (set j x m) = get i m.
+  Proof.
+    intros. apply PXMap.gso.
+    red. intro. apply H. apply X.index_inj; auto.
+  Qed.
+
+  Lemma gsspec:
+    forall (i j: X.t) (x: Value) (m: t),
+    get i (set j x m) = if X.eq i j then x else get i m.
+  Proof.
+    intros. unfold get, set. simpl.
+    rewrite PXMap.gsspec.
+    case (X.eq i j); intro.
+    subst j. rewrite peq_true. reflexivity.
+    rewrite peq_false. reflexivity.
+    red; intro. elim n. apply X.index_inj; auto.
+  Qed.
+
+  Lemma gsident:
+    forall i j (m: t),
+    get j (set i (get i m) m) = get j m.
+  Proof.
+    intros. unfold get, set. simpl.
+    apply PXMap.gsident.
+  Qed.
+
+  Lemma set2:
+    forall (i: elt) (x y: Value) (m: t),
+    set i y (set i x m) = set i y m.
+  Proof.
+    intros. apply inv_irr. simpl. apply PXMap.set2.
+  Qed.
+
+  Lemma set_disjoint:
+    forall (i j : elt) (x y: Value) (m: t),
+      i <> j ->
+      set j y (set i x m) = set i x (set j y m).
+  Proof.
+    intros. apply inv_irr. simpl. apply PXMap.set_disjoint.
+    intro INEQ.
+    assert (i = j) by (apply X.index_inj; auto).
+    auto.
+  Qed.
+
+  Theorem set_get_id:
+    forall (i: elt) (m: t),
+    set i (get i m) m = m.
+  Proof.
+    intros; apply inv_irr; simpl; apply PXMap.set_get_id.
+  Qed.
+
+  Lemma is_init_true: forall m, is_init m = true <-> m = init.
+  Proof.
+    intros; split.
+    - intros; apply inv_irr; simpl; apply PXMap.is_init_true. assumption.
+    - intros H; rewrite H. reflexivity.
+  Qed.
+
+  Global Instance xmap_default: @DefaultDiscr t := {| 
+     default := init;
+     is_default := is_init;
+     is_default_true := is_init_true
+  |}.
+
+
+  End IXMapBasics.
+
+End IXMap.
+
+Module ZXMap := IXMap(ZIndexed).
 
 (** * An implementation of maps over any type with decidable equality *)
 

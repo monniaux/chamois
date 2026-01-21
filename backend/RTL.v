@@ -117,18 +117,6 @@ Proof.
   induction ba1; repeat decide equality.
 Defined.
 
-Definition bool_eq_dec: forall a b: bool, {a=b}+{a<>b}.
-Proof.
-  decide equality.
-Defined.
-  
-Definition option_eq_dec: forall {T : Type}
-  (T_eq_dec : forall a b : T, {a=b}+{a<>b}),
-  forall x y : option T, {x=y}+{x<>y}.
-Proof.
-  decide equality.
-Defined.
-
 Definition eq_instruction : forall i1 i2 : instruction,
     { i1 = i2 } + { i1 <> i2 }.
 Proof.
@@ -145,8 +133,8 @@ Proof.
   generalize (list_eq_dec eq_builtin_arg).
   generalize (list_eq_dec eq_assert_arg).
   generalize external_function_eq.
-  generalize (option_eq_dec bool_eq_dec).
-  generalize (option_eq_dec peq).
+  generalize (option_eq bool_dec). 
+  generalize (option_eq peq).
   decide equality.
 Qed.
 
@@ -407,7 +395,7 @@ Inductive step: state -> trace -> state -> Prop :=
   | exec_function_internal:
       forall s f args m m' stk,
       Val.has_argtype_list args f.(fn_sig).(sig_args) ->
-      Mem.alloc m 0 f.(fn_stacksize) = (m', stk) ->
+      Mem.alloc m 0 f.(fn_stacksize) (Mem.size_alignment f.(fn_stacksize)) = (m', stk) ->
       step (Callstate s (Internal f) args m)
         E0 (State s
                   f

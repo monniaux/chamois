@@ -623,6 +623,9 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
              then (res.stats.nb_moved <- res.stats.nb_moved + 1;
                    Bop (Omove, [src], c.c_aux, def_iinfo ()))
              else ib))
+      | Bmemcpy (_, _, _) ->  (* TODO: plus fin avec analyse d'alias *)
+          let s1, sb_f = St.smash_all s in
+          BBcont s1, fun () sb1 -> (sb_f sb1, fun () -> ib)
       | Bseq (ib1, ib2) ->
           let s1, k1 = transfer_iblock ib1 s in
           let s1 = match s1 with
@@ -635,7 +638,7 @@ let transfer_core (btl : BTL.coq_function) : BTL.code * BTL_Invariants.gluemap *
           let sb1, k2 = k2 sb2 in
           let sb0, k1 = k1 sb1 in
           (sb0, fun () -> Bseq (k1 (), k2 ()))
-      | _ -> failwith "BTL basic block shape"
+      | Bcond (_, _, _, _, _) -> failwith "BTL basic block shape"
     in
     fun ib s0 ->
       let s0 = St.block_entry s0 in

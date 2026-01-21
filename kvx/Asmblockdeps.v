@@ -423,14 +423,14 @@ Definition op_eval (o: op) (l: list value) :=
   | Store o, l => store_eval o l
   | Control o, l => control_eval o l
   | Allocframe sz pos, [Val spv; Memstate m] => 
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       match Mem.storev Mptr m1 (Val.offset_ptr sp pos) spv with
       | None => None
       | Some m => Some (Memstate m)
       end
   | Allocframe2 sz pos, [Val spv; Memstate m] => 
-      let (m1, stk) := Mem.alloc m 0 sz in
+      let (m1, stk) := Mem.alloc m 0 sz 8 in
       let sp := (Vptr stk Ptrofs.zero) in
       match Mem.storev Mptr m1 (Val.offset_ptr sp pos) spv with
       | None => None

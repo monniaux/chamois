@@ -28,5 +28,5 @@ RUN set -x \
 USER coq
 
 RUN set -x \
-  && opam pin add coq-flocq 4.1.0 --no-action \
+  && opam pin add coq-flocq 4.2.1 --no-action \
   && opam install -y gappa coq-gappa coq-flocq

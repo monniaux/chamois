@@ -215,8 +215,8 @@ test_arm_thumb_nofpu:
     SIMU: 'qemu-arm -L /usr/arm-linux-gnueabi'
     TCC: 'arm-linux-gnueabi-gcc'
     BITS: 'BITS=32'
-    OPTS1: '-mthumb -fno-fpu'
-    OPTS2: '-mthumb -fno-fpu'
+    OPTS1: '-mthumb -fno-fpu  -fno-memcpy-expanse'
+    OPTS2: '-mthumb -fno-fpu  -fno-memcpy-expanse'
   script:
     - ./config_arm.sh
     - *build_script

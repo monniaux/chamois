@@ -103,6 +103,8 @@ Inductive assign_loc (ty: type) (m: mem) (b: block) (ofs: ptrofs):
       access_mode ty = By_copy ->
       (alignof_blockcopy ge ty | Ptrofs.unsigned ofs') ->
       (alignof_blockcopy ge ty | Ptrofs.unsigned ofs) ->
+      (alignof_blockcopy ge ty | Mem.block_align m b') ->
+      (alignof_blockcopy ge ty | Mem.block_align m b) ->
       b' <> b \/ Ptrofs.unsigned ofs' = Ptrofs.unsigned ofs
               \/ Ptrofs.unsigned ofs' + sizeof ge ty <= Ptrofs.unsigned ofs
               \/ Ptrofs.unsigned ofs + sizeof ge ty <= Ptrofs.unsigned ofs' ->
@@ -118,7 +120,10 @@ Inductive assign_loc (ty: type) (m: mem) (b: block) (ofs: ptrofs):
   for each variable declared in [vars], and associates the variable
   name with this block.  [e1] and [m1] are the initial local environment
   and memory state.  [e2] and [m2] are the final local environment
-  and memory state. *)
+  and memory state. 
+
+  Variables are aligned according to [Ctypes.alignof_blockcopy ge ty] (for the translation to Cminor).
+*)
 
 Inductive alloc_variables: env -> mem ->
                            list (ident * type) ->
@@ -128,7 +133,7 @@ Inductive alloc_variables: env -> mem ->
       alloc_variables e m nil e m
   | alloc_variables_cons:
       forall e m id ty vars m1 b1 m2 e2,
-      Mem.alloc m 0 (sizeof ge ty) = (m1, b1) ->
+      Mem.alloc m 0 (sizeof ge ty) (alignof_blockcopy ge ty) = (m1, b1) ->
       alloc_variables (PTree.set id (b1, ty) e) m1 vars e2 m2 ->
       alloc_variables e m ((id, ty) :: vars) e2 m2.
 

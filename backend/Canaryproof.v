@@ -65,7 +65,12 @@ Proof.
   destruct zle. 2: discriminate.
   assumption.
 Qed.
-  
+
+Lemma canary_size_pos: 0 < canary_size.
+Proof.
+  unfold canary_size. destruct Archi.canary64; lia.
+Qed.
+
 Lemma no_huge_stacksize : forall f,
     canary_needed f = true -> 0 <= (canary_offset f) <= Ptrofs.max_unsigned.
 Proof.
@@ -73,12 +78,14 @@ Proof.
   destruct getcanary. 2: discriminate.
   destruct zle. 2: discriminate.
   destruct zle. 2: discriminate.
-  split. 2: assumption.
-  unfold canary_offset.
-  pose proof (f_padding_nonneg f).
-  lia.
+  clear H. split.
+  - unfold canary_offset.
+    pose proof (f_padding_nonneg f).
+    lia.
+  - pose proof canary_size_pos. lia.
 Qed.
 
+<<<<<<< HEAD
 Lemma canary_needed_getcanary : forall f,
     canary_needed f = true -> getcanary <> None.
 Proof.
@@ -86,6 +93,20 @@ Proof.
   unfold canary_needed in NEEDED. rewrite GET in NEEDED. congruence.
 Qed.
   
+=======
+Lemma no_huge_stacksize2 : forall f,
+    canary_needed f = true -> 
+     (fn_stacksize f +
+     (padding (fn_stacksize f) (align_chunk canary_chunk) + canary_size)) <=
+       Ptrofs.max_unsigned.
+Proof.
+  unfold canary_needed. intros. destruct getcanary. 2: discriminate.
+  destruct zle. 2: discriminate.
+  destruct zle. 2: discriminate.
+  unfold canary_offset in *. lia.
+Qed.
+
+>>>>>>> origin/chamois-merge-btlmemcpy
 Lemma eval_getcanary: forall canary_op
     (GET : getcanary = Some canary_op)
     (F V: Type) (genv: Genv.t F V) sp m,                         
@@ -413,10 +434,10 @@ Proof.
   left. assumption.
 Qed.
 
-Lemma f_out_of_bounds_alloc: forall m1 m2 f sp0 b lo hi
+Lemma f_out_of_bounds_alloc: forall m1 m2 f sp0 b lo hi al
   (VALID : Mem.valid_block m1 sp0)
   (OUT_OF_BOUNDS : f_out_of_bounds m1 f sp0)
-  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+  (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     f_out_of_bounds m2 f sp0.
 Proof.
   unfold Mem.valid_block, f_out_of_bounds, loc_out_of_bounds, Plt in *. intros.
@@ -427,9 +448,9 @@ Proof.
   lia.
 Qed.
   
-Lemma canary_perm_alloc: forall m1 m2 f sp0 b lo hi
+Lemma canary_perm_alloc: forall m1 m2 f sp0 b lo hi al
   (CANARY_PERM : canary_perm m1 f sp0)
-  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+  (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     canary_perm m2 f sp0.
 Proof.
   unfold canary_perm in *. intros.
@@ -437,6 +458,7 @@ Proof.
   eapply Mem.perm_alloc_1. eassumption.
   apply CANARY_PERM. assumption.
 Qed.
+<<<<<<< HEAD
 
 Lemma canary_perm_alloc': forall f m1 m2 sp,
   Mem.alloc m1 0 (fn_stacksize f + extra_canary_size f) = (m2, sp) ->
@@ -452,8 +474,12 @@ Proof.
 Qed.
 
 Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi
+=======
+  
+Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi al
+>>>>>>> origin/chamois-merge-btlmemcpy
   (CANARY_PERM : canary_present m1 f sp0)
-  (ALLOC : Mem.alloc m1 lo hi = (m2, b)),
+  (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     canary_present m2 f sp0.
 Proof.
   intros.
@@ -569,10 +595,10 @@ Proof.
 Qed.
 
 Lemma match_stacks_alloc:
-  forall stk stk' bound m m' lo lo' hi hi' m2 m2' b b'
+  forall stk stk' bound m m' lo lo' hi hi' al al' m2 m2' b b'
          (VALID : Ple bound (Mem.nextblock m))
-         (STORE: Mem.alloc m lo hi = (m2, b))
-         (STORE': Mem.alloc m' lo' hi' = (m2', b'))
+         (STORE: Mem.alloc m lo hi al = (m2, b))
+         (STORE': Mem.alloc m' lo' hi' al' = (m2', b'))
          (STACKS: match_stacks bound m m' stk stk'),
     match_stacks bound m2 m2' stk stk'.
 Proof.
@@ -771,11 +797,11 @@ Proof.
 Qed.
 
 Lemma match_stacks_create_frame: forall
-    s s' stk sp m m' m2 m2' m2'' sz extra ofs
+    s s' stk sp m m' m2 m2' m2'' sz al extra al' ofs
   (PLE: Ple sp stk)
   (STACKS: match_stacks sp m m' s s')
-  (ALLOC: Mem.alloc m 0 sz = (m2, stk))
-  (ALLOC': Mem.alloc m' 0 (sz + extra) = (m2', stk))
+  (ALLOC: Mem.alloc m 0 sz al = (m2, stk))
+  (ALLOC': Mem.alloc m' 0 (sz + extra) al' = (m2', stk))
   (EXTENDS : Mem.extends m m')
   (EXTENDS2 : Mem.extends m2 m2')
   (STORE' : Mem.store canary_chunk m2' stk ofs (canary_val tt) =
@@ -790,7 +816,7 @@ Proof.
   - unfold f_out_of_bounds, loc_out_of_bounds in *. intros.
     intro PERM2.
     assert (sp0 <> stk) as NEQ by mylia.
-    pose proof (Mem.perm_alloc_4 _ _ _ _ _ ALLOC _ _ _ _ PERM2 NEQ) as PERM.
+    pose proof (Mem.perm_alloc_4 _ _ _ _ _ _ ALLOC _ _ _ _ PERM2 NEQ) as PERM.
     pose proof (OUT_OF_BOUNDS ofs0 BEYOND).
     contradiction.
   - unfold canary_present in *. intro TRUE.
@@ -800,7 +826,7 @@ Proof.
     2: left; mylia.
     erewrite Mem.load_alloc_unchanged; try eassumption.
     rewrite <- Mem.valid_block_extends; try eassumption.
-    pose proof (Mem.alloc_result _ _ _ _ _ ALLOC).
+    pose proof (Mem.alloc_result _ _ _ _ _ _ ALLOC).
     mylia.
   - eapply IHs; try eassumption. mylia.
 Qed.
@@ -860,6 +886,13 @@ Ltac transf f :=
 Ltac one_step TR :=
   do 2 esplit;
   [apply plus_one; rewrite TR; try take_step|try rewrite <-TR].
+
+Lemma extra_canary_size_0_not_needed:
+  forall f, canary_needed f = false -> extra_canary_size f = 0.
+Proof.
+  intros f NEEDED. unfold extra_canary_size.
+  rewrite NEEDED. reflexivity.
+Qed.
 
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
@@ -1105,6 +1138,7 @@ Proof.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
+<<<<<<< HEAD
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
 
     assert (TR : transf_function f = transf_function f) by reflexivity.
@@ -1112,6 +1146,13 @@ Proof.
     + destruct CounterMeasures.transf_function eqn:TR1.
       eapply transf_function_entry in TR1 as (?&SPEC); eauto. inv_seq.
 
+=======
+    exploit Mem.alloc_align_extends; eauto.
+    { intros; eapply Mem.size_alignment_monotonic. eapply HI. }
+    intros (m2' & ALLOC' & EXTENDS').
+    destruct (canary_needed f) eqn:NEEDED.
+    + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
+>>>>>>> origin/chamois-merge-btlmemcpy
       assert (Mem.range_perm m2' stk (canary_offset f)
         (canary_offset f +
             Z.of_nat (Datatypes.length (encode_val canary_chunk (canary_val tt))))
@@ -1126,7 +1167,8 @@ Proof.
         unfold canary_offset in RANGE.
         pose proof (no_negative_stacksize _ CANARY).
         pose proof (f_padding_nonneg f).
-        lia.
+        pose proof (no_huge_stacksize2 f NEEDED).
+        unfold min_ofs. lia.
       }
       destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk (canary_val tt)) RANGE_PERM) as (m2'' & STOREBYTES).
       assert (STORE' : Mem.store canary_chunk m2' stk (canary_offset f) (canary_val tt) = Some m2'').
@@ -1134,6 +1176,7 @@ Proof.
         apply canary_offset_correct.
       }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
+<<<<<<< HEAD
       assert (OUT': f_out_of_bounds m2 f stk).
       { intros ?? PERM. eapply Mem.perm_alloc_3 in PERM; eauto. extlia. }
       assert (PRES': canary_present m2'' f stk).
@@ -1165,6 +1208,81 @@ Proof.
       * apply plus_one. apply exec_function_internal.
         { eapply Val.has_argtype_list_lessdef; eassumption. }
         eassumption.
+=======
+      eexists. split.
+      * eapply plus_left with (t1:=E0) (t2:=E0). 3: reflexivity.
+        { constructor. 2: eassumption.
+          rewrite sig_function_preserved.
+          eapply Val.has_argtype_list_lessdef; eassumption. }
+        eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
+        { eapply exec_Iop.
+          exact OP0.
+          apply eval_getcanary. assumption.
+        }
+        eapply star_left with (t1:=E0) (t2:=E0). 3: reflexivity.
+        { eapply exec_Istore.
+          { apply entry_sequence1. assumption. }
+          reflexivity. cbn.
+          rewrite Ptrofs.add_zero_l.
+          rewrite Ptrofs.unsigned_repr by (apply no_huge_stacksize; assumption).
+          rewrite Regmap.gss. exact STORE'.
+        }
+        eapply star_one.
+        eapply exec_Iop.
+        { apply entry_sequence2. assumption. } cbn.
+        exact CLEAR.
+      * constructor.
+        -- eapply Mem.valid_new_block. exact ALLOC.
+        -- eapply canary_perm_store. 2: exact STORE'.
+           intros ofs RANGE.
+           cbn in ALLOC'.
+           eapply Mem.perm_alloc_2. exact ALLOC'.
+           assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as ZZ by lia.
+           destruct ZZ.
+           { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
+             lia. }
+           unfold min_ofs.
+           unfold extra_canary_size. rewrite NEEDED.
+           pose proof (no_huge_stacksize2 f NEEDED).
+           unfold extra_canary_size in *.
+           rewrite NEEDED in RANGE. lia.
+        -- intros ofs RANGE. unfold loc_out_of_bounds.
+           intro PERM.
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM).
+           lia.
+        -- unfold canary_present. intro TRUE.
+           erewrite Mem.load_store_same. 2: exact STORE'.
+           f_equal; apply load_canary_ok.
+        -- unfold match_regs. split.
+           ++ intros.
+              repeat rewrite Regmap.gso by lia.
+              rewrite params_preserved.
+              apply init_regs_lessdef; assumption.
+           ++ intros. apply init_regs_undef. intros r' IN.
+              pose proof (max_reg_function_params f r' IN).
+              mylia.
+        -- eapply Mem.store_outside_extends. exact EXTENDS'.
+           exact STORE'.
+           intros ofs PERM RANGE.
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM).
+           unfold canary_offset in RANGE.
+           pose proof (f_padding_nonneg f).
+           lia.
+        -- eapply match_stacks_create_frame.
+           apply Ple_refl.
+           { rewrite (Mem.alloc_result _ _ _ _ _ _ ALLOC).
+             exact STACKS.
+           }
+           exact ALLOC.
+           exact ALLOC'.
+           exact MEM.
+           exact EXTENDS'.
+           exact STORE'.
+    + eexists. split.
+      * apply plus_one. apply exec_function_internal. 2: eassumption.
+        rewrite sig_function_preserved.
+        eapply Val.has_argtype_list_lessdef; eassumption.
+>>>>>>> origin/chamois-merge-btlmemcpy
       * assert (fn_entrypoint (transf_function f) = fn_entrypoint f) as ENTRYPOINT.
         { unfold transf_function. rewrite CANARY. reflexivity. }
         rewrite ENTRYPOINT.
@@ -1177,10 +1295,11 @@ Proof.
            destruct ZZ.
            { rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
              lia. }
+           rewrite (extra_canary_size_0_not_needed f NEEDED) in RANGE.
            lia.
         -- unfold f_out_of_bounds. intros ofs RANGE.
            unfold loc_out_of_bounds. intro PERM.
-           pose proof (Mem.perm_alloc_3 _ _ _ _ _ ALLOC _ _ _ PERM).
+           pose proof (Mem.perm_alloc_3 _ _ _ _ _ _ ALLOC _ _ _ PERM).
            lia.
         -- unfold canary_present. intro TRUE. congruence.
         -- apply match_regs_params. assumption.

@@ -196,6 +196,8 @@ Proof.
     intros; repeat autodestruct; simpl; intuition congruence.
   - (* Bstore *)
     intros; repeat autodestruct; simpl; intuition congruence.
+  - (* Bmemcpy *)
+    intros; repeat autodestruct; simpl; intuition congruence.
   - (* Bseq *)
     intros.
     eapply IHib1; eauto.
@@ -492,7 +494,7 @@ Lemma match_iblock_true_isnt_goto dupmap cfg cfg' indirect pc ib opc:
   match_iblock dupmap cfg cfg' indirect true pc ib opc ->
   is_goto ib = false.
 Proof.
-  intros MIB; inversion MIB as [d1 d2 d3 d4 d5 H H0| | | | | | | |]; subst; simpl; try congruence.
+  intros MIB; inversion MIB as [d1 d2 d3 d4 d5 H H0| | | | | | | | |]; subst; simpl; try congruence.
   inv H0; congruence.
 Qed.
 
@@ -772,24 +774,51 @@ Proof.
   - (* mib_exit *)
     discriminate.
   - (* mib_seq *)
-    inv IS_EXPD; try discriminate.
-    inv H; simpl in *; try congruence;
-    inv STEP; try_simplify_someHyps;
-    intros; eapply match_strong_state_simu; eauto;
-    econstructor; eauto.
-    { (* Bop *)
+    inv IS_EXPD; try discriminate;
+    inv H; simpl in *; try congruence.
+    + (* Bnop *)
+      inv STEP; try_simplify_someHyps.
+      intros; eapply match_strong_state_simu; eauto.
+    + (* Bop *) inv STEP; try_simplify_someHyps.
+      intros; eapply match_strong_state_simu; eauto.
+      econstructor; eauto.
       erewrite eval_operation_preserved in H12.
       erewrite H12 in BTL_RUN; simpl in BTL_RUN; auto.
-      intros; rewrite <- symbols_preserved; trivial. }
-    (* Bload/Bstore *)
-    inv H12; [ idtac | destruct (eval_addressing) eqn:EVAL in LOAD;[ specialize (LOAD v) |] ];
-    rename LOAD into MEMT.
-    4:rename H12 into EVAL; rename H13 into MEMT.
-    all:
+      intros; rewrite <- symbols_preserved; trivial.
+    + (* Bload *)
+      inv STEP; try_simplify_someHyps.
+      intros; eapply match_strong_state_simu; eauto.
+      econstructor; eauto.
+      inv H12; [ idtac | destruct (eval_addressing) eqn:EVAL in LOAD;[ specialize (LOAD v) |] ];
+      rename LOAD into MEMT.
+      all:
       erewrite eval_addressing_preserved in EVAL;
       [|intros; rewrite <- symbols_preserved; reflexivity];
       erewrite ?EVAL, ?MEMT in BTL_RUN; simpl in BTL_RUN;
       try destruct trap; auto.
+    + (* Bstore *)
+      inv STEP; try_simplify_someHyps.
+      intros; eapply match_strong_state_simu; eauto.
+      econstructor; eauto.
+      rename H12 into EVAL; rename H13 into MEMT.
+      erewrite eval_addressing_preserved in EVAL;
+      [|intros; rewrite <- symbols_preserved; reflexivity];
+      erewrite ?EVAL, ?MEMT in BTL_RUN; simpl in BTL_RUN;
+      try destruct trap; auto.
+   + (* Bmemcpy *)
+      inv STEP; try_simplify_someHyps.
+      rename H12 into EVAL; rename H13 into MEMT.
+      replace t with E0 by (inv MEMT; auto).
+      eapply memcpy_run_Some_complete in MEMT.
+      generalize MEMT;
+      eapply memcpy_run_sound in MEMT.
+      replace rs with (Registers.regmap_setres BR_none Vundef rs) by reflexivity.
+      intros; eapply match_strong_state_simu; eauto.
+      econstructor; eauto.
+      eapply eval_builtin_args_preserved in EVAL;
+      [|intros; rewrite symbols_preserved; reflexivity].
+      rewrite <- evalopt_builtin_args_spec in EVAL.
+      try_simplify_someHyps.
   - (* mib_cond *)
     inv IS_EXPD; try discriminate.
     inversion STEP; subst; try_simplify_someHyps; intros.

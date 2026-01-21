@@ -20,6 +20,30 @@ open RTLcommonaux
 open BTLcommonaux
 open BTLtypes
 
+let regenerate_iinfos btl =
+  let rec loop ib =
+    match ib with
+    | Bseq (ib1, ib2) -> Bseq (loop ib1, loop ib2)
+    | Bnop None ->
+        failwith
+          "regenerate_iinfos: Bnop None can only be in the right child of \
+           Bcond"
+    | Bnop (Some iinfo) ->
+        Bnop (Some (new_iinfo iinfo undef_node None))
+    | Bop (a, b, c, iinfo) ->
+        Bop (a, b, c, new_iinfo iinfo undef_node None)
+    | Bload (a, b, c, d, e, iinfo) ->
+        Bload (a, b, c, d, e, new_iinfo iinfo undef_node None)
+    | Bstore (a, b, c, d, iinfo) ->
+        Bstore (a, b, c, d, new_iinfo iinfo undef_node None)
+    | Bmemcpy (a, b, iinfo) ->
+        Bmemcpy (a, b, new_iinfo iinfo undef_node None)
+    | Bcond (a, b, c, d, iinfo) ->
+        Bcond (a, b, c, d, new_iinfo iinfo undef_node None)
+    | BF (e, iinfo) ->
+        BF (e, new_iinfo iinfo undef_node None) in
+  PTree.map (fun _ b -> mk_ibinfo (loop b.entry) b.binfo) btl
+
 let recompute_inumbs btl entry =
   let last_used = ref 0 and ibf = pget entry btl in
   apply_over_function btl (tf_ibf_ib reset_visited_ib_rec);
@@ -48,7 +72,9 @@ let recompute_inumbs btl entry =
       | Bnop (Some iinfo)
       | Bop (_, _, _, iinfo)
       | Bload (_, _, _, _, _, iinfo)
-      | Bstore (_, _, _, _, iinfo) ->
+      | Bstore (_, _, _, _, iinfo)
+      | Bmemcpy (_, _, iinfo)
+        ->
           continue ();
           iinfo.iinfo_shadow.inumb <- ipos ()
       | Bcond (_, _, ib1, ib2, iinfo) ->

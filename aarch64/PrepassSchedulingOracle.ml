@@ -24,6 +24,7 @@ open DebugPrint
 open BTLtypes
 open ValueDomain
 open BTLcommonaux
+open Op
 
 open BinInt (* Z *)
 
@@ -70,23 +71,23 @@ let relvalue_add_imm rv ofs =
    This is not supported by the verifier but can be enabled using the following flag. *)
 let rel_abstract_analysis = false
 
-let rel_eval_op (op : Op.operation) (params : relvalue list) : relvalue option =
+let rel_eval_op (op : operation) (params : relvalue list) : relvalue option =
   if rel_abstract_analysis
   then
     match op, params with
-    | Op.Oadd, [v1 ; v2] -> relvalue_add v1 v2
-    | Op.Osub, [v1 ; v2] -> relvalue_sub v1 v2
-    | (Op.Oaddimm(z)), [v1] -> Some (relvalue_add_imm v1 z)
-    | Op.Omove, [v] -> Some v
+    | Oadd, [v1 ; v2] -> relvalue_add v1 v2
+    | Osub, [v1 ; v2] -> relvalue_sub v1 v2
+    | (Oaddimm(z)), [v1] -> Some (relvalue_add_imm v1 z)
+    | Omove, [v] -> Some v
     | _ -> None
   else
     match op, params with
-    | Op.Omove, [v] -> Some v
+    | Omove, [v] -> Some v
     | _ -> None
 
-let eval_reladdr (addr : Op.addressing) (params : relvalue list) : relvalue option =
+let eval_reladdr (addr : addressing) (params : relvalue list) : relvalue option =
   match addr, params with
-  | Op.Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
+  | Aindexed ofs, [v1] -> Some (relvalue_add_imm v1 ofs)
   | _ -> None;;
 
 let use_alias_analysis () =
@@ -122,6 +123,14 @@ let rel_loc_of_rv_chunk (rv : relvalue option) (chunk : memory_chunk) : rel_loc 
             rel_loc_len = Memdata.size_chunk chunk }
   | _ -> None;;
 
+let rel_loc_of_rv_cpychunk (rv : relvalue option) (chunk : cpychunk) : rel_loc option =
+  match rv with
+  | Some (RAdd(rs, ro)) ->
+     Some { rel_loc_base = rs;
+            rel_loc_ofs = ro;
+            rel_loc_len = BinNums.Zpos chunk.cpy_sz }
+  | _ -> None;;
+
 type abs_loc = {
     abs_loc_base : aval;
     abs_loc_len : Z.t };;
@@ -129,6 +138,10 @@ type abs_loc = {
 let abs_loc_of_av_chunk (av : aval) (chunk : memory_chunk) : abs_loc =
   { abs_loc_base = av;
     abs_loc_len = Memdata.size_chunk chunk };;
+
+let abs_loc_of_av_cpychunk (av : aval) (chunk : cpychunk) : abs_loc =
+  { abs_loc_base = av;
+    abs_loc_len = BinNums.Zpos chunk.cpy_sz };;
 
 let can_interfere_abs loc1 loc2 =
   not (ValueDomain.vdisjoint
@@ -221,6 +234,8 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
     then rel_assign_op rd op rs) in
 
   let store chk addr args src = () in
+  
+  let memcpy chk args = () in
 
   let condition cond rs = () in
 
@@ -237,6 +252,11 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
   let loc_of_access addr lr (aaddr : aval option) chk =
     { rel_loc_opt = rel_loc_of_rv_chunk (get_reladdr addr lr) chk;
       abs_loc = Option.map (fun aa -> abs_loc_of_av_chunk aa chk)
+                           (if va then aaddr else None) }
+
+  and loc_of_access_cpy addr lr (aaddr : aval option) chk =
+    { rel_loc_opt = rel_loc_of_rv_cpychunk (get_reladdr addr lr) chk;
+      abs_loc = Option.map (fun aa -> abs_loc_of_av_cpychunk aa chk)
                            (if va then aaddr else None) }
 
   and add_input_mem_l i loc latency =
@@ -258,7 +278,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
       end in
   let add_input_mem i loc = add_input_mem_l i loc 1
   and add_input_mem_formality i = add_input_mem_l i default_loc 0 in
-  
+
   let add_output_mem_l i loc latency =
     if use_alias_analysis () then
       begin
@@ -349,6 +369,8 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
           lr
       | Bstore (_, _, lr, src, _) ->
           (src :: lr)
+      | Bmemcpy (_, args, _) ->
+          (AST.params_of_builtin_args (List.map from_abarg args))
       | Bseq (ib1, ib2) ->
           (ibso_input_regs ib1 i @ ibso_input_regs ib2 i)
       | _ -> [] in
@@ -363,7 +385,9 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
     let rec ibso_output_mem ib i =
       match ib with
       | Bstore (_, _, _, _, _) ->
-          add_output_mem_formality i
+        add_output_mem_formality i
+      | Bmemcpy (_, _, _) ->
+        add_output_mem_formality i
       | Bseq (ib1, ib2) ->
           ibso_output_mem ib1 i;
           ibso_output_mem ib2 i
@@ -374,7 +398,7 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
     | Bop (op, lr, rd, _) ->
         add_non_pipelined_resources i
           (opweights.non_pipelined_resources_of_op op (List.length lr));
-        if Op.is_trapping_op op then irreversible_action i;
+        if is_trapping_op op then irreversible_action i;
         add_input_regs i lr;
         add_output_reg i (opweights.latency_of_op op (List.length lr)) rd;
         assign_op rd op lr
@@ -387,13 +411,24 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
           (opweights.latency_of_load trap chk addr (List.length lr))
           rd
     | Bstore (chk, addr, lr, src, iinfo) ->
-       irreversible_action i;
+        irreversible_action i;
         store chk addr lr src;
         add_input_regs i lr;
         add_input_reg i src;
         add_output_mem i (loc_of_access addr lr iinfo.addr_aval chk)
+    | Bmemcpy (chk, dst :: src :: nil, iinfo) ->
+        irreversible_action i;
+        memcpy chk [ dst; src ];
+        let (asrc, rsrc) = addr_of_abarg src in
+        let (adst, rdst) = addr_of_abarg dst in
+        add_builtin_arg i (from_abarg src);
+        add_builtin_arg i (from_abarg dst);
+        add_input_mem i (loc_of_access_cpy asrc rsrc iinfo.memcpy_saval chk);
+        add_output_mem i (loc_of_access_cpy adst rdst iinfo.addr_aval chk);
+        (* artificial latency to the end of program *)
+        (*add_constraint i (Array.length seqa - 1) (Camlcoq.P.to_int chk.cpy_sz)*)
     | Bcond (cond, lr, ibso, ibnot, iinfo) ->
-       condition cond lr;
+        condition cond lr;
         (* useless to irreversible action here, branch is set at the same place *)
         set_branch i; 
         let in_r = ibso_input_regs ibso i in
@@ -405,6 +440,8 @@ let build_constraints (opweights : opweights) seqa ifliftopt (va : bool) =
         add_input_regs i (lr @ in_r);
         List.iter (fun reg -> add_output_reg i 0 reg) out_r;
         ibso_output_mem ibso i
+    | Bmemcpy _ ->
+        failwith "build_constraints: invalid Bmemcpy"
     | BF (Bcall (signature, ef, lr, rd, _), _) ->
         set_branch i;
         (match ef with
@@ -469,6 +506,7 @@ let get_inum seqa_elem =
   | Bop (_, _, _, iinfo)
   | Bload (_, _, _, _, _, iinfo)
   | Bstore (_, _, _, _, iinfo)
+  | Bmemcpy (_, _, iinfo)
   | Bcond (_, _, _, _, iinfo)
   | BF (_, iinfo) ->
     iinfo.iinfo_shadow.inumb
@@ -490,6 +528,8 @@ let resources_of_instruction (opweights : opweights) = function
       opweights.resources_of_load trap chunk addressing (List.length addr_regs)
   | Bstore (chunk, addressing, addr_regs, input, _) ->
       opweights.resources_of_store chunk addressing (List.length addr_regs)
+  | Bmemcpy (chk, args, _) ->
+      opweights.resources_of_memcpy chk args
   | BF (Bcall (signature, ef, inputs, output, _), _) ->
       opweights.resources_of_call signature ef
   | BF (Bbuiltin (ef, builtin_inputs, builtin_output, _), _) ->

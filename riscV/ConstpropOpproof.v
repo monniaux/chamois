@@ -807,12 +807,15 @@ Proof.
   destruct (addr_strength_reduction_match addr args vl); simpl;
   intros VL EA; InvApproxRegs; SimplVM; try (inv EA).
 - destruct (SelectOp.symbol_is_relocatable symb).
-+ exists (Val.offset_ptr e#r1 n); auto.
-+ simpl. rewrite Genv.shift_symbol_address. econstructor; split; eauto. 
-  inv H0; simpl; auto.
++ exists (Val.addptr e#r1 (Val.of_ptrofs n)); split; eauto.
++ simpl. econstructor; split; eauto.
+  unfold Val.addptr, Val.of_ptrofs; destruct Archi.ptr64 eqn:X; inv H0; cbn; auto.
+  * rewrite H2, <- Genv.shift_symbol_address_64, Ptrofs.of_int64_to_int64; auto.
+  * rewrite H2, <- Genv.shift_symbol_address_32, Ptrofs.of_int_to_int; auto.
 - rewrite Ptrofs.add_zero_l. econstructor; split; eauto.
-  change (Vptr sp (Ptrofs.add n1 n)) with (Val.offset_ptr (Vptr sp n1) n). 
   inv H0; simpl; auto.
+  * rewrite H2, Val.addptr_ptrofs; auto.
+  * unfold Val.addptr; destruct Archi.ptr64; auto.
 - exists res; auto.
 Qed.
 

@@ -78,7 +78,7 @@ let print_operation reg pp = function
   | Ocast16signed, [r1] -> fprintf pp "int16signed(%a)" reg r1
   | Oadd, [r1;r2] -> fprintf pp "%a + %a" reg r1 reg r2
   | Oaddshift s, [r1;r2] -> fprintf pp "%a + %a %a" reg r1 reg r2 shift s
-  | Oaddimm n, [r1] -> fprintf pp "%a + %ld" reg r1 (camlint_of_coqint n)
+  | Oaddimm n, [r1] | Oaddimm_reg n, [r1] -> fprintf pp "%a + %ld" reg r1 (camlint_of_coqint n)
   | Osub, [r1;r2] -> fprintf pp "%a - %a" reg r1 reg r2
   | Osubshift s, [r1;r2] -> fprintf pp "%a - %a %a" reg r1 reg r2 shift s
   | Orsubshift s, [r1;r2] -> fprintf pp "%a %a - %a" reg r2 shift s reg r1
@@ -86,6 +86,8 @@ let print_operation reg pp = function
   | Omul, [r1;r2] -> fprintf pp "%a * %a" reg r1 reg r2
   | Omla, [r1;r2;r3] -> fprintf pp "%a * %a + %a" reg r1 reg r2 reg r3
   | Omls, [r1;r2;r3] -> fprintf pp "%a - %a * %a" reg r3 reg r1 reg r2
+  | Omulhs, [r1;r2] -> fprintf pp "%a *.hs %a" reg r2 reg r1
+  | Omulhu, [r1;r2] -> fprintf pp "%a *.hu %a" reg r2 reg r1
   | Odiv, [r1;r2] -> fprintf pp "%a /s %a" reg r1 reg r2
   | Odivu, [r1;r2] -> fprintf pp "%a /u %a" reg r1 reg r2
   | Oand, [r1;r2] -> fprintf pp "%a & %a" reg r1 reg r2
@@ -148,6 +150,15 @@ let print_operation reg pp = function
      fprintf pp "%a [%ld(%ld)]->0" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) 
   | Obfi (lsb, sz), [r1; r2] ->
      fprintf pp "%a [%ld(%ld)]->%a" reg r1 (camlint_of_coqint lsb) (camlint_of_coqint sz) reg r2
+  | OEaddimm n, [r1] -> fprintf pp "%a + %ld (exp)" reg r1 (camlint_of_coqint n)
+  | OEsubimm n, [r1] -> fprintf pp "%a - %ld (exp)" reg r1 (camlint_of_coqint n)
+  | OErsbimm n, [r1] -> fprintf pp "%ld - %a (exp)" (camlint_of_coqint n) reg r1
+  | OEandimm n, [r1] -> fprintf pp "%a & %ld (exp)" reg r1 (camlint_of_coqint n)
+  | OEbicimm n, [r1] -> fprintf pp "%a & ~%ld (exp)" reg r1 (camlint_of_coqint n)
+  | OEorrimm n, [r1] -> fprintf pp "%a | %ld (exp)" reg r1 (camlint_of_coqint n)
+  | OEeorimm n, [r1] -> fprintf pp "%a ^ %ld (exp)" reg r1 (camlint_of_coqint n)
+  | OEmovimm n, [] -> fprintf pp "%ld (exp)" (camlint_of_coqint n)
+  | OEmvnimm n, [] -> fprintf pp "~%ld (exp)" (camlint_of_coqint n)
   | _ -> fprintf pp "<bad operator>"
 
 let print_addressing reg pp = function

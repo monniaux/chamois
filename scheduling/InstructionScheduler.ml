@@ -547,6 +547,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
          | None -> "None")) l;
          debug "\n") ddg;
 
+  (* function used to build lineages *)
   let lineage_formation ddg ht =
     let module DDGSet = Set.Make (struct
       type t = int
@@ -810,6 +811,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       delete_node v;
       v::acc) [] (Seq.(ints 0 |> take n)) |> List.rev in
 
+  (* greedy graph coloring *)
   let color_lig_greedy lig ordering =
     let first_freg = r2pi () in
     let n = Array.length lig in
@@ -822,13 +824,12 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       let c = Seq.find (fun c -> not (Regset.mem c c_n)) (Seq.ints (p2i first_freg) |> Seq.map i2p) in 
       coloring.(v) <- c) ordering;
     let ret = Array.map get_some coloring in
-    (* updating synthetic register's name *)
+    (* updating virtual register's name *)
     if Array.length ret > 0 then reg := Array.fold_left max 1 (Array.map p2i ret);
     ret in
   
   (* transforming lineage to array for easier graph manipulation *)
   let lineages = Array.of_list lineages in
-       
   let colors = 
     (* creating & coloring the lig *)
     let lig = Array.mapi (fun i l -> neighbors i lineages) lineages in
@@ -906,6 +907,7 @@ let mris_scheduler (problem : problem) rename_opt lazy_opt: solution option =
       debug " ["; List.iter (debug " %d") (Lineage.to_list l); debug " )") l;
     debug ", color: %d\n" (p2i c)) lineages_colors;
 
+  (* filling S and E to reg maps *)
   let s_colors = Hashtbl.create 42
   and e_colors = Hashtbl.create 42 in
   Array.iter (fun (l, c) ->
@@ -1244,6 +1246,13 @@ let regpres_scheduler (problem : problem) : solution option =
   debug "\nvr_arr:";
   Array.iteri (fun i r ->
     debug "\n.(%d): %d" i (p2i r)) vr_arr;
+
+  debug "\n\nsuccessors:\n";
+  Array.iteri (fun i l ->
+    debug " .(%d):" i;
+    List.iter (fun (i, l) ->
+      debug " (%d, %d)" i l) l;
+    debug "\n") successors;
 
   let vals_to_free = ref (Hashtbl.fold
     (fun v n is -> if n = 1 then IS.add v is else is) counts' IS.empty)

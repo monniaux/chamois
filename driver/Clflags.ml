@@ -85,6 +85,11 @@ let option_flct_alias_abs = ref true
 
 let option_fstore_motion = ref false
 let option_fstore_motion_alias_abs = ref 1
+
+(* Memcpy expansion options *)
+let optim_memcpy_fusion = ref true
+let optim_memcpy_expanse = ref true
+let optim_memcpy_expanse_loop_size = ref 5
                 
 let option_fifconversion = ref true
 let option_Obranchless = ref false
