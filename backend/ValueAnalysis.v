@@ -1338,11 +1338,7 @@ Definition is_tr_default (ef: external_function) (args: list (builtin_arg reg)) 
 Definition bc_unchanged_builtin (ef: external_function): bool :=
   match ef with
   (* we safely ignore the arguments *)
-<<<<<<< HEAD
-  | EF_vload _ | EF_vstore _ | EF_memcpy _ _ | EF_annot_val _ _ _ | EF_observe _ => true
-=======
-  | EF_vload _ | EF_vstore _ | EF_memcpy _ | EF_annot_val _ _ _ => true
->>>>>>> origin/chamois-merge-btlmemcpy
+  | EF_vload _ | EF_vstore _ | EF_memcpy _ | EF_annot_val _ _ _ | EF_observe _ => true
   | _ => negb (is_tr_default ef nil)
   end.
 
