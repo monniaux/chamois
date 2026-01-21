@@ -1203,8 +1203,6 @@ Proof.
 + apply IHil. intros id [ofs IN]. apply H. exists ofs; auto with coqlib.
 Qed.
 
-<<<<<<< HEAD
-=======
 Lemma Mem_getN_forall2:
   forall (P: memval -> memval -> Prop) c1 c2 i n p,
   list_forall2 P (Mem.getN n p c1) (Mem.getN n p c2) ->
@@ -1218,7 +1216,6 @@ Proof.
 + apply IHn with (p0 + 1); auto. lia. lia.
 Qed.
 
->>>>>>> origin/chamois-merge-btlmemcpy
 Lemma init_mem_inj_1:
   Mem.mem_inj init_meminj m tm.
 Proof.
