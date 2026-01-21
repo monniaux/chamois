@@ -340,14 +340,9 @@ Definition transf_function (ctx:cp_ctx) (f: function) : function :=
     f.(fn_sig)
     f.(fn_params)
     f.(fn_stacksize)
-<<<<<<< HEAD
-    (PTree.map (transf_instr f an vc) f.(fn_code))
+    (PTree.map (transf_instr f an vc (snd ctx)) f.(fn_code))
     f.(fn_entrypoint)
     f.(fn_attr).
-=======
-    (PTree.map (transf_instr f an vc (snd ctx)) f.(fn_code))
-    f.(fn_entrypoint).
->>>>>>> origin/chamois-merge-btlmemcpy
 
 Definition transf_fundef ctx (fd: fundef) : fundef :=
   AST.transf_fundef (transf_function ctx) fd.
