@@ -408,7 +408,7 @@ Lemma add_globals_def_gso' : forall gl (ge: t) b v,
 Proof.
   induction gl as [|[]]; intros * LE; simpl; [reflexivity|].
   rewrite IHgl.
-  2:{ intros ? IN. eapply LE; eauto with datatypes. }
+  2:{ intros ? H_IN. eapply LE; eauto with datatypes. }
   unfold find_def, add_global; simpl.
   rewrite PTree.gsspec.
   destruct (peq _ _); subst; [|reflexivity].
@@ -423,7 +423,7 @@ Lemma add_globals_gss : forall gl ge id def,
     exists b, find_symbol (add_globals ge gl) id = Some b
          /\ find_def (add_globals ge gl) b = Some def.
 Proof.
-  induction gl as [|[]]; intros * ND IN; simpl in *; inv ND; inv IN; eauto.
+  induction gl as [|[]]; intros * ND H_IN; simpl in *; inv ND; inv H_IN; eauto.
   inv H.
   setoid_rewrite add_globals_symbol_gso; auto.
   setoid_rewrite QITree.gss.
