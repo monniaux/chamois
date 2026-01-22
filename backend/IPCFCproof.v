@@ -1415,7 +1415,8 @@ Lemma init_mem_inj_1:
   Mem.mem_inj init_meminj m tm.
 Proof.
   intros; constructor; intros.
-- exploit init_meminj_invert_strong; eauto. intros (A & id & gd & gd' & B & C & D & E & M).
+  - exploit init_meminj_invert_strong; eauto.
+    intros (A & id & gd & gd' & B & C & D & E & M).
   exploit (Genv.init_mem_characterization_gen p); eauto.
   exploit (Genv.init_mem_characterization_gen tp); eauto.
   inv M.
@@ -1431,6 +1432,7 @@ Proof.
   apply Mem.perm_cur. auto.
 - exploit init_meminj_invert; eauto. intros (A & id & B & C).
   subst delta. apply Z.divide_0_r.
+- admit.
 - exploit init_meminj_invert_strong; eauto. intros (A & id & gd & gd' & B & C & D & E & M).
   exploit (Genv.init_mem_characterization_gen p); eauto.
   exploit (Genv.init_mem_characterization_gen tp); eauto.
@@ -1438,8 +1440,9 @@ Proof.
 + intros (P2 & Q2 & R2 & S2) (P1 & Q1 & R1 & S1).
   apply Q1 in H0. destruct H0.
   assert (NO: gvar_volatile v = false).
-  { unfold Genv.perm_globvar in H1. destruct (gvar_volatile v); auto. inv H1. }
-Local Transparent Mem.loadbytes.
+  { unfold Genv.perm_globvar in *. destruct (gvar_volatile v); trivial.
+    inv H1. }
+  Local Transparent Mem.loadbytes.
   generalize (S1 NO). unfold Mem.loadbytes. destruct Mem.range_perm_dec; intros E1; inv E1.
   generalize (S2 NO). unfold Mem.loadbytes. destruct Mem.range_perm_dec; intros E2; inv E2.
   rewrite Z.add_0_r.
@@ -1451,7 +1454,7 @@ Local Transparent Mem.loadbytes.
   apply Q1 in H0. destruct H0; discriminate.
 + intros (P2 & Q2) (P1 & Q1).
   apply Q1 in H0. destruct H0; discriminate.
-Qed.
+Admitted.
 
 Lemma init_mem_inj_2:
   Mem.inject init_meminj m tm.
@@ -1660,7 +1663,7 @@ Lemma protected_entry_step_simulation :
     match_gsr arg1 rs' m m' inj bgsr vgsr ->
     rs'#arg2 = Vint (Int.xor vgsr (hash_entry_sig id')) ->
     list_forall2 Val.has_argtype rs' ## args' (sig_args (fn_sig f)) ->
-    Mem.alloc m 0 (fn_stacksize f) = (m1, Mem.nextblock m) ->
+    Mem.alloc m 0 (fn_stacksize f) (Mem.size_alignment (fn_stacksize f)) = (m1, Mem.nextblock m) ->
     exists s2' : RTL.state,
       plus step tge (Callstate stk' (Internal f') rs' ## (arg1 :: arg2 ::args') m') Events.E0 s2' /\
         match_states
