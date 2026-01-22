@@ -85,7 +85,6 @@ Proof.
   - pose proof canary_size_pos. lia.
 Qed.
 
-<<<<<<< HEAD
 Lemma canary_needed_getcanary : forall f,
     canary_needed f = true -> getcanary <> None.
 Proof.
@@ -93,7 +92,6 @@ Proof.
   unfold canary_needed in NEEDED. rewrite GET in NEEDED. congruence.
 Qed.
   
-=======
 Lemma no_huge_stacksize2 : forall f,
     canary_needed f = true -> 
      (fn_stacksize f +
@@ -106,7 +104,6 @@ Proof.
   unfold canary_offset in *. lia.
 Qed.
 
->>>>>>> origin/chamois-merge-btlmemcpy
 Lemma eval_getcanary: forall canary_op
     (GET : getcanary = Some canary_op)
     (F V: Type) (genv: Genv.t F V) sp m,                         
@@ -473,11 +470,7 @@ Proof.
   - lia.
 Qed.
 
-Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi
-=======
-  
 Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi al
->>>>>>> origin/chamois-merge-btlmemcpy
   (CANARY_PERM : canary_present m1 f sp0)
   (ALLOC : Mem.alloc m1 lo hi al = (m2, b)),
     canary_present m2 f sp0.
