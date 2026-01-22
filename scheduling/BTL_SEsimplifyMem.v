@@ -250,6 +250,12 @@ Section LemmasMemory.
   *)
   Section Equiv_on.
 
+    Definition is_Some [A] (x : option A) : bool :=
+      match x with
+      | Some _ => true
+      | None   => false
+      end.
+
     Definition memct_t := PXMap.t (ZXMap.xmap_default Mem.memval_default).
 
     Definition memct_get (b : Values.block) (ofs : Z) (m : memct_t) : memval :=

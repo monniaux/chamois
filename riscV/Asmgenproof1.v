@@ -1138,7 +1138,6 @@ Proof.
 Opaque Int.eq.
   intros until c; intros TR EV.
   unfold transl_op in TR; destruct op; ArgsInv; simpl in EV; SimplEval EV; try TranslOpSimpl.
-(* <<<<<<< HEAD *)
   (* move *)
   { destruct (preg_of res) eqn:RES, (preg_of m0) eqn: REG; inv TR; TranslOpSimpl. }
   (* Owelldef *)

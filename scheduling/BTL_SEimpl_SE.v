@@ -537,6 +537,7 @@ Proof.
   - (* Bcond *)
     intros lsv LSV b PRUNE; destruct b as [[ ]|];
     eapply hrs_lr_get_spec_alive in LSV as (lsv' & -> & LSV_EQ & AARG); eauto.
+(*
 <<<<<<< HEAD
     + eapply branch_pruning_no_true in PRUNE; eauto.
       contradiction.
@@ -593,6 +594,7 @@ Proof.
       * eapply IHib2; eauto.
       * apply rout_refines_error. apply RR2.
 =======
+*)
     set (sis1 := add_pre _ sis).
     (* add pre *)
     assert (RR1: ris_refines m ctx hrs1 sis1). {
