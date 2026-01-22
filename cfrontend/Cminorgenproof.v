@@ -2162,14 +2162,9 @@ Opaque PTree.set.
                         (Csharpminor.fn_params f)
                         (Csharpminor.fn_temps f)
                         sz
-<<<<<<< HEAD
                         x0
                         (Csharpminor.fn_attr f)) in *.
-  caseEq (Mem.alloc tm 0 (fn_stackspace tf)). intros tm' sp ALLOC'.
-=======
-                        x0) in *.
   caseEq (Mem.alloc tm 0 (fn_stackspace tf) (Mem.size_alignment tf.(fn_stackspace))). intros tm' sp ALLOC'.
->>>>>>> origin/chamois-merge-btlmemcpy
   exploit match_callstack_function_entry; eauto. simpl; eauto. simpl; auto.
   intros [f2 [MCS2 MINJ2]].
   left; econstructor; split.
