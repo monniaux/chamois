@@ -567,7 +567,8 @@ Definition transf_code (f: function) : res code :=
 Definition transf_function (f: function): res function :=
   do c <- (transf_code f);
   OK (mkfunction (fn_sig f) (fn_params f) (fn_stacksize f)
-                 c (fn_entrypoint f)
+        c (fn_entrypoint f)
+        (fn_attr f)
                  (fn_gm f) (fn_info f)).
 
 Record match_function (f f': function) : Prop := {
