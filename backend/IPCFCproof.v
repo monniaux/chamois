@@ -1205,9 +1205,9 @@ Definition match_stacks_preserves m m' j bound bound' m1 m1' j1 bound1 bound1' :
     /\ (match_stacks_init_prot m m' j stk stk' bound bound' -> match_stacks_init_prot m1 m1' j1 stk stk' bound1 bound1')
     /\ (forall cid rty bgsr vgsr, match_stacks_prot m m' j stk stk' bound bound' cid rty bgsr vgsr -> match_stacks_prot m1 m1' j1 stk stk' bound1 bound1' cid rty bgsr vgsr).
 
-Lemma match_stacks_alloc : forall m m' sp sp' size m1 m1' j j1,
-    Mem.alloc m 0 size = (m1, sp) ->
-    Mem.alloc m' 0 size = (m1', sp') ->
+Lemma match_stacks_alloc : forall m m' sp sp' size al m1 m1' j j1,
+    Mem.alloc m 0 size al = (m1, sp) ->
+    Mem.alloc m' 0 size al = (m1', sp') ->
     inject_incr j j1 ->
     j1 sp = Some (sp', 0) ->
     (forall b, b <> sp -> j1 b = j b) ->
@@ -1281,8 +1281,9 @@ Proof.
   assert (TP: (prog_defmap tp)!.id = Some (Gvar v)).
   { eapply prog_defmap_norepet; eauto. eapply match_prog_norepet2; eauto. }
   eapply match_prog_var in TP as P; eauto.
-  exploit Genv.init_mem_inversion; eauto using in_prog_defmap. intros [AL FV].
-  split. auto.
+  exploit Genv.init_mem_inversion; eauto using in_prog_defmap. intros (AL & SZ & FV).
+  split. { auto. }
+  split. { auto. }
   intros. exploit FV; eauto. intros (b & FS).
   apply transform_find_symbol_1 with b; auto.
 Qed.
