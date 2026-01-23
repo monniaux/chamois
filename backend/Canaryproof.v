@@ -456,20 +456,21 @@ Proof.
   apply CANARY_PERM. assumption.
 Qed.
 
-Lemma canary_perm_alloc': forall f m1 m2 sp al,
-  Mem.alloc m1 0 (fn_stacksize f + extra_canary_size f) al = (m2, sp) ->
+Lemma canary_perm_alloc': forall f m1 m2 sp al
+  (CANARY : canary_needed f = true)
+  (ALLOC: Mem.alloc m1 0 (fn_stacksize f + extra_canary_size f) al = (m2, sp)),
   canary_perm m2 f sp.
-Admitted.
-(*
-  intros * ALLOC.
+Proof.
+  unfold extra_canary_size. intros.
+  rewrite CANARY in ALLOC.
   intros ofs RANGE.
   eapply Mem.perm_alloc_2; eauto.
-  assert (fn_stacksize f < 0 \/ fn_stacksize f >= 0) as [|] by lia.
-  - rewrite extra_canary_size_0_if_incorrect_size in RANGE by assumption.
-    lia.
-  - lia.
+  split.
+  { cbn. pose proof (no_negative_stacksize f CANARY). lia. }
+  rewrite Z.min_l by (apply no_huge_stacksize2; assumption).
+  unfold min_ofs, extra_canary_size in *. rewrite CANARY in RANGE.
+  lia.
 Qed.
- *)
 
 Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi al
   (CANARY_PERM : canary_present m1 f sp0)
