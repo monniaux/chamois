@@ -577,7 +577,8 @@ Proof.
   intros H Htc X; apply is_trans_code_inv in Htc; rewrite Htc;
   simpl in *; revert H; repeat autodestruct; intros;
   inv H; inv X;
-  try (eexists; split; eauto; repeat eexists; auto; fail).
+    try (eexists; split; eauto; repeat eexists; auto; fail).
+  all: try (eexists; intuition; eapply exec_MBbuiltin; eauto; fail ).
   * eapply ex_intro.
     intuition auto.
     eapply exec_MBcall;eauto.
