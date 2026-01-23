@@ -1653,7 +1653,19 @@ Proof.
     + rewrite regs_gsso; auto.
 Qed.
 
-Lemma ptrs_offsets : forall chunk m bgsr,
+
+Lemma ptrs_offsets:
+  forall bgsr,
+    (Val.addptr (Vptr bgsr Ptrofs.zero)
+       (Val.of_ptrofs (Ptrofs.of_int Int.zero))) =
+      (Val.offset_ptr (Vptr bgsr Ptrofs.zero) (Ptrofs.of_int Int.zero)).
+Proof.
+  intros.
+  unfold Val.addptr, Val.of_ptrofs, Val.addl, Val.add.
+  destruct Archi.ptr64; reflexivity.
+Qed.
+
+Lemma load_ptrs_offsets : forall chunk m bgsr,
 (Mem.loadv chunk m
     (Val.addptr (Vptr bgsr Ptrofs.zero)
        (Val.of_ptrofs (Ptrofs.of_int Int.zero)))) =
@@ -1661,8 +1673,7 @@ Lemma ptrs_offsets : forall chunk m bgsr,
            (Ptrofs.unsigned (Ptrofs.add Ptrofs.zero (Ptrofs.of_int Int.zero)))).
 Proof.
   intros.
-  unfold Val.addptr, Val.of_ptrofs, Val.addl, Val.add.
-  destruct Archi.ptr64; reflexivity.
+  rewrite ptrs_offsets. reflexivity.
 Qed.
 
 Lemma protected_entry_step_simulation :
@@ -1716,7 +1727,7 @@ Proof.
     rewrite PARAMS.
     eapply exec_Iload; eauto. econstructor.
     + simpl. now rewrite Regmap.gss, GSR.
-    + rewrite ptrs_offsets.
+    + rewrite load_ptrs_offsets.
       erewrite Mem.load_alloc_unchanged; eauto.
   - (* xor rts *)
     eapply exec_Iop; eauto. simpl.
@@ -1730,7 +1741,9 @@ Proof.
     eapply exec_Istore; eauto.
     + simpl. rewrite 2 Regmap.gso, Regmap.gss; simpl; auto; try reflexivity.
       1,2:unfold gsrv; lia.
-    + rewrite Regmap.gss, GSR; simpl. apply STORE'.
+    + rewrite Regmap.gss, GSR.
+      rewrite ptrs_offsets.
+      simpl. apply STORE'.
   - (* match_states *)
     econstructor; eauto with ipcfc.
     + eapply match_stacks_alloc in STACKS. 2-6:eauto.
@@ -2148,7 +2161,8 @@ Proof.
           - eapply exec_Iassert; eauto.
             + repeat econstructor. simpl.
               destruct GSR as (REG&_&LOAD&_).
-              rewrite REG; simpl. rewrite Ptrofs.add_zero. apply LOAD.
+              rewrite REG.
+              rewrite load_ptrs_offsets, Ptrofs.add_zero. apply LOAD.
             + rewrite GSRV. simpl. now rewrite Int.eq_true.
           - eapply exec_Iop; eauto. simpl.
             rewrite GSRV. simpl. reflexivity.
@@ -2276,7 +2290,8 @@ Proof.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl; rewrite ? Ptrofs.add_zero; reflexivity.
-        -- rewrite Regmap.gss. apply STORE'.
+        -- rewrite Regmap.gss. rewrite ptrs_offsets.
+           apply STORE'.
       * assert (bgsr <> sp') as NEQ.
         { inv STACKS; extlia. }
         destruct stk.
@@ -2307,7 +2322,8 @@ Proof.
           - eapply exec_return; eauto.
           - eapply exec_Iload; eauto. econstructor; simpl.
             + rewrite Regmap.gso, GSR0; [|extlia]. simpl. now rewrite ? Ptrofs.add_zero.
-            + simpl. setoid_rewrite Mem.load_free. setoid_rewrite Mem.load_store_same. 2:eapply STORE'. all:eauto.
+            + simpl. rewrite load_ptrs_offsets.
+              setoid_rewrite Mem.load_free. setoid_rewrite Mem.load_store_same. 2:eapply STORE'. all:eauto.
           - eapply exec_Iop; eauto. simpl.
             rewrite Regmap.gss. simpl.
             now rewrite Int.xor_assoc, Int.xor_idem, Int.xor_zero.
@@ -2317,7 +2333,8 @@ Proof.
           - eapply exec_Istore; eauto; simpl.
             + rewrite ? Regmap.gso, GSR0; try extlia. simpl.
               now rewrite ? Ptrofs.add_zero.
-            + simpl. rewrite ? Regmap.gso, GSRV0; try extlia. apply STORE2'.
+            + simpl. rewrite ? Regmap.gso, GSRV0; try extlia.
+              rewrite ptrs_offsets. apply STORE2'.
           - eapply exec_Ireturn; eauto.
           - eapply match_return_init_prot; eauto.
             + inv STACKS0; [|inv STACKS]; repeat (constructor; eauto).
@@ -2364,7 +2381,8 @@ Proof.
   - (* Calling unprotected function *)
     inv STEP.
     + (* internal *)
-      exploit Mem.alloc_parallel_inject; eauto using Z.le_refl.
+      exploit Mem.alloc_parallel_inject; eauto. 1,2:apply Z.le_refl.
+      { intro. apply Z.divide_refl. }
       intros (j'&?&?&ALLOC'&INJ'&INCR&NEXT&NNEXT).
       do 2 esplit; [apply plus_one; econstructor; eauto using Val.has_argtype_list_inject|].
       econstructor; eauto.
