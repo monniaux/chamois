@@ -2451,7 +2451,7 @@ Proof.
       eapply exec_Iassert; eauto.
       * repeat econstructor.
         setoid_rewrite Regmap.gss.
-        rewrite load_ptrs_offsets.
+        try rewrite load_ptrs_offsets.
         eapply Mem.load_store_same; eauto.
       * simpl. rewrite Regmap.gso, Regmap.gss; [|extlia].
         now rewrite Int.eq_true.
