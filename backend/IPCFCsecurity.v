@@ -170,7 +170,7 @@ Proof.
     unfold ge. repeat (esplit; eauto).
     instantiate (1:=Vptr x0 Ptrofs.zero); simpl. rewrite EQ0. now setoid_rewrite FUNC'.
 Qed.
-
+                  
 Lemma find_funct_translated_inv:
   forall v tf,
     (forall id, In (id, Gfun (Internal tf)) (prog_defs tprog) -> is_init_or_protected id) ->
@@ -438,7 +438,8 @@ Proof.
   eapply transf_prot_entry in TR; eauto. inv_transf_function.
 
   do 2 step_back. inv_equalities. inv_gsr.
-  destruct (rs0 # (gsr x2)) eqn:GSRP; simpl in *; try now inv LOAD.
+
+  (* destruct (rs0 # (gsr x2)) eqn:GSRP. *)
 
   destruct (QualIdent.eq x4 id); subst.
   - (* same function *) right.
@@ -465,7 +466,7 @@ Proof.
   + eapply step_fstep, exec_Iload; eauto; simpl.
     eapply has_loaded_normal; simpl.
     * rewrite PARAMS; simpl. now (rewrite Regmap.gss, Regmap.gso; try extlia).
-    * rewrite GSRP; simpl.
+    * destruct Val.addptr; try discriminate. cbn in *.
       eapply Mem.load_alloc_other; eauto using surjective_pairing.
   + eapply step_fstep, exec_Iop; eauto; simpl.
     rewrite PARAMS; simpl. rewrite Regmap.gss, 2 Regmap.gso, 2 Regmap.gss; try extlia.
