@@ -887,7 +887,7 @@ Proof.
   intros f NEEDED. unfold extra_canary_size.
   rewrite NEEDED. reflexivity.
 Qed.
-
+  
 Lemma step_simulation:
   forall s1 t s2 (STEP : step ge s1 t s2)
   s1' (MS: match_states s1 s1'),
@@ -1132,8 +1132,9 @@ Proof.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
-    destruct (Mem.alloc_align_extends _ _ _ _ _ _ _ _ _ (Mem.size_alignment (fn_stacksize f)) MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
-    { intro. apply Z.divide_refl. }
+    destruct (Mem.alloc_align_extends _ _ _ _ _ _ _ _ _ (Mem.size_alignment (fn_stacksize f  + extra_canary_size f)) MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
+    { intro. apply Mem.size_alignment_monotonic.
+      pose proof (extra_canary_size_nonneg f). lia. }
     assert (TR : transf_function f = transf_function f) by reflexivity.
     unfold transf_function in TR at 2; destruct (canary_needed f) eqn:CANARY.
     + destruct CounterMeasures.transf_function eqn:TR1.
@@ -1176,7 +1177,6 @@ Proof.
         apply canary_offset_correct.
       }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
-(* <<<<<<< HEAD *)
       assert (OUT': f_out_of_bounds m2 f stk).
       { intros ?? PERM. eapply Mem.perm_alloc_3 in PERM; eauto. extlia. }
       assert (PRES': canary_present m2'' f stk).
