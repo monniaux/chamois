@@ -1176,7 +1176,7 @@ Proof.
         apply canary_offset_correct.
       }
       destruct (eval_clearcanary _ _ tge (Vptr stk Ptrofs.zero) m2'') as (v' & CLEAR).
-<<<<<<< HEAD
+(* <<<<<<< HEAD *)
       assert (OUT': f_out_of_bounds m2 f stk).
       { intros ?? PERM. eapply Mem.perm_alloc_3 in PERM; eauto. extlia. }
       assert (PRES': canary_present m2'' f stk).
@@ -1190,7 +1190,7 @@ Proof.
         lia. }
       assert (STACKS': match_stacks stk m2 m2'' s s').
       { eapply match_stacks_create_frame; eauto using Ple_refl.
-        rewrite (Mem.alloc_result _ _ _ _ _ ALLOC); auto. }
+        rewrite (Mem.alloc_result _ _ _ _ _ _ ALLOC); auto. }
       assert (REGS': match_regs f (init_regs args (fn_params f)) (init_regs args' (fn_params (transf_function f)))).
       { split; intros.
         - apply init_regs_lessdef; assumption.
