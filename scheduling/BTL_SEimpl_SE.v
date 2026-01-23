@@ -537,8 +537,6 @@ Proof.
   - (* Bcond *)
     intros lsv LSV b PRUNE; destruct b as [[ ]|];
     eapply hrs_lr_get_spec_alive in LSV as (lsv' & -> & LSV_EQ & AARG); eauto.
-(*
-<<<<<<< HEAD
     + eapply branch_pruning_no_true in PRUNE; eauto.
       contradiction.
     + eapply branch_pruning_some_false in PRUNE; eauto.
@@ -581,8 +579,10 @@ Proof.
           | apply ris_error_not_ok in ROK as [ ] ];
           destruct get_routcome eqn:GET in ROK;
           eapply hrexec_rec_okpreserv in RECb; eauto. }
-        { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_rel.
-          all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
+        { simpl. case eval_scondition as [[|]|]. (*3:apply error_sis_rel. *)
+          1,2:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto; fail.
+          apply error_sis_okpreserv.
+        }
       clear RR1 RR2; intro RR2.
       eapply cbranch_expanse_spec in BRANCH; eauto.
       unfold rst_refines; simpl; rewrite BRANCH; auto.
@@ -593,47 +593,6 @@ Proof.
       * eapply IHib1; eauto.
       * eapply IHib2; eauto.
       * apply rout_refines_error. apply RR2.
-=======
-*)
-    set (sis1 := add_pre _ sis).
-    (* add pre *)
-    assert (RR1: ris_refines m ctx hrs1 sis1). {
-      eapply hrs_add_okset_pre_correct in ADD1.
-      refine (ris_refines_morph _ ADD1).
-      all:eauto; cycle 1.
-      - apply adp_cond_okset_correct; eauto.
-      - apply add_pre_morph; simpl; rewrite ?LSV_EQ; reflexivity.
-    }
-    clear RR.
-    (* add hyp *)
-    apply hrs_add_okset_impl with (ctx := ctx) in ADD2 as PRE.
-    assert (RR2 : ris_refines m ctx hrs2 sis1). {
-      apply (ris_refines_step RR1).
-        { apply hrs_add_okset_rel in ADD2; apply ADD2. }
-        { reflexivity. }
-      clear RR1; intro RR1.
-      eapply hrs_add_okset_rhy_correct in ADD2; eauto.
-    }
-    (* condition *)
-    apply (ris_refines_step_rst RR2).
-      { simpl. case eval_scondition as [[|]|]; intro ROK;
-        [ rename RECso into RECb | rename RECnot into RECb
-        | apply ris_error_not_ok in ROK as [ ] ];
-        destruct get_routcome eqn:GET in ROK;
-        eapply hrexec_rec_okpreserv in RECb; eauto. }
-      { simpl. case eval_scondition as [[|]|]. 3:apply error_sis_okpreserv.
-        all:destruct get_soutcome eqn:GET; eapply sexec_rec_rel; eauto. }
-    clear RR1 RR2; intro RR2.
-    eapply cbranch_expanse_spec in BRANCH; eauto.
-    unfold rst_refines; simpl; rewrite BRANCH; auto.
-      2:{ apply PRE; apply RR2. }
-    replace (eval_scondition _ _ lsv') with (eval_scondition ctx cond lsv)
-      by (unfold eval_scondition; rewrite LSV_EQ; reflexivity).
-    case eval_scondition as [[|]|] in |-*.
-    * eapply IHib1; eauto.
-    * eapply IHib2; eauto.
-    * apply rout_refines_error. apply RR2.
->>>>>>> origin/chamois-merge-btlmemcpy
 Qed.
 Global Opaque hrexec_rec.
 
