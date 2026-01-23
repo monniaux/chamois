@@ -1653,6 +1653,18 @@ Proof.
     + rewrite regs_gsso; auto.
 Qed.
 
+Lemma ptrs_offsets : forall chunk m bgsr,
+(Mem.loadv chunk m
+    (Val.addptr (Vptr bgsr Ptrofs.zero)
+       (Val.of_ptrofs (Ptrofs.of_int Int.zero)))) =
+        (Mem.load chunk m bgsr
+           (Ptrofs.unsigned (Ptrofs.add Ptrofs.zero (Ptrofs.of_int Int.zero)))).
+Proof.
+  intros.
+  unfold Val.addptr, Val.of_ptrofs, Val.addl, Val.add.
+  destruct Archi.ptr64; reflexivity.
+Qed.
+
 Lemma protected_entry_step_simulation :
   forall id id' f f' stk args rs' stk' m m1 arg1 arg2 args' m' inj bgsr vgsr,
     harden_name id = Errors.OK id' ->
@@ -1673,6 +1685,7 @@ Proof.
   intros * HARDEN (prot&PROT&TR) REGS STACKS MINJ (GSR&GSRPERM&GSRL&GSROUT) ARG2 ARGTYS ALLOC; subst.
   exploit transf_prot_params; eauto. intros PARAMS.
   exploit Mem.alloc_parallel_inject; eauto. 1,2:apply Z.le_refl.
+  { intro. apply Z.divide_refl. }
   intros (inj'&m1'&?&ALLOC'&MINJ1&INJINCR&NEXT&NNEXT).
   eapply Mem.alloc_result in ALLOC' as ?; subst.
   edestruct (Mem.valid_access_store m1' Mint32 bgsr) as (m2'&STORE').
@@ -1701,9 +1714,10 @@ Proof.
     + erewrite transf_prot_stacksize; eauto.
   - (* load gsr *)
     rewrite PARAMS.
-    eapply exec_Iload; eauto. econstructor; simpl.
-    + now rewrite Regmap.gss, GSR.
-    + simpl. setoid_rewrite Mem.load_alloc_unchanged; eauto.
+    eapply exec_Iload; eauto. econstructor.
+    + simpl. now rewrite Regmap.gss, GSR.
+    + rewrite ptrs_offsets.
+      erewrite Mem.load_alloc_unchanged; eauto.
   - (* xor rts *)
     eapply exec_Iop; eauto. simpl.
     rewrite Regmap.gss, 2 Regmap.gso, Regmap.gss, ARG2; simpl. 2,3:extlia.
