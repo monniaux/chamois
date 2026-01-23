@@ -466,7 +466,11 @@ Proof.
   + eapply step_fstep, exec_Iload; eauto; simpl.
     eapply has_loaded_normal; simpl.
     * rewrite PARAMS; simpl. now (rewrite Regmap.gss, Regmap.gso; try extlia).
-    * destruct Val.addptr; try discriminate. cbn in *.
+    * match goal with
+      | |- context[Val.addptr] => destruct Val.addptr; try discriminate
+      | _ => destruct (rs0 # (gsr x2)); try discriminate
+      end.
+      cbn in LOAD.
       eapply Mem.load_alloc_other; eauto using surjective_pairing.
   + eapply step_fstep, exec_Iop; eauto; simpl.
     rewrite PARAMS; simpl. rewrite Regmap.gss, 2 Regmap.gso, 2 Regmap.gss; try extlia.
