@@ -2302,7 +2302,7 @@ Proof.
       * eapply exec_Istore; eauto; simpl.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl; rewrite ? Ptrofs.add_zero; reflexivity.
-        -- rewrite Regmap.gss. rewrite ptrs_offsets.
+        -- rewrite Regmap.gss. try rewrite ptrs_offsets.
            apply STORE'.
       * assert (bgsr <> sp') as NEQ.
         { inv STACKS; extlia. }
@@ -2334,7 +2334,7 @@ Proof.
           - eapply exec_return; eauto.
           - eapply exec_Iload; eauto. econstructor; simpl.
             + rewrite Regmap.gso, GSR0; [|extlia]. simpl. now rewrite ? Ptrofs.add_zero.
-            + simpl. rewrite load_ptrs_offsets.
+            + simpl. try rewrite load_ptrs_offsets.
               setoid_rewrite Mem.load_free. setoid_rewrite Mem.load_store_same. 2:eapply STORE'. all:eauto.
           - eapply exec_Iop; eauto. simpl.
             rewrite Regmap.gss. simpl.
@@ -2346,7 +2346,7 @@ Proof.
             + rewrite ? Regmap.gso, GSR0; try extlia. simpl.
               now rewrite ? Ptrofs.add_zero.
             + simpl. rewrite ? Regmap.gso, GSRV0; try extlia.
-              rewrite ptrs_offsets. apply STORE2'.
+              try rewrite ptrs_offsets. apply STORE2'.
           - eapply exec_Ireturn; eauto.
           - eapply match_return_init_prot; eauto.
             + inv STACKS0; [|inv STACKS]; repeat (constructor; eauto).
@@ -2559,7 +2559,7 @@ Proof.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
-        -- rewrite load_ptrs_offsets.
+        -- try rewrite load_ptrs_offsets.
           simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss; eauto.
@@ -2570,7 +2570,7 @@ Proof.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV.
-           rewrite ptrs_offsets. apply STORE'.
+           try rewrite ptrs_offsets. apply STORE'.
       * eapply exec_Inop; eauto.
       * eapply match_states_prot with (id:=cid0); eauto.
         -- eapply match_stacks_mem; eauto using STACKS0, Mem.perm_store_1 with ipcfc.
@@ -2611,7 +2611,7 @@ Proof.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
-        -- rewrite load_ptrs_offsets. simpl. eauto.
+        -- try rewrite load_ptrs_offsets. simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss. simpl.
         now rewrite Int.xor_commut with (y:=vgsr), Int.xor_assoc, Int.xor_idem, Int.xor_zero.
@@ -2622,7 +2622,7 @@ Proof.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV.
-           rewrite ptrs_offsets. apply STORE'.
+           try rewrite ptrs_offsets. apply STORE'.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
       * eapply match_states_unprot; eauto.
@@ -2659,7 +2659,7 @@ Proof.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
-        -- rewrite load_ptrs_offsets. simpl. eauto.
+        -- try rewrite load_ptrs_offsets. simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss. simpl.
         now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
@@ -2670,7 +2670,7 @@ Proof.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV.
-           rewrite ptrs_offsets. apply STORE'.
+           try rewrite ptrs_offsets. apply STORE'.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
       * eapply match_states_prot; eauto.
@@ -2716,7 +2716,7 @@ Proof.
         econstructor; simpl.
         -- rewrite Regmap.gso; [|extlia].
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
-        -- rewrite load_ptrs_offsets. simpl. eauto.
+        -- try rewrite load_ptrs_offsets. simpl. eauto.
       * eapply exec_Iop; eauto. simpl.
         rewrite Regmap.gss. simpl.
         now rewrite Int.xor_commut, <-Int.xor_assoc, Int.xor_idem, Int.xor_zero_l.
@@ -2727,7 +2727,7 @@ Proof.
         -- rewrite ? Regmap.gso; try extlia.
            rewrite GSR; simpl. now rewrite ? Ptrofs.add_zero.
         -- simpl. rewrite ? Regmap.gso; try extlia. rewrite GSRV.
-           rewrite ptrs_offsets. apply STORE'.
+           try rewrite ptrs_offsets. apply STORE'.
       * eapply exec_Ireturn; eauto.
       * eapply exec_return.
       * eapply match_states_prot; eauto.
