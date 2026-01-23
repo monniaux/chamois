@@ -455,8 +455,8 @@ Proof.
   eapply Mem.perm_alloc_1. eassumption.
   apply CANARY_PERM. assumption.
 Qed.
-<<<<<<< HEAD
 
+(* DELETE
 Lemma canary_perm_alloc': forall f m1 m2 sp,
   Mem.alloc m1 0 (fn_stacksize f + extra_canary_size f) = (m2, sp) ->
   canary_perm m2 f sp.
@@ -469,6 +469,7 @@ Proof.
     lia.
   - lia.
 Qed.
+ *)
 
 Lemma canary_present_alloc: forall m1 m2 f sp0 b lo hi al
   (CANARY_PERM : canary_present m1 f sp0)
@@ -1131,7 +1132,13 @@ Proof.
     assert (LO : 0 <= 0) by lia.
     assert (HI: fn_stacksize f <= fn_stacksize (transf_function f)).
     { cbn. pose proof (extra_canary_size_nonneg f). lia. }
-<<<<<<< HEAD
+    destruct (Mem.alloc_align_extends _ _ _ _ _ _ _ _ _ (Mem.size_alignment (fn_stacksize f)) MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
+    { intro. apply Z.divide_refl. }
+    assert (TR : transf_function f = transf_function f) by reflexivity.
+    unfold transf_function in TR at 2; destruct (canary_needed f) eqn:CANARY.
+    + destruct CounterMeasures.transf_function eqn:TR1.
+      eapply transf_function_entry in TR1 as (?&SPEC); eauto. inv_seq.
+(* <<<<<<< HEAD
     destruct (Mem.alloc_extends _ _ _ _ _ _ _ _ MEM ALLOC LO HI) as (m2' & ALLOC' & EXTENDS').
 
     assert (TR : transf_function f = transf_function f) by reflexivity.
@@ -1145,7 +1152,7 @@ Proof.
     intros (m2' & ALLOC' & EXTENDS').
     destruct (canary_needed f) eqn:NEEDED.
     + destruct (entry_sequence0 _ NEEDED) as (canary_op & CANARY_OP & OP0).
->>>>>>> origin/chamois-merge-btlmemcpy
+>>>>>>> origin/chamois-merge-btlmemcpy *)
       assert (Mem.range_perm m2' stk (canary_offset f)
         (canary_offset f +
             Z.of_nat (Datatypes.length (encode_val canary_chunk (canary_val tt))))
@@ -1160,7 +1167,7 @@ Proof.
         unfold canary_offset in RANGE.
         pose proof (no_negative_stacksize _ CANARY).
         pose proof (f_padding_nonneg f).
-        pose proof (no_huge_stacksize2 f NEEDED).
+        pose proof (no_huge_stacksize2 f CANARY).
         unfold min_ofs. lia.
       }
       destruct (Mem.range_perm_storebytes m2' stk (canary_offset f) (encode_val canary_chunk (canary_val tt)) RANGE_PERM) as (m2'' & STOREBYTES).
